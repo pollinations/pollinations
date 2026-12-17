@@ -1,5 +1,4 @@
 import {
-    AccountIcon,
     BeakerIcon,
     BookIcon,
     BotIcon,
@@ -32,6 +31,7 @@ import type {
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { config, genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
+import { ProfileAvatar } from "../account/profile-avatar.tsx";
 import {
     DASHBOARD_NAV_ITEMS,
     type DashboardNavGroup,
@@ -60,7 +60,7 @@ const NAV_LINE_CLASS = "border-theme-text-strong/10";
 
 type DashboardShellProps = PropsWithChildren<{
     navItems?: readonly DashboardNavItem[];
-    githubAvatarUrl?: string;
+    avatarUrl?: string;
     accountArea?: ReactNode;
     accountName?: string;
     accountCard?: ReactNode;
@@ -81,7 +81,7 @@ const footerLinks: readonly FooterLink[] = [
 
 export const DashboardShell: FC<DashboardShellProps> = ({
     navItems = DASHBOARD_NAV_ITEMS,
-    githubAvatarUrl,
+    avatarUrl,
     accountArea,
     accountName,
     accountCard,
@@ -168,7 +168,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             activePage={activePage}
             navItems={navItems}
             accountName={accountName}
-            avatarUrl={githubAvatarUrl}
+            avatarUrl={avatarUrl}
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
@@ -215,7 +215,8 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             <div className="flex min-w-0 flex-1 flex-col lg:ml-68">
                 <MobileMenuButton
                     buttonRef={menuButtonRef}
-                    avatarUrl={githubAvatarUrl}
+                    name={accountName}
+                    avatarUrl={avatarUrl}
                     onOpen={() => setIsDrawerOpen(true)}
                 />
                 {signInBanner && (
@@ -364,13 +365,12 @@ const DashboardRail: FC<DashboardRailProps> = ({
     );
 };
 
-// Signed in with a profile picture, the phone menu button shows it, so you
-// see whose dashboard this is; otherwise the menu icon.
 const MobileMenuButton: FC<{
     buttonRef: RefObject<HTMLButtonElement | null>;
+    name?: string;
     avatarUrl?: string;
     onOpen: () => void;
-}> = ({ buttonRef, avatarUrl, onOpen }) => (
+}> = ({ buttonRef, name, avatarUrl, onOpen }) => (
     <button
         ref={buttonRef}
         type="button"
@@ -380,12 +380,8 @@ const MobileMenuButton: FC<{
         onClick={onOpen}
         aria-label="Open navigation"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 rounded-full object-cover"
-            />
+        {name ? (
+            <ProfileAvatar name={name} src={avatarUrl} />
         ) : (
             <MenuIcon className="h-5 w-5" />
         )}
@@ -577,15 +573,7 @@ const AccountLink: FC<{
         onClick={onNavigate}
         className="w-full self-stretch justify-start gap-2 py-1.5 pr-3 pl-1.5"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
-            />
-        ) : (
-            <AccountIcon className="h-4 w-4 shrink-0" />
-        )}
+        <ProfileAvatar name={name} src={avatarUrl} />
         <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate">{name}</span>
             <span className="text-xs font-normal">Settings</span>

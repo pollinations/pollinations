@@ -396,11 +396,14 @@ export function createAuth(
             session: {
                 create: {
                     before: async (session, context) => {
+                        const signInProvider = callbackProvider(context);
                         if (
-                            callbackProvider(context) !== "google" ||
-                            !verifiedGoogleEmail
+                            signInProvider !== "google" &&
+                            signInProvider !== "github"
                         )
                             return;
+                        if (signInProvider !== "google" || !verifiedGoogleEmail)
+                            return { data: { ...session, signInProvider } };
                         // Public accounts can link identities with different emails.
                         const owner = await db
                             .select({ email: userTable.email })
@@ -410,6 +413,7 @@ export function createAuth(
                         return {
                             data: {
                                 ...session,
+                                signInProvider,
                                 googleVerified:
                                     owner?.email.toLowerCase() ===
                                     verifiedGoogleEmail,

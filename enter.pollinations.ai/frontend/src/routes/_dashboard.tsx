@@ -49,7 +49,11 @@ let dashboardSessionPromise: ReturnType<typeof authClient.getSession> | null =
     null;
 let dashboardSessionExpiresAt = 0;
 // `sessionUnavailable`: Pollinations is down, so who is signed in is unknown.
-type DashboardSession = { user: User | null; sessionUnavailable?: boolean };
+type DashboardSession = {
+    user: User | null;
+    signInProvider?: string | null;
+    sessionUnavailable?: boolean;
+};
 // The last session the server confirmed. A refresh that fails to complete is
 // not a sign-out (an expired session resolves with no user), so reuse this
 // instead of replacing the dashboard, and an open new-key secret, with an
@@ -93,7 +97,13 @@ export const Route = createFileRoute("/_dashboard")({
         if (user?.id !== lastDashboardSession?.user?.id) {
             forgetSessionToken();
         }
-        lastDashboardSession = { user };
+        const session = result.data?.session;
+        lastDashboardSession = {
+            user,
+            signInProvider:
+                session?.signInProvider ??
+                (session?.googleVerified ? "google" : null),
+        };
         return lastDashboardSession;
     },
     loader: ({ context }) => {
@@ -118,6 +128,7 @@ export const Route = createFileRoute("/_dashboard")({
         };
         return {
             user,
+            signInProvider: context.signInProvider,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
             balance,
@@ -170,7 +181,7 @@ function DashboardLayout() {
                     : SIGNED_OUT_NAV_ITEMS
             }
             accountName={user?.name || data.githubUsername}
-            githubAvatarUrl={data.user?.image || ""}
+            avatarUrl={user?.image ?? undefined}
             accountArea={
                 // Who is signed in is unknown during an outage: nothing here,
                 // the banner at the top of the page explains.

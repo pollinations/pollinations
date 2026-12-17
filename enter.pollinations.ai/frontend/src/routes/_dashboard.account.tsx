@@ -24,6 +24,7 @@ import { useDeferredValue, useEffect, useState } from "react";
 import { authClient } from "../auth.ts";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
 import { discordDisconnectMessage } from "../components/account/discord-connection.ts";
+import { ProfileAvatar } from "../components/account/profile-avatar.tsx";
 import {
     CardLoading,
     LoadError,
@@ -54,7 +55,7 @@ export const Route = createFileRoute("/_dashboard/account")({
 
 function AccountPage() {
     const retry = useDashboardRetry("profile");
-    const { user, githubUsername, profile } = useDeferredValue(
+    const { user, githubUsername, profile, signInProvider } = useDeferredValue(
         DashboardRoute.useLoaderData(),
     );
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
@@ -65,6 +66,13 @@ function AccountPage() {
 
     const displayName =
         user.name?.trim() || githubUsername || "Pollinations user";
+
+    const provider =
+        signInProvider === "google"
+            ? "Google"
+            : signInProvider === "github"
+              ? "GitHub"
+              : null;
 
     async function handleSignOut(): Promise<void> {
         if (isSigningOut) return;
@@ -85,21 +93,12 @@ function AccountPage() {
         <>
             <Section title="Profile">
                 <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex items-center gap-4">
-                        {user.image ? (
-                            <img
-                                src={user.image}
-                                alt={`${displayName} avatar`}
-                                className="h-16 w-16 shrink-0 rounded-full"
-                            />
-                        ) : (
-                            <div
-                                className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-theme-bg-subtle text-theme-text-muted"
-                                aria-hidden="true"
-                            >
-                                <GitHubIcon className="h-7 w-7" />
-                            </div>
-                        )}
+                    <div className="flex min-w-0 items-center gap-4">
+                        <ProfileAvatar
+                            name={displayName}
+                            src={user.image}
+                            large
+                        />
                         <div className="min-w-0">
                             <Heading as="h3" size="subsection">
                                 {displayName}
@@ -107,21 +106,47 @@ function AccountPage() {
                             <Text size="sm" tone="muted" className="truncate">
                                 {user.email}
                             </Text>
-                            <p className="mt-1 truncate font-mono text-xs text-theme-text-muted">
-                                {user.id}
-                            </p>
+                            {provider && (
+                                <span className="mt-1.5 flex items-center gap-1.5 text-sm text-theme-text-base">
+                                    {provider === "Google" ? (
+                                        <GoogleIcon className="size-4" />
+                                    ) : (
+                                        <GitHubIcon className="size-4" />
+                                    )}
+                                    Signed in with {provider}
+                                </span>
+                            )}
                         </div>
                     </div>
-                    <Button
-                        type="button"
-                        intent="commit"
-                        icon={<SignOutIcon />}
-                        disabled={isSigningOut}
-                        className="shrink-0 self-start sm:self-center"
-                        onClick={() => void handleSignOut()}
-                    >
-                        {isSigningOut ? "Signing out…" : "Sign out"}
-                    </Button>
+                    <div className="flex shrink-0 flex-wrap items-center gap-3">
+                        <CopyButton
+                            value={user.id}
+                            aria-label="Copy account ID"
+                            className="inline-flex items-center gap-1.5 text-sm text-theme-text-base hover:text-theme-text-strong"
+                        >
+                            {(copied) => (
+                                <>
+                                    <span
+                                        className="size-4 [&>svg]:size-full"
+                                        aria-hidden="true"
+                                    >
+                                        <CopyStateIcon copied={copied} />
+                                    </span>
+                                    {copied ? "Copied" : "Copy account ID"}
+                                </>
+                            )}
+                        </CopyButton>
+                        <Button
+                            type="button"
+                            intent="commit"
+                            icon={<SignOutIcon />}
+                            disabled={isSigningOut}
+                            className="shrink-0 self-start sm:self-center"
+                            onClick={() => void handleSignOut()}
+                        >
+                            {isSigningOut ? "Signing out…" : "Sign out"}
+                        </Button>
+                    </div>
                 </Surface>
             </Section>
 
@@ -130,21 +155,23 @@ function AccountPage() {
             <Await
                 promise={profile}
                 fallback={
-                    <Section title="Community">
+                    <Section title="Connected accounts">
                         <CardLoading className="h-80 sm:h-46" />
                     </Section>
                 }
             >
                 {(details) =>
                     details ? (
-                        <CommunityConnections
+                        <ConnectedAccounts
+                            key={user.id}
+                            signInProvider={signInProvider}
                             discordAvailable={details.discordAvailable}
                             githubUsername={
                                 user.githubId ? githubUsername : null
                             }
                         />
                     ) : (
-                        <Section title="Community">
+                        <Section title="Connected accounts">
                             <LoadError
                                 onRetry={retry}
                                 paths={["/account/profile"]}
@@ -392,13 +419,16 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
     );
 }
 
-function CommunityConnections({
+function ConnectedAccounts({
+    signInProvider,
     discordAvailable,
     githubUsername,
 }: {
+    signInProvider?: string | null;
     discordAvailable: boolean;
     githubUsername: string | null;
 }) {
+    const [googleConnected, setGoogleConnected] = useState(false);
     const [discordConnection, setDiscordConnection] = useState<
         DiscordConnection | null | undefined
     >();
@@ -407,13 +437,16 @@ function CommunityConnections({
     >(null);
     const [connectionError, setConnectionError] = useState<string | null>(null);
     useEffect(() => {
-        if (!discordAvailable) return;
         void (async () => {
             try {
                 const { data, error } = await authClient.listAccounts();
                 if (error) throw error;
 
-                const account = data?.find(
+                setGoogleConnected(
+                    data.some((account) => account.providerId === "google"),
+                );
+                if (!discordAvailable) return;
+                const account = data.find(
                     (account) => account.providerId === "discord",
                 );
                 if (!account) {
@@ -495,7 +528,22 @@ function CommunityConnections({
     }
 
     return (
-        <Section title="Community">
+        <Section title="Connected accounts">
+            {googleConnected && (
+                <Surface className="flex items-center gap-3">
+                    <GoogleIcon className="size-6 shrink-0" />
+                    <div>
+                        <Text tone="strong" weight="semibold">
+                            Google
+                        </Text>
+                        <Text size="sm" tone="muted">
+                            {signInProvider === "google"
+                                ? "Connected · Current session"
+                                : "Connected"}
+                        </Text>
+                    </div>
+                </Surface>
+            )}
             <Surface className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
                     <GitHubIcon className="h-6 w-6 shrink-0" />
@@ -509,6 +557,9 @@ function CommunityConnections({
                                 : githubUsername
                                   ? `@${githubUsername}`
                                   : "Connected"}
+                            {githubUsername !== null &&
+                                signInProvider === "github" &&
+                                " · Current session"}
                         </Text>
                     </div>
                 </div>

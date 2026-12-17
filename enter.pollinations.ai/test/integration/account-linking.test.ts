@@ -148,12 +148,28 @@ test("signs up with Google without a GitHub identity", async ({ mocks }) => {
 
 test("Google opens the GitHub account with the same verified email", async ({
     mocks,
-    sessionToken: _sessionToken,
+    sessionToken,
 }) => {
     await mocks.enable("google", "tinybird");
 
     const callback = await signIn("google");
     expect(callback.headers.get("Location")).toBe("/");
+
+    // The same account can have two active sessions with different providers.
+    for (const [provider, cookie] of [
+        ["github", `better-auth.session_token=${sessionToken}`],
+        ["google", sessionCookieFrom(callback)],
+    ] as const) {
+        const response = await SELF.fetch(
+            "http://localhost:3000/api/auth/get-session",
+            {
+                headers: { Cookie: cookie },
+            },
+        );
+        await expect(response.json()).resolves.toMatchObject({
+            session: { signInProvider: provider },
+        });
+    }
 
     const accounts = await providersByEmail("test@example.com");
     expect(accounts.map((account) => account.providerId)).toEqual([

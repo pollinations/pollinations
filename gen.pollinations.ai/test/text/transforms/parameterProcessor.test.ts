@@ -118,6 +118,14 @@ describe("processParameters", () => {
         expect(result.options.stream_options).toBeUndefined();
     });
 
+    it("requests usage from the transport config alone", () => {
+        const { options } = processParameters(messages, {
+            stream: true,
+            modelConfig: { supportsStreamOptions: true },
+        });
+        expect(options.stream_options).toEqual({ include_usage: true });
+    });
+
     it("keeps stream_options for OpenAI Azure models when streaming", () => {
         const result = processParameters(messages, {
             model: "gpt-5-nano",

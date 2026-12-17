@@ -2940,6 +2940,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000003165,
     },
   },
+  "meshy/meshy-7.5": {
+    "cost": {
+      "completionImageTokens": 0.8,
+    },
+    "price": {
+      "completionImageTokens": 0.8,
+    },
+  },
   "meta/llama-3.3-70b-instruct": {
     "cost": {
       "completionTextTokens": 0.00000071,

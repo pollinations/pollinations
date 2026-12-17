@@ -170,6 +170,10 @@ test("Google opens the GitHub account with the same verified email", async ({
         await expect(response.json()).resolves.toMatchObject({
             session: {
                 signInProvider: provider,
+                signInImage:
+                    provider === "google"
+                        ? mocks.google.state.user.picture
+                        : mocks.github.state.user.avatar_url,
             },
         });
     }

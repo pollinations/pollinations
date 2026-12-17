@@ -1184,6 +1184,10 @@ export interface UsageResponse {
 
 /** Options for fetching usage */
 export interface UsageOptions {
+    /** Filter history to these model IDs. */
+    models?: string[];
+    /** Filter account-wide history to these API key IDs. */
+    api_key_ids?: string[];
     /** Response format (default: 'json') */
     format?: "json" | "csv";
     /** Number of days to include, max 90 (default: 30) */
@@ -1201,7 +1205,7 @@ export interface UsageOptions {
 }
 
 /** Options for fetching current-key usage. CSV export is not supported here. */
-export type KeyUsageOptions = Omit<UsageOptions, "format">;
+export type KeyUsageOptions = Omit<UsageOptions, "format" | "api_key_ids">;
 
 /** Options for fetching daily usage */
 export interface DailyUsageOptions {

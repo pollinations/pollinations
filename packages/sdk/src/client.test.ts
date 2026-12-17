@@ -3370,3 +3370,19 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("forwards usage history filters without widening key-scoped access", async () => {
+    const client = newClient();
+    fetchMock.mockResolvedValue(makeResponse({ usage: [], count: 0 }));
+    await client.accountUsage({
+        models: ["openai/gpt-5", "flux"],
+        api_key_ids: ["key-a", "key-b"],
+    });
+    await client.accountKeyUsage({ models: ["flux"] });
+    const account = new URL(fetchMock.mock.calls[0][0]);
+    const key = new URL(fetchMock.mock.calls[1][0]);
+    expect(account.searchParams.get("models")).toBe("openai/gpt-5,flux");
+    expect(account.searchParams.get("api_key_ids")).toBe("key-a,key-b");
+    expect(key.searchParams.get("models")).toBe("flux");
+    expect(key.searchParams.has("api_key_ids")).toBe(false);
+});

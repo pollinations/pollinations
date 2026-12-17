@@ -33,9 +33,7 @@
     "23428": {
       "merge_sha": "bb7adf49e64f288a3df3e309d2b8da2aef0d20e4",
       "merged_at": "2026-12-17T11:43:29Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     }
   },
   "production": "db53a617a326bbbb8bf316a57c25021f86e3e9be",

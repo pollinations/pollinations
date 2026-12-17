@@ -411,6 +411,70 @@ test("feed_discover does not rescan a page of unclosed base markers", async (t) 
     await c.close();
 });
 
+test("feed_discover ignores feed links in comments and script bodies", async (t) => {
+    const requests = [];
+    const commented = [];
+    const scripted = [];
+    for (let index = 0; index < 6; index++) {
+        commented.push(
+            '<!-- <link rel="alternate" type="application/rss+xml" href="/commented-' +
+                index +
+                '.xml"> -->',
+        );
+        scripted.push(
+            '<script>var s = "' +
+                "<link rel='alternate' type='application/rss+xml' href='/script-" +
+                index +
+                ".xml'>" +
+                '";</script>',
+        );
+    }
+    const pages = {
+        "https://commented.example/":
+            commented.join("") +
+            '<link rel="alternate" type="application/rss+xml" href="/real.xml">',
+        "https://scripted.example/":
+            scripted.join("") +
+            '<link rel="alternate" type="application/rss+xml" href="/real.xml">',
+    };
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url in pages)
+            return new Response(pages[url], {
+                headers: { "content-type": "text/html" },
+            });
+        if (url.endsWith("/real.xml"))
+            return new Response(
+                '<rss version="2.0"><channel><title>Real</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    for (const host of ["commented.example", "scripted.example"]) {
+        const data = JSON.parse(
+            (
+                await c.callTool({
+                    name: "feed_discover",
+                    arguments: { url: "https://" + host + "/" },
+                })
+            ).content[0].text,
+        );
+        assert.deepEqual(data.feeds, [
+            {
+                url: "https://" + host + "/real.xml",
+                type: "rss",
+                title: "Real",
+            },
+        ]);
+        assert.equal(
+            requests.some((url) => /(?:commented|script)-\d+\.xml/.test(url)),
+            false,
+        );
+    }
+    await c.close();
+});
 test("feed_discover falls back to conventional paths and collapses one feed listed twice", async (t) => {
     t.mock.method(globalThis, "fetch", async (input) => {
         const url = String(input);

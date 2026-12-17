@@ -114,7 +114,9 @@ function readPriceOptions(opts: Record<string, unknown>) {
     for (const key of PRICE_OPTION_KEYS) {
         if (opts[key] === undefined) continue;
         const value = Number(opts[key]);
-        if (!Number.isFinite(value) || value < 0) {
+        // A blank flag must not pass as a silent $0 price (Number("") is 0):
+        // reject it like keys.ts's --budget and the numberOption helper.
+        if (!String(opts[key]).trim() || !Number.isFinite(value) || value < 0) {
             fail(
                 `--${key.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)} must be a non-negative number`,
             );

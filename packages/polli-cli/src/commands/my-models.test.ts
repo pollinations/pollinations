@@ -342,3 +342,31 @@ describe("modelBody", () => {
         });
     });
 });
+
+describe("my-models price flag validation", () => {
+    it.each(["", " "])(
+        "rejects a blank --prompt-text-price %j instead of silently publishing a $0 price",
+        (value) => {
+            vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+            expect(() =>
+                modelBody({ promptTextPrice: value }, false),
+            ).toThrow();
+        },
+    );
+
+    it.each(["-1", "abc"])(
+        "rejects an invalid --prompt-text-price %j",
+        (value) => {
+            vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+            expect(() =>
+                modelBody({ promptTextPrice: value }, false),
+            ).toThrow();
+        },
+    );
+
+    it("still accepts a valid price", () => {
+        expect(modelBody({ promptTextPrice: "0.5" }, false)).toEqual({
+            promptTextPrice: 0.5,
+        });
+    });
+});

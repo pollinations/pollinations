@@ -1,4 +1,5 @@
 TOKEN infra_watch_read READ
+TOKEN tinybird_leaderboards_read READ
 
 DESCRIPTION >
     infra-watch monitor: the daily community image leaderboard. One row per

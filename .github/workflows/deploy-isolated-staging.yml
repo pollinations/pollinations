@@ -51,3 +51,30 @@ jobs:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}
         run: node operations/infrastructure/deployment/check-kimi-staging.mjs
+      - name: Force Kimi fallback and restore the normal staging version
+        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && !inputs.dry_run
+        env:
+          STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
+          CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}
+        run: |
+          set -euo pipefail
+          staging_config=$(find gen.pollinations.ai/dist -name wrangler.isolated-staging.json -print -quit)
+          test -n "$staging_config"
+          export CLOUDFLARE_API_TOKEN="$CLOUDFLARE_API_TOKEN_ISOLATED_STAGING"
+          normal_version=$(node_modules/.bin/wrangler deployments status --config "$staging_config" --json | jq -er '.versions | select(length == 1) | .[0].version_id')
+          restore() {
+            node_modules/.bin/wrangler rollback "$normal_version" --config "$staging_config" --yes --message 'Restore Kimi after isolated staging fallback test'
+            active_version=$(node_modules/.bin/wrangler deployments status --config "$staging_config" --json | jq -er '.versions[0].version_id')
+            test "$active_version" = "$normal_version"
+          }
+          trap restore EXIT
+          python3 - <<'PY'
+          from pathlib import Path
+          config = Path("gen.pollinations.ai/src/text/configs/modelConfigs.ts")
+          code = config.read_text()
+          router = "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast"
+          assert code.count(router) == 1
+          config.write_text(code.replace(router, "accounts/fireworks/routers/kimi-k3p1-staging-fallback-test-missing"))
+          PY
+          npm run deploy:isolated-staging -- --service gen --generation --publish
+          node operations/infrastructure/deployment/check-kimi-staging.mjs --fallback

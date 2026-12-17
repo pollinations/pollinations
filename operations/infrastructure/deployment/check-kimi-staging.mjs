@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
+const forcedFallback = process.argv.includes("--fallback");
 const model = "moonshotai/kimi-k3.1-pro-highspeed";
 const key = process.env.STAGING_SMOKE_API_KEY;
 const d1Token = process.env.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING;
@@ -73,18 +74,21 @@ const tests = [
 try {
     const testPermissions = JSON.stringify({ models: ["openai/gpt-5.4-nano", model] });
     await configure(testPermissions, 0);
+    await new Promise(resolve => setTimeout(resolve, 11000));
     for (const [name, path, body] of tests) {
         const before = await wallet();
         const result = await call(path, body);
+        assert.equal(result.route, forcedFallback ? model + ":vercel" : model, "Unexpected serving route");
         if (name === "tool") assert.equal(result.terminal?.choices?.[0]?.message?.tool_calls?.[0]?.function?.name, "get_color");
         else if (name === "json") assert.deepEqual(JSON.parse(result.terminal.choices[0].message.content), { color: "blue" });
         else assert.match(result.text, /blue/i);
         const usage = result.terminal?.usage;
         assert.ok(usage, "Staging response omitted terminal usage");
         const cached = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? 0;
-        const input = (usage.prompt_tokens ?? usage.input_tokens) - cached;
+        const written = usage.cache_creation_input_tokens ?? usage.input_tokens_details?.cache_write_tokens ?? 0;
+        const input = (usage.prompt_tokens ?? usage.input_tokens) - cached - written;
         const output = usage.completion_tokens ?? usage.output_tokens;
-        const expected = (input * 2.5 + cached * 0.25 + output * 12.5) / 1e6;
+        const expected = ((input + written) * 2.5 + cached * 0.25 + output * 12.5) / 1e6;
         let after;
         for (let attempt=0;attempt<5;attempt++) {
             after = await wallet();
@@ -97,6 +101,7 @@ try {
         assert.equal(after.tier_balance, before.tier_balance);
     }
     await configure(testPermissions, 1);
+    await new Promise(resolve => setTimeout(resolve, 11000));
     const before = await wallet();
     const result = await call(chatPath, { ...sharedChat, messages: [{role:"user", content:prompt()}] });
     assert.match(result.text, /paid balance only|quest.only/i);

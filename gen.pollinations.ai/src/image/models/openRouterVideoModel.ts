@@ -421,9 +421,11 @@ export async function callOpenRouterGrokVideoAPI(
         providerCost != null &&
         (!Number.isFinite(providerCost) || providerCost < 0)
     ) {
-        throw UpstreamError.fromProvider(502, {
-            message: "OpenRouter returned invalid Grok Video billing cost",
-        });
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter returned invalid Grok Video billing cost",
+        );
     }
 
     logOps("Grok Video Pro generation complete", {

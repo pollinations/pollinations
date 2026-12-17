@@ -160,6 +160,15 @@ export const diffTools = [
                 throw new Error(
                     `too many lines: ${a.length} and ${b.length}, at most 2000 each.`,
                 );
+            // The per-side caps alone allow 2000 × 2000 = 4M DP cells: a 16 MB
+            // table plus a ~55 ms synchronous loop per call on the shared
+            // isolate. Enforce the same cell budget levenshtein uses.
+            const MAX_DIFF_CELLS = 2_000_000;
+            if (a.length * b.length > MAX_DIFF_CELLS) {
+                throw new Error(
+                    `inputs too large for diff_text: ${a.length} x ${b.length} cells exceeds the ${MAX_DIFF_CELLS.toLocaleString("en-US")} cell limit.`,
+                );
+            }
             return toUnified(a, b, context);
         },
     ],

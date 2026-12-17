@@ -388,6 +388,26 @@ export const portkeyConfig: PortkeyConfigMap = {
             provider: { only: ["google-ai-studio"], allow_fallbacks: false },
         },
     }),
+    "google/gemini-decision-2": () => ({
+        provider: "google",
+        directEndpoint:
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+        authKey: textEnvironmentValue("GEMINI_API_KEY"),
+        decisionsProtocol: "gemini",
+        model: "gemini-decision-2",
+    }),
+    "google/gemini-decision-2:openrouter:vertex-global": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/v1/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "google/gemini-decision-2",
+        defaultOptions: {
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "microsoft-decision-1.1-azure": () => ({
         provider: "openai",
         directEndpoint:
@@ -1407,6 +1427,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+
+    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-flash",
+        "mistral/zdr",
+    ),
+    "mistralai/mistral-5-nano": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-nano",
+        "mistral/zdr",
+    ),
 
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>

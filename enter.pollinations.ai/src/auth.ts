@@ -80,6 +80,7 @@ export function createAuth(
     const discordConfig = discordConfigFromEnv(env);
     // createAuth is request-scoped. Only the Google callback can set this.
     let verifiedGoogleEmail: string | undefined;
+    let signInName: string | undefined;
     let signInImage: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
 
@@ -222,11 +223,17 @@ export function createAuth(
     });
 
     function recordGithubProfile(
-        profile: { id: string | number; login: string; avatar_url?: string },
+        profile: {
+            id: string | number;
+            login: string;
+            name?: string | null;
+            avatar_url?: string;
+        },
         email?: string | null,
     ) {
         const id = Number(profile.id);
         assertStagingSignIn({ githubId: id, email }, isolatedStaging);
+        signInName = profile.name?.trim() || profile.login;
         signInImage = profile.avatar_url;
         githubProfile = { id, username: profile.login };
     }
@@ -475,6 +482,7 @@ export function createAuth(
                         const data = {
                             ...session,
                             signInProvider,
+                            signInName,
                             signInImage,
                         };
                         if (signInProvider !== "google" || !verifiedGoogleEmail)
@@ -681,6 +689,7 @@ export function createAuth(
                             message: "Verified email required",
                         });
                     }
+                    signInName = profile.name?.trim() || undefined;
                     signInImage = profile.picture;
                     verifiedGoogleEmail =
                         profile.email_verified === true

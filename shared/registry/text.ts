@@ -1153,6 +1153,66 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: false,
     },
+    "mistralai/mistral-5-flash": {
+        supportedParameters: CHAT_PARAMETERS.mistralSmall4,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Mistral",
+        category: "text",
+        addedDate: new Date("2026-12-17").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Mistral endpoint at its 50% launch discount
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
+            promptTextTokens: perMillion(0.105) * 1.055,
+            promptCachedTokens: perMillion(0.0125) * 1.055,
+            promptImageTokens: perMillion(0.105) * 1.055,
+            completionTextTokens: perMillion(0.3) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Mistral 5 Flash",
+        description:
+            "Work through harder reasoning, tool use and image analysis over a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "mistralai/mistral-5-nano": {
+        supportedParameters: CHAT_PARAMETERS.mistralSmall4,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Mistral",
+        category: "text",
+        addedDate: new Date("2026-12-17").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Mistral endpoint at its 50% launch discount
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
+            promptTextTokens: perMillion(0.0525) * 1.055,
+            promptCachedTokens: perMillion(0.00625) * 1.055,
+            promptImageTokens: perMillion(0.0525) * 1.055,
+            completionTextTokens: perMillion(0.15) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Mistral 5 Nano",
+        description:
+            "Run low-cost reasoning, tool calls and image analysis over a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "openai/gpt-audio-mini": {
         supportedParameters: CHAT_PARAMETERS.azureAudio,
         aliases: [
@@ -2574,6 +2634,37 @@ const TEXT_BASE_SERVICES = {
         title: "Gemini Decision 1",
         description:
             "Score yes/no, multiple-choice, and ordered-scale questions about text, images, audio, and video in one request.",
+        // Same request shape as Jev: decisions route and chat adapter only.
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image", "audio", "video"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 262144,
+        maxReferenceImages: 3600,
+        maxReferenceVideos: 10,
+        isSpecialized: true,
+    },
+    "google/gemini-decision-2": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "decision",
+        addedDate: new Date("2026-12-16").getTime(),
+        priceMultiplier: 1, // Billed at cost, no margin.
+        paidOnly: true,
+        cost: {
+            // All input modalities share the same rate.
+            promptAudioTokens: perMillion(0.1),
+            promptImageTokens: perMillion(0.1),
+            promptVideoTokens: perMillion(0.1),
+            promptTextTokens: perMillion(0.1),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Gemini Decision 2",
+        description:
+            "Return yes/no probabilities across the full 0 to 1 range and spread-aware rubric confidence for text, images, audio, and video.",
         // Same request shape as Jev: decisions route and chat adapter only.
         supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
         inputModalities: ["text", "image", "audio", "video"],

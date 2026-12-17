@@ -1428,6 +1428,18 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "google/gemini-decision-2",
+        config: portkeyConfig["google/gemini-decision-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "google/gemini-decision-2:openrouter:vertex-global",
+        config: portkeyConfig[
+            "google/gemini-decision-2:openrouter:vertex-global"
+        ],
+        useSystemOneApi: true,
+    },
+    {
         name: "pollinations/midijourney",
         config: portkeyConfig["gpt-5.4-mini-chat"],
         transform: pipe(

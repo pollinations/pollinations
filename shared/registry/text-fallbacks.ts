@@ -187,6 +187,20 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "google/gemini-decision-2": {
+        "google/gemini-decision-2:openrouter:vertex-global": {
+            provider: "openrouter",
+            // Includes OpenRouter's 5.5% credit fee. Callers keep the Google quote.
+            cost: {
+                promptAudioTokens: perMillion(0.1) * 1.055,
+                promptImageTokens: perMillion(0.1) * 1.055,
+                promptVideoTokens: perMillion(0.1) * 1.055,
+                promptTextTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: 0,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "openai/gpt-6-luna-decisions": {
         "openai/gpt-6-luna-decisions:openai": { provider: "openai" },
         // Same OpenAI backend; covers direct-route failures, not OpenAI outages.

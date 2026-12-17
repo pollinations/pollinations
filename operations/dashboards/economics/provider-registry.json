@@ -5239,6 +5239,7 @@
       "id": "openrouter",
       "aliases": [],
       "modelLabels": {
+        "google/gemini-decision-2-20261215": "google/gemini-decision-2",
         "mistralai/mistral-5-flash-20261217": "mistralai/mistral-5-flash",
         "mistralai/mistral-5-nano-20261217": "mistralai/mistral-5-nano",
         "alibaba/happyhorse-1.1": "happyhorse-1.1",

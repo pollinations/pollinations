@@ -33,10 +33,7 @@
     "23390": {
       "merge_sha": "afe44b1cce56947e1e0b1e3ab969d76d5df7270c",
       "merged_at": "2026-12-17T00:34:02Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-infra-watch"
-      ]
+      "required": []
     }
   },
   "production": "711aa778deea25bed16072765671e50ebadfce63",

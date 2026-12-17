@@ -33,18 +33,12 @@
     "23407": {
       "merge_sha": "9aa15b00c150faa468027906b7553305e90dceca",
       "merged_at": "2026-12-17T10:32:25Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     },
     "23421": {
       "merge_sha": "cd4c0b0c75bddb2286e527f71edd869575ea36c5",
       "merged_at": "2026-12-17T10:21:09Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     }
   },
   "production": "6bb3be967418957e8cb3375fe2804633334aa1ba",

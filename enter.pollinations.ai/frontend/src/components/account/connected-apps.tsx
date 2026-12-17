@@ -367,29 +367,36 @@ export function ConnectedApps() {
                 <Text
                     size="sm"
                     tone="muted"
-                    className="flex items-center gap-1.5"
+                    className="flex items-start gap-1.5 leading-5"
                 >
-                    <BotIcon className="size-4 shrink-0" aria-hidden="true" />
+                    <BotIcon
+                        className="mt-0.5 size-4 shrink-0"
+                        aria-hidden="true"
+                    />
                     <span>
                         Enable “Connectors” in your agent, then try “Summarize
-                        my unread Gmail.” Connections powered by{" "}
+                        my unread Gmail.”
+                        <br />
+                        Powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">
                             Composio
                         </InlineLink>
-                        .
                     </span>
                 </Text>
                 <Text
                     size="sm"
                     tone="muted"
-                    className="flex items-center gap-1.5"
+                    className="flex items-start gap-1.5 leading-5"
                 >
-                    <LockIcon className="size-4 shrink-0" aria-hidden="true" />
+                    <LockIcon
+                        className="mt-0.5 size-4 shrink-0"
+                        aria-hidden="true"
+                    />
                     <span>
-                        Review the access requested by each app before
-                        connecting. Sign-in links expire after 10 minutes. If
-                        yours expires or you leave before finishing, select
-                        “Connect” again for a fresh link.
+                        Review each app’s permissions before connecting.
+                        <br />
+                        If the 10-minute sign-in link expires, select “Connect”
+                        again.
                     </span>
                 </Text>
             </footer>

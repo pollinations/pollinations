@@ -2,6 +2,7 @@ import {
     CardIcon,
     ChevronIcon,
     CodeIcon,
+    CopyField,
     DiscordIcon,
     GitHubIcon,
     Heading,
@@ -145,6 +146,9 @@ export function HelpLayout({
                             {title}
                         </TabButton>
                     ))}
+                    <TabButton as="a" href="#contact" active={false}>
+                        Contact
+                    </TabButton>
                 </nav>
             )}
             {results ??
@@ -188,20 +192,6 @@ const contacts = [
         color: "var(--polli-color-alpha-text)",
     },
     {
-        label: "Email support",
-        description: "Ask us privately",
-        href: "mailto:hello@pollinations.ai",
-        icon: MailIcon,
-        color: "var(--polli-color-info-text)",
-    },
-    {
-        label: "Billing",
-        description: "Email billing support",
-        href: "mailto:billing@pollinations.ai",
-        icon: CardIcon,
-        color: "var(--polli-color-warning-text)",
-    },
-    {
         label: "GitHub",
         description: "Report a bug",
         href: "https://github.com/pollinations/pollinations/issues",
@@ -222,17 +212,18 @@ export function HelpContacts() {
         <Surface
             variant="panel"
             as="section"
-            className="@container flex flex-col gap-4"
+            id="contact"
+            className="@container flex scroll-mt-16 flex-col gap-4"
         >
             <Heading as="h2" size="section">
-                Still stuck?
+                Contact
             </Heading>
-            <div className="flex flex-wrap gap-2">
+            <div className="grid gap-2 @min-[40rem]:grid-cols-3">
                 {contacts.map(({ label, description, href, icon, color }) => (
                     <LinkCard
                         key={href}
                         href={href}
-                        className="h-auto grow basis-[45%] items-start polli:p-3 @min-[26rem]:basis-[30%] @min-[44rem]:basis-0"
+                        className="polli:flex-row polli:items-center polli:p-3 polli:pr-9"
                     >
                         <IconTile icon={icon} color={color} />
                         <span className="flex flex-col gap-0.5 leading-snug">
@@ -245,6 +236,33 @@ export function HelpContacts() {
                         </span>
                     </LinkCard>
                 ))}
+                <Surface className="col-span-full grid items-center gap-3 p-3 @min-[40rem]:grid-cols-[auto_1fr_1fr] @min-[40rem]:gap-6">
+                    <div className="flex items-center gap-2 font-semibold text-theme-text-strong">
+                        <IconTile
+                            icon={MailIcon}
+                            color="var(--polli-color-info-text)"
+                        />
+                        Email
+                    </div>
+                    {[
+                        ["General support", "hello@pollinations.ai"],
+                        ["Billing", "billing@pollinations.ai"],
+                    ].map(([label, address]) => (
+                        <div
+                            key={address}
+                            className="flex min-w-0 flex-col gap-1"
+                        >
+                            <span className="text-sm font-medium text-theme-text-base">
+                                {label}
+                            </span>
+                            <CopyField
+                                size="sm"
+                                label={`Copy ${label.toLowerCase()} email address, ${address}`}
+                                value={address}
+                            />
+                        </div>
+                    ))}
+                </Surface>
             </div>
         </Surface>
     );

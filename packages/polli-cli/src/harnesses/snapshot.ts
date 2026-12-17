@@ -1,7 +1,18 @@
 import { createHash } from "node:crypto";
-import { lstatSync, readlinkSync, renameSync, symlinkSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { readTextIfExists, removeIfExists, writeTextAtomic } from "./fs.js";
+import {
+    lstatSync,
+    readlinkSync,
+    renameSync,
+    symlinkSync,
+    unlinkSync,
+} from "node:fs";
+import { join } from "node:path";
+import {
+    readTextIfExists,
+    removeIfExists,
+    uniqueTempPath,
+    writeTextAtomic,
+} from "./fs.js";
 import type { HarnessContext, OffOutcome } from "./types.js";
 
 interface FileSnapshot {
@@ -62,12 +73,16 @@ const captureFiles = (paths: string[]) =>
 const restoreFiles = (files: Record<string, FileSnapshot>) => {
     for (const [path, file] of Object.entries(files)) {
         if (file.symlink !== undefined) {
-            const tmp = join(
-                dirname(path),
-                `.${basename(path)}.${process.pid}.tmp`,
-            );
+            const tmp = uniqueTempPath(path);
             symlinkSync(file.symlink, tmp, "file");
-            renameSync(tmp, path);
+            try {
+                renameSync(tmp, path);
+            } catch (error) {
+                try {
+                    unlinkSync(tmp);
+                } catch {}
+                throw error;
+            }
         } else if (file.before === null) removeIfExists(path);
         else writeTextAtomic(path, file.before);
     }

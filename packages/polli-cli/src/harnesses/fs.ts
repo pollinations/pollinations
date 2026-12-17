@@ -1,5 +1,7 @@
+import { randomBytes } from "node:crypto";
 import {
     accessSync,
+    chmodSync,
     constants,
     existsSync,
     mkdirSync,
@@ -53,14 +55,33 @@ export const commandExists = (
 export const readTextIfExists = (path: string): string | null =>
     existsSync(path) ? readFileSync(path, "utf-8") : null;
 
+/** Create an unpredictable sibling temp path to avoid symlink/collision attacks. */
+export const uniqueTempPath = (path: string) =>
+    join(
+        dirname(path),
+        `.${basename(path)}.${process.pid}.${randomBytes(8).toString("hex")}.tmp`,
+    );
+
 /** Write via temp file + rename so a crash never leaves a half-written config. */
 export const writeTextAtomic = (path: string, text: string, mode?: number) => {
     mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
     const fileMode =
         mode ?? (existsSync(path) ? statSync(path).mode & 0o777 : 0o600);
-    const tmp = join(dirname(path), `.${basename(path)}.${process.pid}.tmp`);
-    writeFileSync(tmp, text, { encoding: "utf-8", mode: fileMode });
-    renameSync(tmp, path);
+    const tmp = uniqueTempPath(path);
+    writeFileSync(tmp, text, {
+        encoding: "utf-8",
+        mode: fileMode,
+        flag: "wx",
+    });
+    try {
+        if (process.platform !== "win32") chmodSync(tmp, fileMode);
+        renameSync(tmp, path);
+    } catch (error) {
+        try {
+            unlinkSync(tmp);
+        } catch {}
+        throw error;
+    }
 };
 
 export const removeIfExists = (path: string) => {

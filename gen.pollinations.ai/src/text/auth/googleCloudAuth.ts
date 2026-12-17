@@ -11,6 +11,10 @@ interface ServiceAccountKey {
 }
 
 const TOKEN_REFRESH_SKEW_MS = 60_000;
+// The JWT exchange is a tiny OAuth POST, so a hung token endpoint must not
+// stall the request that triggered the refresh; 10 s matches enter's
+// userinfo fetch convention.
+const TOKEN_EXCHANGE_TIMEOUT_MS = 10_000;
 
 let cachedToken: string | null = null;
 let tokenExpiration = 0;
@@ -67,6 +71,10 @@ async function exchangeJwtForAccessToken(
     try {
         const response = await fetch("https://oauth2.googleapis.com/token", {
             method: "POST",
+            // Manual redirect: a 3xx here is a misconfigured token endpoint,
+            // not a hop to follow.
+            redirect: "manual",
+            signal: AbortSignal.timeout(TOKEN_EXCHANGE_TIMEOUT_MS),
             headers: {
                 "Content-Type": "application/x-www-form-urlencoded",
             },

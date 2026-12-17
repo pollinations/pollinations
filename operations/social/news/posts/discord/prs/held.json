@@ -29,8 +29,44 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (text)"
       ]
+    },
+    "21966": {
+      "merge_sha": "2987fae5edc81fc12d49c70609d97fafe13ea292",
+      "merged_at": "2026-12-17T16:06:12Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "23061": {
+      "merge_sha": "5bf318daef118ff28537e74fc1866fc660061b8a",
+      "merged_at": "2026-12-17T15:48:59Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "23082": {
+      "merge_sha": "f5d9cf12bc2975e72664886d669671ea4322035e",
+      "merged_at": "2026-12-17T16:06:13Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/mama-barbara"
+      ]
+    },
+    "23422": {
+      "merge_sha": "baa71e64d548f948a4fc08a2d4db73113f8af923",
+      "merged_at": "2026-12-17T16:21:32Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23442": {
+      "merge_sha": "d912c035955781052ac80f58d46dc01fb87bae73",
+      "merged_at": "2026-12-17T16:12:46Z",
+      "required": []
     }
   },
-  "production": "e51cfabec9bb3f2875995109dca7949e6779431e",
+  "production": "70270f809d976bbeffc20027a81ac14570cdb296",
   "master": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57"
 }

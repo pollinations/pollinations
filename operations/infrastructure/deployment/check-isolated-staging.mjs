@@ -305,6 +305,31 @@ assert.ok(
     ["*", enter].includes(catalog.headers.get("access-control-allow-origin")),
 );
 assert.ok((await catalog.json()).some((model) => model.name || model.id));
+// Exercise ordinary catalog and account filters without hard-coding
+// a query-string allowlist in the staging router.
+await check(`${gen}/models?community=false&reliability=all`, 200, {
+    headers: { Origin: enter },
+});
+await check(`${gen}/models?api_key=invalid`, 404);
+await check(`${gen}/models`, 403, { headers: { "X-API-Key": "sk_invalid" } });
+await check(`${gen}/account/keys?limit=1`, 401);
+await check(`${gen}/account/keys?api_key=invalid`, 404);
+for (const path of ["/v1/images/edits", "/v1/audio/transcriptions"]) {
+    await check(gen + path, 403, {
+        method: "POST",
+        headers: {
+            Authorization: "Bearer sk_invalid",
+            "Content-Type": "multipart/form-data",
+        },
+    });
+}
+for (const path of ["/image/test", "/text/test", "/v1/jobs/test/result"]) {
+    await check(`${gen}${path}`, 404);
+    if (checkGeneration)
+        await check(`${gen}${path}`, generation ? 401 : 403, {
+            headers: { Authorization: "Bearer sk_invalid" },
+        });
+}
 await check(`${gen}/models?reliability=all&key=invalid`, 404);
 
 const models = await check(`${gen}/v1/models`);
@@ -339,28 +364,35 @@ for (const path of [
         headers: { Origin: enter },
     });
 }
-for (const path of [
-    "/v1/embeddings",
-    "/v1/audio/speech",
-    "/mcp",
-    "/sandboxes",
-]) {
+for (const path of ["/v1/audio/speech", "/mcp", "/sandboxes"]) {
     await check(gen + path, 403, { method: "POST" });
 }
 
-for (const path of ["/v1/chat/completions", "/v1/images/generations"]) {
+for (const path of [
+    "/v1/chat/completions",
+    "/v1/images/generations",
+    "/v1/responses",
+    "/v1/embeddings",
+]) {
     await check(gen + path, 404);
     for (const headers of [
         {},
         { Authorization: "Bearer pk_invalid" },
         { Authorization: "Bearer sess_invalid" },
         { "X-API-Key": "sk_invalid" },
+        { Authorization: "Bearer sk_invalid", Origin: "https://example.org" },
     ]) {
-        await check(gen + path, 403, { method: "POST", headers });
+        await check(gen + path, 403, {
+            method: "POST",
+            headers: { "Content-Type": "application/json", ...headers },
+        });
     }
     const options = {
         method: "POST",
-        headers: { Authorization: "Bearer sk_invalid" },
+        headers: {
+            Authorization: "Bearer sk_invalid",
+            "Content-Type": "application/json",
+        },
     };
     if (checkGeneration)
         await check(gen + path, generation ? 401 : 403, options);

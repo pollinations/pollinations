@@ -15,7 +15,6 @@ const routes = {
         "/.well-known/oauth-protected-resource",
         "/account/balance",
         "/models",
-        "/models?reliability=all",
         "/v1/models",
         "/models/stats",
     ],
@@ -308,22 +307,14 @@ function accountRoute(path, method, origin, enter) {
             /^\/account\/(profile|balance|key(?:\/usage)?)$/.test(path)
         );
     if (origin && origin !== enter) return false;
-    // Leave read-only account operations to Enter. Media requires a browser
-    // session and is handled separately above. Writes stay opt-in.
-    if (method === "GET")
-        return /^\/account\/(?!media(?:\/|$))[\w-]+(?:\/[\w-]+)*$/.test(path);
-    if (method === "POST")
-        return (
-            path === "/account/integrations" ||
-            path === "/account/quests/check" ||
-            /^\/account\/quests\/rewards\/[\w-]+\/claim$/.test(path) ||
-            /^\/account\/keys(?:\/[\w-]+\/rotate)?$/.test(path)
-        );
-    if (method === "DELETE" && /^\/account\/integrations\/[\w-]+$/.test(path))
-        return true;
+    // Enter checks identity and permissions on /account. Media needs
+    // the browser session above. Keep deployments and uploads closed.
+    if (!/^\/account\/(?!media(?:\/|$))[\w-]+(?:\/[\w-]+)*$/.test(path))
+        return false;
     return (
-        (method === "DELETE" || method === "PATCH") &&
-        /^\/account\/keys\/[\w-]+$/.test(path)
+        method === "GET" ||
+        (["POST", "PATCH", "DELETE"].includes(method) &&
+            /^\/account\/(keys|quests|integrations)(?:\/|$)/.test(path))
     );
 }
 
@@ -343,6 +334,24 @@ function sandboxRoute(path, method) {
     );
 }
 
+// Gen owns the JSON API. File uploads, edits and reference images stay closed.
+function generationRoute({ pathname, search, searchParams }, method, request) {
+    if (method === "GET" && /^\/(image|text)\/[^/]+$/.test(pathname))
+        return ![...searchParams.keys()].some((k) =>
+            /^(image$|reference_)/i.test(k),
+        );
+    if (search || !pathname.startsWith("/v1/")) return false;
+    if (method === "GET") return pathname.startsWith("/v1/jobs/");
+    if (method !== "POST" || pathname.startsWith("/v1/images/edits"))
+        return false;
+    return (
+        request.method === "OPTIONS" ||
+        /^application\/json(?:;|$)/i.test(
+            request.headers.get("Content-Type") ?? "",
+        )
+    );
+}
+
 export default {
     ...worker,
     async fetch(request, env, ctx) {
@@ -359,23 +368,36 @@ export default {
         const browser = origin === website || origin === env.BETTER_AUTH_URL;
         const noCookie = !request.headers.has("Cookie");
         const headers = { "X-Robots-Tag": "noindex, nofollow" };
+        const publicRead =
+            request.method === "GET" &&
+            !request.headers.has("Authorization") &&
+            noCookie;
+        const denied = () => new Response(null, { status: 403, headers });
         const canGenerate =
             gen &&
             env.PREVIEW_GENERATION === "on" &&
             noCookie &&
             (!origin || browser) &&
-            (bearer || (browser && preflight));
-        // MCP tools use the model catalog from a Worker, without a browser Origin.
+            (preflight ? browser : bearer);
+        // A URL or an alternate key header must never select a different
+        // credential from the one checked by Enter.
+        if (request.headers.has("X-API-Key")) return denied();
+        if ([...searchParams.keys()].some((k) => /^(key|api_key)$/i.test(k)))
+            return publicRead
+                ? new Response(null, { status: 404, headers })
+                : denied();
+        // The catalog owns its filters. Browsers and MCP clients use the same routes.
+        const session = authorization.startsWith("Bearer sess_");
         if (
             gen &&
             noCookie &&
-            !origin &&
-            request.method === "GET" &&
-            (bearer || (!search && !request.headers.has("Authorization"))) &&
-            /^\/(?:(?:text|image|audio|video|embeddings|3d)\/)?models$/.test(
+            method === "GET" &&
+            /^\/(?:(?:v1|text|image|audio|video|embeddings|3d)\/)?models$/.test(
                 pathname,
             ) &&
-            ![...searchParams.keys()].some((k) => /^(key|api_key)$/i.test(k))
+            (publicRead ||
+                (!origin && bearer) ||
+                (browser && (preflight || bearer || session)))
         ) {
             return noIndex(await worker.fetch(request, env, ctx));
         }
@@ -408,40 +430,17 @@ export default {
                 mcpIds.some((id) => pathname === `/mcp/${id}`)
             )
                 return worker.fetch(request, env, ctx);
-            const session =
-                preflight || authorization.startsWith("Bearer sess_");
             if (
-                browser &&
-                method === "GET" &&
-                pathname === "/models" &&
-                (session || bearer)
-            )
-                return worker.fetch(request, env, ctx);
-            if (
-                ((origin === env.BETTER_AUTH_URL && session) ||
+                ((origin === env.BETTER_AUTH_URL && (preflight || session)) ||
                     (!origin && bearer)) &&
                 sandboxRoute(pathname, method)
             )
                 return worker.fetch(request, env, ctx);
         }
 
-        // Play sends an Authorization header, including for image GETs.
-        // Never allow a URL key or skip Enter on a generation cache hit.
-        // Gen validates scalar image options. Reference media stays disabled.
-        const image =
-            method === "GET" &&
-            /^\/image\/[^/]+$/.test(pathname) &&
-            ![...searchParams.keys()].some((k) =>
-                /^(?:image$|reference_|key$)/i.test(k),
-            );
-        const generation =
-            image ||
-            (method === "POST" &&
-                !search &&
-                ["/v1/chat/completions", "/v1/images/generations"].includes(
-                    pathname,
-                ));
-        if (canGenerate && generation) {
+        // Public caches can answer before generationAccess. Check the key
+        // once through Enter before forwarding even a potential cache hit.
+        if (canGenerate && generationRoute(url, method, request)) {
             if (preflight) return worker.fetch(request, env, ctx);
             const check = await env.ENTER.fetch(
                 new URL("/api/account/key", env.BETTER_AUTH_URL),
@@ -463,25 +462,14 @@ export default {
             if (response) return response;
         }
         const path = gen ? pathname : pathname.replace(/^\/api\//, "/");
-        const queryAllowed =
-            method === "GET" &&
-            /^\/account\/(usage|earnings|integrations\/toolkits)(\/|$)/.test(
-                path,
-            );
         if (
             noCookie &&
             (gen || pathname.startsWith("/api/")) &&
-            (!search || (queryAllowed && !searchParams.has("key"))) &&
+            (!search || method === "GET") &&
             accountRoute(path, method, origin, env.BETTER_AUTH_URL)
         )
             return worker.fetch(request, env, ctx);
-        if (
-            request.method !== "GET" ||
-            request.headers.has("Authorization") ||
-            request.headers.has("Cookie")
-        ) {
-            return new Response(null, { status: 403, headers });
-        }
+        if (!publicRead) return denied();
         if (pathname === "/" && !search) {
             return Response.json(
                 { staging: env.PREVIEW_SERVICE, routes: allowed },

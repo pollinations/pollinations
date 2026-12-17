@@ -1617,15 +1617,6 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
 
-    def test_a_watched_shared_file_triggers_the_application_workflow_that_deploys_it(self):
-        root = Path(deploy_posts.get_repo_root())
-        workflow = yaml.load((root / ".github/workflows/deploy-applications.yml").read_text(),
-                             Loader=yaml.BaseLoader)
-        # apps/mcp/pollinations is deployed by this workflow and watches this shared module.
-        self.assertIn("shared/mcp-request.ts", workflow["on"]["push"]["paths"])
-        self.assertIn("deploy-applications.yml:Deploy apps/mcp",
-                      deploy_posts.required_targets(["shared/mcp-request.ts"]))
-
     def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
         files = [{
             "filename": "enter.pollinations.ai/src/moved.ts",

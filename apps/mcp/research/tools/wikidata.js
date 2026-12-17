@@ -241,6 +241,12 @@ export const wikidataTools = [
 
             // Metadata resolves merged IDs, but wbgetclaims rejects redirects.
             const canonicalId = entity.id ?? entityId;
+            const namespace =
+                canonicalId[0] === "P"
+                    ? "Property:"
+                    : canonicalId[0] === "L"
+                      ? "Lexeme:"
+                      : "";
 
             // wbgetclaims can filter one property before returning data. Fetching
             // metadata separately avoids downloading every language and sitelink.
@@ -310,7 +316,7 @@ export const wikidataTools = [
                         // An empty variant list must not hide the base language.
                         .find((list) => list?.length) ?? []
                 ).map((alias) => alias.value),
-                url: `${API_ROOT}/wiki/${canonicalId}`,
+                url: `${API_ROOT}/wiki/${namespace}${canonicalId}`,
                 wikipedia: sitelink
                     ? {
                           title: sitelink.title,

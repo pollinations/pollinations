@@ -771,6 +771,10 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
+        name: "mistralai/mistral-5-flash",
+        config: portkeyConfig["mistralai/mistral-5-flash"],
+    },
+    {
         name: "mistralai/mistral-5-nano",
         config: portkeyConfig["mistralai/mistral-5-nano"],
     },
@@ -1257,6 +1261,16 @@ const models: ModelDefinition[] = [
     {
         name: "typesafe/jev-1.14:openrouter:typesafe",
         config: portkeyConfig["typesafe/jev-1.14:openrouter:typesafe"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16",
+        config: portkeyConfig["jev-1.16"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16:openrouter:typesafe",
+        config: portkeyConfig["typesafe/jev-1.16:openrouter:typesafe"],
         useSystemOneApi: true,
     },
     {

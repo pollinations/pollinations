@@ -15,7 +15,7 @@ import {
 } from "@shared/registry/registry.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { TEXT_FALLBACKS } from "@shared/registry/text-fallbacks.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../src/text/availableModels.ts";
 import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.ts";
 import { syncTextEnvironment } from "../src/text/environment.ts";
@@ -24,6 +24,60 @@ import {
     textCapabilityError,
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
+
+describe("Jev 1.16 pricing", () => {
+    it.each([
+        ["2026-12-31T23:59:59Z", 0.021],
+        ["2027-01-01T00:00:00Z", 0.042],
+    ] as const)(
+        "keeps the same customer rate on either route at %s",
+        (date, rate) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "typesafe/jev-1.16";
+            const primary = TEXT_SERVICES[model];
+            const fallback =
+                TEXT_SERVICES["typesafe/jev-1.16:openrouter:typesafe"];
+            const usage = {
+                promptTextTokens: 1_000_000,
+                completionTextTokens: 34,
+            };
+            try {
+                const direct = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: primary,
+                });
+                const failover = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: fallback,
+                    quotedBy: primary,
+                    output: { usage: { cost: rate } },
+                });
+                expect(direct.cost.totalCost).toBeCloseTo(rate, 12);
+                expect(direct.price.totalPrice).toBe(rate);
+                expect(failover.cost.totalCost).toBeCloseTo(rate * 1.055, 12);
+                expect(failover.price.totalPrice).toBe(rate);
+
+                // The OpenRouter receipt wins if its discount expires on a different day.
+                const discountedFailover = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: fallback,
+                    quotedBy: primary,
+                    output: { usage: { cost: 0.021 } },
+                });
+                expect(discountedFailover.cost.totalCost).toBeCloseTo(
+                    0.022155,
+                    12,
+                );
+                expect(discountedFailover.price.totalPrice).toBe(rate);
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
+});
 
 describe("Cloudflare Clef 2 decision route", () => {
     it("registers a paid OpenRouter decision model without aliases", () => {
@@ -317,6 +371,7 @@ describe("Inkling 2 Mini OpenRouter route", () => {
 });
 
 const OPENROUTER_ROUTES = [
+    ["mistralai/mistral-5-flash", "mistralai/mistral-5-flash", "mistral/zdr"],
     ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],

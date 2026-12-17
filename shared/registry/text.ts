@@ -13,7 +13,7 @@ import {
 import { reportedInferencePortCost } from "./inferenceport-billing";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { PERPLEXITY_WEB_SEARCH_BILLING } from "./perplexity-billing";
-import { perMillion } from "./price-helpers";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import type { ModelDefinition } from "./registry";
 import { TEXT_FALLBACKS } from "./text-fallbacks";
 import { CHAT_PARAMETERS } from "./text-parameters";
@@ -1153,6 +1153,36 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: false,
     },
+    "mistralai/mistral-5-flash": {
+        supportedParameters: CHAT_PARAMETERS.mistralSmall4,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Mistral",
+        category: "text",
+        addedDate: new Date("2026-12-17").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Mistral endpoint at its 50% launch discount
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
+            promptTextTokens: perMillion(0.105) * 1.055,
+            promptCachedTokens: perMillion(0.0125) * 1.055,
+            promptImageTokens: perMillion(0.105) * 1.055,
+            completionTextTokens: perMillion(0.3) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Mistral 5 Flash",
+        description:
+            "Work through harder reasoning, tool use and image analysis over a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "mistralai/mistral-5-nano": {
         supportedParameters: CHAT_PARAMETERS.mistralSmall4,
         aliases: [],
@@ -1160,18 +1190,19 @@ const TEXT_BASE_SERVICES = {
         publisher: "Mistral",
         category: "text",
         addedDate: new Date("2026-12-17").getTime(),
-        paidOnly: false,
+        paidOnly: true,
         priceMultiplier: 1,
         perUserRpm: 60,
         cost: {
             // OpenRouter's Mistral endpoint at its 50% launch discount
-            // (2026-12-17), plus the 5.5% credit fee. Raise to the list rate
-            // when the discount ends.
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
             promptTextTokens: perMillion(0.0525) * 1.055,
             promptCachedTokens: perMillion(0.00625) * 1.055,
             promptImageTokens: perMillion(0.0525) * 1.055,
             completionTextTokens: perMillion(0.15) * 1.055,
         },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Mistral 5 Nano",
         description:
             "Run low-cost reasoning, tool calls and image analysis over a million-token context.",
@@ -2043,6 +2074,36 @@ const TEXT_BASE_SERVICES = {
         // 64k for state + questions together; 32k for state + the longest
         // question. https://docs.typesafe.ai/models#context-length
         contextLength: 64000,
+        isSpecialized: true,
+    },
+    "typesafe/jev-1.16": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "TypeSafe",
+        category: "decision",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1, // Billed at cost, no margin.
+        paidOnly: true,
+        cost: {
+            get promptTextTokens() {
+                return jev116InputTokenCost();
+            },
+            completionTextTokens: perMillion(0),
+        },
+        title: "Jev 1.16",
+        description:
+            "Get calibrated confidence for choices, scores, and yes/no answers.",
+        // Its own request shape, so it is offered on the decisions route and
+        // the chat adapter only — /text returns plain content and has nothing
+        // to return here.
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        // Vercel lists 32k for state + questions together.
+        contextLength: 32000,
         isSpecialized: true,
     },
     "baseten/bison-1": {

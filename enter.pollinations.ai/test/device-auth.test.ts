@@ -821,7 +821,10 @@ describe("Device Authorization Flow", () => {
                 new Request(`${BASE}/api/device/token`, {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ device_code: device.deviceCode }),
+                    body: JSON.stringify({
+                        device_code: device.deviceCode,
+                        client_id: pubApiKey,
+                    }),
                 }),
                 {
                     ...env,
@@ -850,7 +853,10 @@ describe("Device Authorization Flow", () => {
         const replayRes = await SELF.fetch(`${BASE}/api/device/token`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ device_code: device.deviceCode }),
+            body: JSON.stringify({
+                device_code: device.deviceCode,
+                client_id: pubApiKey,
+            }),
         });
         const replayBody = (await replayRes.json()) as { error: string };
         expect(replayRes.status).toBe(400);

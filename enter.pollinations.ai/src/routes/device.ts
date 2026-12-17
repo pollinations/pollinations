@@ -18,7 +18,7 @@ import {
     limit,
     recordRateLimitRefusal,
 } from "@shared/rate-limit.ts";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -584,12 +584,8 @@ export async function exchangeDeviceCode(
         return c.json({ error: "expired_token" }, 400);
     }
 
-    // Validate client_id matches what was used during code issuance (when provided)
-    if (
-        device.clientId &&
-        body.client_id &&
-        body.client_id !== device.clientId
-    ) {
+    // Enforce exact bidirectional client_id binding (RFC 8628 §3.4)
+    if ((body.client_id ?? "") !== (device.clientId ?? "")) {
         return c.json(
             {
                 error: "invalid_client",
@@ -623,13 +619,29 @@ export async function exchangeDeviceCode(
                 return c.json({ error: "authorization_pending" }, 400);
             }
 
-            // Delete device code row and KV entry concurrently
-            await Promise.all([
-                db
-                    .delete(schema.deviceCode)
-                    .where(eq(schema.deviceCode.id, device.id)),
-                c.env.KV.delete(`device-key:${device.deviceCode}`),
-            ]);
+            // Atomically claim single-use redemption before issuing the token
+            const [consumed] = await db
+                .delete(schema.deviceCode)
+                .where(
+                    and(
+                        eq(schema.deviceCode.id, device.id),
+                        eq(
+                            schema.deviceCode.status,
+                            "approved" satisfies DeviceStatus,
+                        ),
+                    ),
+                )
+                .returning({ id: schema.deviceCode.id });
+            if (!consumed) {
+                return c.json(
+                    {
+                        error: "invalid_grant",
+                        error_description: "Device code already used",
+                    },
+                    400,
+                );
+            }
+            await c.env.KV.delete(`device-key:${device.deviceCode}`);
             captureFromRequest(c, "device_token_issued", device.userId ?? "", {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",

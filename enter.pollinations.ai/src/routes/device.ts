@@ -9,7 +9,7 @@ import {
     parseScopeList,
 } from "@shared/auth/authorize-config.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
-import { getRealClientIp } from "@shared/client-ip.ts";
+import { getRealClientIp, rateLimitAddress } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
@@ -284,7 +284,7 @@ export const deviceRoutes = new Hono<Env>()
         await limit(
             c,
             "ACTION_RATE_LIMITER",
-            `device-code:ip:${getRealClientIp(c)}`,
+            `device-code:ip:${rateLimitAddress(getRealClientIp(c))}`,
             60,
         );
         const body = await parseFormOrJsonBody(c, [
@@ -547,7 +547,7 @@ export async function exchangeDeviceCode(
         });
     };
     const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
-        key: `ip:${getRealClientIp(c)}`,
+        key: `ip:${rateLimitAddress(getRealClientIp(c))}`,
     });
     if (ipBudget?.success === false)
         return slowDown("DEVICE_POLL_IP_RATE_LIMITER");

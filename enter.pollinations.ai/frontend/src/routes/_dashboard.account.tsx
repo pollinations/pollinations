@@ -1,7 +1,6 @@
 import {
     Alert,
     Button,
-    Chip,
     ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
@@ -21,27 +20,18 @@ import {
     TrashIcon,
 } from "@pollinations/ui";
 import { Await, createFileRoute, redirect } from "@tanstack/react-router";
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useState } from "react";
 import { authClient } from "../auth.ts";
+import { ConnectedAccounts } from "../components/account/connected-accounts.tsx";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
-import { discordDisconnectMessage } from "../components/account/discord-connection.ts";
 import { ProfileAvatar } from "../components/account/profile-avatar.tsx";
 import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
-import { config } from "../config.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
-
-type DiscordConnection = {
-    id: string;
-    authAccountId: string;
-    username: string | null;
-    displayName: string | null;
-    avatarUrl: string | null;
-};
 
 export const Route = createFileRoute("/_dashboard/account")({
     beforeLoad: ({ context, location }) => {
@@ -57,9 +47,14 @@ export const Route = createFileRoute("/_dashboard/account")({
 
 function AccountPage() {
     const retry = useDashboardRetry("profile");
-    const { user, githubUsername, profile, signInProvider } = useDeferredValue(
-        DashboardRoute.useLoaderData(),
-    );
+    const {
+        user,
+        githubUsername,
+        profile,
+        signInProvider,
+        signInImage,
+        verifiedGoogleEmail,
+    } = useDeferredValue(DashboardRoute.useLoaderData());
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [isSigningOut, setIsSigningOut] = useState(false);
     const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -94,99 +89,97 @@ function AccountPage() {
     return (
         <>
             <Section title="Profile">
-                <Surface>
-                    <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                        <div className="flex min-w-0 items-center gap-4">
-                            <ProfileAvatar
-                                name={displayName}
-                                src={user.image}
-                                large
-                            />
-                            <div className="min-w-0">
-                                <Heading as="h3" size="subsection">
-                                    {displayName}
-                                </Heading>
-                                <Text
-                                    size="sm"
-                                    tone="muted"
-                                    className="truncate"
-                                >
-                                    {user.email}
-                                </Text>
-                                {provider && (
-                                    <span className="mt-1.5 flex items-center gap-1.5 text-sm text-theme-text-base">
-                                        {provider === "Google" ? (
-                                            <GoogleIcon className="size-4" />
-                                        ) : (
-                                            <GitHubIcon className="size-4" />
-                                        )}
-                                        Signed in with {provider}
-                                    </span>
-                                )}
-                            </div>
-                        </div>
-                        <div className="flex shrink-0 flex-wrap items-center gap-3">
-                            <CopyButton
-                                value={user.id}
-                                aria-label="Copy account ID"
-                                className="inline-flex items-center gap-1.5 text-sm text-theme-text-base hover:text-theme-text-strong"
-                            >
-                                {(copied) => (
-                                    <>
-                                        <span
-                                            className="size-4 [&>svg]:size-full"
-                                            aria-hidden="true"
-                                        >
-                                            <CopyStateIcon copied={copied} />
-                                        </span>
-                                        {copied ? "Copied" : "Copy account ID"}
-                                    </>
-                                )}
-                            </CopyButton>
-                            <Button
-                                type="button"
-                                intent="commit"
-                                icon={<SignOutIcon />}
-                                disabled={isSigningOut}
-                                className="shrink-0 self-start sm:self-center"
-                                onClick={() => void handleSignOut()}
-                            >
-                                {isSigningOut ? "Signing out…" : "Sign out"}
-                            </Button>
+                <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex min-w-0 items-center gap-4">
+                        <ProfileAvatar
+                            name={displayName}
+                            src={signInImage}
+                            large
+                        />
+                        <div className="min-w-0">
+                            <Heading as="h3" size="subsection">
+                                {displayName}
+                            </Heading>
+                            <Text size="sm" tone="muted" className="truncate">
+                                {user.email}
+                            </Text>
+                            {provider && (
+                                <span className="mt-1.5 flex items-center gap-1.5 text-sm text-theme-text-base">
+                                    {provider === "Google" ? (
+                                        <GoogleIcon className="size-4" />
+                                    ) : (
+                                        <GitHubIcon className="size-4" />
+                                    )}
+                                    Signed in with {provider}
+                                </span>
+                            )}
                         </div>
                     </div>
-                    {signOutError && (
-                        <Alert intent="danger">{signOutError}</Alert>
-                    )}
-                    <div className="mt-5 border-t border-theme-text-strong/10 pt-4">
+
+                    <CopyButton
+                        value={user.id}
+                        aria-label="Copy account ID"
+                        className="inline-flex shrink-0 items-center gap-1.5 text-sm text-theme-text-base hover:text-theme-text-strong"
+                    >
+                        {(copied) => (
+                            <>
+                                <span
+                                    className="size-4 [&>svg]:size-full"
+                                    aria-hidden="true"
+                                >
+                                    <CopyStateIcon copied={copied} />
+                                </span>
+                                {copied ? "Copied" : "Copy account ID"}
+                            </>
+                        )}
+                    </CopyButton>
+                </Surface>
+                <div className="flex items-center justify-between gap-3">
+                    <div>
                         <Heading as="h3" size="subsection">
                             Connected accounts
                         </Heading>
-                        <Await
-                            promise={profile}
-                            fallback={<CardLoading className="h-40" />}
-                        >
-                            {(details) =>
-                                details ? (
-                                    <ConnectedAccounts
-                                        key={user.id}
-                                        discordAvailable={
-                                            details.discordAvailable
-                                        }
-                                        githubUsername={githubUsername}
-                                    />
-                                ) : (
-                                    <LoadError
-                                        onRetry={retry}
-                                        paths={["/account/profile"]}
-                                    >
-                                        Couldn’t load connection settings.
-                                    </LoadError>
-                                )
-                            }
-                        </Await>
+                        <Text size="sm" tone="muted">
+                            Signing out ends this session. Your accounts stay
+                            linked.
+                        </Text>
                     </div>
-                </Surface>
+                    <Button
+                        type="button"
+                        intent="commit"
+                        icon={<SignOutIcon />}
+                        disabled={isSigningOut}
+                        className="shrink-0"
+                        onClick={() => void handleSignOut()}
+                    >
+                        {isSigningOut ? "Signing out…" : "Sign out"}
+                    </Button>
+                </div>
+                {signOutError && <Alert intent="danger">{signOutError}</Alert>}
+                <Await
+                    promise={profile}
+                    fallback={<CardLoading className="h-40" />}
+                >
+                    {(details) =>
+                        details ? (
+                            <ConnectedAccounts
+                                key={user.id}
+                                discordAvailable={details.discordAvailable}
+                                githubUsername={githubUsername}
+                                signInProvider={signInProvider}
+                                signInImage={signInImage}
+                                verifiedGoogleEmail={verifiedGoogleEmail}
+                            />
+                        ) : (
+                            <LoadError
+                                onRetry={retry}
+                                paths={["/account/profile"]}
+                            >
+                                Couldn’t load connection settings.
+                            </LoadError>
+                        )
+                    }
+                </Await>
             </Section>
 
             <div id="connectors" className="scroll-mt-6">
@@ -422,244 +415,5 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                 </Field.Input>
             </FieldStack>
         </ConfirmationDialog>
-    );
-}
-
-function ConnectedAccounts({
-    discordAvailable,
-    githubUsername,
-}: {
-    discordAvailable: boolean;
-    githubUsername: string;
-}) {
-    const [providers, setProviders] = useState<string[]>();
-    const [discordConnection, setDiscordConnection] = useState<
-        DiscordConnection | null | undefined
-    >();
-    const [pendingConnection, setPendingConnection] = useState<
-        "github" | "discord" | null
-    >(null);
-    const [connectionError, setConnectionError] = useState<string | null>(null);
-    useEffect(() => {
-        void (async () => {
-            try {
-                const { data, error } = await authClient.listAccounts();
-                if (error) throw error;
-
-                setProviders(data.map((account) => account.providerId));
-                if (!discordAvailable) return;
-                const account = data.find(
-                    (account) => account.providerId === "discord",
-                );
-                if (!account) {
-                    setDiscordConnection(null);
-                    return;
-                }
-
-                const infoResponse = await authClient
-                    .accountInfo({
-                        query: { accountId: account.id },
-                    })
-                    .catch(() => null);
-                const info = infoResponse?.data;
-                const profile = info?.data as
-                    | { username?: unknown }
-                    | undefined;
-                setDiscordConnection({
-                    id: account.accountId,
-                    authAccountId: account.id,
-                    username:
-                        typeof profile?.username === "string"
-                            ? profile.username
-                            : null,
-                    displayName: info?.user.name || null,
-                    avatarUrl: info?.user.image || null,
-                });
-            } catch {
-                setConnectionError("Could not load connected accounts.");
-                setDiscordConnection(null);
-            }
-        })();
-    }, [discordAvailable]);
-
-    const checkingDiscord = discordAvailable && discordConnection === undefined;
-    async function handleDiscordConnection(): Promise<void> {
-        setPendingConnection("discord");
-        setConnectionError(null);
-
-        try {
-            if (discordConnection) {
-                const { error } = await authClient.unlinkAccount({
-                    accountId: discordConnection.authAccountId,
-                });
-                if (error) {
-                    setConnectionError(discordDisconnectMessage(error));
-                } else {
-                    setDiscordConnection(null);
-                }
-                return;
-            }
-
-            const { error } = await authClient.linkSocial({
-                provider: "discord",
-                callbackURL: "/account",
-            });
-            if (error) setConnectionError("Could not connect Discord.");
-        } catch {
-            setConnectionError(
-                discordConnection
-                    ? "Could not disconnect Discord."
-                    : "Could not connect Discord.",
-            );
-        } finally {
-            setPendingConnection(null);
-        }
-    }
-
-    // GitHub stays connected once linked: quests and community models key on it.
-    async function connectGitHub(): Promise<void> {
-        setPendingConnection("github");
-        setConnectionError(null);
-        const { error } = await authClient
-            .linkSocial({ provider: "github", callbackURL: "/account" })
-            .catch(() => ({ error: true }));
-        if (error) {
-            setConnectionError("Could not connect GitHub.");
-            setPendingConnection(null);
-        }
-    }
-
-    if (!providers) {
-        return connectionError ? (
-            <Alert intent="danger">{connectionError}</Alert>
-        ) : (
-            <CardLoading className="h-40" />
-        );
-    }
-    const githubConnected = providers.includes("github");
-    return (
-        <div className="mt-1 divide-y divide-theme-text-strong/10">
-            {providers.includes("google") && (
-                <div className="flex items-center gap-3 py-3">
-                    <GoogleIcon className="size-6 shrink-0" />
-                    <Text tone="strong" weight="semibold" className="grow">
-                        Google
-                    </Text>
-                    <Chip intent="success" size="sm">
-                        Connected
-                    </Chip>
-                </div>
-            )}
-            <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 py-3">
-                <GitHubIcon className="size-6" />
-                <Text tone="strong" weight="semibold" className="break-words">
-                    GitHub
-                    {githubConnected &&
-                        githubUsername &&
-                        ` · @${githubUsername}`}
-                </Text>
-                <Text
-                    size="sm"
-                    tone="muted"
-                    className="col-start-2 col-end-4 row-start-2 sm:col-end-3"
-                >
-                    {githubConnected
-                        ? "This link is permanent because quests and community models use your GitHub ID."
-                        : "Connect GitHub to unlock developer quests. This link is permanent."}
-                </Text>
-                {githubConnected ? (
-                    <Chip
-                        intent="success"
-                        size="sm"
-                        className="col-start-3 row-start-1"
-                    >
-                        Connected
-                    </Chip>
-                ) : (
-                    <Button
-                        type="button"
-                        intent="commit"
-                        icon={<GitHubIcon />}
-                        className="col-span-3 mt-2 justify-self-start sm:col-span-1 sm:col-start-3 sm:row-span-2 sm:row-start-1 sm:mt-0"
-                        disabled={
-                            config.isolatedStaging ||
-                            pendingConnection === "discord"
-                        }
-                        loading={pendingConnection === "github"}
-                        onClick={() => void connectGitHub()}
-                    >
-                        {pendingConnection === "github"
-                            ? "Working..."
-                            : config.isolatedStaging
-                              ? "Linking unavailable on staging"
-                              : "Connect GitHub"}
-                    </Button>
-                )}
-            </div>
-            <div className="flex flex-col gap-3 pt-3 sm:flex-row sm:items-center sm:justify-between">
-                <div className="flex items-center gap-3">
-                    {discordConnection?.avatarUrl ? (
-                        <img
-                            src={discordConnection.avatarUrl}
-                            alt="Discord avatar"
-                            className="h-10 w-10 shrink-0 rounded-full"
-                        />
-                    ) : (
-                        <DiscordIcon className="h-6 w-6 shrink-0" />
-                    )}
-                    <div>
-                        <Text tone="strong" weight="semibold">
-                            Discord
-                        </Text>
-                        {!checkingDiscord && (
-                            <Text size="sm" tone="muted">
-                                {!discordAvailable
-                                    ? "Discord linking is unavailable here."
-                                    : discordConnection
-                                      ? [
-                                            discordConnection.displayName,
-                                            discordConnection.username &&
-                                                `@${discordConnection.username}`,
-                                        ]
-                                            .filter(Boolean)
-                                            .join(" · ")
-                                      : "Connect your Discord identity for community features."}
-                            </Text>
-                        )}
-                        {discordConnection && (
-                            <Text size="sm" tone="muted">
-                                Discord ID: {discordConnection.id}
-                            </Text>
-                        )}
-                    </div>
-                </div>
-                {discordAvailable && (
-                    <Button
-                        type="button"
-                        intent={discordConnection ? "danger" : "commit"}
-                        icon={<DiscordIcon />}
-                        className="shrink-0 self-start sm:self-center"
-                        disabled={
-                            checkingDiscord || pendingConnection === "github"
-                        }
-                        loading={pendingConnection === "discord"}
-                        onClick={() => void handleDiscordConnection()}
-                    >
-                        {pendingConnection === "discord"
-                            ? "Working..."
-                            : discordConnection
-                              ? "Disconnect Discord"
-                              : checkingDiscord
-                                ? "Checking..."
-                                : "Connect Discord"}
-                    </Button>
-                )}
-            </div>
-            {connectionError && (
-                <Text size="sm" tone="muted">
-                    {connectionError}
-                </Text>
-            )}
-        </div>
     );
 }

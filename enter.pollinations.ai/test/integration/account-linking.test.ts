@@ -185,6 +185,64 @@ test("Google opens the GitHub account with the same verified email", async ({
     expect(new Set(accounts.map((account) => account.userId)).size).toBe(1);
 });
 
+test("Discord cannot be the only account left after disconnecting Google", async ({
+    mocks,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const cookie = sessionCookieFrom(await signIn("google"));
+    await seedDiscordAccount("discord-only");
+    const [google] = await drizzle(env.DB)
+        .select({ id: accountTable.id })
+        .from(accountTable)
+        .where(eq(accountTable.providerId, "google"));
+    const response = await postWithSession(cookie, "/unlink-account", {
+        accountId: google.id,
+    });
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+        code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+    });
+    expect(
+        (await providersByEmail("test@example.com")).map((a) => a.providerId),
+    ).toEqual(["discord", "google"]);
+});
+
+test("a GitHub user can inspect both profiles and disconnect Google", async ({
+    mocks,
+    sessionToken,
+}) => {
+    await mocks.enable("google", "github", "tinybird");
+    await signIn("google");
+    const cookie = `better-auth.session_token=${sessionToken}`;
+    const accounts = await drizzle(env.DB)
+        .select({ id: accountTable.id, provider: accountTable.providerId })
+        .from(accountTable);
+    expect(accounts).toHaveLength(2);
+    for (const account of accounts) {
+        const response = await SELF.fetch(
+            `http://localhost:3000/api/auth/account-info?accountId=${account.id}`,
+            { headers: { Cookie: cookie } },
+        );
+        expect(response.status).toBe(200);
+        await expect(response.json()).resolves.toMatchObject({
+            account: { providerId: account.provider },
+            user: {
+                image:
+                    account.provider === "google"
+                        ? mocks.google.state.user.picture
+                        : mocks.github.state.user.avatar_url,
+            },
+        });
+    }
+    const response = await postWithSession(cookie, "/unlink-account", {
+        accountId: accounts.find((a) => a.provider === "google")?.id,
+    });
+    expect(response.status).toBe(200);
+    expect(
+        (await providersByEmail("test@example.com")).map((a) => a.providerId),
+    ).toEqual(["github"]);
+});
+
 test("Google never links on an unverified email", async ({
     mocks,
     sessionToken: _sessionToken,

@@ -52,6 +52,8 @@ let dashboardSessionExpiresAt = 0;
 type DashboardSession = {
     user: User | null;
     signInProvider?: string | null;
+    verifiedGoogleEmail?: string;
+    signInImage?: string | null;
     sessionUnavailable?: boolean;
 };
 // The last session the server confirmed. A refresh that fails to complete is
@@ -99,11 +101,15 @@ export const Route = createFileRoute("/_dashboard")({
         }
         const session = result.data?.session;
         lastDashboardSession = {
-            // Use this login's photo only in Enter. Leave the stored profile alone.
-            user:
-                user && session?.signInProvider
-                    ? { ...user, image: session.signInImage ?? null }
-                    : user,
+            user,
+            signInImage: session?.signInProvider
+                ? (session.signInImage ?? null)
+                : session?.googleVerified
+                  ? null
+                  : user?.image,
+            verifiedGoogleEmail: session?.googleVerified
+                ? user?.email
+                : undefined,
             signInProvider:
                 session?.signInProvider ??
                 (session?.googleVerified ? "google" : null),
@@ -133,6 +139,8 @@ export const Route = createFileRoute("/_dashboard")({
         return {
             user,
             signInProvider: context.signInProvider,
+            signInImage: context.signInImage,
+            verifiedGoogleEmail: context.verifiedGoogleEmail,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
             balance,
@@ -185,7 +193,7 @@ function DashboardLayout() {
                     : SIGNED_OUT_NAV_ITEMS
             }
             accountName={user?.name || data.githubUsername}
-            avatarUrl={user?.image ?? undefined}
+            avatarUrl={data.signInImage ?? undefined}
             accountArea={
                 // Who is signed in is unknown during an outage: nothing here,
                 // the banner at the top of the page explains.

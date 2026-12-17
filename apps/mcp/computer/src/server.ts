@@ -92,19 +92,34 @@ export function createComputerMcpServer(
     return server;
 }
 
+function abortedResult(): CallToolResult {
+    return {
+        isError: true,
+        content: [{ type: "text", text: "Request aborted" }],
+    };
+}
+
 // Runs one call on the workspace: bash by default, or the named backend.
-async function run(
+export async function run(
     workspace: WorkspaceClient,
     source: string,
     options: { cwd: string; stdin?: string; backend?: string },
     signal: AbortSignal,
     onExec: () => void,
 ): Promise<CallToolResult> {
+    if (signal.aborted) return abortedResult();
     try {
         await workspace.fs
             .mkdir(options.cwd, { recursive: true })
             .catch(() => undefined);
+        if (signal.aborted) return abortedResult();
         await workspace.fs.mkdir(TMP_DIR, { recursive: true });
+        if (signal.aborted) {
+            await workspace.fs
+                .rm(TMP_DIR, { recursive: true })
+                .catch(() => undefined);
+            return abortedResult();
+        }
         const handle = await workspace.runtime.exec(source, {
             ...options,
             encoding: "utf8",
@@ -115,6 +130,8 @@ async function run(
         onExec();
         const onAbort = () => void handle.kill().catch(() => undefined);
         signal.addEventListener("abort", onAbort, { once: true });
+        // The signal may have aborted while runtime.exec() was in flight.
+        if (signal.aborted) onAbort();
         try {
             const result = await handle.result();
             return {

@@ -4,6 +4,8 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
+const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
+const MUSE_VIDEO_PROMO_END = Date.parse("2027-01-01T00:00:00Z");
 const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
 function flux31OpenRouterCost(listPrice: number) {
     return {
@@ -1244,6 +1246,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-17").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
+        perUserRpm: 12,
         // fal list rate per generated image (2026-12-17). Charges use fal's
         // reported units at its live unit price.
         cost: {
@@ -3087,9 +3090,17 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-17").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal list rate per output second (2026-12-17). Charges use fal's
-        // reported units at its live endpoint price.
-        cost: { completionVideoSeconds: 0.08 },
+        perUserRpm: 2,
+        // fal: 50% off from launch until Jan 1. Quote the same rate on failover.
+        cost: {
+            get completionVideoSeconds() {
+                const now = Date.now();
+                return now >= MUSE_VIDEO_PROMO_START &&
+                    now < MUSE_VIDEO_PROMO_END
+                    ? 0.04
+                    : 0.08;
+            },
+        },
         resolutions: ["720p"],
         aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         title: "Muse Video 2",

@@ -12,6 +12,12 @@ export const IMAGE_FALLBACKS = {
     "meta/muse-image-2": {
         "meta/muse-image-2:vercel": { provider: "vercel" },
     },
+    "meta/muse-video-2": {
+        "meta/muse-video-2:vercel": {
+            provider: "vercel",
+            cost: { completionVideoSeconds: 0.08 },
+        },
+    },
     "alibaba/happywan": {
         "alibaba/happywan:fal": { provider: "fal" },
     },

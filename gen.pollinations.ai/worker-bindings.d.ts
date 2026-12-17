@@ -18,7 +18,7 @@ interface CloudflareBindings {
     VISUALS_MCP: Fetcher;
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
-    ZONOS3_VPC?: Fetcher;
+    ZONOS3_CONTAINER?: Fetcher;
     BETTER_AUTH_SECRET: string;
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
@@ -107,6 +107,7 @@ interface CloudflareBindings {
     AZURE_CONTENT_SAFETY_ENDPOINT: string;
     FIREWORKS_API_KEY: string;
     FIREWORKS_NEO_API_KEY: string;
+    FIREWORKS_API_KEY_2?: string;
     GEMINI_API_KEY?: string;
     GOOGLE_CLIENT_EMAIL: string;
     GOOGLE_PRIVATE_KEY: string;

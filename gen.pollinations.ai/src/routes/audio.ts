@@ -3827,7 +3827,7 @@ async function dispatchAudioGeneration(
             return withSafetyHeaders(
                 c,
                 await generateZonosSpeech(
-                    c.env.ZONOS3_VPC,
+                    c.env.ZONOS3_CONTAINER,
                     text,
                     voice,
                     responseFormat,

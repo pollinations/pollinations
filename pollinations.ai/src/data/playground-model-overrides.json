@@ -132,6 +132,11 @@
         "source": "gen.pollinations.ai/src/image/models/klingVideoModel.ts",
         "defaultRatio": "16:9"
     },
+    "meta/muse-video-2": {
+        "reason": "Start in landscape when omitted dimensions would yield a square.",
+        "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
+        "defaultRatio": "16:9"
+    },
     "prunaai/p-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",

@@ -93,9 +93,6 @@ export default {
             return Response.redirect(url.toString(), 301);
         }
 
-        const genOrigin = url.hostname.startsWith("staging.")
-            ? "https://staging.gen.pollinations.ai"
-            : "https://gen.pollinations.ai";
         if (
             (GEN_DISCOVERY_PATHS.has(url.pathname) ||
                 GEN_DISCOVERY_PREFIXES.some((prefix) =>
@@ -103,7 +100,10 @@ export default {
                 )) &&
             (request.method === "GET" || request.method === "HEAD")
         ) {
-            return Response.redirect(`${genOrigin}${url.pathname}`, 308);
+            return Response.redirect(
+                `https://gen.pollinations.ai${url.pathname}`,
+                308,
+            );
         }
 
         if (

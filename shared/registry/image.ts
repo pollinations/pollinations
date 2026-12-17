@@ -4,6 +4,8 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
+const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
+const MUSE_VIDEO_PROMO_END = Date.parse("2027-01-01T00:00:00Z");
 const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
 function flux31OpenRouterCost(listPrice: number) {
     return {
@@ -1235,6 +1237,27 @@ const IMAGE_BASE_SERVICES = {
             "Turn text into quick image drafts to explore several ideas.",
         inputModalities: ["text"],
         outputModalities: ["image"],
+    },
+    "meta/muse-image-2": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meta",
+        category: "image",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        perUserRpm: 12,
+        // fal list rate per generated image (2026-12-17). Charges use fal's
+        // reported units at its live unit price.
+        cost: {
+            completionImageTokens: 0.01, // per image
+        },
+        title: "Muse Image 2",
+        description:
+            "Generate or edit photorealistic images and graphics with accurate text, using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
     },
     "tongyi-mai/z-image-turbo": {
         aliases: ["z-image", "z-image-turbo", "zimage"],
@@ -2742,15 +2765,16 @@ const IMAGE_BASE_SERVICES = {
     },
     "kwaivgi/kling-v3.0-pro": {
         aliases: [],
-        provider: "fal",
+        provider: "azure",
         publisher: "Kuaishou",
         category: "video",
         addedDate: new Date("2026-11-13").getTime(),
-        priceMultiplier: 1,
+        // Azure costs 10% more than fal. Keep the existing public quote.
+        priceMultiplier: 1 / 1.1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.112,
-            completionAudioSeconds: 0.056,
+            completionVideoSeconds: 0.1232,
+            completionAudioSeconds: 0.0616,
         },
         aspectRatios: KLING_ASPECT_RATIOS,
         resolutions: ["1080p"],
@@ -3056,6 +3080,37 @@ const IMAGE_BASE_SERVICES = {
         videoCapabilities: ["start_frame", "audio_output"],
         minDuration: 5,
         maxDuration: 15,
+        defaultDuration: 5,
+    },
+    "meta/muse-video-2": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meta",
+        category: "video",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        perUserRpm: 2,
+        // fal: 50% off from launch until Jan 1. Quote the same rate on failover.
+        cost: {
+            get completionVideoSeconds() {
+                const now = Date.now();
+                return now >= MUSE_VIDEO_PROMO_START &&
+                    now < MUSE_VIDEO_PROMO_END
+                    ? 0.04
+                    : 0.08;
+            },
+        },
+        resolutions: ["720p"],
+        aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+        title: "Muse Video 2",
+        description:
+            "Create a video up to thirty seconds long, with sound and dialogue, from text or an opening image.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "audio_output"],
+        minDuration: 4,
+        maxDuration: 30,
         defaultDuration: 5,
     },
     "minimax/minimax-h3-image": {

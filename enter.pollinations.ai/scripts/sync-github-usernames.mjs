@@ -75,19 +75,19 @@ export function selectUsernameChanges(users, githubUsers) {
     });
 }
 
-// The four-hour export replaces d1_user atomically. Use Infra Watch's
-// six-hour freshness limit and never fall back to reading production D1.
+// This job writes to D1. Stop if a newer upload is incomplete or the
+// latest complete snapshot is older than Infra Watch's six-hour limit.
 export const snapshotSql = `SELECT id, github_id AS githubId, github_username AS githubUsername,
         toUnixTimestamp(synced_at) AS syncedAt, count(*) OVER () AS expected
-    FROM d1_user
-    WHERE github_id IS NOT NULL AND synced_at = (SELECT max(synced_at) FROM d1_user)
+    FROM current_d1_user
+    WHERE github_id IS NOT NULL
         AND toUnixTimestamp(synced_at) >= toUnixTimestamp(now()) - 6 * 3600
-        AND (SELECT count(*) FROM d1_user_quarantine) = 0`;
+        AND synced_at = (SELECT max(synced_at) FROM d1_user)`;
 
 // The JSON row count describes the response, not the full set of eligible users.
 export function snapshotUsers({ data, error }) {
     if (error || !Array.isArray(data) || !data.length)
-        throw new Error("Missing, stale or quarantined Tinybird user snapshot");
+        throw new Error("Missing, stale or incomplete Tinybird user snapshot");
     if (data.length !== Number(data[0].expected))
         throw new Error("Incomplete Tinybird user response");
     return data;

@@ -77,6 +77,7 @@ export type MockGithubState = {
         ghsa_id: string;
         state: "published" | "triage";
         severity: string | null;
+        published_at: string;
         credits: { id: number; type: string; state: string }[];
     }>;
     requests: Array<{ method: string; path: string; url: string }>;

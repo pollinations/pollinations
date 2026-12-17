@@ -541,3 +541,45 @@ test("refuses 3D generation before upstream when paid balance cannot cover the o
             .packBalance,
     ).toBeCloseTo(0.01, 10);
 }, 15000);
+
+test("Meshy requests an untextured GLB and bills fal's reported units", async () => {
+    reportedFalUnits = 1.25;
+    await mocks.enable("tinybird", "fal");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 2, packBalance: 2 },
+    });
+    const prompt = "A ceramic cup";
+    const response = await fetch3d(
+        `/3d/${encodeURIComponent(prompt)}`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ model: "meshy/meshy-7.5" }),
+        },
+        withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_key" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("model/gltf-binary");
+    expect(mocks.fal.state.bodies).toEqual([
+        { prompt, mode: "preview", target_formats: ["glb"] },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (row) => row.isBilledUsage,
+    );
+    expect(billed).toEqual([
+        expect.objectContaining({
+            modelUsed: "meshy/meshy-7.5",
+            modelProviderUsed: "fal",
+            totalCost: 1,
+            totalPrice: 1,
+        }),
+    ]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 2,
+        packBalance: 1,
+    });
+}, 15000);

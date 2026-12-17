@@ -3598,16 +3598,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "mistralai/mistral-5-flash": {
     "cost": {
-      "completionTextTokens": 0.0000003165,
-      "promptCachedTokens": 0.0000000131875,
-      "promptImageTokens": 0.000000110775,
-      "promptTextTokens": 0.000000110775,
+      "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.000000025,
+      "promptImageTokens": 0.00000021,
+      "promptTextTokens": 0.00000021,
     },
     "price": {
-      "completionTextTokens": 0.0000003165,
-      "promptCachedTokens": 0.0000000131875,
-      "promptImageTokens": 0.000000110775,
-      "promptTextTokens": 0.000000110775,
+      "completionTextTokens": 0.0000006,
+      "promptCachedTokens": 0.000000025,
+      "promptImageTokens": 0.00000021,
+      "promptTextTokens": 0.00000021,
     },
   },
   "mistralai/mistral-large-3": {

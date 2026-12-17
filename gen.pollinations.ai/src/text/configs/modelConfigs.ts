@@ -1408,10 +1408,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
 
-    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
-        "mistralai/mistral-5-flash",
-        "mistral/zdr",
-    ),
+    "mistralai/mistral-5-flash": () =>
+        createMistralModelConfig({
+            model: "mistral-5-flash",
+            directEndpoint: "https://api.mistral.ai/v1/chat/completions",
+            useMistralChatFormat: true,
+        }),
 
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>

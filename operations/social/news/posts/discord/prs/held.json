@@ -29,36 +29,6 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (text)"
       ]
-    },
-    "21957": {
-      "merge_sha": "07ebf21531192e6003c40436006329614854f30e",
-      "merged_at": "2026-12-17T14:46:20Z",
-      "required": []
-    },
-    "23295": {
-      "merge_sha": "f20a683e0e840810c215176cbcf681192fcf322b",
-      "merged_at": "2026-12-17T15:06:11Z",
-      "required": []
-    },
-    "23397": {
-      "merge_sha": "6b0dabdcf11f5dcb1078e4499ea105dcb7d45c82",
-      "merged_at": "2026-12-17T13:25:00Z",
-      "required": []
-    },
-    "23438": {
-      "merge_sha": "d838b9f015657b29eeb1641f747df39363d6ba23",
-      "merged_at": "2026-12-17T14:50:17Z",
-      "required": []
-    },
-    "23440": {
-      "merge_sha": "7dc7bd1066c0d14427b457fb33a0683cb3d0cee5",
-      "merged_at": "2026-12-17T15:01:26Z",
-      "required": []
-    },
-    "23441": {
-      "merge_sha": "112f0fbda1b411bf3c2e581e0ab527a2e91d2dc7",
-      "merged_at": "2026-12-17T15:04:14Z",
-      "required": []
     }
   },
   "production": "e51cfabec9bb3f2875995109dca7949e6779431e",

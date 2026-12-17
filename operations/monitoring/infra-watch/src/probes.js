@@ -264,10 +264,60 @@ export function imageProbeResult(response, body) {
     };
 }
 
+export const MAX_TEXT_PROBE_BYTES = 256 * 1024;
+export const MAX_IMAGE_PROBE_BYTES = 16 * 1024 * 1024;
+
+// Reads a probe response body up to `maxBytes`, cancelling the stream on
+// overflow or non-OK status so an untrusted community endpoint cannot OOM the
+// singleton Watch Durable Object.
+async function readBoundedText(res, maxBytes) {
+    if (!res.ok) {
+        await res.body?.cancel?.();
+        return { text: "", exceeded: false };
+    }
+    if (!res.body) {
+        const text = await res.text();
+        return {
+            text,
+            exceeded: new TextEncoder().encode(text).byteLength > maxBytes,
+        };
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let bytes = 0;
+    let text = "";
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            bytes += value.byteLength;
+            if (bytes > maxBytes) {
+                await reader.cancel();
+                return { text: "", exceeded: true };
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return { text, exceeded: false };
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 // One probe of a community model through gen, with `key`. Image models
 // alternate as above, from the operation in `previous`. The timeout covers
 // the whole body read, so a stalled stream can't hang the batch.
-export async function probe(gen, key, model, previous) {
+export async function probe(
+    gen,
+    key,
+    model,
+    previous,
+    {
+        fetchImpl = fetch,
+        maxTextBytes = MAX_TEXT_PROBE_BYTES,
+        maxImageBytes = MAX_IMAGE_PROBE_BYTES,
+    } = {},
+) {
     const timestamp = Date.now();
     const image = model.category === "image";
     const operation = image
@@ -282,7 +332,7 @@ export async function probe(gen, key, model, previous) {
         const result = await withTimeout(
             image ? IMAGE_TIMEOUT_MS : TEXT_TIMEOUT_MS,
             async (signal) => {
-                const res = await fetch(`${gen}${requestPath}`, {
+                const res = await fetchImpl(`${gen}${requestPath}`, {
                     method: "POST",
                     headers: {
                         authorization: `Bearer ${key}`,
@@ -291,7 +341,26 @@ export async function probe(gen, key, model, previous) {
                     body: JSON.stringify(body),
                     signal,
                 });
-                const text = await res.text();
+                const { text, exceeded } = await readBoundedText(
+                    res,
+                    image ? maxImageBytes : maxTextBytes,
+                );
+                if (exceeded) {
+                    return image
+                        ? {
+                              ok: false,
+                              status: "INVALID",
+                              requestId: res.headers.get("x-request-id"),
+                          }
+                        : {
+                              ok: false,
+                              status: "PROTOCOL",
+                              protocolError: "stream exceeded size limit",
+                              modelUsed: res.headers.get("x-model-used"),
+                              servedModel: undefined,
+                              requestId: res.headers.get("x-request-id"),
+                          };
+                }
                 return image
                     ? imageProbeResult(res, text)
                     : textProbeResult(res, text, marker);

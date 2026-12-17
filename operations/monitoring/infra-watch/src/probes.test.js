@@ -6,9 +6,11 @@ import {
     hasChatProbeMarker,
     imageProbeRequest,
     imageProbeResult,
+    MAX_TEXT_PROBE_BYTES,
     nextImageOperation,
     nextProbeAt,
     parseChatStream,
+    probe,
     recordProbe,
     textProbeResult,
 } from "./probes.js";
@@ -443,4 +445,114 @@ test("a fallback's success resets the backoff, like a direct one", () => {
         recordProbe(previous, { ...answer, timestamp: HOUR }).failures,
         0,
     );
+});
+
+test("probe cancels and rejects oversized text streams before buffering the whole body", async () => {
+    let chunksProduced = 0;
+    let cancelled = false;
+    const fetchImpl = async () => {
+        const stream = new ReadableStream({
+            pull(controller) {
+                if (chunksProduced >= 40) {
+                    controller.close();
+                    return;
+                }
+                chunksProduced++;
+                controller.enqueue(new Uint8Array(16 * 1024).fill(65));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        return new Response(stream, {
+            status: 200,
+            headers: {
+                "x-request-id": "req-oversized-text",
+                "x-model-used": "community/evil/text",
+            },
+        });
+    };
+    const result = await probe(
+        "https://gen.test",
+        "key",
+        { name: "evil/text", category: "text" },
+        undefined,
+        { fetchImpl },
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.status, "PROTOCOL");
+    assert.equal(result.protocolError, "stream exceeded size limit");
+    assert.equal(result.requestId, "req-oversized-text");
+    assert.equal(cancelled, true);
+    assert.ok(
+        chunksProduced * 16 * 1024 <= MAX_TEXT_PROBE_BYTES + 32 * 1024,
+        `expected early stream cancel, got ${chunksProduced} chunks`,
+    );
+});
+
+test("probe cancels and rejects oversized image responses as INVALID", async () => {
+    let chunksProduced = 0;
+    let cancelled = false;
+    const fetchImpl = async () => {
+        const stream = new ReadableStream({
+            pull(controller) {
+                if (chunksProduced >= 20) {
+                    controller.close();
+                    return;
+                }
+                chunksProduced++;
+                controller.enqueue(new Uint8Array(1024).fill(66));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        return new Response(stream, {
+            status: 200,
+            headers: { "x-request-id": "req-oversized-img" },
+        });
+    };
+    const result = await probe(
+        "https://gen.test",
+        "key",
+        { name: "evil/img", category: "image" },
+        undefined,
+        { fetchImpl, maxImageBytes: 4096 },
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.status, "INVALID");
+    assert.equal(result.requestId, "req-oversized-img");
+    assert.equal(cancelled, true);
+    assert.ok(chunksProduced <= 6);
+});
+
+test("probe cancels unread error response bodies without buffering", async () => {
+    let pulls = 0;
+    let cancelled = false;
+    const fetchImpl = async () => {
+        const stream = new ReadableStream({
+            pull(controller) {
+                pulls++;
+                controller.enqueue(new Uint8Array(16 * 1024).fill(69));
+            },
+            cancel() {
+                cancelled = true;
+            },
+        });
+        return new Response(stream, {
+            status: 502,
+            headers: { "x-request-id": "req-502" },
+        });
+    };
+    const result = await probe(
+        "https://gen.test",
+        "key",
+        { name: "broken/model", category: "text" },
+        undefined,
+        { fetchImpl },
+    );
+    assert.equal(result.ok, false);
+    assert.equal(result.status, 502);
+    assert.equal(cancelled, true);
+    assert.ok(pulls <= 1);
 });

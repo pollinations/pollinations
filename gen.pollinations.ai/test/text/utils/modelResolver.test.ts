@@ -1,5 +1,5 @@
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
 import { resolveModelConfig } from "../../../src/text/utils/modelResolver.js";
 
@@ -1069,17 +1069,36 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes Kimi K3.1 Pro Highspeed through Vercel AI Gateway without fallback", () => {
+    it("routes Kimi K3.1 Pro Highspeed to the second Fireworks account's Ultra-fast router, then Vercel", () => {
+        vi.stubEnv("FIREWORKS_NEO_API_KEY", "first-account");
+        vi.stubEnv("FIREWORKS_API_KEY_2", "second-account");
         const result = resolveModelConfig(messages, {
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         });
+        vi.unstubAllEnvs();
 
-        expect(result.options.model).toBe("moonshotai/kimi-k3.1-pro-highspeed");
+        expect(result.options.model).toBe(
+            "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast",
+        );
         expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            authKey: "second-account",
+        });
+        expect(
+            TEXT_SERVICES["moonshotai/kimi-k3.1-pro-highspeed"].fallbacks,
+        ).toEqual(["moonshotai/kimi-k3.1-pro-highspeed:vercel"]);
+
+        const fallback = resolveModelConfig(messages, {
+            model: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        });
+        expect(fallback.options.model).toBe(
+            "moonshotai/kimi-k3.1-pro-highspeed",
+        );
+        expect(fallback.options.modelConfig).toMatchObject({
             provider: "openai",
             "custom-host": "https://ai-gateway.vercel.sh/v1",
         });
-        expect(result.options.provider).toBeUndefined();
     });
 
     it("rejects retired Mercury 2.5 Preview", () => {

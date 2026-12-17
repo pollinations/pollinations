@@ -52,17 +52,23 @@ const inceptionEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const inceptionReasoning: TransformFn = (messages, options) => {
+// The OpenRouter-style reasoning object, for providers that read only
+// reasoning_effort.
+const reasoningAsEffort: TransformFn = (messages, options) => {
     const reasoning = options.reasoning as
         | { enabled?: boolean; effort?: string }
         | undefined;
-    return inceptionEffort(messages, {
-        ...options,
-        reasoning_effort:
-            options.reasoning_effort ??
-            (reasoning?.enabled === false ? "instant" : reasoning?.effort),
-    });
+    return {
+        messages,
+        options: {
+            ...options,
+            reasoning_effort:
+                options.reasoning_effort ??
+                (reasoning?.enabled === false ? "none" : reasoning?.effort),
+        },
+    };
 };
+const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
 // Azure DeepSeek V4 accepts only none, high and max.
 const azureDeepSeekEffort = remapReasoningEffort({
     none: "none", // Preserve case-insensitive requests to disable reasoning.
@@ -1461,6 +1467,11 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro-highspeed",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
+    },
+    {
+        name: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed:vercel"],
     },
     {
         name: "subquadratic/subq-savant-1.4",

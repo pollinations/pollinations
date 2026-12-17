@@ -3732,16 +3732,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "moonshotai/kimi-k3.1-pro-highspeed": {
     "cost": {
+      "completionTextTokens": 0.000025,
+      "promptCacheWriteTokens": 0.000005,
+      "promptCachedTokens": 0.0000005,
+      "promptTextTokens": 0.000005,
+    },
+    "price": {
+      "completionTextTokens": 0.0000125,
+      "promptCacheWriteTokens": 0.0000025,
+      "promptCachedTokens": 0.00000025,
+      "promptTextTokens": 0.0000025,
+    },
+  },
+  "moonshotai/kimi-k3.1-pro-highspeed:vercel": {
+    "cost": {
       "completionTextTokens": 0.00002,
       "promptCacheWriteTokens": 0.000004,
       "promptCachedTokens": 0.0000002,
       "promptTextTokens": 0.000004,
     },
     "price": {
-      "completionTextTokens": 0.00002,
-      "promptCacheWriteTokens": 0.000004,
-      "promptCachedTokens": 0.0000002,
-      "promptTextTokens": 0.000004,
+      "completionTextTokens": 0.00001,
+      "promptCacheWriteTokens": 0.000002,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000002,
     },
   },
   "moonshotai/kimi-k3.1-pro:vercel": {

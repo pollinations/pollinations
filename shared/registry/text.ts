@@ -3190,20 +3190,21 @@ const TEXT_BASE_SERVICES = {
     "moonshotai/kimi-k3.1-pro-highspeed": {
         supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
         aliases: [],
-        provider: "vercel",
+        provider: "fireworks",
         publisher: "Moonshot AI",
         category: "text",
         addedDate: new Date("2026-10-23").getTime(),
         paidOnly: true,
-        priceMultiplier: 1,
-        // Vercel AI Gateway list rates (2026-11-03), no gateway fee. Twice the
-        // Kimi K3.1 Pro rate. Moonshot AI is the only endpoint. Vercel reports
-        // 5-minute cache writes in cache_creation_input_tokens at the input rate.
+        // Users pay half the Fireworks Ultra-fast rate.
+        priceMultiplier: 0.5,
+        // Fireworks Kimi K3.1 Pro Ultra-fast rates (2026-12-13), no cache-write
+        // fee. https://docs.fireworks.ai/serverless/pricing
+        // Cache writes come only from the Vercel fallback; bill them at input.
         cost: {
-            promptTextTokens: perMillion(4),
-            promptCachedTokens: perMillion(0.2),
-            promptCacheWriteTokens: perMillion(4),
-            completionTextTokens: perMillion(20),
+            promptTextTokens: perMillion(5),
+            promptCachedTokens: perMillion(0.5),
+            promptCacheWriteTokens: perMillion(5),
+            completionTextTokens: perMillion(25),
         },
         title: "Kimi K3.1 Pro Highspeed",
         description:

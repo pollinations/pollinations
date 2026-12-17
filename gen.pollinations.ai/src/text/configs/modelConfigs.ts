@@ -1342,7 +1342,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "minimax/minimax-m4",
         }),
+    // Ultra-fast router on the second Fireworks account.
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
+        createFireworksModelConfig(
+            { model: "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast" },
+            "FIREWORKS_API_KEY_2",
+        ),
+    "moonshotai/kimi-k3.1-pro-highspeed:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),

@@ -1,10 +1,5 @@
 {
   "held": {
-    "19657": {
-      "merge_sha": "95915e530fb52954f60ab53b82a457d8f41cfaa5",
-      "merged_at": "2026-12-13T16:03:29Z",
-      "required": []
-    },
     "22791": {
       "merge_sha": "b402d292fc593bcfc8a4cb154c0ef615fd40dc19",
       "merged_at": "2026-12-14T22:49:57Z",
@@ -41,11 +36,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
-    },
-    "23082": {
-      "merge_sha": "f5d9cf12bc2975e72664886d669671ea4322035e",
-      "merged_at": "2026-12-17T16:06:13Z",
-      "required": []
     },
     "23422": {
       "merge_sha": "baa71e64d548f948a4fc08a2d4db73113f8af923",

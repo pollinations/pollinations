@@ -20,6 +20,67 @@ const { APP_FILE, readApps, writeApps } = require("../app.js");
 
 const GITHUB_API = "api.github.com";
 const TINYBIRD_HOST = "api.europe-west2.gcp.tinybird.co";
+const MAX_GITHUB_RESPONSE_BYTES = 1 * 1024 * 1024; // 1 MiB
+const MAX_TINYBIRD_RESPONSE_BYTES = 16 * 1024 * 1024; // 16 MiB
+const GITHUB_OWNER_RE = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?$/;
+const GITHUB_REPO_RE = /^[A-Za-z0-9._-]{1,100}$/;
+
+function parseGitHubRepo(repositoryUrl) {
+    if (typeof repositoryUrl !== "string" || !repositoryUrl.trim()) return null;
+    let parsed;
+    try {
+        parsed = new URL(repositoryUrl.trim());
+    } catch {
+        return null;
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+        parsed.protocol !== "https:" ||
+        parsed.username !== "" ||
+        parsed.password !== "" ||
+        (host !== "github.com" && host !== "www.github.com")
+    ) {
+        return null;
+    }
+    const segments = parsed.pathname.split("/").filter(Boolean);
+    if (segments.length < 2) return null;
+    const owner = segments[0];
+    const repo = segments[1].replace(/\.git$/, "");
+    if (
+        owner === "." ||
+        owner === ".." ||
+        repo === "." ||
+        repo === ".." ||
+        !GITHUB_OWNER_RE.test(owner) ||
+        !GITHUB_REPO_RE.test(repo)
+    ) {
+        return null;
+    }
+    return { owner, repo };
+}
+
+function readBoundedStream(res, req, maxBytes, onDone, onLimit) {
+    const chunks = [];
+    let totalBytes = 0;
+    let settled = false;
+    res.on("data", (chunk) => {
+        if (settled) return;
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.byteLength;
+        if (totalBytes > maxBytes) {
+            settled = true;
+            req.destroy();
+            onLimit();
+            return;
+        }
+        chunks.push(buf);
+    });
+    res.on("end", () => {
+        if (settled) return;
+        settled = true;
+        onDone(Buffer.concat(chunks).toString("utf8"));
+    });
+}
 
 const colors = {
     red: "\x1b[31m",
@@ -46,15 +107,9 @@ function loadApps() {
     const catalog = readApps();
     const apps = catalog.map((app) => {
         // GitHub info is optional — some apps don't have repos
-        let owner = null;
-        let repo = null;
-        const match = app.repositoryUrl?.match(
-            /github\.com\/([^/]+)\/([^/\s]+)/,
-        );
-        if (match) {
-            owner = match[1];
-            repo = match[2].replace(/\.git$/, "");
-        }
+        const parsedRepo = parseGitHubRepo(app.repositoryUrl);
+        const owner = parsedRepo ? parsedRepo.owner : null;
+        const repo = parsedRepo ? parsedRepo.repo : null;
 
         return {
             catalogApp: app,
@@ -73,10 +128,33 @@ function loadApps() {
 }
 
 function fetchRepoStars(owner, repo) {
+    if (
+        !owner ||
+        !repo ||
+        owner === "." ||
+        owner === ".." ||
+        repo === "." ||
+        repo === ".." ||
+        !GITHUB_OWNER_RE.test(owner) ||
+        !GITHUB_REPO_RE.test(repo)
+    ) {
+        return Promise.resolve({
+            exists: false,
+            stars: 0,
+            error: "invalid repo",
+        });
+    }
     return new Promise((resolve) => {
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(deadline);
+            resolve(value);
+        };
         const options = {
             hostname: GITHUB_API,
-            path: `/repos/${owner}/${repo}`,
+            path: `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}`,
             method: "GET",
             headers: {
                 "User-Agent": "pollinations-metrics-updater/1.0",
@@ -89,46 +167,62 @@ function fetchRepoStars(owner, repo) {
         }
 
         const req = https.request(options, (res) => {
-            let data = "";
-            res.on("data", (chunk) => {
-                data += chunk;
-            });
-            res.on("end", () => {
-                if (res.statusCode === 404) {
-                    resolve({ exists: false, stars: 0 });
-                } else if (res.statusCode === 200) {
-                    try {
-                        const json = JSON.parse(data);
-                        resolve({
-                            exists: true,
-                            stars: json.stargazers_count || 0,
-                        });
-                    } catch {
-                        resolve({
+            readBoundedStream(
+                res,
+                req,
+                MAX_GITHUB_RESPONSE_BYTES,
+                (data) => {
+                    if (res.statusCode === 404) {
+                        finish({ exists: false, stars: 0 });
+                    } else if (res.statusCode === 200) {
+                        try {
+                            const json = JSON.parse(data);
+                            finish({
+                                exists: true,
+                                stars: json.stargazers_count || 0,
+                            });
+                        } catch {
+                            finish({
+                                exists: true,
+                                stars: 0,
+                                error: "parse error",
+                            });
+                        }
+                    } else if (res.statusCode === 403) {
+                        finish({
                             exists: true,
                             stars: 0,
-                            error: "parse error",
+                            error: "rate limited",
+                        });
+                    } else {
+                        finish({
+                            exists: true,
+                            stars: 0,
+                            error: `status ${res.statusCode}`,
                         });
                     }
-                } else if (res.statusCode === 403) {
-                    resolve({ exists: true, stars: 0, error: "rate limited" });
-                } else {
-                    resolve({
+                },
+                () =>
+                    finish({
                         exists: true,
                         stars: 0,
-                        error: `status ${res.statusCode}`,
-                    });
-                }
-            });
+                        error: "response too large",
+                    }),
+            );
         });
 
+        const deadline = setTimeout(() => {
+            req.destroy();
+            finish({ exists: true, stars: 0, error: "timeout" });
+        }, 10000);
+
         req.on("error", (err) => {
-            resolve({ exists: true, stars: 0, error: err.message });
+            finish({ exists: true, stars: 0, error: err.message });
         });
 
         req.setTimeout(10000, () => {
             req.destroy();
-            resolve({ exists: true, stars: 0, error: "timeout" });
+            finish({ exists: true, stars: 0, error: "timeout" });
         });
 
         req.end();
@@ -152,32 +246,46 @@ function fetchTinybirdPipe(pipeName) {
             },
         };
 
+        let settled = false;
+        const finish = (value) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(deadline);
+            resolve(value);
+        };
         const req = https.request(options, (res) => {
-            let data = "";
-            res.on("data", (chunk) => {
-                data += chunk;
-            });
-            res.on("end", () => {
-                if (res.statusCode === 200) {
-                    try {
-                        resolve(JSON.parse(data));
-                    } catch {
-                        resolve(null);
-                    }
-                } else {
-                    if (verbose) {
-                        console.log(
-                            `${colors.yellow}⚠ Tinybird pipe ${pipeName} failed: status ${res.statusCode}${colors.reset}`,
-                        );
-                        if (data)
+            readBoundedStream(
+                res,
+                req,
+                MAX_TINYBIRD_RESPONSE_BYTES,
+                (data) => {
+                    if (res.statusCode === 200) {
+                        try {
+                            finish(JSON.parse(data));
+                        } catch {
+                            finish(null);
+                        }
+                    } else {
+                        if (verbose) {
                             console.log(
-                                `  Response: ${data.substring(0, 200)}`,
+                                `${colors.yellow}⚠ Tinybird pipe ${pipeName} failed: status ${res.statusCode}${colors.reset}`,
                             );
+                            if (data)
+                                console.log(
+                                    `  Response: ${data.substring(0, 200)}`,
+                                );
+                        }
+                        finish(null);
                     }
-                    resolve(null);
-                }
-            });
+                },
+                () => finish(null),
+            );
         });
+
+        const deadline = setTimeout(() => {
+            req.destroy();
+            finish(null);
+        }, 30000);
 
         req.on("error", (err) => {
             if (verbose) {
@@ -185,12 +293,12 @@ function fetchTinybirdPipe(pipeName) {
                     `${colors.yellow}⚠ Tinybird pipe error: ${err.message}${colors.reset}`,
                 );
             }
-            resolve(null);
+            finish(null);
         });
 
         req.setTimeout(30000, () => {
             req.destroy();
-            resolve(null);
+            finish(null);
         });
 
         req.end();
@@ -441,7 +549,7 @@ async function main() {
     return 0;
 }
 
-module.exports = { byopLookup };
+module.exports = { byopLookup, parseGitHubRepo, readBoundedStream };
 
 if (require.main === module) {
     main()

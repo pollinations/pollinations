@@ -477,8 +477,7 @@ export class Watch extends DurableObject {
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
             if (found[key].kind === "PRIMARY_WEAK") delete found[key];
-        // Only with this check's catalog: without it no model is official.
-        await this.daily(now, publicModels && gen, data.official);
+        await this.daily(now, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -812,12 +811,9 @@ export class Watch extends DurableObject {
         }
     }
 
-    // The first check of a UTC day reads the last 24 hours once and keeps
-    // that card until Discord accepts it, so a retried post shows the same
-    // numbers, and a card still waiting at the next midnight goes out before
-    // the next one is read. A failed read retries on the next check, over a
-    // window that has moved on by then. A new Watch starts from its first day.
-    async daily(now, gen, official) {
+    // Read the completed UTC day once the catalog is available. If Tinybird
+    // fails, retry the same day. Once built, keep the card until Discord accepts it.
+    async daily(now, official) {
         const today = new Date(now).toISOString().slice(0, 10);
         let daily = await this.ctx.storage.get("daily");
         try {
@@ -827,11 +823,21 @@ export class Watch extends DurableObject {
                 daily = { day: daily.day };
                 await this.ctx.storage.put("daily", daily);
             }
-            if (daily?.day === today || !gen) return;
+            if (daily?.day === today || !official.size) return;
             const card =
                 daily &&
                 dailyDigest(
-                    await statusRows(gen, 24 * 60),
+                    await pipe(
+                        "infra_watch_daily_models",
+                        {
+                            day_start:
+                                Date.parse(`${daily.day}T00:00:00Z`) / 1000,
+                        },
+                        {
+                            tinybirdToken: this.env.TINYBIRD_TOKEN,
+                            fetchImpl: fetch,
+                        },
+                    ),
                     official,
                     daily.day,
                 );

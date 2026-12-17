@@ -561,9 +561,14 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-5.6-terra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
-    "gpt-5.6-luna-openai": createDirectOpenAIResponsesConfig("gpt-5.6-luna"),
-    "gpt-5.6-luna-bedrock": () =>
-        createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
+    "gpt-5.6-luna-openai": () => ({
+        ...createDirectOpenAIResponsesConfig("gpt-5.6-luna")(),
+        minOutputTokens: 16,
+    }),
+    "gpt-5.6-luna-bedrock": () => ({
+        ...createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
+        minOutputTokens: 16,
+    }),
     "gpt-5.6-luna": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),

@@ -788,6 +788,19 @@ export const portkeyConfig: PortkeyConfigMap = {
             // Mistral's server rejects unknown message fields on Azure too.
             { supportsReasoningHistory: false },
         ),
+    // Register these routes after Mistral clears them for general use and publishes rates.
+    "mistral-5-flash": () =>
+        createMistralModelConfig({
+            model: "mistral-5-flash",
+            directEndpoint: "https://api.mistral.ai/v1/chat/completions",
+            useMistralChatFormat: true,
+        }),
+    "mistral-5-nano": () =>
+        createMistralModelConfig({
+            model: "mistral-5-nano",
+            directEndpoint: "https://api.mistral.ai/v1/chat/completions",
+            useMistralChatFormat: true,
+        }),
     "mistral-large-4-direct": () =>
         createMistralModelConfig({
             model: "mistral-large-4",

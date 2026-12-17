@@ -1,0 +1,188 @@
+{
+  "date": "2026-12-16",
+  "period_start": "2026-12-16",
+  "period_end": "2026-12-16",
+  "title": "3D generation gets a workspace in Play",
+  "summary": "Play gained 3D generation, public stats got new routes, and a long list of model, billing and tool edge cases got attention.\n\nPlay gained text-to-3D and image-to-3D generation, with resolution controls where supported, an interactive GLB viewer and downloads. Free 3D generations that report zero units now count as successful catalog events. Sandflow input refusals return a content policy error. The image quick start and agent-facing guides now point first-time callers to the existing no-account image route, which allows one wordmarked image per 45 seconds per IP.\n\nNew anonymous `/stats/{pipe}` routes provide weekly health, app ranking and public directory data with a five-minute edge cache. The public app directory now uses those routes. Catalog and D1 exports now read the latest complete snapshot rather than a partial upload. The community added Two Frames and Polli Chat to the app catalog. Search and sort controls received shared styling, and a rewards index reduced work for promo redemption queries.\n\nNace.AI Drex Max v2 was added for decisions over text and images. Gemma 4 26B gained a route that accepts image requests, while GPT-5 Nano and Llama 4 Maverick gained fallback routes. Perplexity Sonar now drops the unsupported `stop` parameter. Kling 3.0 Pro changed its primary route, and ZONOS 3 Mini speech now uses Cloudflare Containers without its earlier Vast fallback. Qwen3 VL 235B Thinking was retired; requests for it point to `qwen/qwen3.7-plus`. Klein received a runtime update, and GPU workers gained support for staged token rotation.",
+  "pr_count": 39,
+  "prs": [
+    {
+      "number": 20317,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 22090,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 22678,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 22810,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23066,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23068,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23085,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23092,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23113,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23127,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23146,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23157,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23161,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23179,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23191,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23198,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23220,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23221,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23223,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23229,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23234,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23245,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23259,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23260,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23266,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23267,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23269,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23292,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23297,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23315,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23323,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23325,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23326,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23362,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23368,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23369,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23371,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23372,
+      "date": "2026-12-16"
+    },
+    {
+      "number": 23380,
+      "date": "2026-12-16"
+    }
+  ],
+  "generated_at": "2026-12-17T06:06:51.179540+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Make 3D models in Play",
+      "text": "Generate 3D models from text or a reference image. Preview GLB results in an interactive viewer, then download them. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        23161
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Public stats through Gen",
+      "text": "Fetch weekly health stats, app rankings and public app directory data from anonymous GET `/stats/{pipe}` routes. Responses have a five-minute edge cache. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        23297
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

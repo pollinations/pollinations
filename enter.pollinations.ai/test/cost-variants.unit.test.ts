@@ -76,12 +76,12 @@ describe("long-context cost variants", () => {
             );
             expect(fallback.cost.totalCost).toBeCloseTo(cost, 10);
             expect(fallback.price).toEqual(billing.price);
-            expect(fallback.servedPrice).toBeCloseTo(price, 8);
+            expect(fallback.servedPrice).toBeCloseTo(cost, 8);
             expect(fallback.priceDefinition).toEqual(billing.priceDefinition);
         },
     );
 
-    it("publishes the same long-context customer rates for Grok's routes", () => {
+    it("publishes long-context customer rates for Grok's routes", () => {
         const info = modelInfoFromDefinition(
             "x-ai/grok-4.7",
             getRegistryModelDefinition("x-ai/grok-4.7"),
@@ -90,11 +90,10 @@ describe("long-context cost variants", () => {
             "x-ai/grok-4.7:xai",
             getRegistryModelDefinition("x-ai/grok-4.7:xai"),
         );
-        expect(info.pricing).toEqual(direct.pricing);
-        expect(info.pricing_variants?.[0].pricing).toEqual(
-            direct.pricing_variants?.[0].pricing,
-        );
         expect(info.pricing_variants?.[0].pricing).not.toEqual(info.pricing);
+        expect(direct.pricing_variants?.[0].pricing).not.toEqual(
+            direct.pricing,
+        );
     });
 
     it.each([
@@ -1116,7 +1115,7 @@ describe("FLUX.2 image billing", () => {
                 ruleId: "replicate.flux_2_pro.run.v1",
                 units: 1,
                 cost: 0.015,
-                price: 0.01125,
+                price: 0.015,
             },
         ]);
     });

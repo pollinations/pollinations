@@ -221,8 +221,16 @@ def waiting_for(held: dict) -> dict[str, list[str]]:
     # Older held entries saved the paths-filter key instead of the Actions job ID.
     old_target = "deploy-cloudflare-production.yml:deploy-infra_watch"
     job_target = "deploy-cloudflare-production.yml:deploy-infra-watch"
+    obsolete_targets = {
+        "deploy-applications.yml:deploy-infra_watch",
+        "deploy-applications.yml:deploy-infra-watch",
+        "deploy-applications.yml:Deploy infra-watch",
+    }
     waiting = {
-        number: {job_target if target == old_target else target for target in pr["required"]}
+        number: {job_target if target == old_target else target for target in pr["required"]
+                 if target not in obsolete_targets
+                 and not (target.startswith("deploy-applications.yml:Deploy ")
+                          and target.rsplit("/", 1)[-1] == "infra-watch")}
         for number, pr in held.items()
     }
     for workflow in [*WORKFLOWS, LEGACY]:

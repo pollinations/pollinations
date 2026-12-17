@@ -2463,6 +2463,8 @@ export class Pollinations {
         if (options.redirectUris) body.redirectUris = options.redirectUris;
         if (options.earningsEnabled !== undefined)
             body.earningsEnabled = options.earningsEnabled;
+        if (options.description !== undefined)
+            body.description = options.description;
 
         return fetchWithTimeout(
             `${this.baseUrl}/account/keys`,

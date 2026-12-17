@@ -1341,6 +1341,8 @@ export interface CreateKeyOptions {
      * `false` server-side; only meaningful on `type: "publishable"` keys.
      */
     earningsEnabled?: boolean;
+    /** Optional note shown with the key */
+    description?: string;
 }
 
 /** A static site at `https://<name>.pollinations.app` */

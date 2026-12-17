@@ -52,7 +52,6 @@ let dashboardSessionExpiresAt = 0;
 type DashboardSession = {
     user: User | null;
     signInProvider?: string | null;
-    verifiedGoogleEmail?: string;
     signInImage?: string | null;
     sessionUnavailable?: boolean;
 };
@@ -107,9 +106,6 @@ export const Route = createFileRoute("/_dashboard")({
                 : session?.googleVerified
                   ? null
                   : user?.image,
-            verifiedGoogleEmail: session?.googleVerified
-                ? user?.email
-                : undefined,
             signInProvider:
                 session?.signInProvider ??
                 (session?.googleVerified ? "google" : null),
@@ -140,7 +136,6 @@ export const Route = createFileRoute("/_dashboard")({
             user,
             signInProvider: context.signInProvider,
             signInImage: context.signInImage,
-            verifiedGoogleEmail: context.verifiedGoogleEmail,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
             balance,

@@ -18,7 +18,10 @@ import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { AccessChips } from "./access-chips.tsx";
 import { discordDisconnectMessage } from "./discord-connection.ts";
-import { ProfileAvatar } from "./profile-avatar.tsx";
+import {
+    type PollinationsProfile,
+    ProviderIdentity,
+} from "./provider-identity.tsx";
 
 // These are the default scopes requested by Enter's Better Auth providers.
 // Linked accounts always use their own grants.
@@ -34,7 +37,7 @@ const providers = {
         Icon: GitHubIcon,
         request: ["read:user", "user:email"],
         description:
-            "Unlock developer quests and community models. This link is permanent.",
+            "Connect GitHub to unlock developer quests and community models. This link is permanent.",
     },
     discord: {
         name: "Discord",
@@ -61,8 +64,7 @@ type ConnectionProps = {
     discordAvailable: boolean;
     signOut: ReactNode;
     signInProvider?: string | null;
-    signInImage?: string | null;
-    verifiedGoogleEmail?: string;
+    pollinations: PollinationsProfile;
 };
 
 export function ConnectedAccounts(props: ConnectionProps) {
@@ -154,7 +156,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
     }
 
     function card(provider: Provider, account?: Account) {
-        const { name, Icon, request, description } = providers[provider];
+        const { name, Icon, request } = providers[provider];
         const current = account && account === active;
         const reason =
             account && provider === "github"
@@ -226,7 +228,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                         </div>
                     )}
                 </div>
-                {account ? (
+                {account && (
                     <ProviderDetails
                         key={account.id}
                         account={account}
@@ -235,18 +237,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
                                 ? props.githubUsername
                                 : undefined
                         }
-                        email={
-                            provider === "google"
-                                ? props.verifiedGoogleEmail
-                                : undefined
-                        }
+                        pollinations={props.pollinations}
                         current={!!current}
-                        profileImage={props.signInImage}
                     />
-                ) : (
-                    <Text size="sm" tone="muted">
-                        {description}
-                    </Text>
                 )}
                 <AccessChips
                     scopes={account?.scopes ?? request}
@@ -263,6 +256,13 @@ export function ConnectedAccounts(props: ConnectionProps) {
             {card("google", google)}
             {card("github", github)}
             {card("discord", discord)}
+            {(!google || !github || !discord) && (
+                <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">
+                    {!google && <ConnectionTip provider="google" />}
+                    {!github && <ConnectionTip provider="github" />}
+                    {!discord && <ConnectionTip provider="discord" />}
+                </div>
+            )}
             {google && (
                 <ConfirmationDialog
                     open={confirmGoogle}
@@ -286,18 +286,26 @@ export function ConnectedAccounts(props: ConnectionProps) {
     );
 }
 
+function ConnectionTip({ provider }: { provider: Provider }) {
+    const { Icon, description } = providers[provider];
+    return (
+        <p className="flex items-start gap-1.5">
+            <Icon aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+            <span>{description}</span>
+        </p>
+    );
+}
+
 function ProviderDetails({
     account,
     username,
-    email,
+    pollinations,
     current,
-    profileImage,
 }: {
     account: Account;
     username?: string;
-    email?: string;
+    pollinations: PollinationsProfile;
     current: boolean;
-    profileImage?: string | null;
 }) {
     const [info, setInfo] =
         useState<Awaited<ReturnType<typeof authClient.accountInfo>>["data"]>();
@@ -325,40 +333,15 @@ function ProviderDetails({
         profile?.username ??
         account.providerProfile?.login ??
         username;
-    const name = user?.name;
-    const address = user?.email?.endsWith("@discord.invalid")
-        ? undefined
-        : user?.email || email;
-    // The session photo already appears on the Pollinations card.
-    const photo =
-        !current && user?.image !== profileImage ? user?.image : undefined;
-    const tag = typeof handle === "string" && handle ? `@${handle}` : undefined;
-    const label = [name !== handle && name, tag].filter(Boolean).join(" · ");
-    const verified = user?.email ? user.emailVerified : !!email;
-    if (!photo && !label && !address) return null;
     return (
-        <div className="flex items-center gap-2 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
-            {photo && (
-                <ProfileAvatar
-                    name={label || address || account.providerId}
-                    src={photo}
-                />
-            )}
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                {label && (
-                    <span className="font-semibold text-theme-text-strong">
-                        {label}
-                    </span>
-                )}
-                {address && (
-                    <span>
-                        {address}
-                        {verified === true && " · Verified"}
-                        {verified === false && " · Unverified"}
-                    </span>
-                )}
-            </div>
-        </div>
+        <ProviderIdentity
+            pollinations={pollinations}
+            handle={typeof handle === "string" ? handle : undefined}
+            name={user?.name}
+            email={user?.email}
+            verified={user?.emailVerified}
+            image={current && pollinations.image ? undefined : user?.image}
+        />
     );
 }
 

@@ -18,6 +18,9 @@ concurrency:
 jobs:
   check:
     if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment:
+      name: infra-watch-heartbeat
+      deployment: false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -25,11 +28,11 @@ jobs:
       - uses: actions/checkout@v5
         with:
           ref: production
+          persist-credentials: false
           sparse-checkout: operations/monitoring/infra-watch
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
-      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
       # Whether an alert is already open, saved only when it changes.
       - uses: actions/cache/restore@v4
         with:
@@ -39,11 +42,9 @@ jobs:
       - name: Check infra-watch is alive
         id: check
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
         run: |
-          DISCORD_WEBHOOK_URL="$(sops decrypt --extract '["DISCORD_WEBHOOK_URL"]' operations/monitoring/infra-watch/secrets/secrets.vars.json)"
-          echo "::add-mask::$DISCORD_WEBHOOK_URL"
-          export DISCORD_WEBHOOK_URL
+          : "${DISCORD_WEBHOOK_URL:?DISCORD_WEBHOOK_URL is required}"
           node operations/monitoring/infra-watch/heartbeat.mjs
       - if: steps.check.outputs.changed == 'true'
         uses: actions/cache/save@v4

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
+    assertSameApiOrigin,
     buildUrl,
     createMCPResponse,
     createTextContent,
@@ -20,10 +21,14 @@ async function getGenerationJob(params, context) {
         return createMCPResponse([createTextContent(job, true)]);
     }
 
-    // result_url needs the caller's key; its enclosure link is the public media URL.
+    // result_url needs the caller's key; ensure it stays on the API origin and never follows cross-origin redirects.
+    const safeResultUrl = assertSameApiOrigin(job.result_url);
     const { contentType, mediaUrl } = await fetchMediaLink(
-        job.result_url,
-        {},
+        safeResultUrl,
+        {
+            redirect: "manual",
+            signal: AbortSignal.timeout(30_000),
+        },
         context,
     );
     return createMCPResponse([

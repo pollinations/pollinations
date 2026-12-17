@@ -43,6 +43,28 @@ function createApiUrl(path) {
     return new URL(`${API_BASE_URL}${normalizedPath}`);
 }
 
+export function assertSameApiOrigin(targetUrl) {
+    let parsed;
+    let base;
+    try {
+        parsed = new URL(targetUrl);
+        base = new URL(API_BASE_URL);
+    } catch {
+        throw new Error("Invalid API result URL");
+    }
+    if (
+        !["http:", "https:"].includes(parsed.protocol) ||
+        parsed.username ||
+        parsed.password ||
+        parsed.origin !== base.origin
+    ) {
+        throw new Error(
+            "Refusing to send API credentials to a different origin",
+        );
+    }
+    return parsed.toString();
+}
+
 /**
  * @param {Array} content - Array of content objects (text, image, etc.)
  * @returns {Object} - MCP response object

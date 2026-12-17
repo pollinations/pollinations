@@ -101,23 +101,48 @@ const createKey = (
         },
     });
 
-const revokeKey = ({ id }, context) =>
-    callAccount(`/account/keys/${encodeURIComponent(id)}`, context, {
+const KEY_ID_PATTERN = /^[A-Za-z0-9_-]+$/;
+const SITE_NAME_PATTERN = /^[a-z][a-z0-9-]{1,30}[a-z0-9]$/;
+
+const revokeKey = async ({ id }, context) => {
+    requireApiKey(context);
+    if (!KEY_ID_PATTERN.test(id)) {
+        throw new Error("Invalid API key id");
+    }
+    return callAccount(`/account/keys/${encodeURIComponent(id)}`, context, {
         method: "DELETE",
     });
+};
 
-const sitePath = (name) => `/account/sites/${encodeURIComponent(name)}`;
+const sitePath = (name) => {
+    if (!SITE_NAME_PATTERN.test(name) || name.includes("--")) {
+        throw new Error("Invalid site name");
+    }
+    return `/account/sites/${encodeURIComponent(name)}`;
+};
 
 const listSites = (_params, context) => callAccount("/account/sites", context);
 
-const deploySite = ({ name, files }, context) =>
-    callAccount(sitePath(name), context, { method: "PUT", body: { files } });
+const deploySite = async ({ name, files }, context) => {
+    requireApiKey(context);
+    return callAccount(sitePath(name), context, {
+        method: "PUT",
+        body: { files },
+    });
+};
 
-const deleteSite = ({ name }, context) =>
-    callAccount(sitePath(name), context, { method: "DELETE" });
+const deleteSite = async ({ name }, context) => {
+    requireApiKey(context);
+    return callAccount(sitePath(name), context, { method: "DELETE" });
+};
 
 const siteName = z
     .string()
+    .regex(
+        SITE_NAME_PATTERN,
+        "Site name must be 3-32 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit",
+    )
+    .refine((name) => !name.includes("--"), "Site name cannot contain --")
     .describe(
         "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter",
     );
@@ -255,7 +280,12 @@ export const accountTools = [
         "revokeKey",
         "Revoke an API key by id (`polli keys revoke`). Get ids from listKeys; the key making the request cannot be revoked. " +
             "Requires 'account:keys' permission.",
-        { id: z.string().describe("Key id from listKeys") },
+        {
+            id: z
+                .string()
+                .regex(KEY_ID_PATTERN, "Invalid API key id")
+                .describe("Key id from listKeys"),
+        },
         revokeKey,
     ],
     [

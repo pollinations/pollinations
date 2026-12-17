@@ -997,6 +997,13 @@ describe("withModelFallback", () => {
             error: rejected,
         },
         {
+            reason: "an Azure content_filter code without a detailed message",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                responseBody: '{"error":{"code":"content_filter"}}',
+            }),
+        },
+        {
             reason: "a moderation refusal",
             second: aws,
             error: UpstreamError.fromProvider(400, {

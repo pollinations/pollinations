@@ -27,6 +27,7 @@ const MODERATION_PATTERNS = [
     "green net", // Alibaba DashScope "Green net check failed ..."
     "inappropriate", // "... may contain inappropriate content"
     "content filter",
+    "content management policy", // Azure OpenAI prompt refusal
     "content polic", // "Content policy violation ..." (Vertex AI)
     "content_policy_violation", // OpenAI-compatible error codes
     "contentmoderation", // Replicate "ContentModerationError" (one word —
@@ -49,7 +50,13 @@ export function isContentPolicyViolation(
     if (!message) return false;
     if (isAccountLevelBlock(message)) return false;
     const lower = message.toLowerCase();
-    return MODERATION_PATTERNS.some((pattern) => lower.includes(pattern));
+    // Azure's refusal code can arrive without a message. The metadata
+    // field content_filter_results alone says nothing about refusal.
+    return (
+        /(?:^|; )content_filter(?:; |$)|"code"\s*:\s*"content_filter"/.test(
+            lower,
+        ) || MODERATION_PATTERNS.some((pattern) => lower.includes(pattern))
+    );
 }
 
 /**

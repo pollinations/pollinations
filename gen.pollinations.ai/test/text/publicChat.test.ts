@@ -1690,6 +1690,49 @@ it.each([
     expect(JSON.parse(text).choices[0].message).toMatchObject(output);
 });
 
+it.each([true, false])(
+    "stops Luna on Azure refusal or before an incompatible fallback (refusal=%s)",
+    async (refusal) => {
+        const model = "openai/gpt-5.6-luna";
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
+                model,
+                [
+                    "myceli-prod-eastus.openai.azure.com",
+                    "bedrock-runtime.us-east-1.amazonaws.com",
+                    "api.openai.com",
+                ],
+                async () =>
+                    Response.json(
+                        {
+                            error: refusal
+                                ? { code: "content_filter" }
+                                : {
+                                      message:
+                                          "Your resource has been temporarily blocked for content policy reasons",
+                                  },
+                        },
+                        { status: refusal ? 400 : 403 },
+                    ),
+                false,
+                undefined,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        max_tokens: 15,
+                        messages: [{ role: "user", content: "Hello" }],
+                    },
+                },
+            );
+        expect(response.status, text).toBe(refusal ? 422 : 400);
+        if (!refusal) expect(text).toContain("at least 16");
+        expect(calls).toBe(1);
+        expect(balance.packBalance).toBe(100);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(0);
+    },
+);
+
 it.each([
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "" },
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "Recovered answer" },

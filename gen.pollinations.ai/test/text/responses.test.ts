@@ -361,6 +361,46 @@ describe("direct Responses transport", () => {
         });
     });
 
+    it("keeps an Azure prompt refusal terminal while preserving its upstream status", async () => {
+        const input = request();
+        await expect(
+            callDirectResponses(input, authorizedTarget(input), async () =>
+                Response.json(
+                    { error: { code: "content_filter" } },
+                    { status: 400 },
+                ),
+            ),
+        ).rejects.toMatchObject({ status: 422, upstreamStatus: 400 });
+    });
+
+    it.each(["openai/gpt-5.6-luna:aws", "openai/gpt-5.6-luna:openai"])(
+        "checks the output cap before sending to %s",
+        async (model) => {
+            const input = request({ model, stream: true });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected a direct Responses target");
+            const fetcher = vi.fn(
+                async () => new Response("data: [DONE]\\n\\n"),
+            );
+            const send = (limit: number) =>
+                callDirectResponses(
+                    { ...input, max_output_tokens: limit },
+                    { ...target, aws: undefined, authConfigured: true },
+                    fetcher,
+                );
+            for (const limit of [1, 15]) {
+                await expect(send(limit)).rejects.toMatchObject({
+                    status: 400,
+                    upstreamStatus: undefined,
+                    message: expect.stringContaining("at least 16"),
+                });
+            }
+            expect(fetcher).not.toHaveBeenCalled();
+            await send(16);
+            expect(fetcher).toHaveBeenCalledOnce();
+        },
+    );
+
     it("keeps gpt-5.6-luna recovery on Standard in native Responses", () => {
         const input = request({
             model: "openai/gpt-5.6-luna:aws",

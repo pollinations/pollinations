@@ -53,7 +53,7 @@ async function call(path, body) {
         : text.split("\n").filter(line => line.startsWith("data: ") && line !== "data: [DONE]").map(line => JSON.parse(line.slice(6)));
     const terminal = frames.findLast(frame => ["response.completed", "response.incomplete"].includes(frame.type))?.response ??
         frames.findLast(frame => frame.usage);
-    return { text, terminal, requestId: response.headers.get("x-request-id"), route: response.headers.get("x-model-used") };
+    return { text, terminal, requestId: response.headers.get("x-request-id"), route: response.headers.get("x-model-used"), cache: response.headers.get("x-cache") };
 }
 const chatPath = "/v1/chat/completions";
 const responsesPath = "/v1/responses";
@@ -66,9 +66,9 @@ const tests = [
     ["chat stream", chatPath, { ...sharedChat, stream: true, stream_options: { include_usage: true }, messages: [{ role: "user", content: prompt() }] }],
     ["responses", responsesPath, { input: prompt(), max_output_tokens: 256, reasoning: { effort: "low" } }],
     ["responses stream", responsesPath, { input: prompt(), max_output_tokens: 256, reasoning: { effort: "low" }, stream: true }],
-    ["vision", chatPath, { ...sharedChat, messages: [{ role: "user", content: [{ type: "text", text: "Read the prominent words. End with the word blue." }, { type: "image_url", image_url: { url: "https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg" } }] }] }],
-    ["tool", chatPath, { ...sharedChat, messages: [{ role: "user", content: "Call get_color once." }], tools: [tool], tool_choice: "required" }],
-    ["json", chatPath, { ...sharedChat, messages: [{ role: "user", content: "Set color to blue." }], response_format: shape }],
+    ["vision", chatPath, { ...sharedChat, messages: [{ role: "user", content: [{ type: "text", text: `Read the prominent words. End with the word blue. Ignore reference ID ${randomUUID().slice(0, 8)}.` }, { type: "image_url", image_url: { url: "https://upload.wikimedia.org/wikipedia/commons/a/a9/Example.jpg" } }] }] }],
+    ["tool", chatPath, { ...sharedChat, messages: [{ role: "user", content: `Call get_color once. Ignore reference ID ${randomUUID().slice(0, 8)}.` }], tools: [tool], tool_choice: "required" }],
+    ["json", chatPath, { ...sharedChat, messages: [{ role: "user", content: `Set color to blue. Ignore reference ID ${randomUUID().slice(0, 8)}.` }], response_format: shape }],
 ];
 
 try {
@@ -78,6 +78,7 @@ try {
     for (const [name, path, body] of tests) {
         const before = await wallet();
         const result = await call(path, body);
+        assert.notEqual(result.cache, "HIT", "Use a fresh staging request for route and billing tests");
         assert.equal(result.route, forcedFallback ? model + ":vercel" : model, "Unexpected serving route");
         if (name === "tool") assert.equal(result.terminal?.choices?.[0]?.message?.tool_calls?.[0]?.function?.name, "get_color");
         else if (name === "json") assert.deepEqual(JSON.parse(result.terminal.choices[0].message.content), { color: "blue" });

@@ -65,6 +65,14 @@ async function answerIn(thread, client, trigger) {
     ]);
     const upToTrigger = (m) =>
         m.author.id === client.user.id || BigInt(m.id) <= BigInt(trigger.id);
+    // Replies are resolved from the thread already fetched; the trigger's own
+    // target may sit outside it, so that one is fetched.
+    const known = new Map([...history.values()].map((m) => [m.id, m]));
+    if (starter) known.set(starter.id, starter);
+    const target = trigger.reference?.messageId
+        ? await trigger.fetchReference().catch(() => null)
+        : null;
+    if (target) known.set(target.id, target);
     const botRoleId = thread.guild?.roles.botRoleFor(client.user)?.id;
     const messages = chatMessages({
         threadName: thread.name,
@@ -78,6 +86,7 @@ async function answerIn(thread, client, trigger) {
             starter,
         ),
         botId: client.user.id,
+        repliedTo: (message) => known.get(message.reference.messageId),
         botRoleId,
     });
     let reply;

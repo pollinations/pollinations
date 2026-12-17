@@ -384,7 +384,7 @@ test("RDAP follows registry redirects, normalizes domain and network records, an
         lastUrl = input;
         const url = new URL(input);
         assert.equal(url.hostname, "rdap.org");
-        assert.equal(init.redirect, "follow");
+        assert.equal(init.redirect, "manual");
         assert.equal(new Headers(init.headers).get("authorization"), null);
         assert.equal(new Headers(init.headers).get("cookie"), null);
         assert.ok(init.signal instanceof AbortSignal);
@@ -1182,4 +1182,92 @@ test("DNS lookup accepts the root name without accepting empty labels", async (t
         assert.equal(invalid.isError, true);
     }
     assert.equal(stub.mock.callCount(), 1);
+});
+
+test("RDAP follows valid HTTPS public registry redirects manually", async (t) => {
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        calls.push({ url: String(input), redirect: init.redirect });
+        if (calls.length === 1) {
+            return new Response(null, {
+                status: 302,
+                headers: {
+                    location:
+                        "https://rdap.verisign.com/com/v1/domain/pollinations.ai",
+                },
+            });
+        }
+        return Response.json({
+            ldhName: "POLLINATIONS.AI",
+            handle: "verisign-handle",
+        });
+    });
+    const client = await clientFor(t);
+    const res = await client.callTool({
+        name: "domain_whois",
+        arguments: { domain: "pollinations.ai" },
+    });
+    assert.notEqual(res.isError, true);
+    assert.equal(calls.length, 2);
+    assert.equal(calls[0].redirect, "manual");
+    assert.equal(calls[1].redirect, "manual");
+    assert.equal(
+        calls[1].url,
+        "https://rdap.verisign.com/com/v1/domain/pollinations.ai",
+    );
+    const parsed = JSON.parse(res.content[0].text);
+    assert.equal(parsed.domain, "pollinations.ai");
+    assert.equal(parsed.handle, "verisign-handle");
+});
+
+test("RDAP blocks HTTP downgrade, private/internal hosts, custom ports, and redirect loops", async (t) => {
+    const client = await clientFor(t);
+    const blockedCases = [
+        [
+            "downgrade.com",
+            "http://rdap.verisign.com/com/v1/domain/downgrade.com",
+        ],
+        ["loopback.com", "https://127.0.0.1/rdap"],
+        ["internal-host.com", "https://metadata.internal/latest"],
+        ["custom-port.com", "https://rdap.verisign.com:8443/com/v1/domain/x"],
+    ];
+    for (const [domain, location] of blockedCases) {
+        let calls = 0;
+        t.mock.method(globalThis, "fetch", async () => {
+            calls++;
+            return new Response(null, {
+                status: 302,
+                headers: { location },
+            });
+        });
+        const res = await client.callTool({
+            name: "domain_whois",
+            arguments: { domain },
+        });
+        assert.equal(res.isError, true, `expected rejection for ${location}`);
+        assert.equal(
+            calls,
+            1,
+            `must not fetch unsafe redirect target ${location}`,
+        );
+        t.mock.restoreAll();
+    }
+
+    let hopCalls = 0;
+    t.mock.method(globalThis, "fetch", async () => {
+        hopCalls++;
+        return new Response(null, {
+            status: 302,
+            headers: {
+                location: `https://rdap.verisign.com/hop/${hopCalls}`,
+            },
+        });
+    });
+    const loopRes = await client.callTool({
+        name: "domain_whois",
+        arguments: { domain: "too-many-hops.com" },
+    });
+    assert.equal(loopRes.isError, true);
+    assert.match(loopRes.content[0].text, /five redirects/i);
+    assert.equal(hopCalls, 6);
 });

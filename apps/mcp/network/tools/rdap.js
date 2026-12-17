@@ -1,43 +1,65 @@
 import { z } from "zod";
 import { readResponseText } from "../../../../shared/response-bytes.ts";
 import { validAddress } from "./cidr.js";
+import { publicUrl } from "./http.js";
 
 // Adapted from hellway803-creator's RDAP Whois server.
 // RDAP.org redirects to the authoritative registry; no caller key is forwarded.
 const cache = new Map();
 const MAX_CACHE = 200;
 const TTL_MS = 10 * 60 * 1000;
+const MAX_REDIRECTS = 5;
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 async function lookup(kind, target) {
     // Callers validate the target first. Encoding it would turn IPv6
     // colons into %3A, which rdap.org answers with 400.
     const url = `https://rdap.org/${kind}/${target}`;
     const hit = cache.get(url);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
-    const response = await fetch(url, {
-        headers: {
-            Accept: "application/rdap+json, application/json",
-            "User-Agent": "Pollinations-Network/0.1 (hello@pollinations.ai)",
-        },
-        redirect: "follow",
-        signal: AbortSignal.timeout(10000),
-    });
-    try {
-        if (!response.ok)
-            throw new Error(
-                `RDAP returned HTTP ${response.status}${response.status === 404 ? ": no registration data" : ""}${response.headers.has("retry-after") ? `; retry after ${response.headers.get("retry-after")}` : ""}`,
+    const signal = AbortSignal.timeout(10000);
+    let current = url;
+    let redirects = 0;
+    for (;;) {
+        const response = await fetch(current, {
+            headers: {
+                Accept: "application/rdap+json, application/json",
+                "User-Agent":
+                    "Pollinations-Network/0.1 (hello@pollinations.ai)",
+            },
+            redirect: "manual",
+            signal,
+        });
+        const location = response.headers.get("location");
+        if (REDIRECT_STATUSES.has(response.status) && location) {
+            await response.body?.cancel();
+            if (redirects >= MAX_REDIRECTS)
+                throw new Error("RDAP stopped after five redirects");
+            const next = publicUrl(new URL(location, current).href);
+            if (next.protocol !== "https:")
+                throw new Error("RDAP redirects must use HTTPS");
+            current = next.href;
+            redirects++;
+            continue;
+        }
+        try {
+            if (!response.ok)
+                throw new Error(
+                    `RDAP returned HTTP ${response.status}${response.status === 404 ? ": no registration data" : ""}${response.headers.has("retry-after") ? `; retry after ${response.headers.get("retry-after")}` : ""}`,
+                );
+            const value = JSON.parse(
+                await readResponseText(
+                    response,
+                    8 * 1024 * 1024,
+                    () => new Error("RDAP response exceeds 8 MiB"),
+                ),
             );
-        const value = JSON.parse(
-            await readResponseText(
-                response,
-                8 * 1024 * 1024,
-                () => new Error("RDAP response exceeds 8 MiB"),
-            ),
-        );
-        if (cache.size >= MAX_CACHE) cache.delete(cache.keys().next().value);
-        cache.set(url, { at: Date.now(), value });
-        return value;
-    } finally {
-        await response.body?.cancel();
+            if (cache.size >= MAX_CACHE)
+                cache.delete(cache.keys().next().value);
+            cache.set(url, { at: Date.now(), value });
+            return value;
+        } finally {
+            await response.body?.cancel();
+        }
     }
 }
 function events(data) {

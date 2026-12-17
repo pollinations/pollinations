@@ -165,8 +165,8 @@ export function ConnectedAccounts(props: ConnectionProps) {
             <Surface className="flex flex-col gap-1.5 py-3">
                 <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:flex sm:justify-between">
                     <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
-                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                            <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
+                            <div className="flex items-center gap-1.5 sm:gap-2">
                                 <Icon className="size-5 shrink-0" />
                                 <Text tone="strong" weight="semibold">
                                     {name}

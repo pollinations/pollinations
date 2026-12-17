@@ -55,6 +55,7 @@ import {
     gpuPoolsMissing,
     groupDatabase,
     HOLD_TTL_SECONDS,
+    incidentKey,
     jobsStale,
     lasted,
     legacyDown,
@@ -615,6 +616,7 @@ export class Watch extends DurableObject {
                     incident_id: id,
                     event: "recovered",
                     kind: incident.kind,
+                    key: incidentKey(key),
                     severity: "resolved",
                     duration_seconds: Math.round(lasted(incident) / 1000),
                 });
@@ -653,6 +655,7 @@ export class Watch extends DurableObject {
                     incident_id: saved.id,
                     event: "opened",
                     kind: incident.kind,
+                    key: incidentKey(key),
                     severity: incident.severity,
                 });
                 await this.ctx.storage.put(`lines:${saved.id}`, {
@@ -733,6 +736,7 @@ export class Watch extends DurableObject {
                     incident_id: id,
                     event: "severity_changed",
                     kind: incident.kind,
+                    key: incidentKey(key),
                     severity: level,
                 });
             incident.severity = level;

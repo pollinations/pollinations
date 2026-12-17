@@ -404,6 +404,7 @@ async function incidentClock() {
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
+    await enableLogging(stub);
     const { start, time } = await incidentClock();
     world.rows = BAD;
     world.modelSample = [sample(25, 1), routeSample(40)];
@@ -412,6 +413,7 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(opening.users).toEqual([]);
     expect(opening.text).toContain("25% failed** (25/100)");
     expect(opening.text).toContain("1 account affected");
+    expect(JSON.parse(world.appends[0].init.body).key).toBe("a/model");
 
     world.modelSample = [sample(60, 4), routeSample(75)];
     for (let minute = 1; minute <= 5; minute++) {
@@ -1297,6 +1299,7 @@ it("keeps a sign-up card open while sign-ups can't be read", async () => {
 
 it("posts a sign-up card Discord refused, even after its burst ended", async () => {
     const stub = watch();
+    await enableLogging(stub);
     world.rows = OK;
     world.signups = BURST;
     world.fails = (w) => w.method === "POST";
@@ -1313,6 +1316,8 @@ it("posts a sign-up card Discord refused, even after its burst ended", async () 
         "QUEST SPENDING RESTRICTED: domain farm.com",
     );
     expect(edits("m1").at(-1).text).toContain("31 in last reported burst");
+    expect(JSON.parse(world.appends[0].init.body).key).toBe("");
+    expect(JSON.stringify(world.appends)).not.toContain("farm.com");
     expect((await stored(stub, "state")).unposted).toEqual({});
 });
 
@@ -1581,6 +1586,7 @@ it("logs only confirmed card transitions and keeps Discord working when Tinybird
     expect(init.headers.authorization).toBe("Bearer append-only");
     expect(init.redirect).toBe("manual");
     const rows = world.appends.map(({ init }) => JSON.parse(init.body));
+    expect(rows.every((r) => r.key === "enter.pollinations.ai")).toBe(true);
     expect(rows.map((r) => [r.incident_id, r.event, r.severity])).toEqual([
         [messageId, "opened", "degraded"],
         [messageId, "severity_changed", "critical"],

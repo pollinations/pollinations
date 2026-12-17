@@ -818,6 +818,11 @@ const SUBJECT = {
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
 };
+// Only official models reach conditions()'s model alerts. Never export
+// arbitrary card keys or subjects: signup cards include email domains.
+export const incidentKey = (key) =>
+    modelOf(key) ?? (Object.hasOwn(HOSTS, key) ? SUBJECT[key] : "");
+
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
 const subjectOf = (key) =>

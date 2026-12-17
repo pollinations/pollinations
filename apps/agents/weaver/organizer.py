@@ -304,7 +304,11 @@ def deadline_near() -> bool:
     match = DATED_TITLE.match(ISSUE_TITLE)
     if not (IS_PULL_REQUEST and ITEM_DATA.get("draft") and match):
         return False
-    return date.fromisoformat(match.group(1)) <= date.today() + timedelta(days=7)
+    try:
+        planned = date.fromisoformat(match.group(1))
+    except ValueError:
+        return False
+    return planned <= date.today() + timedelta(days=7)
 
 
 def with_customer_boost(priority: Optional[str], source: str) -> Optional[str]:

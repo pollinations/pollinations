@@ -76,6 +76,7 @@ export function getChatRequestData(
         // The route's config, processing tier, upstream routing, presets and
         // plugins decide which provider runs the request and what it costs,
         // so only the route and its transform set them.
+        modelDef: _modelDef,
         modelConfig: _modelConfig,
         service_tier: _serviceTier,
         provider: _provider,

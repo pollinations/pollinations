@@ -16,6 +16,29 @@ import { getModel3dEnv } from "../env.ts";
 
 const QUEUE_BASE = "https://queue.fal.run";
 const POLL_INTERVAL_MS = 5000;
+const FAL_FETCH_TIMEOUT_MS = 30_000;
+
+function assertFalQueueUrl(rawUrl: string): string {
+    let parsed: URL;
+    try {
+        parsed = new URL(rawUrl);
+    } catch {
+        throw new FalError("fal.ai returned an invalid queue URL", 502);
+    }
+    const host = parsed.hostname.toLowerCase();
+    if (
+        parsed.protocol !== "https:" ||
+        parsed.username ||
+        parsed.password ||
+        (host !== "queue.fal.run" && !host.endsWith(".fal.run"))
+    ) {
+        throw new FalError(
+            "fal.ai returned a queue URL outside *.fal.run",
+            502,
+        );
+    }
+    return parsed.toString();
+}
 
 export class FalError extends Error {
     constructor(
@@ -75,6 +98,8 @@ export async function runFalJobResponse(
         body: opts.input,
     });
     const submission = (await submitted.json()) as FalQueueSubmitResponse;
+    const statusUrl = assertFalQueueUrl(submission.status_url);
+    const responseUrl = assertFalQueueUrl(submission.response_url);
 
     // Fal still runs and bills a job we stop polling, so wait until it
     // finishes. The durable generation alarm bounds the wait.
@@ -82,13 +107,13 @@ export async function runFalJobResponse(
         await sleep(POLL_INTERVAL_MS);
         const polled = await falFetch(apiKey, {
             method: "GET",
-            url: submission.status_url,
+            url: statusUrl,
         });
         const status = (await polled.json()) as FalQueueStatusResponse;
         if (status.status === "COMPLETED") {
             return falFetch(apiKey, {
                 method: "GET",
-                url: submission.response_url,
+                url: responseUrl,
             });
         }
     }
@@ -129,6 +154,8 @@ async function falFetch(
         method: args.method,
         headers,
         body: args.body ? JSON.stringify(args.body) : undefined,
+        redirect: "manual",
+        signal: AbortSignal.timeout(FAL_FETCH_TIMEOUT_MS),
     });
 
     if (!response.ok) {

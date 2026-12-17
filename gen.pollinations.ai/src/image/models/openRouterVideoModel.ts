@@ -504,12 +504,26 @@ async function pollVideo(
     apiKey: string,
     timeoutMs: number,
 ): Promise<OpenRouterVideoResponse> {
-    const url = new URL(pollingUrl, OPENROUTER_VIDEO_URL).toString();
+    const baseOrigin = new URL(OPENROUTER_VIDEO_URL).origin;
+    const parsedPoll = new URL(pollingUrl, OPENROUTER_VIDEO_URL);
+    if (
+        parsedPoll.origin !== baseOrigin ||
+        parsedPoll.username ||
+        parsedPoll.password
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: "OpenRouter returned an off-origin video polling URL",
+            requestUrl: new URL(OPENROUTER_VIDEO_URL),
+        });
+    }
+    const url = parsedPoll.toString();
     const deadline = Date.now() + timeoutMs;
 
     while (Date.now() < deadline) {
         const response = await fetch(url, {
             headers: { Authorization: `Bearer ${apiKey}` },
+            redirect: "manual",
+            signal: AbortSignal.timeout(30_000),
         });
         let delay = POLL_INTERVAL_MS;
 

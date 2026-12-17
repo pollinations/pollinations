@@ -156,21 +156,32 @@ export function ConnectedAccounts(props: ConnectionProps) {
         const action = account ? "Disconnect" : "Connect";
         return (
             <AccountCard
-                logo={<Icon />}
+                logo={
+                    <Icon
+                        className={
+                            provider === "discord"
+                                ? "text-social-discord"
+                                : undefined
+                        }
+                    />
+                }
                 name={name}
                 status={
                     account && (
-                        <span
-                            className={cn(
-                                "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
-                                current
-                                    ? "text-intent-success-text"
-                                    : "text-intent-info-text",
-                            )}
-                        >
-                            <span className="size-1.5 rounded-full bg-current" />
-                            {current ? "Current session" : "Connected"}
-                        </span>
+                        <>
+                            <span
+                                className={cn(
+                                    "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
+                                    current
+                                        ? "text-intent-success-text"
+                                        : "text-intent-info-text",
+                                )}
+                            >
+                                <span className="size-1.5 rounded-full bg-current" />
+                                {current ? "Current session" : "Connected"}
+                            </span>
+                            <Since date={account.createdAt} />
+                        </>
                     )
                 }
                 action={
@@ -214,22 +225,17 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 }
             >
                 {account ? (
-                    <>
-                        <ProviderDetails
-                            key={account.id}
-                            account={account}
-                            providerName={name}
-                            username={
-                                provider === "github"
-                                    ? props.githubUsername
-                                    : undefined
-                            }
-                            signInImage={
-                                current ? props.signInImage : undefined
-                            }
-                        />
-                        <Since date={account.createdAt} />
-                    </>
+                    <ProviderDetails
+                        key={account.id}
+                        account={account}
+                        providerName={name}
+                        username={
+                            provider === "github"
+                                ? props.githubUsername
+                                : undefined
+                        }
+                        signInImage={current ? props.signInImage : undefined}
+                    />
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
                         {description}
@@ -332,7 +338,7 @@ export function Since({
     return (
         <div className="flex items-center gap-1 text-xs text-theme-text-muted">
             <ClockIcon className="size-3.5 shrink-0" />
-            {member ? "Member" : "Connected"} since{" "}
+            {member ? "Member since" : "Linked"}{" "}
             {new Date(date).toLocaleDateString(undefined, {
                 dateStyle: "medium",
             })}

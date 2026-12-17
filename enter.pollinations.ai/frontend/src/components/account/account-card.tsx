@@ -1,4 +1,4 @@
-import { Surface, Text } from "@pollinations/ui";
+import { cn, Surface, Text } from "@pollinations/ui";
 import type { ReactNode } from "react";
 
 export const accountActionClass =
@@ -19,7 +19,12 @@ export function AccountCard({
 }) {
     return (
         <Surface className="flex items-center gap-2 px-3 py-3 sm:gap-4 sm:px-4">
-            <div className="flex min-w-0 flex-1 flex-col gap-1.5 [overflow-wrap:anywhere]">
+            <div
+                className={cn(
+                    "flex min-w-0 flex-1 flex-col [overflow-wrap:anywhere]",
+                    status ? "gap-2.5" : "gap-1.5",
+                )}
+            >
                 <div className="flex flex-wrap items-center gap-x-1.5 gap-y-1 sm:gap-x-2.5">
                     <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
                         <span

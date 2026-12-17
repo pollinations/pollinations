@@ -194,11 +194,7 @@ test("Google opens the GitHub account with the same verified email", async ({
     expect(new Set(accounts.map((account) => account.userId)).size).toBe(1);
 });
 
-test("an older Google session never borrows the linked GitHub name or photo", async ({
-    mocks,
-    sessionToken: _githubSession,
-}) => {
-    await mocks.enable("google", "tinybird");
+async function olderGoogleSession() {
     const cookie = sessionCookieFrom(await signIn("google"));
     await drizzle(env.DB)
         .update(sessionTable)
@@ -211,7 +207,27 @@ test("an older Google session never borrows the linked GitHub name or photo", as
             headers: { Cookie: cookie },
         },
     );
-    const result = await response.json<ClientSession>();
+    return response.json<ClientSession>();
+}
+
+test("an older Google session keeps its name and photo without GitHub", async ({
+    mocks,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const result = await olderGoogleSession();
+    expect(sessionIdentity(result)).toEqual({
+        signInProvider: "google",
+        signInName: mocks.google.state.user.name,
+        signInImage: mocks.google.state.user.picture,
+    });
+});
+
+test("an older Google session never borrows the linked GitHub name or photo", async ({
+    mocks,
+    sessionToken: _githubSession,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const result = await olderGoogleSession();
     expect(result.user.githubUsername).toBe(mocks.github.state.user.login);
     expect(sessionIdentity(result)).toEqual({
         signInProvider: "google",

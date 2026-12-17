@@ -6,14 +6,17 @@ export function sessionIdentity({ session, user }: ClientSession) {
     const signInProvider =
         session.signInProvider ?? (session.googleVerified ? "google" : null);
     if (signInProvider) {
+        // GitHub sync can overwrite the shared profile once GitHub is linked.
+        const googleProfile =
+            signInProvider === "google" && !user.githubId ? user : null;
         const fallback =
             signInProvider === "github"
                 ? user.githubUsername || "GitHub"
-                : "Google";
+                : googleProfile?.name || "Google";
         return {
             signInProvider,
             signInName: session.signInName || fallback,
-            signInImage: session.signInImage ?? null,
+            signInImage: session.signInImage ?? googleProfile?.image ?? null,
         };
     }
     return {

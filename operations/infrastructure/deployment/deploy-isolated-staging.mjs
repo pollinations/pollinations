@@ -24,8 +24,7 @@ import {
     stagingMcp,
 } from "./staging-workers.mjs";
 
-// Keep isolated staging separate from the legacy account. Never deploy
-// Vite's original config here: it targets the account containing production.
+// Deploy only the isolated configs. The base Wrangler files target the production account.
 const { values } = parseArgs({
     options: {
         service: { type: "string" },
@@ -70,7 +69,15 @@ const selected = [
 ].filter(Boolean);
 const service = selected[0] ?? "api";
 const plans = {
-    all: ["media", "composio", "enter", "mcp", "gen", "website"],
+    all: [
+        "media",
+        "composio",
+        "enter",
+        "mcp",
+        "gen",
+        "website",
+        "staging-gate",
+    ],
     api: ["enter", "mcp", "gen"],
     gen: ["mcp", "gen"],
 };
@@ -94,7 +101,10 @@ for (const name of plan) {
     } else if (name === "composio") deployComposio();
     else if (name === "media") deployMedia();
     else if (name === "website") deployWebsite();
-    else deployApi(name);
+    else if (name === "staging-gate") {
+        const dist = resolve(import.meta.dirname, "../staging");
+        deployments.push({ dist, path: resolve(dist, "wrangler.toml") });
+    } else deployApi(name);
 }
 
 // Finish dependency checks before changing the staging database.
@@ -119,7 +129,7 @@ for (const cwd of installs) {
             stdio: "inherit",
         });
 }
-const db = pending.find((item) => item.config.d1_databases);
+const db = pending.find((item) => item.config?.d1_databases);
 if (values.publish && db)
     wrangler(db, ["d1", "migrations", "apply", "DB", "--remote"]);
 for (const item of pending) {
@@ -179,22 +189,18 @@ function deployMedia() {
                 bucket_name: "staging-pollinations-media",
             },
         ],
-        services: services.map((binding) => ({ ...binding, service: "enter" })),
+        services,
     });
 }
 
 function deployWebsite() {
     const cwd = resolve(root, "pollinations.ai");
     const dist = resolve(cwd, "dist/isolated-staging");
-    execFileSync(
-        resolve(cwd, "node_modules/.bin/vite"),
-        ["build", "--mode", "staging", "--outDir", resolve(dist, "client")],
-        {
-            cwd,
-            env: { ...env, VITE_ISOLATED_STAGING: "1" },
-            stdio: "inherit",
-        },
-    );
+    execFileSync("npm", ["run", "build:staging"], {
+        cwd,
+        env,
+        stdio: "inherit",
+    });
     appendFileSync(
         resolve(dist, "client/_headers"),
         `

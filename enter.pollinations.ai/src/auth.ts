@@ -390,16 +390,22 @@ export function createAuth(
                                 message:
                                     "GitHub can't be disconnected once connected.",
                             });
-                        // Better Auth counts Discord as an account, but it can't sign in.
-                        if (
-                            account?.providerId === "google" &&
-                            !(await hasAccount(session.user.id, "github"))
-                        )
-                            throw new APIError("BAD_REQUEST", {
-                                code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
-                                message:
-                                    "Keep at least one sign-in method connected.",
-                            });
+                        if (account?.providerId === "google") {
+                            // Discord counts as an account but cannot sign in.
+                            if (!(await hasAccount(session.user.id, "github")))
+                                throw new APIError("BAD_REQUEST", {
+                                    code: "FAILED_TO_UNLINK_LAST_ACCOUNT",
+                                    message:
+                                        "Keep at least one sign-in method connected.",
+                                });
+                            // The remaining login must have opened this session.
+                            if (session.session.signInProvider !== "github")
+                                throw new APIError("FORBIDDEN", {
+                                    code: "GITHUB_SESSION_REQUIRED",
+                                    message:
+                                        "Sign in with GitHub before disconnecting Google.",
+                                });
+                        }
                     }
                 }
                 if (authContext.path !== "/delete-user") return;

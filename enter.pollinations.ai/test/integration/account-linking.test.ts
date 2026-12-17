@@ -2,6 +2,7 @@ import { env, SELF } from "cloudflare:test";
 import {
     account as accountTable,
     rewards as rewardsTable,
+    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { STAGING_WORKERS } from "@shared/public-urls.ts";
@@ -206,6 +207,38 @@ test("Discord cannot be the only account left after disconnecting Google", async
         (await providersByEmail("test@example.com")).map((a) => a.providerId),
     ).toEqual(["discord", "google"]);
 });
+
+test.for(["google", "unknown"] as const)(
+    "sign-in provider %s cannot disconnect Google even with GitHub linked",
+    async (provider, { mocks, sessionToken: _githubSession }) => {
+        await mocks.enable("google", "tinybird");
+        const cookie = sessionCookieFrom(await signIn("google"));
+        const db = drizzle(env.DB);
+        if (provider === "unknown") {
+            // Sessions issued before provider tracking have no sign-in method.
+            await db
+                .update(sessionTable)
+                .set({ signInProvider: null })
+                .where(eq(sessionTable.signInProvider, "google"));
+        }
+        const [google] = await db
+            .select({ id: accountTable.id })
+            .from(accountTable)
+            .where(eq(accountTable.providerId, "google"));
+        const response = await postWithSession(cookie, "/unlink-account", {
+            accountId: google.id,
+        });
+        expect(response.status).toBe(403);
+        await expect(response.json()).resolves.toMatchObject({
+            code: "GITHUB_SESSION_REQUIRED",
+        });
+        expect(
+            (await providersByEmail("test@example.com")).map(
+                (a) => a.providerId,
+            ),
+        ).toEqual(["github", "google"]);
+    },
+);
 
 test("a GitHub user can inspect both profiles and disconnect Google", async ({
     mocks,

@@ -63,6 +63,29 @@ it("shows a GitHub handle once when it doubles as the display name", () => {
     expect(html.match(/octocat/gi)).toHaveLength(1);
 });
 
+it("uses the GitHub account ID for older links without a saved photo", () => {
+    const props = {
+        providerName: "GitHub",
+        scopes: ["read:user"],
+        handle: "octocat",
+        githubId: "12345",
+    };
+    const fallback = renderToStaticMarkup(
+        createElement(ProviderIdentity, props),
+    );
+    expect(fallback).toContain(
+        'src="https://avatars.githubusercontent.com/u/12345?s=32"',
+    );
+    const saved = renderToStaticMarkup(
+        createElement(ProviderIdentity, {
+            ...props,
+            image: "https://example.com/avatar",
+        }),
+    );
+    expect(saved).toContain('src="https://example.com/avatar"');
+    expect(saved).not.toContain("avatars.githubusercontent.com");
+});
+
 it("shows the provider name and handle when they differ", () => {
     const html = renderToStaticMarkup(
         createElement(ProviderIdentity, {

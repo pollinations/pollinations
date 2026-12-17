@@ -136,7 +136,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
             setError(
                 !isGoogle
                     ? discordDisconnectMessage(error)
-                    : (error as { code?: string })?.code === "SESSION_NOT_FRESH"
+                    : ["SESSION_NOT_FRESH", "GITHUB_SESSION_REQUIRED"].includes(
+                            (error as { code?: string })?.code ?? "",
+                        )
                       ? "Sign in again with GitHub before disconnecting Google."
                       : "Couldn’t disconnect Google. Please try again.",
             );
@@ -192,7 +194,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                         props.signOut
                     ) : reason ? (
                         <Tooltip
-                            ariaLabel={`Why you can’t disconnect ${name}`}
+                            ariaLabel={`Disconnect ${name} — unavailable`}
                             content={reason}
                             align="center"
                             className="shrink-0 rounded-full"
@@ -338,6 +340,9 @@ function ProviderDetails({
             email={user?.email}
             verified={user?.emailVerified}
             image={user?.image || signInImage}
+            githubId={
+                account.providerId === "github" ? account.accountId : undefined
+            }
         />
     );
 }

@@ -17,6 +17,7 @@ export function ProviderIdentity({
     email,
     verified,
     image,
+    githubId,
 }: {
     providerName: string;
     scopes: readonly string[];
@@ -25,6 +26,7 @@ export function ProviderIdentity({
     email?: string | null;
     verified?: boolean;
     image?: string | null;
+    githubId?: string;
 }) {
     const [failedPhoto, setFailedPhoto] = useState<string>();
     const label = [
@@ -34,7 +36,12 @@ export function ProviderIdentity({
         .filter(Boolean)
         .join(" · ");
     const address = email?.endsWith("@discord.invalid") ? undefined : email;
-    const photo = image && image !== failedPhoto ? image : undefined;
+    const avatar =
+        image ||
+        (githubId && /^[0-9]+$/.test(githubId)
+            ? `https://avatars.githubusercontent.com/u/${githubId}?s=32`
+            : undefined);
+    const photo = avatar !== failedPhoto ? avatar : undefined;
     if (!label && !photo && !address)
         return <AccessChips scopes={scopes} connected />;
     const emailHelp =

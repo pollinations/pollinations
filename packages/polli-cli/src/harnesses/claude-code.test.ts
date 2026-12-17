@@ -99,7 +99,7 @@ afterEach(() => rmSync(home, { recursive: true, force: true }));
 describe("Claude Code harness", () => {
     it("writes a separate settings file and proves it by running Claude Code", async () => {
         const result = await claudeCode.on(ctx, {});
-        const model = "openai/gpt-6-sol";
+        const model = "z-ai/glm-5.3-flash";
         expect(result).toMatchObject({
             configured: true,
             model,

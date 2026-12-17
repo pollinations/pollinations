@@ -19,7 +19,7 @@ import type { HarnessAdapter, HarnessContext, HarnessResult } from "./types.js";
 const ID = "hermes";
 const LABEL = "Hermes Agent";
 const PROVIDER = "pollinations";
-const DEFAULT_MODEL = "openai/gpt-6-sol";
+const DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const KEY_ENV = "POLLI_HERMES_API_KEY";
 // Never fold long scalars (the API key) across lines.
 const YAML_OUT = { lineWidth: 0 };

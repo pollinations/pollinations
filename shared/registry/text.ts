@@ -1527,6 +1527,7 @@ const TEXT_BASE_SERVICES = {
             "deepseek-lite",
             "deepseek-flash",
             "deepseek",
+            "deepseek-1017",
         ],
         provider: "azure",
         publisher: "DeepSeek",

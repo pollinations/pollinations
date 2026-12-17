@@ -14,7 +14,7 @@ import type { HarnessAdapter, HarnessContext, HarnessResult } from "./types.js";
 
 const ID = "claude-code";
 const LABEL = "Claude Code";
-const DEFAULT_MODEL = "openai/gpt-6-sol";
+const DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const INSTALL = "Install Claude Code: https://claude.com/claude-code";
 // gen serves no Claude Code model ids, so every alias, including haiku for
 // background work, points at the Pollinations model.

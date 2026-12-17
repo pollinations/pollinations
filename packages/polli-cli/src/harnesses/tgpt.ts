@@ -7,7 +7,7 @@ import type { HarnessAdapter, HarnessContext, HarnessResult } from "./types.js";
 
 const ID = "tgpt";
 const LABEL = "tgpt";
-const DEFAULT_MODEL = "openai/gpt-6-sol";
+const DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 const MANAGED_KEYS = [
     "AI_PROVIDER",
     "POLLINATIONS_API_KEY",

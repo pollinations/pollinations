@@ -24,7 +24,7 @@ const ID = "vibe";
 const LABEL = "Mistral Vibe";
 const PROVIDER = "pollinations";
 const KEY_ENV = "POLLI_VIBE_API_KEY";
-const DEFAULT_MODEL = "openai/gpt-6-sol";
+const DEFAULT_MODEL = "z-ai/glm-5.3-flash";
 
 export const vibeHome = (ctx: HarnessContext) =>
     ctx.env.VIBE_HOME?.trim()

@@ -32,12 +32,12 @@ describe("tgpt harness", () => {
         expect(configureTgpt(ctx, "sk_test_key")).toMatchObject({
             harness: "tgpt",
             configured: true,
-            model: "openai/gpt-6-sol",
+            model: "z-ai/glm-5.3-flash",
         });
         expect(parseEnv(read())).toMatchObject({
             AI_PROVIDER: "pollinations",
             POLLINATIONS_API_KEY: "sk_test_key",
-            POLLINATIONS_MODEL: "openai/gpt-6-sol",
+            POLLINATIONS_MODEL: "z-ai/glm-5.3-flash",
         });
         expectOwnerOnly(configFile());
     });

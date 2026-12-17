@@ -167,7 +167,7 @@ Point an agentic coding tool at Pollinations. `on` logs in if needed, mints a
 key for the harness, backs up its config, and writes the provider; `off`
 restores the backup.
 
-The default is `openai/gpt-6-sol`; pass `--model <id>` to choose another model.
+The default is `z-ai/glm-5.3-flash`; pass `--model <id>` to choose another model.
 Bloom is key-only and keeps its own model selection.
 
 ```bash

@@ -1739,6 +1739,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-4-Maverick-17B-128E-Instruct-FP8/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
         ),
+    "meta/llama-4-maverick:openrouter:parasail-fp8":
+        createPinnedOpenRouterConfig(
+            "meta-llama/llama-4-maverick",
+            "parasail/fp8",
+        ),
     // -- OpenRouter (Qwen Coder, Qwen VL) -------------------------------------
     // Exact provider pins keep OpenRouter routing and billing deterministic.
     "qwen/qwen3-coder-next": createPinnedOpenRouterConfig(

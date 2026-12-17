@@ -2760,7 +2760,7 @@ it("keeps each failed route's diagnostic with its own window after recovery", as
         sample(2, 1),
         {
             ...routeSample(10),
-            last_error: "HTTP 502 BAD_GATEWAY · rate_limited",
+            last_error: "HTTP 502 BAD_GATEWAY · upstream 429 · rate_limited",
             excluded: 4,
         },
         {
@@ -2796,7 +2796,7 @@ it("keeps each failed route's diagnostic with its own window after recovery", as
     await stub.check();
     const card = edits("m1").at(-1);
     expect(card.text).toMatch(
-        /🔴 .*1\/8 accounts.*Primary .*502 BAD_GATEWAY · rate_limited.*4 excluded.*Fallback 1 .*504 GATEWAY_TIMEOUT · timeout/s,
+        /🔴 .*1\/8 accounts.*Primary .*502 BAD_GATEWAY · upstream 429 · rate_limited.*4 excluded.*Fallback 1 .*504 GATEWAY_TIMEOUT · timeout/s,
     );
     expect(card.text).toMatch(
         /🟡 .*Primary .*503 SERVICE_UNAVAILABLE · overloaded.*Fallback 1 .*4\/4 succeeded.*🟢 [^\n]*Recovered in 10 min$/s,

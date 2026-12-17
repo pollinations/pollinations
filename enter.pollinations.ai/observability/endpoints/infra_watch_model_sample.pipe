@@ -56,8 +56,10 @@ SQL >
                 if(error_response_code IN (
                     'INTERNAL_ERROR', 'BAD_GATEWAY', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT',
                     'usage_missing', 'usage_invalid', 'usage_zero', 'upstream_stream_error',
-                    'content_policy_violation', 'rate_limit_exceeded'
+                    'content_policy_violation', 'rate_limit_exceeded', 'provider_rate_limit'
                 ), concat(' ', error_response_code), ''),
+                if(upstream_status BETWEEN 400 AND 599 AND upstream_status != response_status,
+                    concat(' · upstream ', toString(upstream_status)), ''),
                 if(error_message IN (
                     'rate_limited', 'quota_or_billing', 'content_filtered', 'authentication',
                     'timeout', 'overloaded', 'network', 'config', 'upstream_error',

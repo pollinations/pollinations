@@ -934,6 +934,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "meta/llama-4-maverick": {
+        "meta/llama-4-maverick:openrouter:parasail-fp8": {
+            provider: "openrouter",
+            contextLength: 524288,
+            maxCompletionTokens: 32768,
+            // Parasail FP8 rates plus OpenRouter's 5.5% credit-purchase fee.
+            cost: {
+                promptTextTokens: perMillion(0.35) * 1.055,
+                promptCachedTokens: perMillion(0.17) * 1.055,
+                completionTextTokens: perMillion(1) * 1.055,
+            },
+        },
+    },
     "mistralai/mistral-large-4": {
         "mistralai/mistral-large-4:mistral": {
             provider: "mistral",

@@ -891,6 +891,21 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "moonshotai/kimi-k3.1-pro-highspeed": {
+        "moonshotai/kimi-k3.1-pro-highspeed:vercel": {
+            provider: "vercel",
+            addedDate: new Date("2026-12-13").getTime(),
+            // Vercel AI Gateway list rates (2026-11-03), no gateway fee.
+            // Moonshot AI is the only endpoint. Vercel reports 5-minute cache
+            // writes in cache_creation_input_tokens at the input rate.
+            cost: {
+                promptTextTokens: perMillion(4),
+                promptCachedTokens: perMillion(0.2),
+                promptCacheWriteTokens: perMillion(4),
+                completionTextTokens: perMillion(20),
+            },
+        },
+    },
     "tencent/hy4-flash": {
         "tencent/hy4-flash:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,

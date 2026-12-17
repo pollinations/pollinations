@@ -1817,6 +1817,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                   clipDurations,
                   videoReferences.image.length + videoReferences.video.length >
                       0,
+                  hasFrames,
               )
             : null;
     const inputError =

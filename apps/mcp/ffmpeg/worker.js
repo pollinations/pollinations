@@ -225,9 +225,10 @@ async function runTool(params, env, dependencies, reportUsage) {
                 deadlineMs,
             ),
         async (result) => {
-            const contentType =
-                MIME_TYPES[params.outputExtension.toLowerCase()] ??
-                "application/octet-stream";
+            const ext = params.outputExtension.toLowerCase();
+            const contentType = Object.hasOwn(MIME_TYPES, ext)
+                ? MIME_TYPES[ext]
+                : "application/octet-stream";
             const mediaBody = dependencies.createFixedLengthStreamImpl(
                 result.bytes,
             );

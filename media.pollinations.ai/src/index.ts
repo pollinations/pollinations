@@ -1697,7 +1697,11 @@ const MIME_TYPES: Record<string, string> = {
 
 function detectContentType(filename: string, fallback?: string): string {
     const ext = filename.split(".").pop()?.toLowerCase() || "";
-    return MIME_TYPES[ext] || fallback || "application/octet-stream";
+    return (
+        (Object.hasOwn(MIME_TYPES, ext) ? MIME_TYPES[ext] : undefined) ||
+        fallback ||
+        "application/octet-stream"
+    );
 }
 
 // Records D1 calls in Tinybird when D1_CALL_TELEMETRY is "on", so a D1 stall

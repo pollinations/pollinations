@@ -79,16 +79,8 @@ export function modelCondition(info) {
     return null;
 }
 
-// One post a day for the day before, from one read of its requests: the
-// models whose callers got errors, then those a fallback rescued. A 4xx
-// from a fallback answers a request its primary already failed, so it
-// counts as an error the caller saw, not the caller's mistake. Rescues
-// come from Gen's `fallback_rescues`: a fallback that failed too saved
-// nothing. A 503 spill handed to a fallback is capacity, not a failing
-// primary, so primary spills are taken off. Primary-weak models get no card
-// of their own; live outages still do. A model is listed with
-// DAILY_MIN_COUNT requests that are 100 or more, or 1% of its requests;
-// most first.
+// Show the highest-volume models in each daily section. A model needs at
+// least 10 outcomes and either 100 outcomes or 1% of its eligible requests.
 const DAILY_MIN_COUNT = 10;
 const DAILY_MAX_ROWS = 8;
 const DAILY_NAME = 24;
@@ -102,68 +94,101 @@ function shortName(model) {
         ? `${name.slice(0, DAILY_NAME - 1)}…`
         : name;
 }
-function dailyRows(heading, column, models) {
+
+function dailyRate(count, total) {
+    const rate = Math.round((10_000 * count) / total) / 100;
+    if (rate === 0) return "<0.01%";
+    if (rate === 100 && count < total) return "<100%";
+    return `${rate}%`;
+}
+
+function dailyRows(
+    heading,
+    column,
+    models,
+    { rate = false, accounts = false } = {},
+) {
     if (!models.length) return [];
     const shown = models
         .sort((a, b) => b.count - a.count)
         .slice(0, DAILY_MAX_ROWS);
+    const columns = (name, count, percent, affected) =>
+        name.padEnd(DAILY_NAME) +
+        count.padStart(8) +
+        (rate ? percent.padStart(8) : "") +
+        (accounts ? affected.padStart(9) : "");
     return [
-        `${heading.padEnd(DAILY_NAME)}${column.padStart(8)}`,
-        ...shown.map(
-            ({ model, count, total }) =>
-                `${shortName(model).padEnd(DAILY_NAME)}${count.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * count) / total)}%`.padStart(5)}`,
+        columns(heading, column, "rate", "accounts"),
+        ...shown.map(({ model, count, total, affected }) =>
+            columns(
+                shortName(model),
+                count.toLocaleString("en-US"),
+                rate ? dailyRate(count, total) : "",
+                accounts ? affected.toLocaleString("en-US") : "",
+            ),
         ),
         ...(models.length > shown.length
             ? [`+${models.length - shown.length} more`]
             : []),
     ];
 }
+
 export function dailyDigest(rows, official, day) {
-    const users = [];
+    const server = [];
+    const client = [];
     const rescued = [];
-    for (const r of rows) {
-        if (!r.is_rollup || !official.has(r.model)) continue;
-        const routes = rows.filter((x) => x.model === r.model && !x.is_rollup);
-        const sum = (list, field) =>
-            list.reduce((n, x) => n + (x[field] ?? 0), 0);
-        const fallback4xx =
-            sum(
-                routes.filter((x) => x.fallback_used),
-                "errors_4xx",
-            ) -
-            sum(
-                routes.filter((x) => x.fallback_used),
-                "errors_402",
-            );
-        const total = r.total_requests - r.errors_4xx + fallback4xx;
-        const failed = total - r.status_2xx;
-        if (listed(failed, total)) {
-            users.push({ model: r.model, count: failed, total });
+    for (const row of rows) {
+        const { model } = row;
+        if (!official.has(model)) continue;
+
+        const final5xx = Number(row.final_5xx);
+        const final4xx = Number(row.final_4xx);
+        const total = Number(row.final_2xx) + final5xx;
+        if (listed(final4xx, Number(row.final_requests)))
+            client.push({
+                model,
+                count: final4xx,
+                affected: Number(row.accounts_4xx),
+            });
+        if (listed(final5xx, total)) {
+            server.push({
+                model,
+                count: final5xx,
+                total,
+                affected: Number(row.accounts_5xx),
+            });
             continue;
         }
-        const spills = sum(
-            routes.filter((x) => !x.fallback_used),
-            "retried_503s",
+
+        // A 503 handed off from a full primary queue counts as capacity spill.
+        const saved = Math.max(
+            0,
+            Number(row.fallback_rescues) - Number(row.primary_spills),
         );
-        const saved = Math.max(0, (r.fallback_rescues ?? 0) - spills);
-        if (listed(saved, total))
-            rescued.push({ model: r.model, count: saved, total });
+        if (listed(saved, total)) rescued.push({ model, count: saved, total });
     }
-    if (!users.length && !rescued.length) return null;
-    const color = users.length ? RED : AMBER;
+    const sections = [
+        dailyRows("FINAL 5XX", "failed", server, {
+            rate: true,
+            accounts: true,
+        }),
+        dailyRows("FINAL 4XX", "count", client, { accounts: true }),
+        dailyRows("FALLBACK SAVED IT", "saved", rescued, { rate: true }),
+    ].filter((section) => section.length);
+    if (!sections.length) return null;
+
+    const color = server.length ? RED : AMBER;
     const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
         day: "numeric",
         month: "short",
         timeZone: "UTC",
     });
-    const lines = [
-        ...dailyRows("USERS GOT ERRORS", "failed", users),
-        ...(users.length && rescued.length ? [""] : []),
-        ...dailyRows("FALLBACK SAVED IT", "saved", rescued),
-    ];
+    const lines = sections.flatMap((section, index) =>
+        index ? ["", ...section] : section,
+    );
     return {
         text: panel(
-            `DAILY · ${date}`,
+            `DAILY · ${date} UTC`,
             lines.map((line) => [line, ""]),
             color,
         ),

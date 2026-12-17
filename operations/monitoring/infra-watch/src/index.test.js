@@ -109,6 +109,12 @@ async function fake(input, init = {}) {
                 ? world.catalog
                 : (world.shown ?? world.catalog),
         );
+    if (url.pathname.endsWith("/infra_watch_daily_models.json")) {
+        world.dailyReads.push(Number(url.searchParams.get("day_start")));
+        return world.dailyRows
+            ? Response.json({ data: world.dailyRows })
+            : new Response("unavailable", { status: 503 });
+    }
     if (url.pathname.endsWith("/infra_watch_model_sample.json")) {
         const params = Object.fromEntries(url.searchParams);
         world.sampleReads.push(params);
@@ -247,6 +253,8 @@ beforeEach(async () => {
         aiDelay: 0,
         modelSample: [sample(25, 2), routeSample(40)],
         sampleReads: [],
+        dailyRows: [],
+        dailyReads: [],
         receipt: true,
         fails: () => false,
         delay: () => 0,
@@ -341,7 +349,7 @@ it("shows excluded responses separately, retaining the number of the attempted f
     ]);
 });
 
-it("posts the day before from one 24-hour read, and no card for a primary-weak model", async () => {
+it("reads a fixed UTC day and preserves the daily card across delivery retries", async () => {
     const stub = watch();
     const route = (provider, ok, total, fallback_used) => ({
         ...row(ok, total),
@@ -354,6 +362,16 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
         route("openrouter", 26, 102, false),
         route("deepinfra", 38, 38, true),
     ];
+    const totals = {
+        model: "a/model",
+        final_requests: 84,
+        final_2xx: 64,
+        final_5xx: 0,
+        final_4xx: 20,
+        accounts_4xx: 1,
+        fallback_rescues: 38,
+        primary_spills: 0,
+    };
     // A new Watch only starts its day.
     await checks(stub, 3);
     expect(posted()).toHaveLength(0);
@@ -363,21 +381,31 @@ it("posts the day before from one 24-hour read, and no card for a primary-weak m
     await runInDurableObject(stub, (_, state) =>
         state.storage.put("daily", { day: "2026-12-10" }),
     );
+    const dayStart = Date.UTC(2026, 11, 10) / 1000;
+    world.dailyRows = null;
+    await stub.check();
+    expect(await stored(stub, "daily")).toEqual({ day: "2026-12-10" });
+    world.dailyRows = [totals];
     // Discord refuses it first: the card waits, with the numbers it read.
     world.fails = () => true;
     await stub.check();
     expect((await stored(stub, "daily")).card).toBeTruthy();
     world.rows = [row(64, 64)];
+    world.dailyRows = [];
     world.fails = () => false;
     await stub.check();
     const [daily] = posted();
     expect(posted()).toHaveLength(1);
     expect(daily.text).toContain("DAILY · 10 Dec");
     expect(daily.text).toContain("FALLBACK SAVED IT");
-    expect(daily.text).toMatch(/a\/model +38 +59%/);
+    expect(daily.text).toMatch(/a\/model +38 +59\.38%/);
+    expect(daily.text).toContain("FINAL 4XX");
+    expect(daily.text).toMatch(/a\/model +20 +1/);
+    expect(daily.text).not.toContain("FINAL 5XX");
+    expect(world.dailyReads).toEqual([dayStart, dayStart]);
     expect(await stored(stub, "daily")).toEqual({ day: today });
     // A card Discord still refused at the next midnight goes out first.
-    world.rows = [{ ...row(64, 64), fallback_rescues: 38 }];
+    world.dailyRows = [totals];
     await runInDurableObject(stub, (_, state) =>
         state.storage.put("daily", {
             day: "2026-12-11",

@@ -1,0 +1,30 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    One UTC day's final request outcomes and distinct affected accounts per public model.
+    The daily failure rate uses final 5xx divided by final 2xx plus final 5xx.
+    Counts include final 4xx separately. Only the fallback capacity counter reads
+    non-final attempts. No account IDs or error text leave this endpoint.
+
+NODE infra_watch_daily_models_node
+SQL >
+    %
+    SELECT
+        resolved_model_requested AS model,
+        countIf(is_final) AS final_requests,
+        countIf(is_final AND response_status BETWEEN 200 AND 299) AS final_2xx,
+        countIf(is_final AND response_status BETWEEN 400 AND 499) AS final_4xx,
+        countIf(is_final AND response_status BETWEEN 500 AND 599) AS final_5xx,
+        uniqIf(user_id, is_final AND response_status BETWEEN 400 AND 499
+            AND user_id NOT IN ('', 'undefined')) AS accounts_4xx,
+        uniqIf(user_id, is_final AND response_status BETWEEN 500 AND 599
+            AND user_id NOT IN ('', 'undefined')) AS accounts_5xx,
+        countIf(is_final AND fallback_used AND response_status BETWEEN 200 AND 299) AS fallback_rescues,
+        countIf(NOT is_final AND NOT fallback_used AND response_status = 503) AS primary_spills
+    FROM generation_event_v2
+    WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
+      AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY
+      AND NOT private_model
+    GROUP BY model
+
+TYPE endpoint

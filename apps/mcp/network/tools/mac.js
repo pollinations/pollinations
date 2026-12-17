@@ -2,7 +2,18 @@ import { z } from "zod";
 
 function parseMac(address) {
     const cleaned = address.trim();
-    // Remove common separators : - .
+    const formats = [
+        /^(?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/,
+        /^(?:[0-9a-fA-F]{2}-){5}[0-9a-fA-F]{2}$/,
+        /^(?:[0-9a-fA-F]{4}\.){2}[0-9a-fA-F]{4}$/,
+        /^[0-9a-fA-F]{12}$/,
+    ];
+    if (!formats.some((pattern) => pattern.test(cleaned))) {
+        throw new Error(
+            "Invalid MAC address: must be 12 hex characters (e.g. 00:1A:2B:3C:4D:5E or 001a.2b3c.4d5e)",
+        );
+    }
+    // Remove the validated separators : - .
     const hexOnly = cleaned.replace(/[:.-]/g, "");
 
     if (!/^[0-9a-fA-F]{12}$/.test(hexOnly)) {

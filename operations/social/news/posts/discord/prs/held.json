@@ -27,7 +27,6 @@
       "merge_sha": "83ca1fa9ac9ac5760bd1e4e26a9e3f8939af36d1",
       "merged_at": "2026-12-17T23:45:49Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
@@ -38,7 +37,6 @@
       "merge_sha": "25dc444c2b01b9d7c0576a1bf5f01fe246c28491",
       "merged_at": "2026-12-17T23:02:58Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
@@ -49,7 +47,6 @@
       "merge_sha": "5c8811dbf31af68e5397b74947cdeda70d95f58c",
       "merged_at": "2026-12-17T23:21:03Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",

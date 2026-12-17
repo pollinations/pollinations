@@ -3,7 +3,12 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
 import worker from "../src/index.ts";
 
@@ -27,7 +32,16 @@ test("gpt-live-transcribe enables transcription by default on Azure", () =>
 test("gpt-live-transcribe switches to OpenAI and enables transcription after an Azure 429", () =>
     assertDefaultTranscription(true));
 
-async function assertDefaultTranscription(fallback: boolean) {
+test("gpt-live-transcribe skips direct OpenAI without paid balance after an Azure 429", () =>
+    assertDefaultTranscription(true, true));
+
+async function assertDefaultTranscription(
+    fallback: boolean,
+    questOnly = false,
+) {
+    // Today's Quest backup budget is spent.
+    if (questOnly)
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const deployment = fallback
         ? "gpt-live-transcribe"
         : "test-gpt-live-transcribe";
@@ -36,7 +50,9 @@ async function assertDefaultTranscription(fallback: boolean) {
     const { key } = await createTestApiKey({
         name: "live-transcribe-default-key",
         pollenBudget: 1,
-        user: { tierBalance: 0, packBalance: 1 },
+        user: questOnly
+            ? { tierBalance: 1, packBalance: 0 }
+            : { tierBalance: 0, packBalance: 1 },
     });
 
     let upstreamRequest: Request | undefined;
@@ -44,7 +60,7 @@ async function assertDefaultTranscription(fallback: boolean) {
     let upstreamServer: WebSocket | undefined;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const request = new Request(input, init);
-        if (request.url.includes("/v0/events?name=generation_event_v2")) {
+        if (request.url.includes("/v0/events?name=")) {
             return new Response("", { status: 202 });
         }
         if (request.url.includes("public_model_stats.json")) {
@@ -105,6 +121,15 @@ async function assertDefaultTranscription(fallback: boolean) {
         env,
         ctx,
     )) as WebSocketResponse;
+    if (questOnly) {
+        expect(response.status).toBe(502);
+        expect(await response.text()).toContain(
+            "backup route needs paid credit",
+        );
+        expect(upstreamRequest).toBeUndefined();
+        await waitOnExecutionContext(ctx);
+        return;
+    }
     expect(response.status).toBe(101);
     expect(upstreamRequest?.url).toBe(
         fallback

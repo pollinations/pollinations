@@ -5,6 +5,11 @@ import {
     mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import {
+    isPaidBackup,
+    questBackupBudgetLeft,
+} from "@shared/billing/quest-backup-budget.ts";
+import { moveWalletHoldToPaid } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -17,7 +22,7 @@ import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
-import { requireFunds } from "@/utils/refusals.ts";
+import { paidFallbackRefusal, requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
@@ -152,6 +157,45 @@ export async function requireAccountFunds(
     return reserveFunds(c, false, price, balances);
 }
 
+/**
+ * Keep the requested price. Quest credit funds a paid-only backup until the
+ * day's cap is spent; after that the backup moves the hold to paid credit.
+ */
+export async function requirePaidFallbackAccess(
+    c: Context<Env>,
+    candidate: FallbackCandidate,
+    hold: WalletHold | undefined = c.var.walletHold,
+): Promise<void> {
+    if (
+        !isPaidBackup(candidate.definition, c.var.model?.definition) ||
+        hold?.bucket === "pack"
+    )
+        return;
+
+    if (c.var.skippedPaidFallback) throw c.var.skippedPaidFallback;
+    const { auth } = c.var;
+    if (hold) {
+        const db = drizzle(c.env.DB);
+        if (await questBackupBudgetLeft(db)) return;
+        const amount = auth.apiKey?.questPollenOnly
+            ? undefined
+            : await moveWalletHoldToPaid(
+                  db,
+                  auth.requireUser().id,
+                  hold.id,
+                  hold.minimum,
+              );
+        if (amount !== undefined) {
+            hold.bucket = "pack";
+            hold.amount = amount;
+            return;
+        }
+    }
+    const refusal = paidFallbackRefusal(c);
+    c.set("skippedPaidFallback", refusal);
+    throw refusal;
+}
+
 /** Catalog routes keep the existing quote; a caller choice must afford its own. */
 export async function requireModelAttemptAccess(
     c: Context<Env>,
@@ -166,6 +210,8 @@ export async function requireModelAttemptAccess(
             { resolved: candidate.id, definition: candidate.definition },
             true,
         );
+    } else {
+        await requirePaidFallbackAccess(c, candidate);
     }
     await enforceModelRateLimit(c, candidate, callerList);
     // A provider switch serves the same purchase. Its hold stays in place,

@@ -39,6 +39,7 @@ interface CreateKeyResponse {
     expiresAt: string | null;
     permissions: { models?: string[]; account?: string[] } | null;
     pollenBudget: number | null;
+    questPollenOnly: boolean;
     metadata?: Record<string, unknown> | null;
 }
 
@@ -56,7 +57,7 @@ const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const QUEST_ONLY_HELP =
-    "Never spend the paid balance; requests stop when the Quest balance runs out";
+    "This key only spends Quest credit. Paid-only models are unavailable. Once their daily Quest limit is reached, it skips paid-only backups, which would charge your paid balance.";
 
 /** Key limits shared by `keys create`, `keys update` and `harness <id> on`. */
 export const addKeyLimitOptions = (command: Command) =>
@@ -259,6 +260,7 @@ Examples:
 
             if (getOutputMode() === "human") {
                 printSuccess(`Key created: ${created.name}`);
+                if (created.questPollenOnly) printInfo(QUEST_ONLY_HELP);
                 printInfo("Save this key — it won't be shown again:\n");
                 process.stdout.write(`  ${created.key}\n\n`);
             }
@@ -368,6 +370,7 @@ Examples:
             });
 
             printSuccess(`Key ${id} updated.`);
+            if (opts.questPollenOnly) printInfo(QUEST_ONLY_HELP);
             printResult({
                 id: updated.id,
                 name: updated.name,

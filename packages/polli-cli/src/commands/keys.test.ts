@@ -33,7 +33,9 @@ function prepare(permissions: unknown) {
     const stdout = vi
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true);
-    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+    const stderr = vi
+        .spyOn(process.stderr, "write")
+        .mockImplementation(() => true);
     const fetch = vi.fn(async (_url: string, _init: RequestInit) =>
         Response.json({
             id: "test-id",
@@ -47,8 +49,42 @@ function prepare(permissions: unknown) {
         }),
     );
     vi.stubGlobal("fetch", fetch);
-    return { fetch, stdout };
+    return { fetch, stdout, stderr };
 }
+
+describe("Quest balance only notice", () => {
+    it.each([
+        ["create", "--name", "test", "--quest-pollen-only"],
+        ["create", "--name", "inherited"],
+        ["update", "key-1", "--quest-pollen-only"],
+    ])("explains skipped backups on %s %s %s", async (...args) => {
+        const { fetch, stderr } = prepare(null);
+        fetch.mockResolvedValue(
+            Response.json({ id: "key-1", questPollenOnly: true }),
+        );
+        await keysCommand.parseAsync(args, { from: "user" });
+        expect(stderr).toHaveBeenCalledWith(
+            expect.stringContaining(
+                "paid-only backups, which would charge your paid balance",
+            ),
+        );
+    });
+
+    it("keeps the notice out of JSON mode", async () => {
+        const { stdout, stderr } = prepare(null);
+        setOutputMode("json");
+        await keysCommand.parseAsync(
+            ["update", "key-1", "--quest-pollen-only"],
+            { from: "user" },
+        );
+        expect(stderr).not.toHaveBeenCalled();
+        expect(
+            JSON.parse(
+                stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+            ),
+        ).toMatchObject({ id: "test-id" });
+    });
+});
 
 describe("keys create permissions output", () => {
     it.each(cases)(

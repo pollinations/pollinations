@@ -21,6 +21,7 @@ import { getRoutePath } from "./util.ts";
 
 export type ErrorVariables = {
     error?: Error;
+    skippedPaidFallback?: PaymentRequiredError;
 };
 
 type ErrorHandlerEnv = {
@@ -359,7 +360,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             if (retryAfter) c.header("Retry-After", retryAfter);
         }
         return c.json(
-            createUpstreamErrorResponse(err, status, timestamp),
+            createUpstreamErrorResponse(
+                err,
+                status,
+                timestamp,
+                c.var.skippedPaidFallback,
+            ),
             status,
         );
     }
@@ -376,6 +382,7 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
+                skipped: c.var.skippedPaidFallback,
                 code:
                     err instanceof PaymentRequiredError
                         ? err.errorCode
@@ -421,21 +428,25 @@ function createErrorResponse(
         code,
         fixUrl,
         message,
+        skipped,
     }: {
         details?: Record<string, unknown>;
         code?: OverrideErrorCode;
         fixUrl?: string;
         message?: string;
+        skipped?: PaymentRequiredError;
     } = {},
 ): ErrorResponse {
+    const reason = message ?? publicErrorMessage(error, status);
+    const link = fixUrl ?? skipped?.fixUrl;
     return {
         success: false,
         error: {
-            message: message ?? publicErrorMessage(error, status),
+            message: skipped ? `${reason} ${skipped.message}` : reason,
             code: code ?? getErrorCode(status),
             timestamp,
             ...(details && { details }),
-            ...(fixUrl && { fixUrl }),
+            ...(link && { fixUrl: link }),
         },
         status,
     };
@@ -502,8 +513,10 @@ function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
     timestamp: string,
+    skipped?: PaymentRequiredError,
 ): ErrorResponse {
     return createErrorResponse(error, status, timestamp, {
+        skipped,
         details: {
             name: error.name,
             upstreamStatus: error.upstreamStatus,

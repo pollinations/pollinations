@@ -50,6 +50,8 @@ Requests refused before generation incur no charge. Read `error.message` for the
 
 For text output, budget errors can appear as a chat reply with zero usage. Structured JSON and audio requests retain the HTTP error.
 
+Some models accept Quest balance but have paid-only backups. Quest credit pays for these backups until a daily limit shared by all accounts is reached. After that, they charge your paid balance at the requested model’s price, and are skipped if the key is Quest-only or the available paid balance cannot cover the reservation. If no other route succeeds, the provider error explains why and `error.fixUrl` links to the key settings or top-up page.
+
 A realtime provider can return its own HTTP status and body when it refuses a WebSocket upgrade. Browsers hide this response from the WebSocket client.
 
 ### Output token limits and billing

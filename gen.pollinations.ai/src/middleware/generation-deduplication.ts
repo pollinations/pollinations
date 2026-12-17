@@ -24,6 +24,8 @@ export type GenerationErrorSnapshot = {
     body: Uint8Array;
     /** A balance refusal's chat wording; the body holds the API wording, with the key's amounts. */
     chatMessage?: string;
+    /** A provider failure may carry a fix link specific to the first caller's key. */
+    skippedPaidFallback?: boolean;
 };
 
 export type GenerationCacheIdentity = {
@@ -165,6 +167,7 @@ function refusalDetails(error: GenerationErrorSnapshot) {
 
 function isAccountRefusal(error: GenerationErrorSnapshot): boolean {
     return (
+        error.skippedPaidFallback === true ||
         error.httpStatus === 402 ||
         (error.httpStatus === 429 &&
             refusalDetails(error)?.code === "CONCURRENCY_LIMIT")
@@ -320,6 +323,15 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         }
         if (outcome?.status === "failed") {
             if (c.var.track) c.var.track.detachedExecutionTracked = true;
+            // Even the retry can join a different caller's run.
+            if (
+                outcome.error.skippedPaidFallback &&
+                outcome.ranFor !== job.requestId
+            )
+                throw new HTTPException(503, {
+                    message:
+                        "The shared request could not use a paid backup. Retry the request.",
+                });
             const refusal = paymentRefusal(outcome.error);
             if (refusal) throw refusal;
             return replayFailedResponse(outcome.error);

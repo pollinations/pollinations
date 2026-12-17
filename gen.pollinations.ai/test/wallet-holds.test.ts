@@ -9,12 +9,19 @@ import {
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    questBackupBudgetLeft,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
     atRequestLimit,
     HOLD_TTL_SECONDS,
     hasBoughtPack,
+    moveWalletHoldToPaid,
     releaseWalletHold,
+    reserveKeyHold,
     reserveWalletHold,
     settleWalletHold,
     UNPAID_REQUESTS_AT_ONCE,
@@ -135,6 +142,67 @@ describe("wallet hold ledger", () => {
         });
     });
 
+    it("moves only one competing hold to Paid without giving up a slot or the key reservation", async () => {
+        const { userId, id: apiKeyId } = await createTestApiKey({
+            pollenBudget: 2,
+            user: { tierBalance: 5, packBalance: 1 },
+        });
+        const holds = Array.from({ length: UNPAID_REQUESTS_AT_ONCE }, () =>
+            hold(userId, "tier", 1),
+        );
+        for (const h of holds)
+            expect(await reserveWalletHold(db, h)).toBe(true);
+        for (const h of holds.slice(0, 2)) {
+            await reserveKeyHold(db, {
+                id: h.id,
+                apiKeyId,
+                amount: 1,
+                atLeast: 1,
+            });
+        }
+        const moved = await Promise.all(
+            holds
+                .slice(0, 2)
+                .map((h) => moveWalletHoldToPaid(db, userId, h.id)),
+        );
+        expect(moved.filter(Boolean)).toEqual([1]);
+        expect(await atRequestLimit(db, userId)).toBe(true);
+        for (const [index, h] of holds.slice(0, 2).entries()) {
+            expect(
+                await db.get(
+                    sql`SELECT bucket, api_key_id, key_amount FROM wallet_hold WHERE id = ${h.id}`,
+                ),
+            ).toEqual({
+                bucket: moved[index] ? "pack" : "tier",
+                api_key_id: apiKeyId,
+                key_amount: 1,
+            });
+        }
+    });
+
+    it("keeps a fixed quote intact and only shrinks an unsized hold down to its minimum", async () => {
+        const { userId } = await account({ tier: 1, pack: 0.01 });
+        const quest = hold(userId, "tier", UNSIZED_HOLD);
+        expect(await reserveWalletHold(db, quest)).toBe(true);
+        expect(
+            await moveWalletHoldToPaid(db, userId, quest.id),
+        ).toBeUndefined();
+        expect(
+            await moveWalletHoldToPaid(db, userId, quest.id, 0.02),
+        ).toBeUndefined();
+        expect(await moveWalletHoldToPaid(db, userId, quest.id, 0.01)).toBe(
+            0.01,
+        );
+        expect(
+            await settleWalletHold(db, userId, quest.id, 0.02),
+        ).toMatchObject({
+            bucket: "pack",
+            held: 0.01,
+            tierBalance: 1,
+            packBalance: -0.01,
+        });
+    });
+
     it("never reserves a restricted Quest balance", async () => {
         const { userId } = await account({ tier: 5 });
         await db
@@ -147,7 +215,7 @@ describe("wallet hold ledger", () => {
     });
 
     it("stops counting a hold after 20 minutes but still settles it once", async () => {
-        const { userId } = await account({ tier: 0.25 });
+        const { userId } = await account({ tier: 0.25, pack: 1 });
         const stale = hold(userId, "tier", 0.25);
         expect(await reserveWalletHold(db, stale)).toBe(true);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
@@ -160,6 +228,9 @@ describe("wallet hold ledger", () => {
             true,
         );
 
+        expect(
+            await moveWalletHoldToPaid(db, userId, stale.id),
+        ).toBeUndefined();
         // A request slower than 20 minutes still pays from its own hold, once.
         expect(await settleWalletHold(db, userId, stale.id, 0.1)).toMatchObject(
             {
@@ -835,6 +906,32 @@ describe("text requests through the gateway", () => {
             selectedMeterSlug: "v1:meter:tier",
             totalPrice: settled.billedPrice,
         });
+    });
+
+    it("does not check a paid backup when another request holds the Quest balance", async () => {
+        const { key, userId } = await account({ tier: 5, bought: 2 });
+        expect(await reserveWalletHold(db, hold(userId, "tier", 5))).toBe(true);
+        const dispatched = mockProvider(async () => completion(1));
+        const prepare = vi.spyOn(env.DB, "prepare");
+
+        const result = await chat(
+            key,
+            request({
+                response_format: { type: "json_object" },
+            }),
+        );
+
+        expect(result.status, result.text).toBe(402);
+        const { error } = JSON.parse(result.text);
+        expect(error.code).toBe("INSUFFICIENT_BALANCE");
+        expect(error.message).toContain("other requests in progress");
+        expect(error.message).not.toContain("backup");
+        expect(dispatched).toHaveLength(0);
+        expect(prepare).not.toHaveBeenCalledWith(
+            expect.stringContaining(
+                'select "tier_balance", "pack_balance", "quest_pollen_restricted" from "user"',
+            ),
+        );
     });
 
     it("refuses restricted Quest funds using the wallet loaded with the key", async () => {
@@ -1827,4 +1924,12 @@ describe("fixed-price account funds", () => {
         );
         expect(await heldTotal(userId)).toBe(0);
     });
+});
+
+it("closes the Quest backup budget once small costs add up to the cap", async () => {
+    const db = drizzle(env.DB);
+    // Plain float addition would leave 9.99999999999998 and allow one more.
+    for (let i = 0; i < QUEST_BACKUP_DAILY_CAP * 10; i++)
+        await recordQuestBackupSpend(db, 0.1);
+    expect(await questBackupBudgetLeft(db)).toBe(false);
 });

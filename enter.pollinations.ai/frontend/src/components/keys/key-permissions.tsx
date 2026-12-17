@@ -118,9 +118,13 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
                 checked={permissions.questPollenOnly}
                 onChange={setQuestPollenOnly}
                 disabled={disabled}
+                details={
+                    permissions.questPollenOnly &&
+                    "Once their daily Quest limit is reached, this key skips paid-only backups, which would charge your paid balance. If the main provider is down, your request may then fail."
+                }
                 info={
                     <InfoTip
-                        text="Use only your Quest balance. Paid-only models are unavailable."
+                        text="Only your Quest balance is used. It must cover each request. Paid-only models are unavailable."
                         label="Quest balance only information"
                     />
                 }

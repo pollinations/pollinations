@@ -172,6 +172,9 @@ const enterHealth = (key) =>
 // sign-in funnel the rules read.
 const SIGN_IN_START = "https://enter.pollinations.ai/api/auth/sign-in/social";
 const SIGN_IN_PROBE_MS = 5 * 60_000;
+// Where each provider's authorize URL must point, so a wrong URL that
+// answers 200 can't pass for a working sign-in.
+const SIGN_IN_HOSTS = { github: "github.com", google: "accounts.google.com" };
 const signInProbe = (provider) =>
     withTimeout(20_000, async (signal) => {
         const start = await fetch(SIGN_IN_START, {
@@ -191,7 +194,8 @@ const signInProbe = (provider) =>
                 : `sign-in start HTTP ${start.status}`;
         }
         const { url } = await start.json().catch(() => ({}));
-        if (!URL.canParse(url)) return "sign-in start gave no provider URL";
+        if (URL.parse(url)?.hostname !== SIGN_IN_HOSTS[provider])
+            return "no valid provider URL";
         const res = await fetch(url, { signal, redirect: "manual" });
         res.body?.cancel();
         return signInProbeError(

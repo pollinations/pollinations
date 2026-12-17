@@ -25,6 +25,10 @@ const GREEN = 0x639922;
 // A closed outage card: it ends with its summary.
 const over = (w) => w.text.includes("### ⏱️ Lasted");
 const KEY = "model:a/model";
+const AUTHORIZE = {
+    github: "https://github.com/login/oauth/authorize?client_id=test",
+    google: "https://accounts.google.com/o/oauth2/v2/auth?client_id=test",
+};
 const MINUTE = 60_000;
 const row = (ok, total, model = "a/model") => ({
     model,
@@ -98,10 +102,12 @@ async function fake(input, init = {}) {
         );
         if (world.startStatus)
             return new Response(null, { status: world.startStatus });
-        return Response.json({ url: `https://${provider}.test/authorize` });
+        return Response.json({
+            url: world.authorizeUrl?.[provider] ?? AUTHORIZE[provider],
+        });
     }
-    if (url.pathname === "/authorize")
-        return world.authorize(url.hostname.split(".")[0]);
+    if (url.href === AUTHORIZE.github) return world.authorize("github");
+    if (url.href === AUTHORIZE.google) return world.authorize("google");
     // Enter's key check, made with the probe key.
     if (url.href === "https://enter.pollinations.ai/api/account/key") {
         world.enterKey = init.headers.authorization;
@@ -1651,6 +1657,24 @@ it("counts a refused sign-in start as a failed probe, but not a rate limit", asy
     expect(await signin()).toBeDefined();
     const [post] = posts(INFRA);
     expect(post.text).toContain("sign-in start HTTP 403");
+});
+
+it("fails a probe whose authorize URL points anywhere but the provider", async () => {
+    const stub = watch();
+    const later = () =>
+        runInDurableObject(stub, async (_instance, state) => {
+            const probe = await state.storage.get("signinProbe");
+            await state.storage.put("signinProbe", { ...probe, at: 0 });
+        });
+    world.signIn = [];
+    world.authorizeUrl = { google: "https://example.org/authorize" };
+    await stub.check();
+    await later();
+    await checks(stub, 3);
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("GOOGLE");
+    expect(post.text).toContain("no valid provider URL");
+    expect(post.text).not.toContain("GITHUB");
 });
 
 it("opens an Enter card after three failed key checks, never for a refused key, and closes it once Enter answers", async () => {

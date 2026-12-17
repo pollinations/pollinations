@@ -118,9 +118,11 @@ async function run(
     onExec: () => void,
     state: RunState,
 ): Promise<CallToolResult> {
-    await state.cleanup;
+    // Reserve the slot before waiting for an earlier cleanup so the
+    // last-one-out check cannot miss this call and remove /tmp under it.
     state.active += 1;
     try {
+        await state.cleanup;
         try {
             await workspace.fs
                 .mkdir(options.cwd, { recursive: true })

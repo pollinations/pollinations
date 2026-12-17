@@ -346,9 +346,16 @@ describe("computer MCP worker", () => {
 
     it("keeps /tmp files while another call is still running", async () => {
         const client = await connect("user-tmp-concurrent");
-        const first = bash(client, "echo kept > /tmp/a; sleep 2; cat /tmp/a");
-        await new Promise((resolve) => setTimeout(resolve, 700));
-        const second = await bash(client, "ls /workspace");
+        const first = bash(
+            client,
+            "echo kept > /tmp/a; touch /workspace/ready; while [ ! -f /workspace/go ]; do sleep 0.05; done; cat /tmp/a",
+        );
+        const ready = await bash(
+            client,
+            "while [ ! -f /workspace/ready ]; do sleep 0.05; done",
+        );
+        expect(ready.isError).toBe(false);
+        const second = await bash(client, "touch /workspace/go");
         expect(second.isError).toBe(false);
         const result = await first;
         expect(result.isError).toBe(false);

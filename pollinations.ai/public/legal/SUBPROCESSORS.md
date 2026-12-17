@@ -25,6 +25,8 @@ Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, Ele
 
 Meshy hosts Meshy 7.5 requests routed by fal.ai.
 
+Meta hosts Muse Image 2 and Muse Video 2 fallback requests routed through Vercel AI Gateway.
+
 Nace.AI hosts Drex Max v2 requests routed by Vercel AI Gateway. DeepInfra hosts the OpenRouter fallback.
 
 Chutes hosts Gemma 4 26B requests routed by OpenRouter.

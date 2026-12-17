@@ -7,13 +7,58 @@ export const defaultBaseUrl = () =>
 
 const authHeaders = (key) => (key ? { Authorization: `Bearer ${key}` } : {});
 
+export const MAX_MODELS_RESPONSE_BYTES = 4 * 1024 * 1024;
+export const MAX_CHAT_RESPONSE_BYTES = 2 * 1024 * 1024;
+const MODELS_TIMEOUT_MS = 30_000;
+
+async function readBoundedJson(res, maxBytes) {
+    const contentLength = Number(res.headers?.get?.("content-length"));
+    if (Number.isFinite(contentLength) && contentLength > maxBytes) {
+        await res.body?.cancel?.().catch?.(() => {});
+        throw new Error(`response exceeded ${maxBytes} bytes`);
+    }
+    if (!res.body) {
+        const data = await res.json();
+        return data;
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let total = 0;
+    let text = "";
+    try {
+        for (;;) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel();
+                throw new Error(`response exceeded ${maxBytes} bytes`);
+            }
+            text += decoder.decode(value, { stream: true });
+        }
+        text += decoder.decode();
+        return JSON.parse(text);
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 /** Every text model gen serves, community models included. */
-export async function fetchTextModels({ baseUrl, key }) {
+export async function fetchTextModels({
+    baseUrl,
+    key,
+    timeoutMs = MODELS_TIMEOUT_MS,
+    maxBytes = MAX_MODELS_RESPONSE_BYTES,
+}) {
     const res = await fetch(`${baseUrl}/text/models`, {
         headers: authHeaders(key),
+        signal: AbortSignal.timeout(timeoutMs),
     });
-    if (!res.ok) throw new Error(`GET /text/models failed: ${res.status}`);
-    return res.json();
+    if (!res.ok) {
+        await res.body?.cancel?.().catch?.(() => {});
+        throw new Error(`GET /text/models failed: ${res.status}`);
+    }
+    return readBoundedJson(res, maxBytes);
 }
 
 const price = (pricing, field) => Number(pricing?.[field] ?? 0);
@@ -62,6 +107,7 @@ export async function ask({
     timeoutMs = 120_000,
     maxTokens = 4096,
     rateLimitRetries = 6,
+    maxResponseBytes = MAX_CHAT_RESPONSE_BYTES,
     wait = sleep,
 }) {
     for (let attempt = 1; ; attempt++) {
@@ -84,6 +130,7 @@ export async function ask({
                 signal: AbortSignal.timeout(timeoutMs),
             });
             if (res.status === 429 && attempt <= rateLimitRetries) {
+                await res.body?.cancel?.().catch?.(() => {});
                 const header = res.headers.get("retry-after");
                 const seconds = header === null ? Number.NaN : Number(header);
                 await wait(
@@ -96,12 +143,19 @@ export async function ask({
                 );
                 continue;
             }
-            if (!res.ok)
+            if (!res.ok) {
+                await res.body?.cancel?.().catch?.(() => {});
                 return {
                     error: `http_${res.status}`,
                     fatal: [401, 402, 403].includes(res.status),
                 };
-            const body = await res.json();
+            }
+            let body;
+            try {
+                body = await readBoundedJson(res, maxResponseBytes);
+            } catch {
+                return { error: "invalid_response" };
+            }
             if (
                 !Number.isFinite(body.usage?.prompt_tokens) ||
                 !Number.isFinite(body.usage?.completion_tokens)

@@ -11,7 +11,7 @@ export function ProfileAvatar({
     large?: boolean;
 }) {
     const [failed, setFailed] = useState<string>();
-    const size = large ? "size-16 text-xl" : "size-8 text-xs";
+    const size = large ? "size-10 text-sm" : "size-8 text-xs";
     if (src && src !== failed)
         return (
             <img

@@ -2,24 +2,46 @@ import {
     Alert,
     Button,
     Chip,
+    ClockIcon,
     ConfirmationDialog,
     DiscordIcon,
     GitHubIcon,
     GoogleIcon,
+    Heading,
+    InfoTip,
     Surface,
     Text,
 } from "@pollinations/ui";
-import { Fragment, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { authClient } from "../../auth.ts";
 import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
+import { AccessChips } from "./access-chips.tsx";
 import { discordDisconnectMessage } from "./discord-connection.ts";
 import { ProfileAvatar } from "./profile-avatar.tsx";
 
+// These are the default scopes requested by Enter's Better Auth providers.
+// Linked accounts always use their own grants.
 const providers = {
-    google: { name: "Google", Icon: GoogleIcon },
-    github: { name: "GitHub", Icon: GitHubIcon },
-    discord: { name: "Discord", Icon: DiscordIcon },
+    google: {
+        name: "Google",
+        Icon: GoogleIcon,
+        request: ["profile", "email", "openid"],
+        description: "Add Google as a sign-in method.",
+    },
+    github: {
+        name: "GitHub",
+        Icon: GitHubIcon,
+        request: ["read:user", "user:email"],
+        description:
+            "Unlock developer quests and community models. This link is permanent.",
+    },
+    discord: {
+        name: "Discord",
+        Icon: DiscordIcon,
+        request: ["identify", "email"],
+        description: "Connect Discord to unlock community quests.",
+    },
 };
 type Provider = keyof typeof providers;
 type Account = NonNullable<
@@ -29,6 +51,7 @@ type Account = NonNullable<
 type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
+    signOut: ReactNode;
     signInProvider?: string | null;
     signInImage?: string | null;
     verifiedGoogleEmail?: string;
@@ -57,11 +80,25 @@ export function ConnectedAccounts(props: ConnectionProps) {
         };
     }, []);
 
+    const active = accounts?.find((a) => a.providerId === props.signInProvider);
+    const heading = (
+        <div className="flex items-center justify-between gap-2">
+            <Heading as="h3" size="subsection">
+                Connected accounts
+            </Heading>
+            {!active && props.signOut}
+        </div>
+    );
     if (!accounts)
-        return error ? (
-            <Alert intent="danger">{error}</Alert>
-        ) : (
-            <CardLoading className="h-40" />
+        return (
+            <>
+                {error && heading}
+                {error ? (
+                    <Alert intent="danger">{error}</Alert>
+                ) : (
+                    <CardLoading className="h-40" />
+                )}
+            </>
         );
 
     const google = accounts.find((a) => a.providerId === "google");
@@ -108,41 +145,70 @@ export function ConnectedAccounts(props: ConnectionProps) {
         }
     }
 
-    const googleReason = !github
-        ? "Google is your only sign-in method."
-        : props.signInProvider !== "github" && !config.isolatedStaging
-          ? "To disconnect Google, sign in with GitHub first."
-          : undefined;
-
-    function card(
-        provider: Provider,
-        account: Account | undefined,
-        note?: string,
-    ) {
-        const { name, Icon } = providers[provider];
+    function card(provider: Provider, account?: Account) {
+        const { name, Icon, request, description } = providers[provider];
+        const current = account && account === active;
+        const reason =
+            account && provider === "github"
+                ? "GitHub stays connected because quests and community models use your GitHub ID."
+                : account && provider === "google" && !github
+                  ? "Google is your only sign-in method."
+                  : account && provider === "google" && active !== github
+                    ? "Sign in with GitHub first to disconnect Google."
+                    : undefined;
         const unavailable =
             config.isolatedStaging ||
             (provider === "discord" && !props.discordAvailable);
-        const canChange =
-            !unavailable &&
-            (!account ||
-                provider === "discord" ||
-                (provider === "google" && !googleReason));
-        const active = account && props.signInProvider === provider;
+        const action = account ? "Disconnect" : "Connect";
         return (
             <Surface className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                    <Icon className="size-5 shrink-0" />
-                    <Text tone="strong" weight="semibold">
-                        {name}
-                    </Text>
-                    {account && (
-                        <Chip size="sm" intent={active ? "success" : "neutral"}>
-                            {active ? "Signed in" : "Connected"}
-                        </Chip>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Icon className="size-5 shrink-0" />
+                        <Text tone="strong" weight="semibold">
+                            {name}
+                        </Text>
+                        {account && (
+                            <Chip
+                                size="sm"
+                                intent={current ? "success" : "neutral"}
+                            >
+                                <span className="size-1.5 rounded-full bg-current" />
+                                {current ? "Current session" : "Connected"}
+                            </Chip>
+                        )}
+                    </div>
+                    {current ? (
+                        props.signOut
+                    ) : (
+                        <div className="flex shrink-0 items-center gap-1">
+                            <Button
+                                type="button"
+                                aria-label={`${action} ${name}`}
+                                data-theme={account ? undefined : "accent"}
+                                intent={account ? "commit" : undefined}
+                                disabled={!!pending || !!reason || unavailable}
+                                loading={pending === provider}
+                                onClick={() => {
+                                    if (!account) void connect(provider);
+                                    else if (provider === "google")
+                                        setConfirmGoogle(true);
+                                    else void disconnect(account);
+                                }}
+                            >
+                                {action}
+                            </Button>
+                            {reason && (
+                                <InfoTip
+                                    label={`Why ${name} can’t be disconnected`}
+                                    text={reason}
+                                    tapEnabled
+                                />
+                            )}
+                        </div>
                     )}
                 </div>
-                {account && (
+                {account ? (
                     <ProviderDetails
                         key={account.id}
                         account={account}
@@ -156,67 +222,29 @@ export function ConnectedAccounts(props: ConnectionProps) {
                                 ? props.verifiedGoogleEmail
                                 : undefined
                         }
-                        image={active ? props.signInImage : undefined}
+                        image={current ? props.signInImage : undefined}
                     />
-                )}
-                {note && (
+                ) : (
                     <Text size="sm" tone="muted">
-                        {note}
+                        {description}
                     </Text>
                 )}
-                {canChange && (
-                    <Button
-                        type="button"
-                        className="self-start"
-                        intent={account ? "danger" : "commit"}
-                        disabled={!!pending}
-                        loading={pending === provider}
-                        onClick={() => {
-                            if (!account) void connect(provider);
-                            else if (provider === "google")
-                                setConfirmGoogle(true);
-                            else void disconnect(account);
-                        }}
-                    >
-                        {account ? "Disconnect" : "Connect"} {name}
-                    </Button>
-                )}
+                <AccessChips
+                    scopes={account?.scopes ?? request}
+                    connected={!!account}
+                />
+                {account && <Since date={account.createdAt} />}
             </Surface>
         );
     }
 
     return (
         <>
-            {config.isolatedStaging && (
-                <Text size="sm" tone="muted">
-                    Staging shows limited profile details. Connections are
-                    read-only.
-                </Text>
-            )}
+            {heading}
             {error && <Alert intent="danger">{error}</Alert>}
-            <div className="grid gap-3 sm:grid-cols-2">
-                {card(
-                    "google",
-                    google,
-                    google ? googleReason : "Add Google as a sign-in method.",
-                )}
-                {card(
-                    "github",
-                    github,
-                    github
-                        ? "Linked permanently for quests and community models."
-                        : "Connect GitHub to unlock developer quests. This link is permanent.",
-                )}
-            </div>
-            {card(
-                "discord",
-                discord,
-                !props.discordAvailable
-                    ? "Discord linking is unavailable here."
-                    : !discord
-                      ? "Connect Discord for community features."
-                      : undefined,
-            )}
+            {card("google", google)}
+            {card("github", github)}
+            {card("discord", discord)}
             {google && (
                 <ConfirmationDialog
                     open={confirmGoogle}
@@ -273,85 +301,55 @@ function ProviderDetails({
     const profile = info?.data as Record<string, unknown> | undefined;
     const handle = profile?.login ?? profile?.username ?? username;
     const name = info?.user.name;
-    const address = info?.user.email || email;
+    const address = info?.user.email?.endsWith("@discord.invalid")
+        ? undefined
+        : info?.user.email || email;
     const photo = info?.user.image || image;
     const tag = typeof handle === "string" && handle ? `@${handle}` : undefined;
     const label = [name !== handle && name, tag].filter(Boolean).join(" · ");
     const verified = info?.user.email ? info.user.emailVerified : !!email;
-    const fields = [
-        ["Given name", profile?.given_name],
-        ["Family name", profile?.family_name],
-        ["Domain", profile?.hd],
-        ["Language", profile?.locale],
-        ["Profile", profile?.html_url],
-        ["Bio", profile?.bio],
-        ["Company", profile?.company],
-        ["Location", profile?.location],
-        ["Website", profile?.blog],
-    ] as const;
-
+    if (!photo && !label && !address) return null;
     return (
-        <div className="flex min-w-0 flex-col gap-2 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
-            {(photo || label || address) && (
-                <div className="flex items-center gap-2">
-                    {photo && (
-                        <ProfileAvatar
-                            name={label || address || account.providerId}
-                            src={photo}
-                        />
-                    )}
-                    <div className="min-w-0">
-                        {label && (
-                            <Text size="sm" tone="strong">
-                                {label}
-                            </Text>
-                        )}
-                        {address && (
-                            <div>
-                                {address}
-                                {verified === true && " · Verified"}
-                                {verified === false && " · Unverified"}
-                            </div>
-                        )}
-                    </div>
-                </div>
+        <div className="flex items-center gap-3 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
+            {photo && (
+                <ProfileAvatar
+                    name={label || address || account.providerId}
+                    src={photo}
+                    large
+                />
             )}
-            {info === null && <span>Couldn’t load the latest profile.</span>}
-            <details>
-                <summary className="cursor-pointer hover:text-theme-text-strong">
-                    Details · Linked{" "}
-                    {new Date(account.createdAt).toLocaleDateString(undefined, {
-                        dateStyle: "medium",
-                    })}
-                </summary>
-                <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1">
-                    <dt>Provider ID</dt>
-                    <dd className="select-all font-mono">
-                        {account.accountId}
-                    </dd>
-                    {fields.map(([title, value]) =>
-                        typeof value === "string" && value ? (
-                            <Fragment key={title}>
-                                <dt>{title}</dt>
-                                <dd>{value}</dd>
-                            </Fragment>
-                        ) : null,
-                    )}
-                    <dt>Updated</dt>
-                    <dd>
-                        {new Date(account.updatedAt).toLocaleDateString(
-                            undefined,
-                            { dateStyle: "medium" },
-                        )}
-                    </dd>
-                    {account.scopes.length > 0 && (
-                        <>
-                            <dt>Permissions</dt>
-                            <dd>{account.scopes.join(", ")}</dd>
-                        </>
-                    )}
-                </dl>
-            </details>
+            <div className="min-w-0">
+                {label && (
+                    <Text tone="strong" weight="semibold">
+                        {label}
+                    </Text>
+                )}
+                {address && (
+                    <div>
+                        {address}
+                        {verified === true && " · Verified"}
+                        {verified === false && " · Unverified"}
+                    </div>
+                )}
+            </div>
+        </div>
+    );
+}
+
+export function Since({
+    date,
+    member = false,
+}: {
+    date: Date;
+    member?: boolean;
+}) {
+    return (
+        <div className="flex items-center gap-1.5 text-xs text-theme-text-muted">
+            <ClockIcon className="size-3.5" />
+            {member ? "Member" : "Connected"} since{" "}
+            {new Date(date).toLocaleDateString(undefined, {
+                dateStyle: "medium",
+            })}
         </div>
     );
 }

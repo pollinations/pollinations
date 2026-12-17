@@ -1,5 +1,6 @@
 import {
     Alert,
+    BrandMark,
     Button,
     ConfirmationDialog,
     CopyButton,
@@ -9,7 +10,6 @@ import {
     FieldStack,
     GitHubIcon,
     GoogleIcon,
-    Heading,
     InlineLink,
     Input,
     MailIcon,
@@ -22,7 +22,10 @@ import {
 import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { authClient } from "../auth.ts";
-import { ConnectedAccounts } from "../components/account/connected-accounts.tsx";
+import {
+    ConnectedAccounts,
+    Since,
+} from "../components/account/connected-accounts.tsx";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
 import { ProfileAvatar } from "../components/account/profile-avatar.tsx";
 import {
@@ -64,13 +67,6 @@ function AccountPage() {
     const displayName =
         user.name?.trim() || githubUsername || "Pollinations user";
 
-    const provider =
-        signInProvider === "google"
-            ? "Google"
-            : signInProvider === "github"
-              ? "GitHub"
-              : null;
-
     async function handleSignOut(): Promise<void> {
         if (isSigningOut) return;
         setIsSigningOut(true);
@@ -86,75 +82,66 @@ function AccountPage() {
         }
     }
 
+    const signOut = (
+        <Button
+            type="button"
+            intent="commit"
+            icon={<SignOutIcon />}
+            disabled={isSigningOut}
+            className="shrink-0"
+            onClick={() => void handleSignOut()}
+        >
+            {isSigningOut ? "Signing out…" : "Sign out"}
+        </Button>
+    );
+
     return (
         <>
             <Section title="Profile">
-                <Surface className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
-                    <div className="flex min-w-0 items-center gap-4">
+                <Surface className="flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2">
+                            <BrandMark className="size-5 text-theme-text-strong" />
+                            <Text tone="strong" weight="semibold">
+                                Pollinations
+                            </Text>
+                        </div>
+                        <CopyButton
+                            value={user.id}
+                            aria-label="Copy account ID"
+                            variant="button"
+                            intent="commit"
+                        >
+                            {(copied) => (
+                                <>
+                                    <span
+                                        className="size-4 [&>svg]:size-full"
+                                        aria-hidden="true"
+                                    >
+                                        <CopyStateIcon copied={copied} />
+                                    </span>
+                                    {copied ? "Copied" : "Copy ID"}
+                                </>
+                            )}
+                        </CopyButton>
+                    </div>
+                    <div className="flex min-w-0 items-center gap-3">
                         <ProfileAvatar
                             name={displayName}
                             src={signInImage}
                             large
                         />
-                        <div className="min-w-0">
-                            <Heading as="h3" size="subsection">
+                        <div className="min-w-0 [overflow-wrap:anywhere]">
+                            <Text weight="semibold" tone="strong">
                                 {displayName}
-                            </Heading>
-                            <Text size="sm" tone="muted" className="truncate">
+                            </Text>
+                            <Text size="sm" tone="muted">
                                 {user.email}
                             </Text>
-                            {provider && (
-                                <span className="mt-1.5 flex items-center gap-1.5 text-sm text-theme-text-base">
-                                    {provider === "Google" ? (
-                                        <GoogleIcon className="size-4" />
-                                    ) : (
-                                        <GitHubIcon className="size-4" />
-                                    )}
-                                    Signed in with {provider}
-                                </span>
-                            )}
                         </div>
                     </div>
-
-                    <CopyButton
-                        value={user.id}
-                        aria-label="Copy account ID"
-                        className="inline-flex shrink-0 items-center gap-1.5 text-sm text-theme-text-base hover:text-theme-text-strong"
-                    >
-                        {(copied) => (
-                            <>
-                                <span
-                                    className="size-4 [&>svg]:size-full"
-                                    aria-hidden="true"
-                                >
-                                    <CopyStateIcon copied={copied} />
-                                </span>
-                                {copied ? "Copied" : "Copy account ID"}
-                            </>
-                        )}
-                    </CopyButton>
+                    <Since date={user.createdAt} member />
                 </Surface>
-                <div className="flex items-center justify-between gap-3">
-                    <div>
-                        <Heading as="h3" size="subsection">
-                            Connected accounts
-                        </Heading>
-                        <Text size="sm" tone="muted">
-                            Signing out ends this session. Your accounts stay
-                            linked.
-                        </Text>
-                    </div>
-                    <Button
-                        type="button"
-                        intent="commit"
-                        icon={<SignOutIcon />}
-                        disabled={isSigningOut}
-                        className="shrink-0"
-                        onClick={() => void handleSignOut()}
-                    >
-                        {isSigningOut ? "Signing out…" : "Sign out"}
-                    </Button>
-                </div>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
                     promise={profile}
@@ -169,14 +156,18 @@ function AccountPage() {
                                 signInProvider={signInProvider}
                                 signInImage={signInImage}
                                 verifiedGoogleEmail={verifiedGoogleEmail}
+                                signOut={signOut}
                             />
                         ) : (
-                            <LoadError
-                                onRetry={retry}
-                                paths={["/account/profile"]}
-                            >
-                                Couldn’t load connection settings.
-                            </LoadError>
+                            <>
+                                {signOut}
+                                <LoadError
+                                    onRetry={retry}
+                                    paths={["/account/profile"]}
+                                >
+                                    Couldn’t load connection settings.
+                                </LoadError>
+                            </>
                         )
                     }
                 </Await>

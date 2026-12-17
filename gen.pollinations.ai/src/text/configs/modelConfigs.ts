@@ -561,9 +561,14 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-5.6-terra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
-    "gpt-5.6-luna-openai": createDirectOpenAIResponsesConfig("gpt-5.6-luna"),
-    "gpt-5.6-luna-bedrock": () =>
-        createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
+    "gpt-5.6-luna-openai": () => ({
+        ...createDirectOpenAIResponsesConfig("gpt-5.6-luna")(),
+        minOutputTokens: 16,
+    }),
+    "gpt-5.6-luna-bedrock": () => ({
+        ...createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
+        minOutputTokens: 16,
+    }),
     "gpt-5.6-luna": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
@@ -968,13 +973,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
     "tencent/Hy4-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
-    "tencent/hy4-preview": () =>
+    "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
+    "tencent/hy4": () =>
         createOpenRouterModelConfig({
-            model: "tencent/hy4-preview",
+            model: "tencent/hy4",
             defaultOptions: {
                 max_tokens: 64000,
                 provider: {
-                    only: ["tencent/fp8"],
+                    only: ["tencent/fp4"],
                     allow_fallbacks: false,
                 },
             },
@@ -1072,13 +1078,11 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- OpenRouter (Gemma) ---------------------------------------------------
-    // Novita's Gemma deployments regressed: 26B rejected most requests with
-    // 4xx and 31B's endpoint was degraded. 26B pins DeepInfra FP8, which is
-    // text-only on OpenRouter: image requests 404 there and fall back to the
-    // direct DeepInfra route. 31B moves to Crusoe BF16 at Novita's former rate.
+    // Chutes FP4 accepts image input for 26B. The DeepInfra FP8 route on
+    // OpenRouter rejected image requests. 31B stays pinned to Crusoe BF16.
     "google/gemma-4-26b-a4b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-26b-a4b-it",
-        "deepinfra/fp8",
+        "chutes/fp4",
     ),
     "google/gemma-4-31b-it": createPinnedOpenRouterConfig(
         "google/gemma-4-31b-it",
@@ -1124,7 +1128,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "meta-llama/Llama-3.3-70B-Instruct-Turbo",
         }),
     "google/gemma-4-26B-A4B-it": () =>
-        createDeepInfraModelConfig({ model: "google/gemma-4-26B-A4B-it" }),
+        createDeepInfraModelConfig({
+            model: "google/gemma-4-26B-A4B-it",
+            requiresBase64ImageUrls: true,
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+        }),
     "google/gemma-4-31B-it": () =>
         createDeepInfraModelConfig({ model: "google/gemma-4-31B-it" }),
     "google/gemma-4-31B-it-turbo": () =>
@@ -1334,7 +1343,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "minimax/minimax-m4",
         }),
+    // Ultra-fast router on the second Fireworks account.
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
+        createFireworksModelConfig(
+            { model: "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast" },
+            "FIREWORKS_API_KEY_2",
+        ),
+    "moonshotai/kimi-k3.1-pro-highspeed:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),
@@ -1736,6 +1751,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-4-Maverick-17B-128E-Instruct-FP8/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
         ),
+    "meta/llama-4-maverick:openrouter:parasail-fp8":
+        createPinnedOpenRouterConfig(
+            "meta-llama/llama-4-maverick",
+            "parasail/fp8",
+        ),
     // -- OpenRouter (Qwen Coder, Qwen VL) -------------------------------------
     // Exact provider pins keep OpenRouter routing and billing deterministic.
     "qwen/qwen3-coder-next": createPinnedOpenRouterConfig(
@@ -1758,10 +1778,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                     allow_fallbacks: false,
                 },
             },
-        }),
-    "qwen3-vl-235b-a22b-thinking": () =>
-        createAlibabaModelConfig({
-            model: "qwen3-vl-235b-a22b-thinking",
         }),
 
     // -- OpenRouter (StepFun) -------------------------------------------------

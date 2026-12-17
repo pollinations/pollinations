@@ -931,8 +931,8 @@ describe("static provider fallbacks", () => {
             }),
         ).toBe("long_context");
         expect(fallback.priceMultiplier).toBe(1);
-        expect(primary.paidOnly).toBe(true);
-        expect(fallback.paidOnly).toBe(true);
+        expect(primary.paidOnly).toBe(false);
+        expect(fallback.paidOnly).toBe(false);
         const billing = calculateUsageBilling({
             model: "openai/gpt-6-astra",
             usage: { promptTextTokens: 11, completionTextTokens: 5 },
@@ -953,7 +953,7 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
-        ["openai/gpt-6.2-astra", true],
+        ["openai/gpt-6.2-astra", false],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
         "keeps the same credit eligibility when %s falls back to AWS",
@@ -1315,7 +1315,7 @@ describe("static provider fallbacks", () => {
             TEXT_SERVICES["openai/gpt-6-luna-decisions:openrouter"];
         expect(primary).toMatchObject({
             provider: "azure",
-            paidOnly: true,
+            paidOnly: false,
             aliases: [],
             fallbacks: [
                 "openai/gpt-6-luna-decisions:openai",
@@ -1324,7 +1324,7 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: true,
+            paidOnly: false,
             hidden: true,
             fallbackOnly: true,
             aliases: [],

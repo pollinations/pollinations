@@ -1258,6 +1258,59 @@ describe("model status", () => {
         expect(await response.json()).toEqual({ error: "upstream exploded" });
     });
 
+    it("proxies allowlisted public stats pipes with only their declared params", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ data: [{ app: "a" }] }));
+
+        const response = await fetchWorker(
+            "/stats/app_top_weekly?limit=5&token=x&offset=9",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual({ data: [{ app: "a" }] });
+
+        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
+        expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
+        expect(url.searchParams.get("limit")).toBe("5");
+        expect(url.searchParams.get("offset")).toBeNull();
+        expect(url.searchParams.get("token")).not.toBe("x");
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
+    });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects pipes outside the public stats allowlist", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const pipe of ["generation_event_v2", "constructor", "toString"]) {
+            const response = await fetchWorker(`/stats/${pipe}`);
+            expect(response.status).toBe(404);
+        }
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
     it("serves the 7-day model usage stats the dashboard prices models with", async () => {
         await env.KV.delete("model-stats-v3");
         const stats = { data: [{ model: "test", avg_cost_usd: 0.001 }] };

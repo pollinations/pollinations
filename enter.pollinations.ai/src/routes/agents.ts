@@ -7,6 +7,7 @@ import {
     CodeAgentConfigSchema,
     CodeAgentInputSchema,
     communityModelId,
+    effectiveCommunityEndpointVisibility,
     isCommunityEndpointOwnerAllowed,
     PROMPT_AGENT_BASE_URL_PLACEHOLDER,
     parseCommunityModelId,
@@ -519,6 +520,16 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 await requireValidBaseModel(db, user.id, input.baseModel);
                 payload = serializePromptAgentConfig(input);
             }
+            const now = new Date();
+            // Enforce the same 3-hour public publication cooldown as /my-models.
+            const initialVisibility =
+                input.visibility === "public"
+                    ? {
+                          visibility: "private" as const,
+                          pendingVisibility: "public" as const,
+                          pendingAt: now,
+                      }
+                    : { visibility: input.visibility };
             let row: AgentRow;
             try {
                 row = await insertCommunityModel(db, {
@@ -535,9 +546,9 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     upstreamModel: id,
                     requiredSafetyFeatures: input.requiredSafetyFeatures,
                     payload,
-                    visibility: input.visibility,
-                    createdAt: new Date(),
-                    updatedAt: new Date(),
+                    ...initialVisibility,
+                    createdAt: now,
+                    updatedAt: now,
                 });
             } catch (error) {
                 if (input.type === "code_agent") {
@@ -615,16 +626,41 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             ) {
                 await requireValidBaseModel(db, user.id, data.baseModel);
             }
+            const now = new Date();
+            const currentVisibility = effectiveCommunityEndpointVisibility(
+                stored.visibility,
+                stored.pendingVisibility,
+                stored.pendingAt,
+                now.getTime(),
+            );
+            const visibilityUpdate: Partial<
+                typeof schema.communityEndpoint.$inferInsert
+            > = {};
+            if (data.visibility === "private") {
+                visibilityUpdate.visibility = "private";
+                visibilityUpdate.pendingVisibility = null;
+                visibilityUpdate.pendingAt = null;
+            } else if (
+                data.visibility === "public" &&
+                currentVisibility === "private"
+            ) {
+                visibilityUpdate.visibility = "private";
+                visibilityUpdate.pendingVisibility = "public";
+                visibilityUpdate.pendingAt = stored.pendingAt ?? now;
+            } else if (
+                currentVisibility === "public" &&
+                stored.visibility !== "public"
+            ) {
+                visibilityUpdate.visibility = "public";
+                visibilityUpdate.pendingVisibility = null;
+                visibilityUpdate.pendingAt = null;
+            }
             const update: Partial<
                 typeof schema.communityEndpoint.$inferInsert
             > = {
-                visibility: data.visibility,
-                ...(data.visibility === "private" && {
-                    pendingVisibility: null,
-                    pendingAt: null,
-                }),
+                ...visibilityUpdate,
                 requiredSafetyFeatures: data.requiredSafetyFeatures,
-                updatedAt: new Date(),
+                updatedAt: now,
             };
             if ("systemPrompt" in data) {
                 update.name = data.name;
@@ -643,7 +679,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 db,
                 user.id,
                 update.name ?? stored.name,
-                update.visibility ?? stored.visibility,
+                data.visibility ?? currentVisibility,
                 id,
             );
             const [row] = await db

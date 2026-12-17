@@ -9,6 +9,9 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "meta/muse-image-2": {
+        "meta/muse-image-2:vercel": { provider: "vercel" },
+    },
     "alibaba/happywan": {
         "alibaba/happywan:fal": { provider: "fal" },
     },

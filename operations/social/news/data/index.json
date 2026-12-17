@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-16T06:08:14.736082+00:00",
+  "generated_at": "2026-12-17T06:07:59.024087+00:00",
   "models": [
     {
       "id": "2026-11-17:deepseek/deepseek-v4.1-flash-1017",
@@ -5508,6 +5508,525 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-16:deepseek/deepseek-v4.1-flash-1214",
+      "model_id": "deepseek/deepseek-v4.1-flash-1214",
+      "title": "DeepSeek V4.1 Flash 1214",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": false,
+          "after": true
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:nace-ai/drex-max-v2",
+      "model_id": "nace-ai/drex-max-v2",
+      "title": "Drex Max v2",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "decision",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "context_length": {
+          "before": null,
+          "after": 262144
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000004",
+            "promptCachedTokens": "0.00000004",
+            "promptImageTokens": "0.00000004"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:black-forest-labs/flux-3-1-image",
+      "model_id": "black-forest-labs/flux-3-1-image",
+      "title": "FLUX.3.1 Image",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.0079125"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.015825"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:openai/gpt-6-astra",
+      "model_id": "openai/gpt-6-astra",
+      "title": "GPT-6 Astra",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:openai/gpt-6-luna-decisions",
+      "model_id": "openai/gpt-6-luna-decisions",
+      "title": "GPT-6 Luna Decisions",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:openai/gpt-6.2-astra",
+      "model_id": "openai/gpt-6.2-astra",
+      "title": "GPT-6.2 Astra",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:google/gemma-4-26b-a4b-it",
+      "model_id": "google/gemma-4-26b-a4b-it",
+      "title": "Gemma 4 26B A4B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000007385",
+            "promptImageTokens": "0.00000007385",
+            "completionTextTokens": "0.0000003587"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000003376",
+            "promptCachedTokens": "0.000000009115",
+            "promptImageTokens": "0.00000003376",
+            "completionTextTokens": "0.000000123435"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:inferenceport-ai/ipai-3-flash",
+      "model_id": "inferenceport-ai/ipai-3-flash",
+      "title": "IPAI-3 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000004",
+            "completionTextTokens": "0.0000016"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000004",
+            "promptCachedTokens": "0",
+            "completionTextTokens": "0.0000016"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:inferenceport-ai/ipai-3-max",
+      "model_id": "inferenceport-ai/ipai-3-max",
+      "title": "IPAI-3 Max",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000036",
+            "completionTextTokens": "0.000012"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000036",
+            "promptCachedTokens": "0",
+            "completionTextTokens": "0.000012"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:inferenceport-ai/ipai-3-pro",
+      "model_id": "inferenceport-ai/ipai-3-pro",
+      "title": "IPAI-3 Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000002",
+            "completionTextTokens": "0.0000055"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000002",
+            "promptCachedTokens": "0",
+            "completionTextTokens": "0.0000055"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:inferenceport-ai/ipai-3-ultra",
+      "model_id": "inferenceport-ai/ipai-3-ultra",
+      "title": "IPAI-3 Ultra",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000055",
+            "completionTextTokens": "0.00002"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000055",
+            "promptCachedTokens": "0",
+            "completionTextTokens": "0.00002"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:inferenceport-ai/lightning-text-v2",
+      "model_id": "inferenceport-ai/lightning-text-v2",
+      "title": "Lightning Text v2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000075",
+            "completionTextTokens": "0.00000075"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000075",
+            "promptCachedTokens": "0",
+            "completionTextTokens": "0.00000075"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:inferenceport-ai/lightning-text-v2.1",
+      "model_id": "inferenceport-ai/lightning-text-v2.1",
+      "title": "Lightning Text v2.1",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000075",
+            "completionTextTokens": "0.00000075"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000075",
+            "promptCachedTokens": "0",
+            "completionTextTokens": "0.00000075"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:mirelo/sfx-2.0",
+      "model_id": "mirelo/sfx-2.0",
+      "title": "Mirelo SFX 2.0",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.01"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.015"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:meta/muse-ember",
+      "model_id": "meta/muse-ember",
+      "title": "Muse Ember",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.000000004",
+            "completionTextTokens": "0.0000005"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000001",
+            "promptCachedTokens": "0.000000004",
+            "promptCacheWriteTokens": "0",
+            "completionTextTokens": "0.0000005"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:amazon/nova-2-lite-v1",
+      "model_id": "amazon/nova-2-lite-v1",
+      "title": "Nova 2 Lite",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000033",
+            "promptCachedTokens": "0.0000000825",
+            "completionTextTokens": "0.00000275"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000033",
+            "promptCachedTokens": "0.0000000825",
+            "promptCacheWriteTokens": "0",
+            "completionTextTokens": "0.00000275"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:amazon/nova-micro-v1",
+      "model_id": "amazon/nova-micro-v1",
+      "title": "Nova Micro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000035",
+            "promptCachedTokens": "0.00000000875",
+            "completionTextTokens": "0.00000014"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000000035",
+            "promptCachedTokens": "0.00000000875",
+            "promptCacheWriteTokens": "0",
+            "completionTextTokens": "0.00000014"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:upstage/solar-mini-4-5",
+      "model_id": "upstage/solar-mini-4-5",
+      "title": "Solar Mini 4.5",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000001055",
+            "promptCachedTokens": "0.000000001055",
+            "completionTextTokens": "0.0000000422"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000003165",
+            "promptCachedTokens": "0.000000003165",
+            "completionTextTokens": "0.0000001266"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-16:zyphra/zonos3-mini",
+      "model_id": "zyphra/zonos3-mini",
+      "title": "ZONOS3-Mini",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "audio",
+      "date": "2026-12-16",
+      "pricing_units": {
+        "before": {
+          "completionAudioTokens": {
+            "unit": "byte"
+          }
+        },
+        "after": {
+          "completionAudioTokens": {
+            "unit": "byte"
+          }
+        }
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        }
+      }
     }
   ],
   "api": [
@@ -5614,6 +6133,26 @@
       "title": "Safety checks get a small fee",
       "text": "Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.\n\n- `privacy`, `secrets`: hide personal data, keys and passwords, **$0.10 per million characters**\n- `sexual`, `violence`: block sexual, violent or hateful prompts, **$0.15 per million characters**\n- `shield`: blocks jailbreaks and prompt injection, **$0.15 per million characters**\n\n[Read the safety docs](https://gen.pollinations.ai/docs/tag/safety).",
       "kind": "product"
+    },
+    {
+      "date": "2026-12-16",
+      "emoji": "🎨",
+      "title": "Make 3D models in Play",
+      "text": "Generate 3D models from text or a reference image. Preview GLB results in an interactive viewer, then download them. [Try Play](https://pollinations.ai/play).",
+      "prs": [
+        23161
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-16",
+      "emoji": "🔗",
+      "title": "Public stats through Gen",
+      "text": "Fetch weekly health stats, app rankings and public app directory data from anonymous GET `/stats/{pipe}` routes. Responses have a five-minute edge cache. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        23297
+      ],
+      "kind": "api"
     },
     {
       "date": "2026-12-15",
@@ -7266,68 +7805,6 @@
         19983
       ],
       "kind": "product"
-    },
-    {
-      "date": "2026-11-16",
-      "emoji": "🤖",
-      "title": "Agents can find MCP servers",
-      "text": "Use `listMcpServers` to discover other hosted MCP servers, including their tools, pricing, and alpha flags. [Browse MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
-      "prs": [
-        19230
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-16",
-      "emoji": "🔗",
-      "title": "Inspect Docker Hub tags",
-      "text": "The Packages MCP server can list tags for a public Docker Hub image or look up an exact tag. Results include its digest, size, last push time, and supported platforms. [Browse MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
-      "prs": [
-        19524
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-16",
-      "emoji": "🎯",
-      "title": "Exact math for agents",
-      "text": "The calculators MCP server gained `integer_math`, `convert_number_base`, and `check_digit`. Agents can work with large integers without number rounding, convert bases 2 through 36, and validate Luhn, IBAN, ISBN, and EAN-13 values. [Browse MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
-      "prs": [
-        19455,
-        19600,
-        19620
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-16",
-      "emoji": "🔗",
-      "title": "Look up ASN registrations",
-      "text": "Use `asn_whois` in the Network MCP server to look up an ASN's registered range, organization, country, status, and other RDAP details. [Browse MCP docs](https://gen.pollinations.ai/docs#tag/mcp-servers).",
-      "prs": [
-        19669
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-16",
-      "emoji": "💡",
-      "title": "See required model checks",
-      "text": "OpenAI-compatible model listings now include `required_safety`, including mandatory checks inherited from fallbacks. Clients can read the checks without querying the registry separately; the checks themselves have not changed. [Browse models](https://enter.pollinations.ai/models).",
-      "prs": [
-        19646
-      ],
-      "kind": "api"
-    },
-    {
-      "date": "2026-11-16",
-      "emoji": "💡",
-      "title": "See per-use model charges",
-      "text": "Model listings now include `pricing_adjustments` when a model has per-use charges beyond token pricing, such as Gemini search queries or cache storage. Models without adjustments omit the field. [Browse models](https://enter.pollinations.ai/models).",
-      "prs": [
-        19698
-      ],
-      "kind": "api"
     }
   ]
 }

@@ -76,7 +76,9 @@ function decodeHtml(text) {
                     ? NAMED_ENTITIES[name]
                     : whole;
             const code = Number.parseInt(decimal ?? hex, decimal ? 10 : 16);
-            return code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)
+            return code === 0 ||
+                code > 0x10ffff ||
+                (code >= 0xd800 && code <= 0xdfff)
                 ? whole
                 : String.fromCodePoint(
                       HTML_C1_NUMERIC_REFERENCES[code - 0x80] ?? code,

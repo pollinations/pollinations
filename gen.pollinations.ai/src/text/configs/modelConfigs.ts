@@ -180,6 +180,19 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         },
     }),
+    "typesafe/jev-1.16:openrouter:typesafe": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "typesafe/jev-1.16",
+        defaultOptions: {
+            provider: {
+                only: ["typesafe/zdr"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
     "baseten/bison-1": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",

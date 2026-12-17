@@ -13,7 +13,7 @@ import {
 import { reportedInferencePortCost } from "./inferenceport-billing";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { PERPLEXITY_WEB_SEARCH_BILLING } from "./perplexity-billing";
-import { perMillion } from "./price-helpers";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import type { ModelDefinition } from "./registry";
 import { TEXT_FALLBACKS } from "./text-fallbacks";
 import { CHAT_PARAMETERS } from "./text-parameters";
@@ -2026,10 +2026,9 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1, // Billed at cost, no margin.
         paidOnly: true,
         cost: {
-            // Vercel TypeSafe route (2026-12-17), with no gateway surcharge.
-            // Launch rate: 50% off the $0.042 list price; the end date is
-            // not published.
-            promptTextTokens: perMillion(0.021),
+            get promptTextTokens() {
+                return jev116InputTokenCost();
+            },
             completionTextTokens: perMillion(0),
         },
         title: "Jev 1.16",

@@ -1,6 +1,5 @@
 import {
     Alert,
-    BrandMark,
     Button,
     ConfirmationDialog,
     CopyButton,
@@ -10,6 +9,7 @@ import {
     FieldStack,
     GitHubIcon,
     GoogleIcon,
+    Heading,
     InlineLink,
     Input,
     MailIcon,
@@ -23,11 +23,11 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { authClient } from "../auth.ts";
 import {
+    accountActionClass,
     ConnectedAccounts,
     Since,
 } from "../components/account/connected-accounts.tsx";
 import { ConnectedApps } from "../components/account/connected-apps.tsx";
-import { ProfileAvatar } from "../components/account/profile-avatar.tsx";
 import {
     CardLoading,
     LoadError,
@@ -58,9 +58,6 @@ function AccountPage() {
 
     if (!user) return null;
 
-    const displayName =
-        user.name?.trim() || githubUsername || "Pollinations user";
-
     async function handleSignOut(): Promise<void> {
         if (isSigningOut) return;
         setIsSigningOut(true);
@@ -81,25 +78,26 @@ function AccountPage() {
             type="button"
             intent="commit"
             icon={<SignOutIcon />}
-            disabled={isSigningOut}
-            className="shrink-0 max-sm:px-2"
+            loading={isSigningOut}
+            className={accountActionClass}
             onClick={() => void handleSignOut()}
         >
-            {isSigningOut ? "Signing out…" : "Sign out"}
+            Sign out
         </Button>
     );
 
     return (
         <>
-            <Section title="Profile" panelClassName="gap-3">
-                <Surface className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3">
+            <Surface
+                as="section"
+                variant="panel"
+                className="flex flex-col gap-3"
+            >
+                <header className="flex items-center justify-between gap-2 pr-3.5 sm:pr-4">
                     <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <div className="flex items-center gap-2">
-                            <BrandMark className="size-5 text-theme-text-strong" />
-                            <Text tone="strong" weight="semibold">
-                                Pollinations
-                            </Text>
-                        </div>
+                        <Heading as="h2" size="section">
+                            Profile
+                        </Heading>
                         <Since date={user.createdAt} member />
                     </div>
                     <CopyButton
@@ -107,7 +105,7 @@ function AccountPage() {
                         aria-label="Copy account ID"
                         variant="button"
                         intent="commit"
-                        className="whitespace-nowrap sm:row-span-2"
+                        className={accountActionClass}
                     >
                         {(copied) => (
                             <span className="inline-flex items-center gap-2">
@@ -120,20 +118,7 @@ function AccountPage() {
                             </span>
                         )}
                     </CopyButton>
-                    <div className="col-span-2 flex min-w-0 items-center gap-2.5 sm:col-span-1">
-                        <ProfileAvatar
-                            name={displayName}
-                            src={signInImage}
-                            large
-                        />
-                        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
-                            <span className="font-semibold text-theme-text-strong">
-                                {displayName}
-                            </span>
-                            <span>{user.email}</span>
-                        </div>
-                    </div>
-                </Surface>
+                </header>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
                     promise={profile}
@@ -146,11 +131,7 @@ function AccountPage() {
                                 discordAvailable={details.discordAvailable}
                                 githubUsername={githubUsername}
                                 signInProvider={signInProvider}
-                                pollinations={{
-                                    name: displayName,
-                                    email: user.email,
-                                    image: signInImage,
-                                }}
+                                signInImage={signInImage}
                                 signOut={signOut}
                             />
                         ) : (
@@ -166,7 +147,7 @@ function AccountPage() {
                         )
                     }
                 </Await>
-            </Section>
+            </Surface>
 
             <div id="connectors" className="scroll-mt-6">
                 <ConnectedApps />

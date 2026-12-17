@@ -7,10 +7,9 @@ import {
     DiscordIcon,
     GitHubIcon,
     GoogleIcon,
-    Heading,
-    InfoTip,
     Surface,
     Text,
+    Tooltip,
 } from "@pollinations/ui";
 import { type ReactNode, useEffect, useState } from "react";
 import { authClient } from "../../auth.ts";
@@ -18,10 +17,10 @@ import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { AccessChips } from "./access-chips.tsx";
 import { discordDisconnectMessage } from "./discord-connection.ts";
-import {
-    type PollinationsProfile,
-    ProviderIdentity,
-} from "./provider-identity.tsx";
+import { ProviderIdentity } from "./provider-identity.tsx";
+
+export const accountActionClass =
+    "w-24 shrink-0 whitespace-nowrap px-2 sm:w-28";
 
 // These are the default scopes requested by Enter's Better Auth providers.
 // Linked accounts always use their own grants.
@@ -64,7 +63,7 @@ type ConnectionProps = {
     discordAvailable: boolean;
     signOut: ReactNode;
     signInProvider?: string | null;
-    pollinations: PollinationsProfile;
+    signInImage?: string | null;
 };
 
 export function ConnectedAccounts(props: ConnectionProps) {
@@ -91,18 +90,10 @@ export function ConnectedAccounts(props: ConnectionProps) {
     }, []);
 
     const active = accounts?.find((a) => a.providerId === props.signInProvider);
-    const heading = (
-        <div className="flex items-center justify-between gap-2">
-            <Heading as="h3" size="subsection">
-                Connected accounts
-            </Heading>
-            {!active && props.signOut}
-        </div>
-    );
     if (!accounts)
         return (
             <>
-                {error && heading}
+                {error && props.signOut}
                 {error ? (
                     <Alert intent="danger">{error}</Alert>
                 ) : (
@@ -199,33 +190,40 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     </div>
                     {current ? (
                         props.signOut
-                    ) : (
-                        <div className="flex shrink-0 items-center gap-1">
+                    ) : reason ? (
+                        <Tooltip
+                            ariaLabel={`Why you can’t disconnect ${name}`}
+                            content={reason}
+                            align="center"
+                            className="shrink-0 rounded-full"
+                            tapEnabled
+                        >
                             <Button
-                                type="button"
-                                className="max-sm:px-2"
-                                aria-label={`${action} ${name}`}
-                                data-theme={account ? undefined : "accent"}
-                                intent={account ? "commit" : undefined}
-                                disabled={!!pending || !!reason || unavailable}
-                                loading={pending === provider}
-                                onClick={() => {
-                                    if (!account) void connect(provider);
-                                    else if (provider === "google")
-                                        setConfirmGoogle(true);
-                                    else void disconnect(account);
-                                }}
+                                as="span"
+                                intent="commit"
+                                className={`${accountActionClass} pointer-events-none opacity-50`}
                             >
-                                {action}
+                                Disconnect
                             </Button>
-                            {reason && (
-                                <InfoTip
-                                    label={`Why ${name} can’t be disconnected`}
-                                    text={reason}
-                                    tapEnabled
-                                />
-                            )}
-                        </div>
+                        </Tooltip>
+                    ) : (
+                        <Button
+                            type="button"
+                            className={accountActionClass}
+                            aria-label={`${action} ${name}`}
+                            data-theme={account ? undefined : "accent"}
+                            intent={account ? "commit" : undefined}
+                            disabled={!!pending || unavailable}
+                            loading={pending === provider}
+                            onClick={() => {
+                                if (!account) void connect(provider);
+                                else if (provider === "google")
+                                    setConfirmGoogle(true);
+                                else void disconnect(account);
+                            }}
+                        >
+                            {action}
+                        </Button>
                     )}
                 </div>
                 {account && (
@@ -237,8 +235,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                                 ? props.githubUsername
                                 : undefined
                         }
-                        pollinations={props.pollinations}
-                        current={!!current}
+                        signInImage={current ? props.signInImage : undefined}
                     />
                 )}
                 <AccessChips
@@ -251,7 +248,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
 
     return (
         <>
-            {heading}
+            {!active && props.signOut}
             {error && <Alert intent="danger">{error}</Alert>}
             {card("google", google)}
             {card("github", github)}
@@ -299,13 +296,11 @@ function ConnectionTip({ provider }: { provider: Provider }) {
 function ProviderDetails({
     account,
     username,
-    pollinations,
-    current,
+    signInImage,
 }: {
     account: Account;
     username?: string;
-    pollinations: PollinationsProfile;
-    current: boolean;
+    signInImage?: string | null;
 }) {
     const [info, setInfo] =
         useState<Awaited<ReturnType<typeof authClient.accountInfo>>["data"]>();
@@ -335,12 +330,11 @@ function ProviderDetails({
         username;
     return (
         <ProviderIdentity
-            pollinations={pollinations}
             handle={typeof handle === "string" ? handle : undefined}
             name={user?.name}
             email={user?.email}
             verified={user?.emailVerified}
-            image={current && pollinations.image ? undefined : user?.image}
+            image={user?.image || signInImage}
         />
     );
 }

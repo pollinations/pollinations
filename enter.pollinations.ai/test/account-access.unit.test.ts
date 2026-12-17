@@ -50,44 +50,38 @@ it("does not imply unreported access for a connected account", () => {
     expect(html).not.toContain('aria-label="Email"');
 });
 
-const pollinations = {
-    name: "Octocat",
-    email: "cat@example.com",
-    image: "https://example.com/avatar",
-};
-
-it("omits the identity row when the provider repeats the Pollinations profile", () => {
+it("shows a GitHub handle once when it doubles as the display name", () => {
     const html = renderToStaticMarkup(
-        createElement(ProviderIdentity, {
-            pollinations,
-            ...pollinations,
-            handle: "octocat",
-            email: "Cat@example.com",
-            verified: true,
-        }),
+        createElement(ProviderIdentity, { name: "Octocat", handle: "octocat" }),
     );
-    expect(html).toBe("");
+    expect(html).toContain("@octocat");
+    expect(html.match(/octocat/gi)).toHaveLength(1);
 });
 
-it("keeps a different handle when the name, email and photo match", () => {
+it("shows the provider name and handle when they differ", () => {
     const html = renderToStaticMarkup(
         createElement(ProviderIdentity, {
-            pollinations,
-            ...pollinations,
+            name: "Octocat",
             handle: "another-cat",
         }),
     );
-    expect(html).toContain("@another-cat");
-    expect(html).not.toContain("Octocat");
-    expect(html).not.toContain(pollinations.email);
-    expect(html).not.toContain("<img");
+    expect(html).toContain("Octocat · @another-cat");
 });
 
-it("keeps a different Google email and photo when the name matches", () => {
+it("omits a blank identity and the internal Discord placeholder", () => {
+    expect(
+        renderToStaticMarkup(
+            createElement(ProviderIdentity, {
+                email: "123@discord.invalid",
+            }),
+        ),
+    ).toBe("");
+});
+
+it("shows the Google name, email and photo together on its provider card", () => {
     const html = renderToStaticMarkup(
         createElement(ProviderIdentity, {
-            pollinations,
-            name: pollinations.name,
+            name: "Octocat",
             email: "work@example.com",
             verified: true,
             image: "https://example.com/other",
@@ -96,5 +90,5 @@ it("keeps a different Google email and photo when the name matches", () => {
     expect(html).toContain("work@example.com");
     expect(html).toContain("Verified");
     expect(html).toContain("https://example.com/other");
-    expect(html).not.toContain("Octocat");
+    expect(html).toContain("Octocat");
 });

@@ -4,24 +4,22 @@ import { useState } from "react";
 export function ProfileAvatar({
     name,
     src,
-    large = false,
 }: {
     name: string;
     src?: string | null;
-    large?: boolean;
 }) {
     const [failed, setFailed] = useState<string>();
-    const size = large ? "size-10 text-sm" : "size-8 text-xs";
     if (src && src !== failed)
         return (
             <img
                 src={src}
                 alt=""
-                className={cn(size, "shrink-0 rounded-full object-cover")}
+                className="size-8 shrink-0 rounded-full object-cover"
                 onError={() => setFailed(src)}
             />
         );
 
+    if (!name.trim()) return null;
     const parts = name.trim().split(/\s+/);
     const initials =
         parts.length > 1
@@ -32,7 +30,7 @@ export function ProfileAvatar({
             data-theme="accent"
             aria-hidden="true"
             className={cn(
-                size,
+                "size-8 text-xs",
                 "inline-flex shrink-0 items-center justify-center rounded-full bg-theme-bg-pale font-semibold text-theme-text-strong",
             )}
         >

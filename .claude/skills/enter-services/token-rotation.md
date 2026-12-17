@@ -61,16 +61,18 @@ endpoint using a Bearer header. Verify that the request is denied.
    `main` → `production` PR. Review the full promotion diff before merge.
 2. Check GitHub Actions for the promoted commit. Only sync production
    secrets from `production`. If path filters skipped the target, dispatch
-   the matching workflow from that branch for just that target. Get explicit
-   approval before selecting any secret synchronization option.
+   the matching workflow from that branch for just that target.
    - [Deploy / Cloudflare production](../../../.github/workflows/deploy-cloudflare-production.yml)
-     pushes Enter, Gen and Media secrets after deployment. Select `service`.
+     automatically reapplies each service's secrets after every Enter, Gen
+     or Media deployment. For manual runs, select the target with `service`.
    - [Deploy / Applications](../../../.github/workflows/deploy-applications.yml)
      installs Infra Watch secrets. Select `app` = `operations/monitoring/infra-watch`.
      The Cloudflare production job for Infra Watch preserves existing secrets.
 3. Verify the secret upload step, active Worker version and required bindings.
-   A binding name alone cannot confirm the value. Test each affected service
-   before requesting revocation of the previous credential.
+   For Enter, Gen or Media, run `wrangler secret list --env production`
+   from the service directory to check secret names. This cannot verify
+   their values. Test each affected service before requesting revocation
+   of the previous credential.
 
 If CI fails, stop and report the failed step. Never push directly to
 `production` or patch a production Worker or its secrets locally.

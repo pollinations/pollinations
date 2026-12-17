@@ -107,6 +107,17 @@ test("read_file returns a line range from main", async (t) => {
     );
 });
 
+test("read_file counts no lines in an empty file", async (t) => {
+    mock.method(globalThis, "fetch", async () => new Response(""));
+    const c = await client(t, {});
+    const result = await c.callTool({
+        name: "read_file",
+        arguments: { path: "pollinations.ai/public/art/404.html" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /\(0 lines\)/);
+});
+
 test("read_file caps the response in bytes, not UTF-16 units", async (t) => {
     // 3,000,000 emoji are 6,000,000 UTF-16 units but 12,000,000 UTF-8 bytes.
     mock.method(

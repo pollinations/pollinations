@@ -233,7 +233,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                     ref={mainScrollRef}
                     className={cn(
                         // The page starts on the profile row's line (the rail's py-4).
-                        "min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
+                        "relative min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
                         activePage === "help" && "max-lg:scroll-pt-16",
                         // Without the banner, Help search shares the menu row.
                         !signInBanner &&

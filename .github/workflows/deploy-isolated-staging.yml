@@ -8,6 +8,10 @@ on:
         type: choice
         options: [api, enter, gen, mcp, media, website, staging-gate, composio, all]
         default: api
+      kimi_cache_check:
+        description: Check Kimi provider cache on the already deployed isolated Gen
+        type: boolean
+        default: false
       dry_run:
         description: Build and validate without migrations or publishing
         type: boolean
@@ -33,26 +37,27 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
-      - if: inputs.service == 'website' || inputs.service == 'all'
+      - if: ${{ !inputs.kimi_cache_check && (inputs.service == 'website' || inputs.service == 'all') }}
         run: npm ci --prefix pollinations.ai
       - name: Deploy and check isolated staging
+        if: ${{ !inputs.kimi_cache_check }}
         env:
           SERVICE: ${{ inputs.service }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ !inputs.dry_run && secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING || '' }}
         run: npm run deploy:isolated-staging -- --service "$SERVICE" --generation ${{ !inputs.dry_run && '--publish' || '' }}
       - name: Check invited staging access
-        if: ${{ !inputs.dry_run && (inputs.service == 'api' || inputs.service == 'gen' || inputs.service == 'all') }}
+        if: ${{ !inputs.kimi_cache_check && !inputs.dry_run && (inputs.service == 'api' || inputs.service == 'gen' || inputs.service == 'all') }}
         env:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
         run: node operations/infrastructure/deployment/check-invited-staging.mjs
       - name: Check Kimi Highspeed on staging
-        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && !inputs.dry_run
+        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && !inputs.dry_run && !inputs.kimi_cache_check
         env:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}
         run: node operations/infrastructure/deployment/check-kimi-staging.mjs
       - name: Force Kimi fallback and restore the normal staging version
-        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && !inputs.dry_run
+        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && !inputs.dry_run && !inputs.kimi_cache_check
         env:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}
@@ -78,3 +83,9 @@ jobs:
           PY
           npm run deploy:isolated-staging -- --service gen --generation --publish
           node operations/infrastructure/deployment/check-kimi-staging.mjs --fallback
+      - name: Check Kimi provider-cached billing on isolated staging
+        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && inputs.kimi_cache_check
+        env:
+          STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
+          CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}
+        run: node operations/infrastructure/deployment/check-kimi-staging.mjs --cache

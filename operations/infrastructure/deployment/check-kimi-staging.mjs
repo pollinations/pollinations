@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
 
 const forcedFallback = process.argv.includes("--fallback");
+const cacheCheck = process.argv.includes("--cache");
 const model = "moonshotai/kimi-k3.1-pro-highspeed";
 const key = process.env.STAGING_SMOKE_API_KEY;
 const d1Token = process.env.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING;
@@ -61,6 +62,12 @@ const prompt = () => `Reply with exactly the word blue. Ignore reference ID ${ra
 const sharedChat = { max_tokens: 256, reasoning_effort: "low" };
 const tool = { type: "function", function: { name: "get_color", description: "Return the color blue", parameters: { type: "object", properties: {}, additionalProperties: false } } };
 const shape = { type: "json_schema", json_schema: { name: "answer", strict: true, schema: { type: "object", properties: { color: { type: "string" } }, required: ["color"], additionalProperties: false } } };
+const cachePrompt = `Synthetic test reference ${randomUUID()}. ` + "This is fixed synthetic context. ".repeat(150) + "Reply with exactly the word blue.";
+const cacheBody = { ...sharedChat, messages: [{ role: "user", content: cachePrompt }] };
+const cacheTests = [
+    ["cache warm", chatPath, cacheBody],
+    ["cache hit", chatPath, { ...cacheBody, stream: true, stream_options: { include_usage: true } }],
+];
 const tests = [
     ["chat", chatPath, { ...sharedChat, messages: [{ role: "user", content: prompt() }] }],
     ["chat stream", chatPath, { ...sharedChat, stream: true, stream_options: { include_usage: true }, messages: [{ role: "user", content: prompt() }] }],
@@ -75,7 +82,7 @@ try {
     const testPermissions = JSON.stringify({ models: ["openai/gpt-5.4-nano", model] });
     await configure(testPermissions, 0);
     await new Promise(resolve => setTimeout(resolve, 11000));
-    for (const [name, path, body] of tests) {
+    for (const [name, path, body] of cacheCheck ? cacheTests : tests) {
         const before = await wallet();
         const result = await call(path, body);
         assert.notEqual(result.cache, "HIT", "Use a fresh staging request for route and billing tests");
@@ -86,6 +93,7 @@ try {
         const usage = result.terminal?.usage;
         assert.ok(usage, "Staging response omitted terminal usage");
         const cached = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? 0;
+        if (name === "cache hit") assert.ok(cached > 0, "Fireworks did not report a provider cache hit");
         const written = usage.cache_creation_input_tokens ?? usage.input_tokens_details?.cache_write_tokens ?? 0;
         const input = (usage.prompt_tokens ?? usage.input_tokens) - cached - written;
         const output = usage.completion_tokens ?? usage.output_tokens;
@@ -101,6 +109,7 @@ try {
         assert.ok(Math.abs(paid - expected) < 0.000000011, `Paid debit mismatch for ${name}`);
         assert.equal(after.tier_balance, before.tier_balance);
     }
+    if (!cacheCheck) {
     await configure(testPermissions, 1);
     await new Promise(resolve => setTimeout(resolve, 11000));
     const before = await wallet();
@@ -108,6 +117,7 @@ try {
     assert.match(result.text, /paid balance only|quest.only/i);
     assert.deepEqual(await wallet(), before);
     console.log(JSON.stringify({name:"quest-only",requestId:result.requestId,paid:0,quest:0}));
+    }
 } finally {
     await configure(fixture.permissions, fixture.quest_pollen_only);
 }

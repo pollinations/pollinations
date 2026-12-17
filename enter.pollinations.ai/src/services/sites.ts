@@ -5,9 +5,12 @@ import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import {
     cloudflareAccountUrl,
+    cloudflareFetch,
     dispatchScriptUrl,
     requireCloudflareSuccess,
 } from "./dispatch-script.ts";
+
+export const SITE_UPLOAD_TIMEOUT_MS = 60_000;
 
 // Static sites are Workers for Platforms scripts with only static assets.
 // Uploads follow Cloudflare's direct upload flow: we open the upload session,
@@ -97,7 +100,7 @@ export async function startSiteUpload(
     manifest: SiteManifest,
 ): Promise<UploadSession> {
     const { token, namespace } = sitesConfig(env);
-    const response = await fetch(
+    const response = await cloudflareFetch(
         `${dispatchScriptUrl(env, namespace, name)}/assets-upload-session`,
         {
             method: "POST",
@@ -107,6 +110,7 @@ export async function startSiteUpload(
             },
             body: JSON.stringify({ manifest }),
         },
+        "Site upload",
     );
     await requireCloudflareSuccess(env, response, "Site upload");
     const { result } = (await response.json()) as {
@@ -172,11 +176,16 @@ export async function uploadSiteFiles(
             const content = contents.get(hash);
             if (content) form.append(hash, content, hash);
         }
-        const response = await fetch(session.uploadUrl, {
-            method: "POST",
-            headers: { Authorization: `Bearer ${session.jwt}` },
-            body: form,
-        });
+        const response = await cloudflareFetch(
+            session.uploadUrl,
+            {
+                method: "POST",
+                headers: { Authorization: `Bearer ${session.jwt}` },
+                body: form,
+            },
+            "Site upload",
+            SITE_UPLOAD_TIMEOUT_MS,
+        );
         await requireCloudflareSuccess(env, response, "Site upload");
         const { result } = (await response.json()) as {
             result?: { jwt?: string };
@@ -209,23 +218,33 @@ export async function publishSite(
         "metadata",
         new Blob([JSON.stringify(metadata)], { type: "application/json" }),
     );
-    const response = await fetch(dispatchScriptUrl(env, namespace, name), {
-        method: "PUT",
-        headers: { Authorization: `Bearer ${token}` },
-        body: form,
-    });
+    const response = await cloudflareFetch(
+        dispatchScriptUrl(env, namespace, name),
+        {
+            method: "PUT",
+            headers: { Authorization: `Bearer ${token}` },
+            body: form,
+        },
+        "Site publish",
+    );
     await requireCloudflareSuccess(env, response, "Site publish");
 }
 
 export async function deleteSite(env: SitesEnv, name: string) {
     const { token, namespace } = sitesConfig(env);
-    const response = await fetch(dispatchScriptUrl(env, namespace, name), {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` },
-    });
-    if (response.status !== 404) {
-        await requireCloudflareSuccess(env, response, "Site delete");
+    const response = await cloudflareFetch(
+        dispatchScriptUrl(env, namespace, name),
+        {
+            method: "DELETE",
+            headers: { Authorization: `Bearer ${token}` },
+        },
+        "Site delete",
+    );
+    if (response.status === 404) {
+        await response.body?.cancel().catch(() => {});
+        return;
     }
+    await requireCloudflareSuccess(env, response, "Site delete");
 }
 
 /** Takes the user's sites offline and frees their names. Blocked rows stay,
@@ -241,12 +260,13 @@ export async function removeUserSites(env: SitesEnv, userId: string) {
     if (!owned) return;
     const { token, namespace } = sitesConfig(env);
     const tags = encodeURIComponent(`${ownerTag(userId)}:yes`);
-    const response = await fetch(
+    const response = await cloudflareFetch(
         cloudflareAccountUrl(
             env,
             `/workers/dispatch/namespaces/${encodeURIComponent(namespace)}/scripts?tags=${tags}`,
         ),
         { method: "DELETE", headers: { Authorization: `Bearer ${token}` } },
+        "Site delete",
     );
     await requireCloudflareSuccess(env, response, "Site delete");
     await db.delete(site).where(live);

@@ -8,6 +8,7 @@ export default defineConfig([
             "auth/sdk": "src/modules/auth/sdk.ts",
             "app-user-menu/sdk": "src/modules/app-user-menu/sdk.ts",
             "gen/index": "src/modules/gen/index.ts",
+            "hooks/index": "src/hooks/index.ts",
             "wallet/index": "src/modules/wallet/index.ts",
             markdown: "src/markdown.ts",
         },

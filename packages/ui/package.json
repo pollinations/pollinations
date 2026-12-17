@@ -31,6 +31,10 @@
             "types": "./dist/gen/index.d.ts",
             "default": "./dist/gen/index.js"
         },
+        "./hooks": {
+            "types": "./dist/hooks/index.d.ts",
+            "default": "./dist/hooks/index.js"
+        },
         "./markdown": {
             "types": "./dist/markdown.d.ts",
             "default": "./dist/markdown.js"

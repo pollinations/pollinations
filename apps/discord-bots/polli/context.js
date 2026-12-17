@@ -80,9 +80,18 @@ const HOSTED_IMAGE =
 // A labelled link or a bare URL to a media.pollinations.ai file.
 const HOSTED_LINK =
     /\[[^\]]*\]\(<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?\)|<?(https:\/\/media\.pollinations\.ai\/[A-Za-z0-9._-]+)>?/g;
+const isSafeHostedMediaUrl = (url) => {
+    const segment = url.slice("https://media.pollinations.ai/".length);
+    return segment !== "." && segment !== "..";
+};
+
 export function splitImages(text) {
     const images = [
-        ...new Set([...text.matchAll(HOSTED_IMAGE)].map((match) => match[1])),
+        ...new Set(
+            [...text.matchAll(HOSTED_IMAGE)]
+                .map((match) => match[1])
+                .filter(isSafeHostedMediaUrl),
+        ),
     ].slice(0, 10);
     // The model sometimes links an attached image itself ([see it](url)), and
     // Discord would preview that link too; the attachment stays the only copy.
@@ -148,4 +157,136 @@ export function threadName(text) {
     const line = text.split("\n")[0].trim() || "Question for Polli";
     if (line.length <= 80) return line;
     return `${line.slice(0, safeEnd(line, 77))}...`;
+}
+
+export const MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024;
+export const MAX_ATTACHMENT_BATCH_BYTES = 20 * 1024 * 1024;
+export const ATTACHMENT_FETCH_TIMEOUT_MS = 15_000;
+
+const ALLOWED_MEDIA_ORIGIN = "https://media.pollinations.ai";
+const ALLOWED_MEDIA_PATH = /^\/[A-Za-z0-9._-]+$/;
+
+/**
+ * Fetch a single hosted Pollinations image attachment with strict origin/path
+ * validation, redirect blocking, Content-Type enforcement, timeout, and a
+ * streaming byte cap so LLM-controlled URLs cannot exhaust bot memory.
+ */
+export async function fetchAttachment(
+    url,
+    {
+        maxBytes = MAX_ATTACHMENT_BYTES,
+        timeoutMs = ATTACHMENT_FETCH_TIMEOUT_MS,
+        fetchImpl = fetch,
+    } = {},
+) {
+    let parsed;
+    try {
+        parsed = new URL(url);
+    } catch {
+        throw new Error("Invalid attachment URL");
+    }
+    if (
+        parsed.origin !== ALLOWED_MEDIA_ORIGIN ||
+        parsed.username ||
+        parsed.password ||
+        parsed.port ||
+        parsed.search ||
+        parsed.hash ||
+        !ALLOWED_MEDIA_PATH.test(parsed.pathname) ||
+        parsed.pathname === "/." ||
+        parsed.pathname === "/.." ||
+        parsed.pathname.includes("..")
+    ) {
+        throw new Error(
+            "Attachment URL must point to a media.pollinations.ai file",
+        );
+    }
+
+    const response = await fetchImpl(parsed.href, {
+        redirect: "error",
+        signal: AbortSignal.timeout(timeoutMs),
+    });
+    try {
+        if (!response.ok) {
+            throw new Error(
+                `Attachment fetch returned HTTP ${response.status}`,
+            );
+        }
+        const contentType = (response.headers.get("content-type") ?? "")
+            .split(";")[0]
+            .trim()
+            .toLowerCase();
+        if (!contentType.startsWith("image/")) {
+            throw new Error(
+                `Unsupported attachment Content-Type: ${contentType || "missing"}`,
+            );
+        }
+        const declared = Number(response.headers.get("content-length"));
+        if (Number.isFinite(declared) && declared > maxBytes) {
+            throw new Error(`Attachment exceeds ${maxBytes} bytes`);
+        }
+        if (!response.body) {
+            return Buffer.alloc(0);
+        }
+        const reader = response.body.getReader();
+        const chunks = [];
+        let total = 0;
+        try {
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                total += value.byteLength;
+                if (total > maxBytes) {
+                    await reader.cancel();
+                    throw new Error(`Attachment exceeds ${maxBytes} bytes`);
+                }
+                chunks.push(
+                    Buffer.from(
+                        value.buffer,
+                        value.byteOffset,
+                        value.byteLength,
+                    ),
+                );
+            }
+        } finally {
+            reader.releaseLock();
+        }
+        return Buffer.concat(chunks, total);
+    } finally {
+        await response.body?.cancel().catch(() => {});
+    }
+}
+
+/**
+ * Fetch up to the batch byte budget sequentially so concurrent downloads cannot
+ * spike memory on the shared Discord bot host.
+ */
+export async function fetchAttachmentBatch(
+    urls,
+    {
+        maxBytes = MAX_ATTACHMENT_BYTES,
+        maxBatchBytes = MAX_ATTACHMENT_BATCH_BYTES,
+        timeoutMs = ATTACHMENT_FETCH_TIMEOUT_MS,
+        fetchImpl = fetch,
+    } = {},
+) {
+    const files = [];
+    let batchTotal = 0;
+    for (let index = 0; index < urls.length; index++) {
+        const remaining = maxBatchBytes - batchTotal;
+        if (remaining <= 0) {
+            throw new Error(`Attachment batch exceeds ${maxBatchBytes} bytes`);
+        }
+        const buffer = await fetchAttachment(urls[index], {
+            maxBytes: Math.min(maxBytes, remaining),
+            timeoutMs,
+            fetchImpl,
+        });
+        batchTotal += buffer.byteLength;
+        files.push({
+            attachment: buffer,
+            name: `visual-${index + 1}.png`,
+        });
+    }
+    return files;
 }

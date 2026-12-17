@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
     chatMessages,
+    fetchAttachment,
+    fetchAttachmentBatch,
     hourlyLimit,
     splitImages,
     splitReply,
@@ -210,4 +212,118 @@ test("each person gets at most the hourly limit, and the hour rolls", () => {
     );
     now = 3_600_001;
     assert.equal(allowed("ana"), true);
+});
+
+test("fetchAttachment enforces origin/path policy, redirect:error, image content-type, and streaming byte cap", async () => {
+    let fetchCalls = 0;
+    const rejectFetch = async () => {
+        fetchCalls++;
+        return new Response("ok", { headers: { "content-type": "image/png" } });
+    };
+    for (const badUrl of [
+        "https://evil.example/image.png",
+        "http://media.pollinations.ai/abc.png",
+        "https://media.pollinations.ai:8443/abc.png",
+        "https://media.pollinations.ai/..secret",
+        "https://media.pollinations.ai/abc.png?foo=bar",
+    ]) {
+        await assert.rejects(
+            fetchAttachment(badUrl, { fetchImpl: rejectFetch }),
+            /media\.pollinations\.ai/,
+        );
+    }
+    assert.equal(fetchCalls, 0);
+
+    await assert.rejects(
+        fetchAttachment("https://media.pollinations.ai/video123", {
+            fetchImpl: async (_url, init) => {
+                assert.equal(init.redirect, "error");
+                assert.ok(init.signal instanceof AbortSignal);
+                return new Response("not-an-image", {
+                    status: 200,
+                    headers: { "content-type": "video/mp4" },
+                });
+            },
+        }),
+        /Content-Type/,
+    );
+
+    let cancelled = false;
+    let chunksPulled = 0;
+    await assert.rejects(
+        fetchAttachment("https://media.pollinations.ai/huge.png", {
+            maxBytes: 10,
+            fetchImpl: async () =>
+                new Response(
+                    new ReadableStream({
+                        pull(controller) {
+                            chunksPulled++;
+                            controller.enqueue(new Uint8Array(6));
+                        },
+                        cancel() {
+                            cancelled = true;
+                        },
+                    }),
+                    { status: 200, headers: { "content-type": "image/png" } },
+                ),
+        }),
+        /exceeds 10 bytes/,
+    );
+    assert.equal(cancelled, true);
+    assert.ok(chunksPulled <= 3);
+
+    const buf = await fetchAttachment("https://media.pollinations.ai/ok.png", {
+        maxBytes: 64,
+        fetchImpl: async () =>
+            new Response(new Uint8Array([1, 2, 3, 4]), {
+                status: 200,
+                headers: { "content-type": "image/png" },
+            }),
+    });
+    assert.deepEqual(buf, Buffer.from([1, 2, 3, 4]));
+});
+
+test("fetchAttachmentBatch enforces aggregate batch byte cap", async () => {
+    await assert.rejects(
+        fetchAttachmentBatch(
+            [
+                "https://media.pollinations.ai/a.png",
+                "https://media.pollinations.ai/b.png",
+            ],
+            {
+                maxBytes: 10,
+                maxBatchBytes: 12,
+                fetchImpl: async () =>
+                    new Response(new Uint8Array(8), {
+                        status: 200,
+                        headers: { "content-type": "image/png" },
+                    }),
+            },
+        ),
+        /exceeds 4 bytes/,
+    );
+});
+
+test("splitImages ignores dot-segment paths on media.pollinations.ai", () => {
+    const { images, text } = splitImages(
+        "Look ![a](https://media.pollinations.ai/..) and ![b](https://media.pollinations.ai/.) and ![ok](https://media.pollinations.ai/abc123.png)",
+    );
+    assert.deepEqual(images, ["https://media.pollinations.ai/abc123.png"]);
+    assert.match(text, /media\.pollinations\.ai\/\.\./);
+    assert.match(text, /media\.pollinations\.ai\/\./);
+});
+
+test("hourlyLimit evicts expired entries and enforces maxEntries ceiling", () => {
+    let t = 0;
+    const allowed = hourlyLimit(2, () => t, 3);
+    assert.equal(allowed("u1"), true);
+    assert.equal(allowed("u2"), true);
+    assert.equal(allowed("u3"), true);
+    t = 3_600_001;
+    assert.equal(allowed("u4"), true);
+    assert.equal(allowed._size(), 1);
+    assert.equal(allowed("u5"), true);
+    assert.equal(allowed("u6"), true);
+    assert.equal(allowed("u7"), true);
+    assert.ok(allowed._size() <= 3);
 });

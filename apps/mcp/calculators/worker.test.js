@@ -609,6 +609,14 @@ test("time duration preserves nanoseconds", async (t) => {
     assert.equal(result.totalSeconds, 1e-9);
 });
 
+test("time duration keeps nanosecond precision across long spans", async (t) => {
+    const result = await call(await clientFor(t), "time_math", {
+        start: "2026-01-01T00:00:00Z",
+        end: "2027-01-01T00:00:00.123456789Z",
+    });
+    assert.equal(result.totalSeconds, 31536000.123456789);
+});
+
 test("currency tools use fixed public rates without forwarding caller credentials", async (t) => {
     const requests = [];
     t.mock.method(globalThis, "fetch", async (url, options) => {

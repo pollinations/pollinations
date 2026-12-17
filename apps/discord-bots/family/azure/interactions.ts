@@ -11,6 +11,9 @@ type Command = {
 
 type DiscordUser = { id: string; avatar?: string | null };
 
+const MAX_PROCESSED_INTERACTIONS = 10_000;
+const MAX_CONCURRENT_GENERATIONS = 8;
+
 export function serveInteractions(
     port: number,
     command: string,
@@ -18,8 +21,10 @@ export function serveInteractions(
     generate: (prompt: string, avatarUrl: string | null) => Promise<Buffer>,
     publish: (image: Buffer) => Promise<void>,
     allowed: (userId: string) => boolean,
+    host = "0.0.0.0",
 ) {
-    const processed = new Set<string>();
+    const processed = new Map<string, ReturnType<typeof setTimeout>>();
+    let inFlight = 0;
     const server = createServer(async (req, res) => {
         if (req.method !== "POST" || req.url !== "/") {
             res.writeHead(404).end();
@@ -52,15 +57,28 @@ export function serveInteractions(
             prompt.length > 1000 ||
             !/^\d{16,22}$/.test(interaction.id) ||
             !/^\d{16,22}$/.test(interaction.application_id) ||
-            !/^[a-zA-Z0-9_.-]{1,512}$/.test(interaction.token)
+            !/^[a-zA-Z0-9_.-]{1,512}$/.test(interaction.token) ||
+            interaction.token === "." ||
+            interaction.token === ".."
         ) {
             res.writeHead(400).end();
             return;
         }
         res.writeHead(202).end();
         if (processed.has(interaction.id)) return;
-        processed.add(interaction.id);
-        setTimeout(() => processed.delete(interaction.id), 15 * 60_000).unref();
+        if (processed.size >= MAX_PROCESSED_INTERACTIONS) {
+            const oldestId = processed.keys().next().value;
+            if (oldestId !== undefined) {
+                clearTimeout(processed.get(oldestId));
+                processed.delete(oldestId);
+            }
+        }
+        const timer = setTimeout(
+            () => processed.delete(interaction.id),
+            15 * 60_000,
+        );
+        timer.unref();
+        processed.set(interaction.id, timer);
         const author = interaction.member?.user ?? interaction.user;
         const avatarUrl =
             author &&
@@ -87,6 +105,11 @@ export function serveInteractions(
             );
             return;
         }
+        if (inFlight >= MAX_CONCURRENT_GENERATIONS) {
+            await say("Too many requests right now. Try again in a moment.");
+            return;
+        }
+        inFlight += 1;
         try {
             const image = await generate(prompt.trim(), avatarUrl);
             const form = new FormData();
@@ -111,7 +134,12 @@ export function serveInteractions(
         } catch {
             await say("Generation failed. Please try again.");
             console.error(`Discord command ${command} failed`);
+        } finally {
+            inFlight -= 1;
         }
     });
-    server.listen(port, "0.0.0.0");
+    server.requestTimeout = 10_000;
+    server.headersTimeout = 5_000;
+    server.listen(port, host);
+    return server;
 }

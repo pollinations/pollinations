@@ -22,8 +22,56 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (text)"
       ]
+    },
+    "23450": {
+      "merge_sha": "022ab71d756903ae8837371e2079af0a0c35afde",
+      "merged_at": "2026-12-17T22:24:22Z",
+      "required": []
+    },
+    "23453": {
+      "merge_sha": "a7b80843ab88e6c8e0e5dd8c310156d47c6f767d",
+      "merged_at": "2026-12-17T21:50:32Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23454": {
+      "merge_sha": "1f55743bdd615c4c930108777a518f290b3d284e",
+      "merged_at": "2026-12-17T22:16:26Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23455": {
+      "merge_sha": "c5ef6eab36555627888f9a415830d896d9454006",
+      "merged_at": "2026-12-17T22:45:04Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23494": {
+      "merge_sha": "fdadf9d1754fe2bfb719f3c08487c95eca07c552",
+      "merged_at": "2026-12-17T22:55:53Z",
+      "required": [
+        "deploy-website-cloudflare.yml:deploy"
+      ]
     }
   },
-  "production": "70270f809d976bbeffc20027a81ac14570cdb296",
+  "production": "1a90d59abf307c4cbdbbc7535f784e5b101fea63",
   "master": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57"
 }

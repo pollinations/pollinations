@@ -6,7 +6,7 @@ on:
       service:
         description: "Target on pollinations.dev (api = Enter + Gen)"
         type: choice
-        options: [api, enter, gen, mcp, media, website, composio, all]
+        options: [api, enter, gen, mcp, media, website, staging-gate, composio, all]
         default: api
       dry_run:
         description: Build and validate without migrations or publishing

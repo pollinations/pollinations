@@ -17,8 +17,9 @@ the selected branch before approving a deployment. Neither path synchronizes sec
 - Gen deploys its nine private MCP Workers first, skipping unchanged versions.
   The isolated account needs the `pollinations-repo` AI Search index, Browser
   Rendering and Dynamic Workers. Composio has its own deployment target.
-- Deploy the website and image router from the root with
-  `npx wrangler deploy --config operations/infrastructure/staging/wrangler.toml --profile myceli-staging-deploy`.
+- `all` deploys the website and then its router (`staging-gate`). Use the
+  same deployment command with `--service staging-gate` for the router alone.
+  The Wrangler staging sections supply build inputs only.
 - Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
 
 Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and

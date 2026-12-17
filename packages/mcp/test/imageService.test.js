@@ -55,3 +55,113 @@ test("generateVideo rejects durations outside Gen's integer 1–120 range", () =
         );
     }
 });
+
+test("generateImage and generateVideo send the requested resolution", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const requests = [];
+    globalThis.fetch = async (input, init = {}) => {
+        const url = new URL(input);
+        if (url.pathname.endsWith("/models"))
+            return Response.json([{ name: "veo" }]);
+        requests.push({ url, init });
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    for (const [name, resolution] of [
+        ["generateImage", "2k"],
+        ["generateVideo", "1080p"],
+    ]) {
+        const [, , schema, run] = imageTools.find(([tool]) => tool === name);
+        const args = { prompt: "a bee", resolution, async: true };
+        await run(z.object(schema).parse(args), context);
+    }
+    assert.equal(JSON.parse(requests[0].init.body).resolution, "2k");
+    assert.equal(requests[1].url.searchParams.get("resolution"), "1080p");
+});
+
+test("generateVideo forwards separate reference media lists", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let requestUrl;
+    globalThis.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/video/models")
+            return Response.json([{ name: "veo" }]);
+        requestUrl = url;
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+    const references = {
+        reference_images: [
+            "https://example.com/one,a.png",
+            "https://example.com/two.png",
+        ],
+        reference_videos: ["https://example.com/motion.mp4"],
+        reference_audios: ["https://example.com/sound.mp3"],
+    };
+    const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
+    await run(
+        videoSchema.parse({ prompt: "a bee", async: true, ...references }),
+        { http: { authInfo: { token: "sk_test" } } },
+    );
+    for (const [key, value] of Object.entries(references)) {
+        assert.equal(requestUrl.searchParams.get(key), value.join("|"));
+    }
+    await run(videoSchema.parse({ prompt: "a bee", async: true }), {
+        http: { authInfo: { token: "sk_test" } },
+    });
+    for (const key of Object.keys(references)) {
+        assert.equal(requestUrl.searchParams.has(key), false);
+    }
+});
+
+test("generateVideo accepts Gen width and height and forwards them", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let requestUrl;
+    globalThis.fetch = async (input) => {
+        const url = new URL(input);
+        if (url.pathname === "/video/models")
+            return Response.json([{ name: "veo" }]);
+        requestUrl = url;
+        return Response.json({ id: "job_1" }, { status: 202 });
+    };
+
+    const omitted = videoSchema.safeParse({ prompt: "a bee" });
+    assert.equal(omitted.success, true);
+    assert.equal(omitted.data.width, undefined);
+    assert.equal(omitted.data.height, undefined);
+
+    const parsed = videoSchema.parse({
+        prompt: "a bee",
+        width: 1280,
+        height: 720,
+        async: true,
+    });
+    assert.equal(parsed.width, 1280);
+    assert.equal(parsed.height, 720);
+
+    for (const bad of [0, -1, 1.5, "1280", null, true]) {
+        assert.equal(
+            videoSchema.safeParse({ prompt: "a bee", width: bad }).success,
+            false,
+            `expected reject width ${String(bad)}`,
+        );
+        assert.equal(
+            videoSchema.safeParse({ prompt: "a bee", height: bad }).success,
+            false,
+            `expected reject height ${String(bad)}`,
+        );
+    }
+
+    const [, , , run] = imageTools.find(([name]) => name === "generateVideo");
+    await run(parsed, { http: { authInfo: { token: "sk_test" } } });
+    assert.equal(requestUrl.searchParams.get("width"), "1280");
+    assert.equal(requestUrl.searchParams.get("height"), "720");
+});

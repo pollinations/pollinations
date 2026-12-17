@@ -13,11 +13,6 @@ import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 export type { UserBalance };
 
-export type ApiKeyBudgetReservation = {
-    apiKeyId: string;
-    amount: number;
-};
-
 export type BalanceVariables = {
     walletHold?: WalletHold;
     /** What one provider attempt is set to cost, when the route can tell before it runs. */
@@ -25,8 +20,6 @@ export type BalanceVariables = {
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
-        apiKeyBudgetEstimate?: number;
-        apiKeyReservation?: ApiKeyBudgetReservation;
     };
 };
 

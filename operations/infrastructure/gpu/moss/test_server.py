@@ -39,8 +39,20 @@ class MossServerTest(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 403)
 
+    def test_accepts_either_token_during_rotation(self) -> None:
+        server.BACKEND_TOKEN = "new-token, test-token, "
+        body = {"prompts": ["cat"], "width": 256, "height": 256}
+        for token in ("new-token", "test-token"):
+            res = self.client.post("/generate", headers={"x-backend-token": token}, json=body)
+            self.assertEqual(res.status_code, 200)
+        for token in ("", "new-token, test-token"):
+            res = self.client.post("/generate", headers={"x-backend-token": token}, json=body)
+            self.assertEqual(res.status_code, 403)
+
     def test_health_returns_503_when_unloaded_and_200_when_loaded(self) -> None:
-        self.assertEqual(self.client.get("/health").status_code, 200)
+        res = self.client.get("/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["compile_transformer"], server.COMPILE_TRANSFORMER)
         server.pipe = None
         self.assertEqual(self.client.get("/health").status_code, 503)
 

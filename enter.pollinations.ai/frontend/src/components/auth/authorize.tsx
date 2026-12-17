@@ -21,7 +21,7 @@ import {
 import {
     isLoopbackHostname,
     parseAuthorizeRedirectUrl,
-    redirectUriMatchesAllowlistExact,
+    redirectUriMatchesAllowlist,
 } from "@shared/auth/redirect-uri.ts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -272,9 +272,10 @@ export function Authorize() {
                         );
                     } else if (
                         isCodeFlow &&
-                        !redirectUriMatchesAllowlistExact(
+                        !redirectUriMatchesAllowlist(
                             redirect_url,
                             attr.redirectUris,
+                            { exactQuery: true },
                         )
                     ) {
                         // The code flow needs an exact match (the code rides

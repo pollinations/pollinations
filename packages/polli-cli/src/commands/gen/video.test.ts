@@ -14,6 +14,90 @@ afterEach(() => {
 });
 
 describe("gen video request", () => {
+    it("sends guidance media separately from start and end frames", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-video-guidance-"));
+        setKeyOverride("sk_test");
+        const fetch = vi.fn(
+            async (_url: string) => new Response(new Uint8Array([1])),
+        );
+        vi.stubGlobal("fetch", fetch);
+        const base = "https://example.com";
+        try {
+            await createVideoCommand().parseAsync(
+                [
+                    "waves",
+                    "--output",
+                    join(folder, "clip.mp4"),
+                    "--image",
+                    `${base}/start.png`,
+                    `${base}/end.png`,
+                    "--reference-images",
+                    `${base}/guide,1.png`,
+                    "--reference-images",
+                    `${base}/guide2.png`,
+                    "--reference-videos",
+                    `${base}/motion.mp4`,
+                    "--reference-audios",
+                    `${base}/sound.mp3`,
+                ],
+                { from: "user" },
+            );
+            expect(fetch).toHaveBeenCalledTimes(1);
+            const params = new URL(fetch.mock.calls[0][0]).searchParams;
+            expect(params.get("image")).toBe(
+                `${base}/start.png|${base}/end.png`,
+            );
+            expect(params.get("reference_images")).toBe(
+                `${base}/guide,1.png|${base}/guide2.png`,
+            );
+            expect(params.get("reference_videos")).toBe(`${base}/motion.mp4`);
+            expect(params.get("reference_audios")).toBe(`${base}/sound.mp3`);
+        } finally {
+            rmSync(folder, { recursive: true });
+        }
+    });
+
+    it.each([
+        [["--reference-images", "local.png"], "--reference-images requires"],
+        [
+            ["--reference-videos", "ftp://example.com/clip.mp4"],
+            "--reference-videos requires",
+        ],
+        [
+            [
+                "--estimate",
+                "--reference-audios",
+                "https://example.com/sound.mp3",
+            ],
+            "--estimate does not support",
+        ],
+    ] as const)(
+        "rejects unsupported guidance request %j before fetch",
+        async (flags, message) => {
+            setKeyOverride("sk_test");
+            const fetch = vi.fn();
+            vi.stubGlobal("fetch", fetch);
+            const errors: string[] = [];
+            const stderr = vi
+                .spyOn(process.stderr, "write")
+                .mockImplementation((value) => {
+                    errors.push(String(value));
+                    return true;
+                });
+            try {
+                await expect(
+                    createVideoCommand().parseAsync(["waves", ...flags], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow();
+                expect(errors.join("")).toContain(message);
+                expect(fetch).not.toHaveBeenCalled();
+            } finally {
+                stderr.mockRestore();
+            }
+        },
+    );
+
     it("rejects an empty --output before fetching", async () => {
         setKeyOverride("sk_test");
         const errors: string[] = [];
@@ -77,6 +161,8 @@ describe("gen video request", () => {
                     "waves",
                     "--aspect-ratio",
                     "16:9",
+                    "--resolution",
+                    "1080p",
                     "--image",
                     "https://example.com/start.png",
                     "https://example.com/end.png",
@@ -85,6 +171,7 @@ describe("gen video request", () => {
             );
             const params = new URLSearchParams(requests[0].split("?")[1]);
             expect(params.get("aspectRatio")).toBe("16:9");
+            expect(params.get("resolution")).toBe("1080p");
             expect(params.has("width")).toBe(false);
             expect(params.has("height")).toBe(false);
             expect(params.get("image")).toBe(

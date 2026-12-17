@@ -15,33 +15,93 @@ import {
     type QuestUser,
     questToCard,
 } from "../types.ts";
+import legacyRewardLabels from "./legacy-reward-labels.json";
 
 /**
  * GitHub contribution rewards are checked lazily against GitHub itself. There
  * is no local GitHub mirror and no materialized quest table.
  *
- * Amounts come only from reward-N labels, which only maintainers can add. A PR
- * merged into main earns its own label, else the bounty of the community quest
- * issue it closes, else 5. Contributors a maintainer credits as co-authors of
- * the maintainer's merged PR earn the same. Every issue a merged PR closes
- * earns its author 2,
- * also when they fixed it themselves.
+ * Amounts come only from category labels, which only maintainers can add. A
+ * PR merged into main earns the higher of the bounty of the community quest
+ * issue it closes and its category. A quest's bounty is its category's PR
+ * amount. Contributors a maintainer credits as co-authors of the maintainer's
+ * merged PR earn the same. Every issue a merged PR closes earns its author its
+ * category, also when they fixed it themselves. No label is Solid, 3 or 1.
+ * Items closed while exact reward-N labels existed keep those amounts from a
+ * frozen snapshot, legacy-reward-labels.json. A PR merged, or an issue fixed, before
+ * LOWER_REWARDS_START keeps the old rule: its quest's bounty, else 5 or 2.
  * Both are read from the quest issue: app submissions earn the quest's label,
- * else 5, and quest PRs merged before REWARDS_START earn the quest's label.
+ * else the default, and quest PRs merged before REWARDS_START earn the quest's
+ * label.
  * Security reports arrive privately; once a maintainer publishes the advisory,
- * each credited finder earns the amount for its severity.
+ * each credited finder earns the amount for its severity. One published
+ * before NEW_ADVISORY_REWARDS_START keeps the old amounts.
  */
 
-const PR_REWARD = 5;
-const ISSUE_REPORT_REWARD = 2;
-// The maintainer sets an advisory's severity before publishing it. A low one
-// pays the same as a reported issue that gets fixed.
+const PR_REWARD = 3;
+const ISSUE_REPORT_REWARD = 1;
+// What a PR merged, or an issue fixed, before LOWER_REWARDS_START earns. Those
+// were claimable at the old amounts, so they keep them whenever they are
+// checked or claimed.
+const EARLY_PR_REWARD = 5;
+const EARLY_ISSUE_REPORT_REWARD = 2;
+const LOWER_REWARDS_START = "2026-12-16T11:13:50Z";
+// Category labels set the reward of a PR or issue. No label pays as Solid;
+// reward-solid marks an item as classified.
+const CATEGORY_REWARDS = new Map([
+    ["reward-helpful", { pr: 0.5, issue: 0.25 }],
+    ["reward-solid", { pr: PR_REWARD, issue: ISSUE_REPORT_REWARD }],
+    ["reward-substantial", { pr: 10, issue: 3 }],
+    ["reward-major", { pr: 25, issue: 7 }],
+]);
+// The highest category label's amount, or 0 without one.
+function categoryLabelReward(
+    labels: { name: string }[],
+    kind: "pr" | "issue",
+): number {
+    return Math.max(
+        0,
+        ...labels.flatMap(
+            ({ name }) => CATEGORY_REWARDS.get(name)?.[kind] ?? [],
+        ),
+    );
+}
+// The highest category label's amount, else Solid.
+const categoryReward = (labels: { name: string }[], kind: "pr" | "issue") =>
+    categoryLabelReward(labels, kind) ||
+    (kind === "pr" ? PR_REWARD : ISSUE_REPORT_REWARD);
+// Exact reward-N labels were replaced by categories. Each closed issue or PR
+// that carried one keeps its amount, by number; 0 for any other.
+const LEGACY_LABEL_REWARDS = new Map(
+    Object.entries(legacyRewardLabels).flatMap(([amount, numbers]) =>
+        numbers.map((number) => [number, Number(amount)] as const),
+    ),
+);
+const legacyLabelReward = (number: number) =>
+    LEGACY_LABEL_REWARDS.get(number) ?? 0;
+const prReward = (mergedAt: string) =>
+    mergedAt < LOWER_REWARDS_START ? EARLY_PR_REWARD : PR_REWARD;
+const issueReward = (fixedAt: string, labels: { name: string }[]) =>
+    fixedAt < LOWER_REWARDS_START
+        ? EARLY_ISSUE_REPORT_REWARD
+        : categoryReward(labels, "issue");
+// The maintainer sets an advisory's severity before publishing it.
 const ADVISORY_REWARDS: Record<string, number> = {
-    low: ISSUE_REPORT_REWARD,
+    low: 2,
+    medium: 7,
+    high: 15,
+    critical: 30,
+};
+// What an advisory published before NEW_ADVISORY_REWARDS_START earns. Those
+// were claimable at the old amounts, so they keep them whenever they are
+// checked or claimed.
+const EARLY_ADVISORY_REWARDS: Record<string, number> = {
+    low: 2,
     medium: 10,
     high: 25,
     critical: 25,
 };
+const NEW_ADVISORY_REWARDS_START = "2026-12-16T14:00:00Z";
 // PRs merged before this earn the old one-time first-PR reward instead. Same
 // date as REWARDS_START in apps/agents/weaver/organizer.py.
 const REWARDS_START = "2026-11-05T00:00:00Z";
@@ -57,8 +117,6 @@ const ISSUE_REPORT_EXCLUDED_TITLE =
 const REPO_OWNER = "pollinations";
 const REPO_NAME = "pollinations";
 const REPO = `${REPO_OWNER}/${REPO_NAME}`;
-// The amounts of the reward-N labels; any other reward-N label is ignored.
-const REWARD_AMOUNTS = [1, 3, 5, 10, 15, 25, 50];
 // An approved app submission can close a quest. The bot opens that catalog PR
 // on an auto/app-<issue>- branch and credits the submitter as commit co-author.
 // A GitHub user also owns the login "pollinations-ai", so the type must be Bot.
@@ -129,7 +187,7 @@ const mergedPrQuest: QuestDefinition = {
 const reportedIssueQuest: QuestDefinition = {
     id: "reported_merged_issue",
     title: "Report an issue that gets fixed",
-    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. App submissions do not count.`,
+    description: `[Report a bug](https://github.com/${REPO}/issues/new/choose) or [request a feature](https://github.com/${REPO}/issues/new?template=feature-request.yml) in the Pollinations repository. Each issue of yours closed by a merged PR earns $${ISSUE_REPORT_REWARD}, even if you fix it yourself. A label on the issue can set another amount. App submissions do not count.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each fixed issue is its own reward (github:reported_issue:N).
@@ -142,7 +200,7 @@ const reportedIssueQuest: QuestDefinition = {
 const securityReportQuest: QuestDefinition = {
     id: "security_report",
     title: "Report a security vulnerability",
-    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, or $${ADVISORY_REWARDS.critical} for high or critical. Accept GitHub's credit on the advisory to get it.`,
+    description: `[Report a vulnerability privately](https://github.com/${REPO}/security/advisories/new). We pay only for reports we confirm and fix. When we publish your advisory, you earn $${ADVISORY_REWARDS.low} for low severity, $${ADVISORY_REWARDS.medium} for medium, $${ADVISORY_REWARDS.high} for high, or $${ADVISORY_REWARDS.critical} for critical. Accept GitHub's credit on the advisory to get it.`,
     category: CONTRIBUTION_CATEGORY,
     scope: "perUser",
     // Each published advisory is its own reward (github:advisory:GHSA-…).
@@ -280,7 +338,7 @@ type CoAuthoredCommitsData = {
 type PrRewardCandidate = {
     pr: MergedPr;
     closes: number[];
-    labelAmount: number;
+    labels: { name: string }[];
 };
 
 type ReportedIssueNode = {
@@ -401,7 +459,7 @@ query($query:String!,$after:String){
     nodes{
       ... on Issue{
         number title url createdAt author{ ... on User{ databaseId } }
-        labels(first:20){ nodes{ name } }
+        labels(first:100){ nodes{ name } }
         closedByPullRequestsReferences(first:10){
           nodes{ mergedAt repository{ nameWithOwner } }
         }
@@ -430,15 +488,6 @@ async function githubToken(env: CloudflareBindings): Promise<string> {
     return await getInstallationToken(
         githubAppCredentialsFromEnv(env),
         REPO_OWNER,
-    );
-}
-
-// The highest reward-N label, or 0 without one.
-function labelReward(labels: { name: string }[]): number {
-    const names = new Set(labels.map((label) => label.name));
-    return Math.max(
-        0,
-        ...REWARD_AMOUNTS.filter((amount) => names.has(`reward-${amount}`)),
     );
 }
 
@@ -523,7 +572,9 @@ function toDerivedQuestIssue(
     appPublishPayees: Map<number, number[]>,
 ): DerivedQuestIssue {
     const body = issue.body ?? "";
-    const rewardAmount = labelReward(issue.labels.nodes);
+    const rewardAmount =
+        legacyLabelReward(issue.number) ||
+        categoryLabelReward(issue.labels.nodes, "pr");
     // Only the published per-merge wording on maintainer-owned quests opts in.
     const rewardPerPr =
         MAINTAINER_ASSOCIATIONS.includes(issue.authorAssociation) &&
@@ -716,21 +767,30 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
                 event?.willCloseTarget && event.source ? [event.source] : [],
             ),
         ];
-        // Only a merge into this repository after the issue opened fixed it.
-        const fixed = closingPullRequests.some(
-            (pr) =>
+        // Only a merge into this repository after the issue opened fixed it;
+        // the first such merge made the reward claimable.
+        const fixedAt = closingPullRequests
+            .flatMap((pr) =>
                 pr.mergedAt !== null &&
                 pr.repository.nameWithOwner === REPO &&
                 Date.parse(pr.mergedAt) >= Date.parse(issue.createdAt) &&
-                Date.parse(pr.mergedAt) >= ISSUE_REPORT_START,
-        );
-        if (!fixed) continue;
+                Date.parse(pr.mergedAt) >= ISSUE_REPORT_START
+                    ? [pr.mergedAt]
+                    : [],
+            )
+            .sort()[0];
+        if (!fixedAt) continue;
+        // A quest's label is its PR bounty, not the report's reward.
+        const isQuest = issue.labels.nodes.some(({ name }) => name === "QUEST");
         proposals.push({
             quest: {
                 ...reportedIssueQuest,
                 id: `github:reported_issue:${issue.number}`,
                 title: `Reported issue #${issue.number}: ${issue.title}`,
                 url: issue.url,
+                rewardAmount:
+                    (!isQuest && legacyLabelReward(issue.number)) ||
+                    issueReward(fixedAt, isQuest ? [] : issue.labels.nodes),
             },
             userId: user.id,
         });
@@ -743,6 +803,7 @@ type PublishedAdvisory = {
     summary: string;
     html_url: string;
     severity: string | null;
+    published_at: string;
     credits_detailed:
         | { user: { id: number } | null; type: string; state: string }[]
         | null;
@@ -760,7 +821,12 @@ async function advisoryProposals(token: string, user: QuestUser) {
         `/repos/${REPO}/security-advisories?state=published&per_page=100`,
     );
     return advisories.flatMap((advisory) => {
-        const rewardAmount = ADVISORY_REWARDS[advisory.severity ?? ""];
+        const rewards =
+            advisory.published_at < NEW_ADVISORY_REWARDS_START
+                ? EARLY_ADVISORY_REWARDS
+                : ADVISORY_REWARDS;
+        // An advisory published without a severity pays as low.
+        const rewardAmount = rewards[advisory.severity ?? "low"];
         const credited = advisory.credits_detailed?.some(
             (credit) =>
                 credit.user?.id === user.githubId &&
@@ -970,7 +1036,8 @@ export async function evaluateUser(
         ),
     ]);
 
-    // A PR's own label wins, then the highest quest bounty, then the default.
+    // A PR's snapshot amount wins, then the higher of the highest quest
+    // bounty and the PR's category.
     const quests = new Map(issues.map((issue) => [issue.issueNumber, issue]));
     const historical = new Map<number, PrRewardCandidate>();
     for (const issue of issues) {
@@ -983,7 +1050,7 @@ export async function evaluateUser(
                 historical.set(winner.number, {
                     pr: winner,
                     closes: [issue.issueNumber],
-                    labelAmount: 0,
+                    labels: [],
                 });
             }
         }
@@ -1004,17 +1071,39 @@ export async function evaluateUser(
                         !historicalPrNumbers.has(pr.number),
                 ),
         )
-        .map((issue) => ({
-            quest: toIssueQuestDefinition(issue),
-            userId: user.id,
-        }));
+        .map((issue) => {
+            const quest = toIssueQuestDefinition(issue);
+            // The user's first eligible merge made it claimable.
+            const wonAt = issue.historicalPrs
+                .filter(
+                    (pr) =>
+                        pr.githubIds.includes(githubId) &&
+                        !historicalPrNumbers.has(pr.number),
+                )
+                .map((pr) => pr.mergedAt)
+                .sort()[0];
+            return {
+                mergedAt: wonAt ?? "",
+                quest: {
+                    ...quest,
+                    // App-publish PRs carry no category, so Solid is the
+                    // floor from the cutoff.
+                    rewardAmount:
+                        wonAt && wonAt >= LOWER_REWARDS_START
+                            ? Math.max(issue.rewardAmount, PR_REWARD)
+                            : issue.rewardAmount ||
+                              (wonAt ? prReward(wonAt) : quest.rewardAmount),
+                },
+                userId: user.id,
+            };
+        });
     const candidates: PrRewardCandidate[] = [
         ...[...mergedPrs, ...coAuthored].map((pr) => ({
             pr,
             closes: pr.closingIssuesReferences.nodes
                 .filter((issue) => issue.repository.nameWithOwner === REPO)
                 .map((issue) => issue.number),
-            labelAmount: labelReward(pr.labels.nodes),
+            labels: pr.labels.nodes,
         })),
         ...historicalCandidates,
     ];
@@ -1045,7 +1134,7 @@ export async function evaluateUser(
                   first && first.mergedAt <= pr.mergedAt ? first : pr,
               undefined,
           );
-    const prProposals = candidates.flatMap(({ pr, closes, labelAmount }) => {
+    const prProposals = candidates.flatMap(({ pr, closes, labels }) => {
         const prId = `github:merged_pr:${pr.number}`;
         if (
             earned.has(prId) ||
@@ -1081,26 +1170,49 @@ export async function evaluateUser(
                       id: prId,
                       title: `Merged PR #${pr.number}: ${pr.title}`,
                       url: pr.url,
-                      rewardAmount: quest?.rewardAmount || PR_REWARD,
                   };
         return [
             {
+                mergedAt: pr.mergedAt,
                 quest: {
                     ...definition,
-                    rewardAmount: labelAmount || definition.rewardAmount,
+                    rewardAmount:
+                        legacyLabelReward(pr.number) ||
+                        (pr.mergedAt < LOWER_REWARDS_START
+                            ? quest?.rewardAmount || EARLY_PR_REWARD
+                            : Math.max(
+                                  quest?.rewardAmount ?? 0,
+                                  categoryReward(labels, "pr"),
+                              )),
                 },
                 userId: user.id,
             },
         ];
     });
+    // Oldest merge first: proposals for one quest share its reward id, and the
+    // first one recorded keeps its amount, so the merge that made the reward
+    // claimable sets it.
+    const mergeProposals = [...issueProposals, ...prProposals]
+        .sort((a, b) => a.mergedAt.localeCompare(b.mergedAt))
+        .map(({ quest, userId }) => ({ quest, userId }));
 
     return {
         proposals: [
-            ...issueProposals,
-            ...prProposals,
+            ...mergeProposals,
             ...reportedIssues,
             ...advisories,
-            ...(mergedPr ? [{ quest: mergedPrQuest, userId: user.id }] : []),
+            // The old one-time reward for a PR merged before REWARDS_START.
+            ...(mergedPr
+                ? [
+                      {
+                          quest: {
+                              ...mergedPrQuest,
+                              rewardAmount: EARLY_PR_REWARD,
+                          },
+                          userId: user.id,
+                      },
+                  ]
+                : []),
             ...(beeCensus ? [{ quest: beeCensusQuest, userId: user.id }] : []),
             ...(honeyCensus
                 ? [{ quest: honeyCensusQuest, userId: user.id }]

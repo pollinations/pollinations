@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import Any
 
 import comfy_kitchen as ck
+from comfy_kitchen.backends.eager.quantization import DTYPE_TO_CODE
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -77,14 +78,15 @@ class ConvRotInt8Linear(nn.Module):
         return _WeightProxy(self.qdata, self.out_dtype)
 
     def forward(self, x: torch.Tensor) -> torch.Tensor:
-        return ck.int8_linear(
+        # Call the registered dispatcher op directly so torch.compile traces its FakeTensor kernel.
+        return torch.ops.comfy_kitchen.int8_linear(
             x,
             self.qdata,
             self.scale,
             self.bias,
-            self.out_dtype,
-            convrot=self.convrot,
-            convrot_groupsize=self.group_size,
+            DTYPE_TO_CODE[self.out_dtype],
+            self.convrot,
+            self.group_size,
         )
 
 
@@ -162,13 +164,12 @@ class ConvRotInt8Embedding(nn.Module):
 
     def forward(self, input_ids: torch.Tensor) -> torch.Tensor:
         group_size = self.group_size if self.convrot else 0
-        # Output dtype code 2 matches torch.bfloat16 in comfy_kitchen.
         return torch.ops.comfy_kitchen.dequantize_int8_embedding(
             self.qdata,
             self.scale,
             input_ids,
             group_size,
-            2,
+            DTYPE_TO_CODE[self.out_dtype],
             False,
         )
 
@@ -379,10 +380,23 @@ def _attach_4step_lora(transformer: nn.Module, lora_path: Path, device: str) -> 
     return handles
 
 
+def compile_transformer_blocks(
+    pipe: Any,
+    mode: str = "default",
+    dynamic: bool = True,
+) -> int:
+    """Compile each transformer block independently so dynamic prompts and sizes avoid graph breaks."""
+    layers = pipe.transformer.layers
+    for idx in range(len(layers)):
+        layers[idx] = torch.compile(layers[idx], mode=mode, dynamic=dynamic)
+    return len(layers)
+
+
 def load_moss_pipeline(
     model_cache: str,
     te_quant: str | None = None,
     device: str = "cuda",
+    compile_transformer: bool = False,
 ) -> Any:
     quant = (te_quant or os.getenv("TEXT_ENCODER_QUANT", "int8_convrot")).strip()
     base_dir, te_path, lora_path = download_moss_assets(model_cache, quant)
@@ -409,6 +423,9 @@ def load_moss_pipeline(
         text_encoder=text_encoder,
         tokenizer=tokenizer,
     )
+    if compile_transformer:
+        compiled = compile_transformer_blocks(pipe)
+        logger.info("Compiled %d transformer blocks (mode=default, dynamic=True)", compiled)
     return pipe
 
 

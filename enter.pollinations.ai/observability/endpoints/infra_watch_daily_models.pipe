@@ -1,0 +1,37 @@
+TOKEN infra_watch_read READ
+
+DESCRIPTION >
+    One UTC day's final request outcomes and distinct affected accounts per public model.
+    The daily failure rate uses final 5xx divided by final 2xx plus final 5xx.
+    Final 4xx split by provider attempt, with 499 disconnects separate. Only the fallback capacity counter reads
+    non-final attempts. No account IDs or error text leave this endpoint.
+
+NODE infra_watch_daily_models_node
+SQL >
+    %
+    WITH
+        is_final AND response_status BETWEEN 400 AND 498 AS final_client_error,
+        model_provider_used = 'pollinations' AS before_provider,
+        is_final AND response_status = 499 AS disconnected,
+        user_id NOT IN ('', 'undefined') AS known_account
+    SELECT
+        resolved_model_requested AS model,
+        countIf(is_final) AS final_requests,
+        countIf(is_final AND response_status BETWEEN 200 AND 299) AS final_2xx,
+        countIf(final_client_error AND NOT before_provider) AS after_4xx,
+        countIf(final_client_error AND before_provider) AS before_4xx,
+        countIf(disconnected) AS final_499,
+        countIf(is_final AND response_status BETWEEN 500 AND 599) AS final_5xx,
+        uniqIf(user_id, final_client_error AND NOT before_provider AND known_account) AS accounts_after_4xx,
+        uniqIf(user_id, final_client_error AND before_provider AND known_account) AS accounts_before_4xx,
+        uniqIf(user_id, disconnected AND known_account) AS accounts_499,
+        uniqIf(user_id, is_final AND response_status BETWEEN 500 AND 599 AND known_account) AS accounts_5xx,
+        countIf(is_final AND fallback_used AND response_status BETWEEN 200 AND 299) AS fallback_rescues,
+        countIf(NOT is_final AND NOT fallback_used AND response_status = 503) AS primary_spills
+    FROM generation_event_v2
+    WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
+      AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY
+      AND NOT private_model
+    GROUP BY model
+
+TYPE endpoint

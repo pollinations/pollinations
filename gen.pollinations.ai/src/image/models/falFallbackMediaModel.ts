@@ -20,9 +20,10 @@ import {
     downloadUserImage,
     readImageDimensions,
 } from "../utils/imageDownload.ts";
+import { videoBody } from "../utils/videoBody.ts";
 import { FLUX3_ASPECT_RATIOS } from "./openRouterImageModel.ts";
 import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
-import type { VideoGenerationResult } from "./veoVideoModel.ts";
+import type { StreamedVideoGenerationResult } from "./veoVideoModel.ts";
 
 const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] as const;
 const WAN_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
@@ -53,7 +54,7 @@ function toUpstreamError(error: unknown, label: string): UpstreamError {
     });
 }
 
-async function download(file: FalFile | undefined, label: string) {
+async function downloadFile(file: FalFile | undefined, label: string) {
     if (!file?.url)
         throw UpstreamError.fromProvider(502, {
             message: `${label} returned no output`,
@@ -62,12 +63,17 @@ async function download(file: FalFile | undefined, label: string) {
         errorLabel: `Failed to download ${label} output`,
     });
     return {
-        buffer: Buffer.from(await response.arrayBuffer()),
+        response,
         mimeType:
             file.content_type ||
             response.headers.get("content-type") ||
             undefined,
     };
+}
+
+async function download(file: FalFile | undefined, label: string) {
+    const { response, mimeType } = await downloadFile(file, label);
+    return { buffer: Buffer.from(await response.arrayBuffer()), mimeType };
 }
 
 // A supported aspectRatio wins unless the caller set width or height.
@@ -271,6 +277,10 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
             resolution: params.resolution ?? "720p",
             ...(!hasImage ? { aspect_ratio: aspectRatio(params) } : {}),
         }),
+        // Settle on fal's weighted billable units at the endpoint's live
+        // price, like the grok-imagine-video:fal sibling: the registry's
+        // per-second sheet stays the quote, the receipt settles.
+        providerPriced: true,
     },
     "alibaba/wan-2.6:fal": {
         textEndpoint: "wan/v2.6/text-to-video",
@@ -380,7 +390,7 @@ async function inputImageRatio(
 export async function callFalFallbackVideo(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const config = VIDEO_CONFIGS[params.model];
     if (!config) {
         throw UpstreamError.fromProvider(400, {
@@ -436,9 +446,12 @@ export async function callFalFallbackVideo(
             // Weighted fal billing units are not video seconds.
             usage.completionVideoSeconds = seconds;
         }
-        const { buffer, mimeType } = await download(result.video, params.model);
+        const { response: video, mimeType } = await downloadFile(
+            result.video,
+            params.model,
+        );
         return {
-            buffer,
+            ...videoBody(video),
             mimeType: mimeType || "video/mp4",
             durationSeconds: usage.completionVideoSeconds,
             trackingData: {
@@ -485,7 +498,7 @@ const MIRELO_ENDPOINT = "mirelo-ai/sfx2.0/video-to-video";
 export async function callMireloSfxAPI(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     if (params.image.length > 0) {
         throw new UpstreamError(400, {
             message: `${params.model} does not accept image inputs; pass the video as reference_videos.`,
@@ -521,10 +534,12 @@ export async function callMireloSfxAPI(
         );
         const units = falBillableUnits(response);
         const result = (await response.json()) as { video?: FalFile[] };
-        const { buffer } = await download(result.video?.[0], params.model);
+        const { response: video } = await downloadFile(
+            result.video?.[0],
+            params.model,
+        );
         return {
-            buffer,
-            mimeType: "video/mp4",
+            ...videoBody(video),
             durationSeconds: units,
             trackingData: {
                 actualModel: params.model,

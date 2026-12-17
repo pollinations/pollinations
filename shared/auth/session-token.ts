@@ -1,5 +1,5 @@
 import { jwtVerify, SignJWT } from "jose";
-import { STAGING_WORKERS } from "../public-urls.ts";
+import { isIsolatedStaging } from "../public-urls.ts";
 
 // A short-lived bearer credential the Enter dashboard mints from its session
 // cookie, so the dashboard calls the public API like any other client instead
@@ -26,12 +26,7 @@ function sessionConfig(env: SessionTokenEnv) {
     // "development", and the two staging accounts share the "staging" label.
     let scope = env.ENVIRONMENT;
     if (scope === "development") scope = "local";
-    if (
-        scope === "staging" &&
-        env.BETTER_AUTH_URL &&
-        new URL(env.BETTER_AUTH_URL).origin === STAGING_WORKERS.enter
-    )
-        scope = "isolated-staging";
+    if (isIsolatedStaging(env)) scope = "isolated-staging";
     return {
         audience: `pollinations-api:${scope}`,
         key: new TextEncoder().encode(

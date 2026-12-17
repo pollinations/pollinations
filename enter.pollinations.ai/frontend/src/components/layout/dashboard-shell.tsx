@@ -1,5 +1,4 @@
 import {
-    AccountIcon,
     BeakerIcon,
     BookIcon,
     BotIcon,
@@ -32,6 +31,7 @@ import type {
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { config, genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
+import { ProfileAvatar } from "../account/profile-avatar.tsx";
 import {
     DASHBOARD_NAV_ITEMS,
     type DashboardNavGroup,
@@ -51,8 +51,8 @@ type DashboardNavItem = {
     group: DashboardNavGroup;
 };
 
-// Two parts: the platform at the top (News & FAQ, models, agents, MCP,
-// sandboxes, Docs), and everything about you as one block at the bottom:
+// Two parts: the platform (Models, Agents, MCP, Sandboxes, News, Help, Docs)
+// and everything about you as one block:
 // Credits and Quests, what you build (My listings, Keys),
 // Activity, then your name, the way to Settings. A thin line opens each part. Signed out, the bottom holds the sign-in
 // buttons.
@@ -60,7 +60,7 @@ const NAV_LINE_CLASS = "border-theme-text-strong/10";
 
 type DashboardShellProps = PropsWithChildren<{
     navItems?: readonly DashboardNavItem[];
-    githubAvatarUrl?: string;
+    avatarUrl?: string;
     accountArea?: ReactNode;
     accountName?: string;
     accountCard?: ReactNode;
@@ -81,7 +81,7 @@ const footerLinks: readonly FooterLink[] = [
 
 export const DashboardShell: FC<DashboardShellProps> = ({
     navItems = DASHBOARD_NAV_ITEMS,
-    githubAvatarUrl,
+    avatarUrl,
     accountArea,
     accountName,
     accountCard,
@@ -108,8 +108,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     useScrollLock(isDrawerOpen);
 
     useEffect(() => {
-        // The root keeps the staging title across sign-in and dashboard loads.
-        if (config.isolatedStaging) return;
         const meta = pageMeta(location.pathname);
         if (!meta) return;
         document.title = meta.title;
@@ -142,7 +140,11 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         const scrollElement = mainScrollRef.current;
         if (!scrollElement) return;
 
-        if (sectionHash === "buy-pollen" || sectionHash === "connectors") {
+        if (
+            sectionHash === "buy-pollen" ||
+            sectionHash === "connectors" ||
+            sectionHash === "billing"
+        ) {
             const target = scrollElement.querySelector(`#${sectionHash}`);
             if (target instanceof HTMLElement) {
                 const scrollRect = scrollElement.getBoundingClientRect();
@@ -166,7 +168,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             activePage={activePage}
             navItems={navItems}
             accountName={accountName}
-            avatarUrl={githubAvatarUrl}
+            avatarUrl={avatarUrl}
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
@@ -213,25 +215,34 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             <div className="flex min-w-0 flex-1 flex-col lg:ml-68">
                 <MobileMenuButton
                     buttonRef={menuButtonRef}
-                    avatarUrl={githubAvatarUrl}
+                    name={accountName}
+                    avatarUrl={avatarUrl}
                     onOpen={() => setIsDrawerOpen(true)}
                 />
+                {signInBanner && (
+                    <div
+                        className={cn(
+                            "shrink-0 lg:hidden",
+                            isDrawerOpen && "invisible",
+                        )}
+                    >
+                        {signInBanner}
+                    </div>
+                )}
                 <ScrollArea
                     ref={mainScrollRef}
                     className={cn(
                         // The page starts on the profile row's line (the rail's py-4).
-                        "min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
-                        signInBanner ? "pt-3" : "pt-16",
+                        "relative min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
+                        activePage === "help" && "max-lg:scroll-pt-16",
+                        // Without the banner, Help search shares the menu row.
+                        !signInBanner &&
+                            (activePage === "help"
+                                ? "max-lg:[--menu-space:3rem]"
+                                : "pt-16"),
                     )}
                 >
                     <main className="mx-auto flex max-w-[800px] flex-col gap-3">
-                        {/* The open drawer has its own sign-in; the banner
-                            keeps its space so the page doesn't move. */}
-                        {signInBanner && (
-                            <div className={isDrawerOpen ? "invisible" : ""}>
-                                {signInBanner}
-                            </div>
-                        )}
                         {children}
                     </main>
                 </ScrollArea>
@@ -276,19 +287,27 @@ const DashboardRail: FC<DashboardRailProps> = ({
         navItems
             .filter((item) => item.group === group)
             .map((item) => (
-                <NavRow
-                    key={item.id}
-                    item={item}
-                    active={activePage === item.id}
-                    rowStatus={rowStatus}
-                    onNavigate={onNavigate}
-                />
+                <Fragment key={item.id}>
+                    {item.id === "news" && (
+                        <hr className={cn("my-2", NAV_LINE_CLASS)} />
+                    )}
+                    <NavRow
+                        item={item}
+                        active={activePage === item.id}
+                        rowStatus={rowStatus}
+                        onNavigate={onNavigate}
+                    />
+                </Fragment>
             ));
     const yours = rows("yours");
     return (
         <aside
             data-theme="neutral"
-            className="flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68"
+            className={cn(
+                "flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68",
+                config.isolatedStaging &&
+                    "pb-[calc(2rem+env(safe-area-inset-bottom))]",
+            )}
             aria-label="Dashboard navigation"
         >
             {/* You first: your name (the way to Settings), or the sign-in
@@ -334,8 +353,6 @@ const DashboardRail: FC<DashboardRailProps> = ({
                     className="flex flex-col gap-0.5"
                 >
                     {rows("resources")}
-                    {/* Docs leaves the dashboard: a thin line sets it apart from
-                    the page rows above. */}
                     <hr className={cn("my-2", NAV_LINE_CLASS)} />
                     <DocsRow />
                     <DocGuides />
@@ -348,13 +365,12 @@ const DashboardRail: FC<DashboardRailProps> = ({
     );
 };
 
-// Signed in with a profile picture, the phone menu button shows it, so you
-// see whose dashboard this is; otherwise the menu icon.
 const MobileMenuButton: FC<{
     buttonRef: RefObject<HTMLButtonElement | null>;
+    name?: string;
     avatarUrl?: string;
     onOpen: () => void;
-}> = ({ buttonRef, avatarUrl, onOpen }) => (
+}> = ({ buttonRef, name, avatarUrl, onOpen }) => (
     <button
         ref={buttonRef}
         type="button"
@@ -364,12 +380,8 @@ const MobileMenuButton: FC<{
         onClick={onOpen}
         aria-label="Open navigation"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 rounded-full object-cover"
-            />
+        {name ? (
+            <ProfileAvatar name={name} src={avatarUrl} />
         ) : (
             <MenuIcon className="h-5 w-5" />
         )}
@@ -509,7 +521,7 @@ const DocGuides: FC = () => (
 const DashboardFooter: FC = () => (
     <div className="flex items-center gap-3 pl-1">
         <a
-            href="https://pollinations.ai"
+            href={config.websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex shrink-0 text-theme-text-strong"
@@ -561,15 +573,7 @@ const AccountLink: FC<{
         onClick={onNavigate}
         className="w-full self-stretch justify-start gap-2 py-1.5 pr-3 pl-1.5"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
-            />
-        ) : (
-            <AccountIcon className="h-4 w-4 shrink-0" />
-        )}
+        <ProfileAvatar name={name} src={avatarUrl} />
         <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate">{name}</span>
             <span className="text-xs font-normal">Settings</span>

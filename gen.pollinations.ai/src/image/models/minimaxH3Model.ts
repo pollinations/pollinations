@@ -1,11 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
 import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
 const H3_MAX_MODEL = "minimax/minimax-h3-max";
@@ -76,7 +77,7 @@ async function callFalH3API(
     durationSeconds: number,
     actualModel: string,
     providerUnitCost?: number | "lookup",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey)
         throw UpstreamError.fromProvider(500, {
@@ -194,7 +195,7 @@ async function callFalH3API(
         errorLabel: `Failed to download ${title} output`,
     });
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        ...videoBody(videoResponse),
         mimeType:
             result.video.content_type ||
             videoResponse.headers.get("content-type") ||
@@ -213,7 +214,7 @@ async function callFalH3API(
 export async function callMinimaxH3API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const resolution = safeParams.resolution ?? "480p";
     const upstreamResolution =
         H3_RESOLUTIONS[resolution as keyof typeof H3_RESOLUTIONS];
@@ -247,7 +248,7 @@ async function callFalMinimaxMaxVariant(
     prompt: string,
     safeParams: ImageParams,
     providerUnitCost: number | "lookup",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
 
     const resolution = safeParams.resolution ?? "480p";
@@ -353,7 +354,7 @@ async function callFalMinimaxMaxVariant(
 export async function callMinimaxH3MaxAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max",
         H3_MAX_MODEL,
@@ -369,7 +370,7 @@ export async function callMinimaxH3MaxAPI(
 export async function callMinimaxH3MaxTurboAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max Turbo",
         H3_MAX_TURBO_MODEL,

@@ -36,7 +36,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
                 lines[i - 1]?.trim()
                     ? line
                     : line.replace(
-                          /^ +(?=(?:\d+|[A-Z])(?:\.\d+)+\.?\s+["A-Z])/,
+                          /^ +(?=(?:\d+|[A-Z])(?:(?:\.\d+)+\.?|\.)\s+["A-Z])/,
                           "",
                       ),
             );
@@ -86,6 +86,19 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
     };
 }
 
+// Datatracker links these fields as API paths: "/api/v1/name/stdlevelname/ps/".
+const slug = (path) => path?.split("/").filter(Boolean).at(-1);
+const STD_LEVELS = {
+    bcp: "Best Current Practice",
+    ds: "Draft Standard",
+    exp: "Experimental",
+    hist: "Historic",
+    inf: "Informational",
+    ps: "Proposed Standard",
+    std: "Internet Standard",
+    unkn: "Unknown",
+};
+
 export const rfcTools = [
     [
         "rfc_search",
@@ -122,8 +135,10 @@ export const rfcTools = [
                         abstract: doc.abstract?.trim(),
                         pages: doc.pages,
                         modifiedAt: doc.time,
-                        stdLevel: doc.std_level,
-                        stream: doc.stream,
+                        stdLevel:
+                            STD_LEVELS[slug(doc.std_level)] ??
+                            slug(doc.std_level),
+                        stream: slug(doc.stream),
                         url: Number.isFinite(num)
                             ? `https://www.rfc-editor.org/rfc/rfc${num}`
                             : undefined,

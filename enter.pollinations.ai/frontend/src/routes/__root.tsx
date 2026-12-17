@@ -1,5 +1,6 @@
 import { Button, useColorMode } from "@pollinations/ui";
 import { AuthFlowLayout } from "@pollinations/ui/auth";
+import { StagingBar } from "@shared/staging-bar.tsx";
 import {
     createRootRouteWithContext,
     HeadContent,
@@ -19,8 +20,7 @@ function RootLayout() {
     });
     useEffect(() => {
         const meta = pageMeta(pathname) ?? NOT_FOUND_META;
-        if (config.isolatedStaging) document.title = "Pollinations Staging";
-        else if (meta === NOT_FOUND_META) document.title = meta.title;
+        if (meta === NOT_FOUND_META) document.title = meta.title;
         for (const [tag, key, name, attribute, value] of metaTags(meta)) {
             let element = document.querySelector(`${tag}[${key}="${name}"]`);
             if (value === null) {
@@ -46,6 +46,7 @@ function RootLayout() {
             <HeadContent />
             {!config.isolatedStaging && <Analytics />}
             <Outlet />
+            {config.isolatedStaging && <StagingBar />}
         </>
     );
 }

@@ -1,4 +1,3 @@
-import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 
 /** How often outage notices retry. */
@@ -59,29 +58,8 @@ export async function trackedFetch(
         globalThis.location?.href,
     );
     const path = url.pathname;
-    const stagingEnter =
-        globalThis.location?.origin === STAGING_WORKERS.enter &&
-        url.origin === STAGING_WORKERS.enter;
     try {
-        const first =
-            stagingEnter && input instanceof Request
-                ? (input.clone() as Request)
-                : input;
-        let response = await fetch(first, init);
-        // Only a refusal before Enter handled the request is safe to retry.
-        if (
-            stagingEnter &&
-            response.status === 403 &&
-            response.headers.has("X-Staging-Team-Required")
-        ) {
-            const renew = await fetch("https://pollinations.dev/auth/enter", {
-                method: "POST",
-                credentials: "include",
-            });
-            if (renew.status === 204) response = await fetch(input, init);
-            else if (renew.status === 401) window.location.reload();
-            else throw new Error("Could not check staging access.");
-        }
+        const response = await fetch(input, init);
         if (isOutageStatus(response.status))
             failures.set(path, {
                 failedAt: Date.now(),

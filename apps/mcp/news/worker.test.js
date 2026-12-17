@@ -55,11 +55,9 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 
 test("modern MCP clients work without server-side sessions", async () => {
@@ -358,6 +356,37 @@ test("feed_discover resolves declared links against the document base", async (t
         requests.indexOf("https://example.com/blog/feed.xml") <
             requests.indexOf("https://example.com/feed.xml"),
     );
+    await c.close();
+});
+
+test("feed_discover reads declared links whose quoted attributes contain >", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base title="Site > Blog" href="/blog/"><link rel="alternate" type="application/rss+xml" title="News > World" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Quoted</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/post" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Quoted",
+        },
+    ]);
     await c.close();
 });
 
@@ -1522,4 +1551,30 @@ test("earthquake_event accepts longer historical catalogue identifiers", async (
         assert.equal(rejected.isError, true);
     }
     assert.equal(stub.mock.callCount(), 1);
+});
+
+test("RSS links fall back to a permalink GUID only", () => {
+    const { entries } = parseFeed(
+        `<rss version="2.0"><channel><title>Example</title>
+          <item><title>Default</title><guid>https://example.org/a</guid></item>
+          <item><title>Explicit</title><guid isPermaLink="true">https://example.org/b</guid></item>
+          <item><title>Opaque</title><guid isPermaLink="false">https://example.org/c</guid></item>
+          <item><title>Relative</title><guid>posts/d</guid></item>
+          <item><title>Other protocol</title><guid>urn:example:e</guid></item>
+          <item><title>Explicit link</title><link>https://example.org/f</link><guid>https://example.org/g</guid></item>
+        </channel></rss>`,
+        "https://example.org/feed",
+        6,
+    );
+    assert.deepEqual(
+        entries.map(({ link }) => link),
+        [
+            "https://example.org/a",
+            "https://example.org/b",
+            undefined,
+            undefined,
+            undefined,
+            "https://example.org/f",
+        ],
+    );
 });

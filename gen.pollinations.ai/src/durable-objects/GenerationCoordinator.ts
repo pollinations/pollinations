@@ -3,7 +3,6 @@ import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
     GenerationJob,
-    GenerationJobHead,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import {
@@ -19,7 +18,7 @@ const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
-type PersistedJob = GenerationJobHead & {
+type PersistedJob = GenerationJob & {
     bodyChunks: number;
     started: boolean;
 };
@@ -99,14 +98,14 @@ function errorMessage(body: Uint8Array): string {
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
-    private handoff?: { nonce: string; job: GenerationJobHead };
+    private handoff?: { nonce: string; job: GenerationJob };
 
     /**
      * The body arrives as a stream: RPC streams it with flow control, while
      * serialized arguments are capped at 32 MiB.
      */
     async startAndWait(
-        job: GenerationJobHead,
+        job: GenerationJob,
         body?: ReadableStream<Uint8Array>,
     ): Promise<GenerationOutcome> {
         let immediate: GenerationOutcome | undefined;
@@ -167,7 +166,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
     /** Submit without waiting. The existing alarm owns execution and billing. */
     async submit(
-        job: GenerationJobHead,
+        job: GenerationJob,
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
@@ -226,7 +225,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     }
 
     /** The public execution route claims the job this alarm handed off. */
-    async takeHandoff(nonce: string): Promise<GenerationJobHead | null> {
+    async takeHandoff(nonce: string): Promise<GenerationJob | null> {
         if (!this.handoff || this.handoff.nonce !== nonce) return null;
         const { job } = this.handoff;
         this.handoff = undefined;
@@ -252,40 +251,41 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         });
 
         if (!stored) return;
+        const { bodyChunks, started, ...job } = stored;
 
         let settlement: Promise<void> | undefined;
         try {
-            if (await cacheExists(this.env, stored.cache)) {
-                await this.finish({ status: "cached" }, stored.bodyChunks);
+            if (await cacheExists(this.env, job.cache)) {
+                await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
             // An interrupted execution may have saved its result before dying.
             // Without that result, fail closed instead of generating it again.
-            if (stored.started) {
+            if (started) {
                 await this.finish(
                     unavailable("Detached generation was interrupted"),
-                    stored.bodyChunks,
+                    bodyChunks,
                 );
                 return;
             }
 
-            const job = await this.restore(stored);
+            const body = await this.restoreBody(bodyChunks);
             const origin = this.env.GENERATION_EXECUTION_ORIGIN;
             if (origin) {
                 await this.finish(
-                    await this.executeAtOrigin(origin, job),
-                    stored.bodyChunks,
+                    await this.executeAtOrigin(origin, job, body),
+                    bodyChunks,
                 );
                 return;
             }
-            const execution = await executeGeneration(job, this.env);
+            const execution = await executeGeneration(job, body, this.env);
             settlement = execution.settlement;
-            await this.finish(execution.result, stored.bodyChunks);
+            await this.finish(execution.result, bodyChunks);
         } catch {
             console.error("Detached generation failed");
             await this.finish(
                 unavailable("Detached generation failed"),
-                stored.bodyChunks,
+                bodyChunks,
             );
         } finally {
             if (settlement) await settlement;
@@ -303,10 +303,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private async executeAtOrigin(
         origin: string,
         job: GenerationJob,
+        body: ReadableStream<Uint8Array> | undefined,
     ): Promise<GenerationOutcome> {
-        const { body, ...request } = job.request;
         const nonce = crypto.randomUUID();
-        this.handoff = { nonce, job: { ...job, request } };
+        this.handoff = { nonce, job };
         try {
             return await readHandoffResponse(
                 await fetch(
@@ -314,7 +314,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                     {
                         method: "POST",
                         headers: { [GENERATION_HANDOFF_HEADER]: nonce },
-                        body: body as Uint8Array<ArrayBuffer> | undefined,
+                        body,
                     },
                 ),
             );
@@ -324,17 +324,12 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     }
 
     private async persist(
-        job: GenerationJobHead,
+        job: GenerationJob,
         body?: ReadableStream<Uint8Array>,
     ): Promise<void> {
         const chunks = body ? await readBodyChunks(body) : [];
         const stored: PersistedJob = {
-            cache: job.cache,
-            auth: job.auth,
-            requestId: job.requestId,
-            balanceCheckResult: job.balanceCheckResult,
-            apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
-            request: job.request,
+            ...job,
             bodyChunks: chunks.length,
             started: false,
         };
@@ -346,40 +341,25 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.setAlarm(Date.now());
     }
 
-    private async restore(job: PersistedJob): Promise<GenerationJob> {
-        let body: Uint8Array | undefined;
-        if (job.bodyChunks > 0) {
-            const keys = bodyChunkKeys(job.bodyChunks);
-            const storedChunks = await this.ctx.storage.get<Uint8Array>(keys);
-            const chunks = keys.map((key) => storedChunks.get(key));
-            if (chunks.some((chunk) => chunk === undefined)) {
-                throw new Error("Persisted generation request is incomplete");
-            }
-            const size = chunks.reduce(
-                (total, chunk) => total + (chunk?.byteLength ?? 0),
-                0,
-            );
-            const bytes = new Uint8Array(size);
-            let offset = 0;
-            for (const chunk of chunks) {
-                if (!chunk) {
-                    throw new Error(
-                        "Persisted generation request is incomplete",
-                    );
-                }
-                bytes.set(chunk, offset);
-                offset += chunk.byteLength;
-            }
-            body = bytes;
+    private async restoreBody(
+        bodyChunks: number,
+    ): Promise<ReadableStream<Uint8Array> | undefined> {
+        if (bodyChunks === 0) return undefined;
+        const keys = bodyChunkKeys(bodyChunks);
+        const storedChunks = await this.ctx.storage.get<Uint8Array>(keys);
+        if (storedChunks.size !== keys.length) {
+            throw new Error("Persisted generation request is incomplete");
         }
-        return {
-            cache: job.cache,
-            auth: job.auth,
-            requestId: job.requestId,
-            balanceCheckResult: job.balanceCheckResult,
-            apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
-            request: { ...job.request, ...(body !== undefined && { body }) },
-        };
+        // Stream the stored chunks instead of joining them into one copy.
+        // Storage returns keys sorted as text (body:10 before body:2).
+        return new ReadableStream<Uint8Array>({
+            start(controller) {
+                for (const key of keys) {
+                    controller.enqueue(storedChunks.get(key));
+                }
+                controller.close();
+            },
+        });
     }
 
     private async finish(

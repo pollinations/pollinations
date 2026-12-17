@@ -574,6 +574,67 @@ test("commands and file operations keep a running sandbox lease instead of exten
     }
 });
 
+test("commands do not pass the keep deadline as a connect timeout", async (t) => {
+    const connects = [];
+
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+
+        if (
+            url.pathname === "/alpha/e2b/sandboxes/sbx_kept" &&
+            req.method === "GET"
+        ) {
+            return Response.json({
+                sandboxID: "sbx_kept",
+                templateID: "pollinations",
+                state: "running",
+                startedAt: new Date(Date.now() - 1000).toISOString(),
+                // A keep deadline far past Gen's longest single lease.
+                endAt: new Date(Date.now() + 3_600_000).toISOString(),
+                cpuCount: 2,
+                memoryMB: 2048,
+                envdVersion: "0.5.7",
+            });
+        }
+
+        if (
+            url.pathname === "/alpha/e2b/v2/sandboxes/sbx_kept/connect" &&
+            req.method === "POST"
+        ) {
+            connects.push(await req.json());
+            return Response.json({
+                sandboxID: "sbx_kept",
+                envdVersion: "0.5.7",
+                envdAccessToken: "envd_tok",
+                domain: "e2b.app",
+            });
+        }
+
+        if (
+            url.pathname === "/process.Process/Start" &&
+            req.method === "POST"
+        ) {
+            return connectProcessStream({ stdout: "ok\n" });
+        }
+
+        throw new Error(`Unexpected fetch: ${req.method} ${req.url}`);
+    });
+
+    const client = await connectClient({
+        versionNegotiation: { mode: "auto" },
+    });
+    t.after(() => client.close());
+
+    const result = await client.callTool({
+        name: "run_command",
+        arguments: { sandboxId: "sbx_kept", command: "echo ok" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(connects.length, 1);
+    assert.equal(connects[0].timeout, undefined);
+});
+
 test("returns a key without machines permission error message as a tool error", async (t) => {
     const apiMessage =
         "API key does not have 'account:machines' permission. Allow it at https://enter.pollinations.ai/grant?id=key_123&permission=machines&ref=agent_grant";

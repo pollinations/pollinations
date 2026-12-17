@@ -332,6 +332,51 @@ describe("Fal fallback media models", () => {
     });
 
     it.each([
+        [[], "meta/muse-image-2", {}],
+        [
+            ["https://example.com/a.png"],
+            "meta/muse-image-2/edit",
+            { image_urls: ["https://example.com/a.png"] },
+        ],
+    ] as const)(
+        "sends Muse Image 2 with %j references to %s, without a seed",
+        async (image, endpoint, extra) => {
+            const requests = mockFal(
+                { images: [{ url: MEDIA_URL, content_type: "image/png" }] },
+                200,
+                1,
+                0.01,
+            );
+            const resultPromise = callFalFallbackImage("a poster", {
+                ...baseParams,
+                model: "meta/muse-image-2",
+                width: 1536,
+                height: 1024,
+                image: [...image],
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                requests.find(
+                    (r) => r.url === `https://queue.fal.run/${endpoint}`,
+                )?.body,
+            ).toEqual({
+                prompt: "a poster",
+                ...extra,
+                image_size: { width: 1536, height: 1024 },
+                num_images: 1,
+            });
+            // Billed from fal's reported units at its live unit price.
+            expect(result.trackingData).toEqual({
+                actualModel: "meta/muse-image-2",
+                usage: { completionImageTokens: 1 },
+                providerBilling: { units: 1, unitCost: 0.01 },
+            });
+        },
+    );
+
+    it.each([
         [[], "fal-ai/flux-2/klein/4b", {}],
         [
             ["https://example.com/a.png"],
@@ -773,6 +818,56 @@ describe("Fal fallback media models", () => {
             unitCost: 0.17,
         });
     });
+
+    it.each([
+        [
+            [],
+            "meta/muse-video-2/text-to-video",
+            { aspect_ratio: "21:9" },
+            "21:9",
+        ],
+        [
+            ["https://example.com/frame.png"],
+            "meta/muse-video-2/image-to-video",
+            { image_url: "https://example.com/frame.png" },
+            undefined,
+        ],
+    ] as const)(
+        "sends Muse Video 2 with frames %j to %s, billed from fal's units without a seed",
+        async (image, endpoint, extra, aspectRatio) => {
+            const requests = mockFal(
+                { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+                200,
+                12,
+                0.08,
+            );
+            const resultPromise = callFalFallbackVideo("a blue circle", {
+                ...baseParams,
+                model: "meta/muse-video-2",
+                duration: 12,
+                aspectRatio,
+                image: [...image],
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                requests.find(
+                    (r) => r.url === `https://queue.fal.run/${endpoint}`,
+                )?.body,
+            ).toEqual({
+                prompt: "a blue circle",
+                duration: 12,
+                resolution: "720p",
+                ...extra,
+            });
+            expect(result.durationSeconds).toBe(12);
+            expect(result.trackingData).toMatchObject({
+                actualModel: "meta/muse-video-2",
+                providerBilling: { units: 12, unitCost: 0.08 },
+            });
+        },
+    );
 
     it("maps Wan 2.2 start and end frames to the Fal turbo endpoint with the start frame's ratio", async () => {
         const requests = mockFal({

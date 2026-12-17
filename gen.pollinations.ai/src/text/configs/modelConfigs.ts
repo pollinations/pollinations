@@ -158,6 +158,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "jev-1.16": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            model: "typesafe-ai/jev-1.16.0",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["typesafe-ai"] } },
+            },
+        }),
     "typesafe/jev-1.14:openrouter:typesafe": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -166,6 +175,19 @@ export const portkeyConfig: PortkeyConfigMap = {
         defaultOptions: {
             provider: {
                 only: ["typesafe"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
+    "typesafe/jev-1.16:openrouter:typesafe": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "typesafe/jev-1.16",
+        defaultOptions: {
+            provider: {
+                only: ["typesafe/zdr"],
                 ignore: ["cloudflare"],
                 allow_fallbacks: false,
             },

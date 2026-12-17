@@ -29,6 +29,7 @@ import {
     callMinimaxH3MaxAPI,
     callMinimaxH3MaxTurboAPI,
 } from "./models/minimaxH3Model.ts";
+import { callMuseVideoVercelAPI } from "./models/museVideoVercelModel.ts";
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
@@ -93,7 +94,11 @@ export async function createAndReturnVideo(
         case "x-ai/grok-imagine-video-1.5:fal":
         case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
+        case "meta/muse-video-2":
             result = await callFalFallbackVideo(prompt, safeParams);
+            break;
+        case "meta/muse-video-2:vercel":
+            result = await callMuseVideoVercelAPI(prompt, safeParams);
             break;
         case "heygen/heygen-avatar-6":
         case "heygen/heygen-avatar-6:openrouter":

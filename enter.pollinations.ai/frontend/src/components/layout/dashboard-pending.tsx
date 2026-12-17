@@ -17,7 +17,7 @@ const pageTitles: Record<string, readonly string[]> = {
     "/quests": ["Progress", "Leaderboard"],
     "/account": [
         "Profile",
-        "Community",
+        "Connected accounts",
         "Connected apps",
         "Need help?",
         "Delete account",

@@ -476,7 +476,7 @@ const WalletPay: FC<{
                             type="button"
                             onClick={onClose}
                             disabled={submitting}
-                            className="cursor-pointer text-theme-text-muted transition-colors hover:text-theme-text-strong disabled:cursor-not-allowed disabled:opacity-60"
+                            className="cursor-pointer text-theme-text-muted transition-colors enabled:hover:text-theme-text-strong disabled:cursor-not-allowed"
                         >
                             Cancel
                         </button>

@@ -484,6 +484,27 @@ describe("Pollinations media upload", () => {
         expect(result.tags).toEqual(["cats", "gallery"]);
     });
 
+    it("serializes a custom upload id in the multipart request", async () => {
+        fetchMock.mockResolvedValue(
+            makeResponse({
+                id: "u_abc_cover.png",
+                url: "https://media.pollinations.ai/u_abc_cover.png",
+                contentType: "image/png",
+                size: 8,
+            }),
+        );
+
+        await newClient().upload(new ArrayBuffer(8), {
+            contentType: "image/png",
+            name: "cover.png",
+            id: "cover.png",
+        });
+
+        const request = fetchMock.mock.calls[0][1] as RequestInit;
+        const formData = request.body as FormData;
+        expect(formData.get("id")).toBe("cover.png");
+    });
+
     it.each([null, [], "text", 42])(
         "rejects a non-object upload body: %j",
         async (payload) => {

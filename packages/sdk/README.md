@@ -883,7 +883,9 @@ to 10080. Both use server defaults when omitted. Pass `signal` to cancel.
 ## Media Upload
 
 Uploads use multipart form data, accept up to 400 MiB of file bytes, and return a
-public URL. Adding tags publishes the upload to those public tag galleries.
+public URL. Adding tags publishes the upload to those public tag galleries. Pass
+`id` for an account-scoped custom ID; the returned id includes an opaque account
+prefix, and an existing ID returns `409`.
 
 ```javascript
 import { upload } from '@pollinations/sdk';

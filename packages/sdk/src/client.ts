@@ -1974,6 +1974,9 @@ export class Pollinations {
                 : blob,
             options.name || (blob as Partial<File>).name || "upload",
         );
+        if (options.id !== undefined) {
+            formData.append("id", options.id);
+        }
         if (options.tags?.length) {
             formData.append("tags", options.tags.join(","));
         }

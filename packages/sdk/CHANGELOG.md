@@ -2,6 +2,13 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.61] - 2026-12-17
+
+### Added
+
+- `UploadOptions.id` sends a multipart `id` field for account-scoped custom
+  media IDs, matching the media upload API.
+
 ## [5.1.0-alpha.59] - 2026-12-16
 
 ### Fixed

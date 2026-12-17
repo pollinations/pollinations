@@ -164,6 +164,9 @@ jobs:
             npm test --prefix packages/polli-cli
           fi
 
+      - name: Test Barbara
+        run: npm test --prefix apps/mama-barbara
+
       - name: Test production D1 migration gate
         run: python3 .github/scripts/test_production_d1_schema.py
 

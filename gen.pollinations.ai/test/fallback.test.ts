@@ -33,6 +33,7 @@ import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
 } from "../src/model-registry.ts";
+import { UserImageError } from "../src/userImage.ts";
 
 function registryEntry(
     id: string,
@@ -1009,6 +1010,16 @@ describe("withModelFallback", () => {
                 upstreamStatus: 400,
                 message: "Provider returned error",
             }),
+        },
+        {
+            reason: "the caller's image host returns 400",
+            second: aws,
+            error: new UserImageError(
+                "Couldn't download the reference image",
+                "failed_to_download_image",
+                new URL("https://images.example.com/reference.png"),
+                400,
+            ),
         },
         {
             reason: "a billed completion that exhausted its token limit",

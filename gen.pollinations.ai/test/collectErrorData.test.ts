@@ -46,6 +46,44 @@ describe("collectErrorData", () => {
         });
     });
 
+    it("distinguishes an Azure account block from prompt moderation", () => {
+        const responseBody = JSON.stringify({
+            error: {
+                message:
+                    "Your resource has been temporarily blocked for content policy reasons",
+            },
+        });
+        expect(
+            collectErrorData(
+                502,
+                UpstreamError.fromProvider(403, {
+                    message: "Forbidden",
+                    responseBody,
+                }),
+            ),
+        ).toMatchObject({
+            upstreamStatus: 403,
+            errorMessage: "provider_account_blocked",
+        });
+        expect(
+            collectErrorData(
+                502,
+                Object.assign(new Error("Forbidden"), {
+                    upstreamStatus: 403,
+                    responseBody,
+                }),
+            ),
+        ).toMatchObject({ errorMessage: "provider_account_blocked" });
+        expect(
+            collectErrorData(
+                422,
+                new UpstreamError(422, {
+                    message: "The prompt violates the content policy",
+                }),
+            ),
+        ).toMatchObject({ errorMessage: "content_filtered" });
+    });
+
     it("keeps a user image URL and the provider message out of analytics", () => {
         const error = new UserImageError(
             "Cannot download private-marker",

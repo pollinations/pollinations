@@ -117,6 +117,10 @@ export interface MediaJobStatus {
 export interface VideoGenerateOptions extends RequestOptions {
     /** Video model to use (server default: 'google/veo-3.1-fast') */
     model?: VideoModel;
+    /** Video width in pixels; video models use it to derive the aspect ratio */
+    width?: number;
+    /** Video height in pixels; video models use it to derive the aspect ratio */
+    height?: number;
     /** Duration in seconds (supported range varies by model) */
     duration?: number;
     /** Aspect ratio (e.g., '16:9', '9:16', '1:1') */

@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.62] - 2026-12-17
+
+### Fixed
+
+- ideo() now forwards the width and height options (#23169).
+
 ## [5.1.0-alpha.59] - 2026-12-16
 
 ### Fixed

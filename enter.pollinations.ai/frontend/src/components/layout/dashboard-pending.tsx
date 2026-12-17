@@ -15,7 +15,7 @@ const pageTitles: Record<string, readonly string[]> = {
     "/pollen": ["Balances", "Top-up", "Billing"],
     "/activity": ["Overview", "Last events"],
     "/quests": ["Progress", "Leaderboard"],
-    "/account": ["Profile", "Connected apps", "Need help?", "Delete account"],
+    "/account": ["Profile", "Connected apps", "Delete account"],
 };
 
 const authTitles: Record<string, string> = {

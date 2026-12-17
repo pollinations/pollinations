@@ -51,6 +51,10 @@ it("renders closed, readable answers and working links before JavaScript loads",
     expect(html).toContain('id="what-is-pollen"');
     expect(html).toContain('href="https://pollinations.ai/play"');
     expect(html).not.toContain("<!-- search:");
+    expect(html).toContain('href="mailto:billing@pollinations.ai"');
+    expect(html).toContain(
+        'href="https://github.com/pollinations/pollinations/issues"',
+    );
 });
 
 it("links inside answers point at a question", () => {

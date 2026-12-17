@@ -3,17 +3,13 @@ import {
     BrandMark,
     Button,
     ConfirmationDialog,
-    CopyButton,
     CopyField,
-    CopyStateIcon,
-    DiscordIcon,
     Field,
     FieldStack,
     GitHubIcon,
     GoogleIcon,
     InlineLink,
     Input,
-    MailIcon,
     Section,
     SignOutIcon,
     Surface,
@@ -144,55 +140,6 @@ function AccountPage() {
                 <ConnectedApps />
             </div>
 
-            <Section title="Need help?">
-                <ul className="grid gap-3 text-sm sm:grid-cols-2">
-                    <Surface as="li" className="flex min-w-0 items-start gap-2">
-                        <DiscordIcon
-                            className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
-                            aria-hidden="true"
-                        />
-                        <Text size="sm" tone="base" className="min-w-0">
-                            Get help on{" "}
-                            <InlineLink href="https://discord.com/channels/885844321461485618/889573359111774329">
-                                Discord
-                            </InlineLink>
-                        </Text>
-                    </Surface>
-                    <Surface as="li" className="flex min-w-0 items-start gap-2">
-                        <GitHubIcon
-                            className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
-                            aria-hidden="true"
-                        />
-                        <Text size="sm" tone="base" className="min-w-0">
-                            Report a bug on{" "}
-                            <InlineLink href="https://github.com/pollinations/pollinations/issues">
-                                GitHub
-                            </InlineLink>
-                        </Text>
-                    </Surface>
-                    <Surface as="li" className="flex min-w-0 items-start gap-2">
-                        <MailIcon
-                            className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
-                            aria-hidden="true"
-                        />
-                        <Text size="sm" tone="base" className="min-w-0">
-                            General questions:{" "}
-                            <ContactEmail email="hello@pollinations.ai" />
-                        </Text>
-                    </Surface>
-                    <Surface as="li" className="flex min-w-0 items-start gap-2">
-                        <MailIcon
-                            className="mt-1 h-4 w-4 shrink-0 text-theme-text-base"
-                            aria-hidden="true"
-                        />
-                        <Text size="sm" tone="base" className="min-w-0">
-                            Billing support:{" "}
-                            <ContactEmail email="billing@pollinations.ai" />
-                        </Text>
-                    </Surface>
-                </ul>
-            </Section>
-
             <Section title="Delete account">
                 <Surface className="flex flex-col items-start justify-between gap-3 sm:flex-row sm:items-center">
                     <Text size="sm" tone="muted">
@@ -217,28 +164,6 @@ function AccountPage() {
                 onOpenChange={setDeleteDialogOpen}
             />
         </>
-    );
-}
-
-function ContactEmail({ email }: { email: string }) {
-    return (
-        <CopyButton
-            value={email}
-            aria-label={`Copy ${email}`}
-            className="polli-link inline-flex max-w-full items-center gap-1.5 text-left align-baseline"
-        >
-            {(copied) => (
-                <>
-                    <span className="min-w-0 break-all">{email}</span>
-                    <span
-                        className="h-3.5 w-3.5 shrink-0 text-theme-text-base [&>svg]:size-full"
-                        aria-hidden="true"
-                    >
-                        <CopyStateIcon copied={copied} />
-                    </span>
-                </>
-            )}
-        </CopyButton>
     );
 }
 

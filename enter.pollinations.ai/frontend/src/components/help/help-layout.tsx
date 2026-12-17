@@ -3,6 +3,7 @@ import {
     ChevronIcon,
     CodeIcon,
     DiscordIcon,
+    GitHubIcon,
     Heading,
     IconTile,
     KeyIcon,
@@ -194,6 +195,20 @@ const contacts = [
         color: "var(--polli-color-info-text)",
     },
     {
+        label: "Billing",
+        description: "Email billing support",
+        href: "mailto:billing@pollinations.ai",
+        icon: CardIcon,
+        color: "var(--polli-color-warning-text)",
+    },
+    {
+        label: "GitHub",
+        description: "Report a bug",
+        href: "https://github.com/pollinations/pollinations/issues",
+        icon: GitHubIcon,
+        color: "var(--polli-color-text-strong)",
+    },
+    {
         label: "Model monitor",
         description: "Check for outages",
         href: "https://model-monitor.pollinations.ai",
@@ -204,23 +219,27 @@ const contacts = [
 
 export function HelpContacts() {
     return (
-        <Surface variant="panel" as="section" className="flex flex-col gap-4">
+        <Surface
+            variant="panel"
+            as="section"
+            className="@container flex flex-col gap-4"
+        >
             <Heading as="h2" size="section">
                 Still stuck?
             </Heading>
-            <div className="grid gap-2 md:grid-cols-3">
+            <div className="flex flex-wrap gap-2">
                 {contacts.map(({ label, description, href, icon, color }) => (
                     <LinkCard
                         key={href}
                         href={href}
-                        className="polli:flex-row polli:items-center polli:p-3"
+                        className="h-auto grow basis-[45%] items-start polli:p-3 @min-[26rem]:basis-[30%] @min-[44rem]:basis-0"
                     >
                         <IconTile icon={icon} color={color} />
-                        <span className="flex flex-col">
+                        <span className="flex flex-col gap-0.5 leading-snug">
                             <span className="font-semibold text-theme-text-strong">
                                 {label}
                             </span>
-                            <span className="text-sm text-theme-text-base">
+                            <span className="text-sm leading-snug text-theme-text-base">
                                 {description}
                             </span>
                         </span>

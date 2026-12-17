@@ -109,3 +109,65 @@ test("only reads Tinybird pipes explicitly granted to Grafana's token", () => {
         );
     assert.deepEqual(reads, []);
 });
+
+test("fallback panels count only final rescues and keep the two balances separate", () => {
+    const source = readFileSync(
+        new URL(
+            "../../../../enter.pollinations.ai/observability/materializations/model_fallback_daily_mv.pipe",
+            import.meta.url,
+        ),
+        "utf8",
+    );
+    assert.match(source, /\bAND is_final\b/);
+    assert.match(source, /\bok AND is_billed_usage\b/);
+    assert.match(source, /\bresolved_model_requested AS model\b/);
+    // App markup belongs to the app owner. It cannot cover a provider bill.
+    assert.match(source, /\bdev_price\b/);
+    assert.doesNotMatch(source, /\btotal_price\b/);
+
+    const dashboard = JSON.parse(
+        readFileSync(
+            new URL(
+                "../provisioning/dashboards/platform-usage-rebuild.json",
+                import.meta.url,
+            ),
+            "utf8",
+        ),
+    );
+    const queries = dashboard.panels
+        .flatMap((panel) => panel.targets ?? [])
+        .map((target) => target.rawSql ?? "")
+        .filter((sql) => sql.includes("FROM model_fallback_daily"));
+    assert.equal(queries.length, 2);
+    for (const sql of queries) {
+        assert.match(sql, /\$__dateFilter\(day\)/);
+        assert.match(
+            sql,
+            /sumMergeIf\(fallback_cost, funding_source = 'quest'\) AS quest_cost/,
+        );
+        assert.match(
+            sql,
+            /sumMergeIf\(fallback_cost, funding_source = 'paid'\) AS paid_cost/,
+        );
+    }
+});
+
+test("wallet panels never read partial user uploads, even for the activity cutoff", () => {
+    const dashboard = JSON.parse(
+        readFileSync(
+            new URL(
+                "../provisioning/dashboards/users-balances-rebuild.json",
+                import.meta.url,
+            ),
+            "utf8",
+        ),
+    );
+    for (const { id, title, targets } of dashboard.panels) {
+        for (const { rawSql = "" } of targets ?? []) {
+            assert.doesNotMatch(rawSql, /\bd1_user\b/i, title);
+            if ([1, 6, 7, 10].includes(id)) {
+                assert.match(rawSql, /\bcurrent_d1_user\b/, title);
+            }
+        }
+    }
+});

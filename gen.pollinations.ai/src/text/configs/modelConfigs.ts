@@ -973,13 +973,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
     "tencent/Hy4-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
-    "tencent/hy4-preview": () =>
+    "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
+    "tencent/hy4": () =>
         createOpenRouterModelConfig({
-            model: "tencent/hy4-preview",
+            model: "tencent/hy4",
             defaultOptions: {
                 max_tokens: 64000,
                 provider: {
-                    only: ["tencent/fp8"],
+                    only: ["tencent/fp4"],
                     allow_fallbacks: false,
                 },
             },
@@ -1342,7 +1343,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "minimax/minimax-m4",
         }),
+    // Ultra-fast router on the second Fireworks account.
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
+        createFireworksModelConfig(
+            { model: "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast" },
+            "FIREWORKS_API_KEY_2",
+        ),
+    "moonshotai/kimi-k3.1-pro-highspeed:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),

@@ -7,17 +7,21 @@ import {
     LockIcon,
     SearchInput,
     Section,
-    Surface,
     Text,
 } from "@pollinations/ui";
 import { useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
 import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
-import {
-    accountActionClass,
-    accountIconClass,
-    accountRowClass,
-} from "./connected-accounts.tsx";
+import { AccountCard, accountActionClass } from "./account-card.tsx";
+
+const summaries = new Map([
+    ["gmail", "Search your inbox and draft emails."],
+    ["github", "Work with repositories, issues and pull requests."],
+    ["googlecalendar", "Check your schedule and manage events."],
+    ["notion", "Find and update pages in your workspace."],
+    ["googlesheets", "Read and update spreadsheets."],
+    ["slack", "Find conversations and post messages."],
+]);
 
 type Connection = {
     id: string;
@@ -48,6 +52,7 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 type AppCardProps = {
+    slug: string;
     name: string;
     logo: string | null;
     description: string;
@@ -58,6 +63,7 @@ type AppCardProps = {
 };
 
 function AppCard({
+    slug,
     name,
     logo,
     description,
@@ -69,47 +75,44 @@ function AppCard({
     const [failedLogo, setFailedLogo] = useState<string>();
     const actionLabel = connected ? "Disconnect" : "Connect";
     return (
-        <Surface className={`${accountRowClass} py-3`}>
-            {logo && logo !== failedLogo ? (
-                <img
-                    src={logo}
-                    alt=""
-                    loading="lazy"
-                    referrerPolicy="no-referrer"
-                    onError={() => setFailedLogo(logo)}
-                    className="mx-1 size-8 shrink-0 rounded-lg bg-white object-contain p-1"
-                />
-            ) : (
-                <AppIcon className={accountIconClass} aria-hidden="true" />
-            )}
-            <div className="flex min-w-0 flex-1 flex-col gap-1 [overflow-wrap:anywhere]">
-                <Text tone="strong" weight="semibold">
-                    {name}
-                </Text>
-                <Text
-                    size="sm"
-                    tone="muted"
-                    className="line-clamp-2 leading-snug"
+        <AccountCard
+            name={name}
+            logo={
+                logo && logo !== failedLogo ? (
+                    <img
+                        src={logo}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedLogo(logo)}
+                        className="rounded-md bg-[#fff] object-contain p-0.5"
+                    />
+                ) : (
+                    <AppIcon />
+                )
+            }
+            action={
+                <Button
+                    type="button"
+                    className={accountActionClass}
+                    intent={connected ? "danger" : "commit"}
+                    loading={pending}
+                    aria-label={`${actionLabel} ${name} app`}
+                    onClick={onAction}
                 >
-                    {description}
+                    {actionLabel}
+                </Button>
+            }
+        >
+            <Text size="sm" tone="muted" className="line-clamp-2 leading-snug">
+                {summaries.get(slug) ?? description}
+            </Text>
+            {alias && (
+                <Text size="sm" tone="muted">
+                    {alias}
                 </Text>
-                {alias && (
-                    <Text size="sm" tone="muted">
-                        {alias}
-                    </Text>
-                )}
-            </div>
-            <Button
-                type="button"
-                className={accountActionClass}
-                intent={connected ? "danger" : "commit"}
-                loading={pending}
-                aria-label={`${actionLabel} ${name} app`}
-                onClick={onAction}
-            >
-                {actionLabel}
-            </Button>
-        </Surface>
+            )}
+        </AccountCard>
     );
 }
 
@@ -248,6 +251,9 @@ export function ConnectedApps() {
 
     return (
         <Section title="Connected apps" panelClassName="gap-3">
+            <Text size="sm" tone="muted">
+                Give your Pollinations agents access to your apps.
+            </Text>
             <div className="flex flex-wrap items-center gap-2">
                 <SearchInput
                     trimOnBlur
@@ -310,6 +316,7 @@ export function ConnectedApps() {
                             return (
                                 <AppCard
                                     key={connection.id}
+                                    slug={connection.toolkit}
                                     name={name}
                                     logo={
                                         connection.logo || toolkit?.logo || null
@@ -333,6 +340,7 @@ export function ConnectedApps() {
                         displayedToolkits.map((toolkit) => (
                             <AppCard
                                 key={toolkit.slug}
+                                slug={toolkit.slug}
                                 name={toolkit.name}
                                 logo={toolkit.logo}
                                 description={toolkit.description}
@@ -363,10 +371,8 @@ export function ConnectedApps() {
                 >
                     <BotIcon className="size-4 shrink-0" aria-hidden="true" />
                     <span>
-                        Connect your apps so Pollinations agents can read Gmail,
-                        read and commit to GitHub, update Sheets, and post to
-                        Slack. Enable “Connectors” in your agent, then try
-                        “Summarize my unread Gmail.” Connections powered by{" "}
+                        Enable “Connectors” in your agent, then try “Summarize
+                        my unread Gmail.” Connections powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">
                             Composio
                         </InlineLink>

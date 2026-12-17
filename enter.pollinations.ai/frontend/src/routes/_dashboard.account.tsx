@@ -4,6 +4,7 @@ import {
     Button,
     ConfirmationDialog,
     CopyButton,
+    CopyField,
     CopyStateIcon,
     DiscordIcon,
     Field,
@@ -23,9 +24,10 @@ import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { authClient } from "../auth.ts";
 import {
+    AccountCard,
     accountActionClass,
-    accountIconClass,
-    accountRowClass,
+} from "../components/account/account-card.tsx";
+import {
     ConnectedAccounts,
     Since,
 } from "../components/account/connected-accounts.tsx";
@@ -91,31 +93,23 @@ function AccountPage() {
     return (
         <>
             <Section title="Profile" panelClassName="gap-3">
-                <Surface className={`${accountRowClass} py-2`}>
-                    <BrandMark className={accountIconClass} />
-                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-                        <Text tone="strong" weight="semibold">
-                            Pollinations
-                        </Text>
-                        <Since date={user.createdAt} member />
-                    </div>
-                    <CopyButton
-                        value={user.id}
-                        aria-label="Copy ID for Pollinations account"
-                        className={`${accountActionClass} inline-flex min-h-7 items-center justify-center gap-1.5 text-xs font-medium leading-none text-theme-text-muted hover:text-theme-text-strong`}
-                    >
-                        {(copied) => (
-                            <>
-                                <CopyStateIcon
-                                    className="size-3.5"
-                                    copied={copied}
-                                    aria-hidden="true"
-                                />
-                                {copied ? "Copied" : "Copy ID"}
-                            </>
-                        )}
-                    </CopyButton>
-                </Surface>
+                <AccountCard
+                    name="Pollinations"
+                    logo={<BrandMark />}
+                    action={
+                        <div className="w-24 shrink-0 sm:w-28">
+                            <CopyField
+                                size="sm"
+                                label="Copy ID for Pollinations account"
+                                value={user.id}
+                                display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
+                                className="whitespace-nowrap px-2"
+                            />
+                        </div>
+                    }
+                >
+                    <Since date={user.createdAt} member />
+                </AccountCard>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
                     promise={profile}

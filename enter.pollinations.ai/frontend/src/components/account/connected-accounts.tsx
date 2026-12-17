@@ -1,13 +1,12 @@
 import {
     Alert,
     Button,
-    Chip,
     ClockIcon,
     ConfirmationDialog,
+    cn,
     DiscordIcon,
     GitHubIcon,
     GoogleIcon,
-    Surface,
     Text,
     Tooltip,
 } from "@pollinations/ui";
@@ -15,37 +14,26 @@ import { type ReactNode, useEffect, useState } from "react";
 import { authClient } from "../../auth.ts";
 import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
-import { AccessChips } from "./access-chips.tsx";
+import { AccountCard, accountActionClass } from "./account-card.tsx";
 import { discordDisconnectMessage } from "./discord-connection.ts";
 import { ProviderIdentity } from "./provider-identity.tsx";
 
-export const accountRowClass =
-    "flex items-center gap-1 pl-1 pr-2 sm:gap-2 sm:pl-2 sm:pr-4";
-export const accountIconClass = "mx-2 size-6 shrink-0 text-theme-text-strong";
-export const accountActionClass =
-    "w-24 shrink-0 whitespace-nowrap px-2 sm:w-28";
-
-// These are the default scopes requested by Enter's Better Auth providers.
-// Linked accounts always use their own grants.
 const providers = {
     google: {
         name: "Google",
         Icon: GoogleIcon,
-        request: ["profile", "email", "openid"],
         description: "Add Google as a sign-in method.",
     },
     github: {
         name: "GitHub",
         Icon: GitHubIcon,
-        request: ["read:user", "user:email"],
         description:
-            "Connect GitHub to unlock developer quests and community models. This link is permanent.",
+            "Unlock developer quests and community models. This link is permanent.",
     },
     discord: {
         name: "Discord",
         Icon: DiscordIcon,
-        request: ["identify", "email"],
-        description: "Connect Discord to unlock community quests.",
+        description: "Unlock community quests with Discord.",
     },
 };
 type Provider = keyof typeof providers;
@@ -152,7 +140,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
     }
 
     function card(provider: Provider, account?: Account) {
-        const { name, Icon, request } = providers[provider];
+        const { name, Icon, description } = providers[provider];
         const current = account && account === active;
         const reason =
             account && provider === "github"
@@ -167,27 +155,66 @@ export function ConnectedAccounts(props: ConnectionProps) {
             (!props.discordAvailable || config.isolatedStaging);
         const action = account ? "Disconnect" : "Connect";
         return (
-            <Surface className={`${accountRowClass} py-3`}>
-                <Icon className={accountIconClass} />
-                <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <div className="flex flex-wrap items-center gap-1 sm:gap-2">
-                            <Text tone="strong" weight="semibold">
-                                {name}
-                            </Text>
-                            {account && (
-                                <Chip
-                                    size="sm"
-                                    intent={current ? "success" : "info"}
-                                >
-                                    <span className="size-1.5 rounded-full bg-current" />
-                                    {current ? "Current session" : "Connected"}
-                                </Chip>
+            <AccountCard
+                logo={<Icon />}
+                name={name}
+                status={
+                    account && (
+                        <span
+                            className={cn(
+                                "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
+                                current
+                                    ? "text-intent-success-text"
+                                    : "text-intent-info-text",
                             )}
-                        </div>
-                        {account && <Since date={account.createdAt} />}
-                    </div>
-                    {account ? (
+                        >
+                            <span className="size-1.5 rounded-full bg-current" />
+                            {current ? "Current session" : "Connected"}
+                        </span>
+                    )
+                }
+                action={
+                    current ? (
+                        props.signOut
+                    ) : reason ? (
+                        <Tooltip
+                            ariaLabel={`Disconnect ${name} — unavailable`}
+                            content={reason}
+                            align="center"
+                            className="shrink-0 rounded-full"
+                            tapEnabled
+                        >
+                            <Button
+                                as="span"
+                                intent="commit"
+                                className={`${accountActionClass} pointer-events-none opacity-50`}
+                            >
+                                Disconnect
+                            </Button>
+                        </Tooltip>
+                    ) : (
+                        <Button
+                            type="button"
+                            className={accountActionClass}
+                            aria-label={`${action} ${name}`}
+                            data-theme={account ? undefined : "accent"}
+                            intent={account ? "commit" : undefined}
+                            disabled={!!pending || unavailable}
+                            loading={pending === provider}
+                            onClick={() => {
+                                if (!account) void connect(provider);
+                                else if (provider === "google")
+                                    setConfirmGoogle(true);
+                                else void disconnect(account);
+                            }}
+                        >
+                            {action}
+                        </Button>
+                    )
+                }
+            >
+                {account ? (
+                    <>
                         <ProviderDetails
                             key={account.id}
                             account={account}
@@ -201,48 +228,14 @@ export function ConnectedAccounts(props: ConnectionProps) {
                                 current ? props.signInImage : undefined
                             }
                         />
-                    ) : (
-                        <AccessChips scopes={request} connected={false} />
-                    )}
-                </div>
-                {current ? (
-                    props.signOut
-                ) : reason ? (
-                    <Tooltip
-                        ariaLabel={`Disconnect ${name} — unavailable`}
-                        content={reason}
-                        align="center"
-                        className="shrink-0 rounded-full"
-                        tapEnabled
-                    >
-                        <Button
-                            as="span"
-                            intent="commit"
-                            className={`${accountActionClass} pointer-events-none opacity-50`}
-                        >
-                            Disconnect
-                        </Button>
-                    </Tooltip>
+                        <Since date={account.createdAt} />
+                    </>
                 ) : (
-                    <Button
-                        type="button"
-                        className={accountActionClass}
-                        aria-label={`${action} ${name}`}
-                        data-theme={account ? undefined : "accent"}
-                        intent={account ? "commit" : undefined}
-                        disabled={!!pending || unavailable}
-                        loading={pending === provider}
-                        onClick={() => {
-                            if (!account) void connect(provider);
-                            else if (provider === "google")
-                                setConfirmGoogle(true);
-                            else void disconnect(account);
-                        }}
-                    >
-                        {action}
-                    </Button>
+                    <Text size="sm" tone="muted" className="leading-snug">
+                        {description}
+                    </Text>
                 )}
-            </Surface>
+            </AccountCard>
         );
     }
 
@@ -253,13 +246,6 @@ export function ConnectedAccounts(props: ConnectionProps) {
             {card("google", google)}
             {card("github", github)}
             {card("discord", discord)}
-            {(!google || !github || !discord) && (
-                <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">
-                    {!google && <ConnectionTip provider="google" />}
-                    {!github && <ConnectionTip provider="github" />}
-                    {!discord && <ConnectionTip provider="discord" />}
-                </div>
-            )}
             {google && (
                 <ConfirmationDialog
                     open={confirmGoogle}
@@ -280,16 +266,6 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 </ConfirmationDialog>
             )}
         </>
-    );
-}
-
-function ConnectionTip({ provider }: { provider: Provider }) {
-    const { Icon, description } = providers[provider];
-    return (
-        <p className="flex items-center gap-1.5">
-            <Icon aria-hidden="true" className="size-3.5 shrink-0" />
-            <span>{description}</span>
-        </p>
     );
 }
 
@@ -355,7 +331,7 @@ export function Since({
 }) {
     return (
         <div className="flex items-center gap-1 text-xs text-theme-text-muted">
-            <ClockIcon className="size-3.5" />
+            <ClockIcon className="size-3.5 shrink-0" />
             {member ? "Member" : "Connected"} since{" "}
             {new Date(date).toLocaleDateString(undefined, {
                 dateStyle: "medium",

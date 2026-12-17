@@ -33,6 +33,9 @@ export const AUDIO_FALLBACKS = {
     "microsoft/mai-transcribe-2": {
         "microsoft/mai-transcribe-2:vercel": {
             provider: "vercel",
+            // Cash list rates: no Azure-credit discount rides along with
+            // the 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             cost: { promptAudioSeconds: 0.1 / 3600 },
         },
     },
@@ -45,12 +48,18 @@ export const AUDIO_FALLBACKS = {
     "microsoft/mai-voice-2.1": {
         "microsoft/mai-voice-2.1:vercel": {
             provider: "vercel",
+            // Cash list rates: no Azure-credit discount rides along with
+            // the 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             cost: { completionAudioTokens: 22 / 1_000_000 },
         },
     },
     "microsoft/mai-voice-2.1-flash": {
         "microsoft/mai-voice-2.1-flash:vercel": {
             provider: "vercel",
+            // Cash list rates: no Azure-credit discount rides along with
+            // the 0.75 parent (the gpt-5.3-codex:openai convention).
+            priceMultiplier: 1,
             cost: { completionAudioTokens: 15 / 1_000_000 },
         },
     },

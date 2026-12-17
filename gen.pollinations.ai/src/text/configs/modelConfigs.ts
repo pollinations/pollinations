@@ -1408,6 +1408,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
 
+    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-flash",
+        "mistral/zdr",
+    ),
+
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>
         createAzureResponsesModelConfig(

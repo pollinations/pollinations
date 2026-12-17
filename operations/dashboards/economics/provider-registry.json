@@ -5239,6 +5239,7 @@
       "id": "openrouter",
       "aliases": [],
       "modelLabels": {
+        "mistralai/mistral-5-flash-20261217": "mistralai/mistral-5-flash",
         "alibaba/happyhorse-1.1": "happyhorse-1.1",
         "black-forest-labs/flux-3-1-video": "black-forest-labs/flux-3.1-video",
         "black-forest-labs/flux-3-1-video-20261209": "black-forest-labs/flux-3.1-video",

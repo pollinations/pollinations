@@ -57,6 +57,12 @@ for (const path of enterPages) {
     const page = await check(enter + path);
     assert.match(page.headers.get("content-type") ?? "", /text\/html/);
     assert.match(page.headers.get("cache-control") ?? "", /no-store/);
+    if (path === "/account")
+        assert.match(
+            page.headers.get("content-security-policy") ?? "",
+            /(?:^|;)\s*img-src\b[^;]*\shttps:\/\/logos\.composio\.dev\/api\/(?=[\s;]|$)/,
+            "Connected apps must be able to load Composio logos",
+        );
 }
 const login = `${enter}/api/auth/sign-in/social`;
 await check(login, 403, { method: "POST", headers: { Origin: gen } });

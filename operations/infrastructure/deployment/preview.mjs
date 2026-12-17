@@ -241,7 +241,7 @@ async function dashboard(request, url, env, ctx) {
             response.headers.set(name, value);
         response.headers.set(
             "Content-Security-Policy",
-            `default-src 'self'; connect-src 'self' https://api.stripe.com https://checkout.stripe.com ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; script-src 'self' https://js.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://checkout.stripe.com`,
+            `default-src 'self'; connect-src 'self' https://api.stripe.com https://checkout.stripe.com ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; script-src 'self' https://js.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com https://logos.composio.dev/api/; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://checkout.stripe.com`,
         );
         return response;
     }

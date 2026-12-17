@@ -1,3 +1,4 @@
+import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import type { TransformFn } from "../types.ts";
 import { inputAudioToFireworks } from "./inputAudioToFireworks.ts";
 
@@ -21,6 +22,20 @@ export const mediaToVercelFiles: TransformFn = (messages, options) => ({
                               ? media.video_url?.url
                               : undefined;
                     if (!url) return part;
+                    // Vercel fetches file_data server-side, so the platform
+                    // URL policy applies to these parts exactly as it does to
+                    // image URLs on the same route (imageUrlToBase64Transform
+                    // inlines images for the same reason). data: URIs are
+                    // already self-contained and pass through.
+                    if (
+                        !url.startsWith("data:") &&
+                        !validateUserMediaUrl(url).ok
+                    ) {
+                        return {
+                            type: "text",
+                            text: `The ${media?.type} part was rejected: its URL is not an allowed public media URL.`,
+                        };
+                    }
                     return {
                         type: "file",
                         file: {

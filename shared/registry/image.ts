@@ -3031,6 +3031,30 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 15,
         defaultDuration: 5,
     },
+    "meta/muse-video-2": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meta",
+        category: "video",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal list rate per output second (2026-12-17). Charges use fal's
+        // reported units at its live endpoint price.
+        cost: { completionVideoSeconds: 0.08 },
+        resolutions: ["720p"],
+        aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
+        title: "Muse Video 2",
+        description:
+            "Create a video up to thirty seconds long, with sound and dialogue, from text or an opening image.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "audio_output"],
+        maxReferenceImages: 1, // Video keyframe slots: start only.
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
+    },
     "minimax/minimax-h3-image": {
         ...MINIMAX_H3_IMAGE,
         aliases: ["minimax-h3-image"],

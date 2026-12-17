@@ -93,6 +93,7 @@ export async function createAndReturnVideo(
         case "x-ai/grok-imagine-video-1.5:fal":
         case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
+        case "meta/muse-video-2":
             result = await callFalFallbackVideo(prompt, safeParams);
             break;
         case "heygen/heygen-avatar-6":

@@ -58,6 +58,7 @@ const VIDEO_FRAME_LIMITS = [
     ["heygen/heygen-avatar-6-turbo:openrouter", 1],
     ["heygen/heygen-video-1", 1],
     ["heygen/heygen-video-1:openrouter", 1],
+    ["meta/muse-video-2", 1],
     ["minimax/minimax-h3", 0],
     ["minimax/minimax-h3-max", 2],
     ["minimax/minimax-h3-max-turbo", 2],

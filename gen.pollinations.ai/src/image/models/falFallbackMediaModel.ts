@@ -247,6 +247,8 @@ type FalVideoConfig = {
     billsRejectedVideos?: boolean;
     // Charge fal's reported units at the endpoint's live price.
     providerPriced?: boolean;
+    // The endpoints' schemas have no seed field.
+    noSeed?: boolean;
 };
 
 const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
@@ -328,6 +330,20 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
         }),
         providerPriced: true,
     },
+    // Always renders 720p with sound; image-to-video follows the source ratio.
+    "meta/muse-video-2": {
+        textEndpoint: "meta/muse-video-2/text-to-video",
+        imageEndpoint: "meta/muse-video-2/image-to-video",
+        input: (params, duration, hasImage) => ({
+            duration,
+            resolution: "720p",
+            ...(!hasImage
+                ? { aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS) }
+                : {}),
+        }),
+        providerPriced: true,
+        noSeed: true,
+    },
     // Renders 5 seconds only; image-to-video follows the source ratio.
     "kandinskylab/kandinsky-6.0-lite": {
         textEndpoint: "fal-ai/kandinsky6-lite/text-to-video",
@@ -387,18 +403,16 @@ export async function callFalFallbackVideo(
             image && config.imageRatios
                 ? await inputImageRatio(image, config.imageRatios)
                 : undefined;
+        const input = {
+            prompt,
+            ...config.input(params, duration, Boolean(image)),
+            ...(image ? { image_url: image } : {}),
+            ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
+        };
         const response = await runFalJobResponse(
             {
                 endpoint,
-                input: withSeed(
-                    {
-                        prompt,
-                        ...config.input(params, duration, Boolean(image)),
-                        ...(image ? { image_url: image } : {}),
-                        ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
-                    },
-                    params,
-                ),
+                input: config.noSeed ? input : withSeed(input, params),
             },
             apiKey,
         );

@@ -39,7 +39,14 @@ export async function getModelStats(
 }
 
 async function fetchModelStats(): Promise<TinybirdModelStats> {
-    const response = await fetch(TINYBIRD_MODEL_STATS_URL);
+    // Same hardening as the model-status route: a slow pipe must fail fast
+    // (5s deadline) instead of pinning the Worker — the KV cache only
+    // covers successes — and a redirect is refused because the pipe URL is
+    // pinned.
+    const response = await fetch(TINYBIRD_MODEL_STATS_URL, {
+        redirect: "manual",
+        signal: AbortSignal.timeout(5_000),
+    });
     if (!response.ok) {
         throw new Error(`Tinybird API error: ${response.status}`);
     }

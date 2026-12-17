@@ -10,10 +10,15 @@ import {
 } from "../../../packages/mcp/src/server.js";
 import { discoveryTools } from "../../../packages/mcp/src/services/discoveryService.js";
 import { imageTools } from "../../../packages/mcp/src/services/imageService.js";
+import {
+    BOUNDED_RUNNER,
+    cutAtCharacterBoundary,
+    MAX_RESULT_CHARS,
+    userModule,
+} from "./sandbox.js";
 
 const MAX_CALLS = 4;
 const MAX_CODE_CHARS = 16_384;
-const MAX_RESULT_CHARS = 32_768;
 const TIMEOUT_MS = 180_000;
 
 // Both handlers return their Gen JSON as a text block. generateImage also
@@ -32,44 +37,6 @@ const signatures = Array.from(tools, ([name, { schema }]) =>
 ).join("\n");
 const description = `Run a JavaScript async function, e.g. async () => (await pollinations.listModels({type: "image", limit: 3})).map(m => m.name). Return a JSON value and await all calls. pollinations.listModels(listModelsInput) returns the live model array with names and pricing. pollinations.generateImage(generateImageInput) bills your key and returns the image API JSON with data[0].url. Up to ${MAX_CALLS} calls per execution, including failures. Rejoin a generation by sending identical image parameters.\n${signatures}`;
 
-// Cut to at most `limit` UTF-16 units without splitting a surrogate pair: the
-// limit is a budget for what crosses back to this Worker, and half of an astral
-// character is not text (JSON.stringify would render it as a lone \uD83D).
-function cutAtCharacterBoundary(text, limit) {
-    if (text.length <= limit) return text;
-    const head = text.slice(0, limit);
-    const last = head.charCodeAt(head.length - 1);
-    return last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
-}
-
-// Serialize and cap the result inside the sandbox, so normally at most
-// MAX_RESULT_CHARS cross back to this Worker. Logs are not returned, so the
-// sandbox keeps none. The assignment accepts a trailing `;` or comment, which
-// codemode 0.5.6 keeps and `(async () => 1;)()` would reject.
-function boundedCode(code) {
-    return `async () => {
-    console.log = console.warn = console.error = () => {};
-    // Same cut as the host, inlined: this function only exists in the sandbox.
-    const cut = (value, limit) => {
-        if (value.length <= limit) return value;
-        const head = value.slice(0, limit);
-        const last = head.charCodeAt(head.length - 1);
-        return last >= 0xd800 && last <= 0xdbff ? head.slice(0, -1) : head;
-    };
-    try {
-        const run =
-${normalizeCode(code)}
-        ;
-        const text = JSON.stringify(await run());
-        if (text === undefined) throw new Error("Return a JSON value from the code function");
-        if (text.length > ${MAX_RESULT_CHARS}) throw new Error("Return at most ${MAX_RESULT_CHARS} characters of JSON");
-        return text;
-    } catch (error) {
-        throw new Error(cut(String(error?.message ?? error), ${MAX_RESULT_CHARS}));
-    }
-}`;
-}
-
 async function runCode(loader, code, context) {
     const executor = new DynamicWorkerExecutor({
         // The executor accepts a WorkerLoader. Set the isolate's CPU budget
@@ -78,6 +45,7 @@ async function runCode(loader, code, context) {
             load: (config) =>
                 loader.load({ ...config, limits: { cpuMs: 100 } }),
         },
+        modules: { "user.js": userModule(normalizeCode(code)) },
         timeout: TIMEOUT_MS,
         globalOutbound: null,
     });
@@ -112,7 +80,7 @@ async function runCode(loader, code, context) {
             );
         });
         const { result, error } = await Promise.race([
-            executor.execute(boundedCode(code), [], {
+            executor.execute(BOUNDED_RUNNER, [], {
                 connectors: [{ name: "pollinations", binding }],
             }),
             deadline,

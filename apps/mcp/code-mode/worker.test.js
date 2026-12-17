@@ -192,11 +192,13 @@ test("caps huge results, errors and logs inside the sandbox, then keeps serving"
             result.content[0].text.slice(0, 200),
         );
     }
-    // Unbalanced braces escape the sandbox wrapper; the host still caps.
+    // Unbalanced braces stay isolated in user.js and cannot escape the sandbox wrapper.
     const escaped = await run(
         "async () => 1; }; return 'a'.repeat(100_000); {",
     );
-    assert.match(escaped.content[0].text, /^Return at most/);
+    assert.equal(escaped.isError, true);
+    assert.ok(escaped.content[0].text.length <= 32_768);
+    assert.doesNotMatch(escaped.content[0].text, /^Return at most/);
     assert.equal(value(await run("async () => 1;")), 1);
     assert.equal(value(await run("async () => 1; // done")), 1);
 });

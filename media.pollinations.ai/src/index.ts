@@ -1689,7 +1689,7 @@ const MIME_TYPES: Record<string, string> = {
     m4a: "audio/mp4",
     flac: "audio/flac",
     aac: "audio/aac",
-    opus: "audio/opus",
+    opus: "audio/ogg",
     mp4: "video/mp4",
     webm: "video/webm",
     mov: "video/quicktime",

@@ -2192,9 +2192,9 @@ describe("media.pollinations.ai", () => {
         await servedAvif.arrayBuffer();
 
         const opus = await upload("voice.opus", new Uint8Array([1, 2, 3]));
-        expect(opus.contentType).toBe("audio/opus");
+        expect(opus.contentType).toBe("audio/ogg");
         const servedOpus = await SELF.fetch(opus.url);
-        expect(servedOpus.headers.get("content-type")).toBe("audio/opus");
+        expect(servedOpus.headers.get("content-type")).toBe("audio/ogg");
         expect(servedOpus.headers.get("content-disposition")).toMatch(
             /^inline;/,
         );

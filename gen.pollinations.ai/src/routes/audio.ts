@@ -379,12 +379,16 @@ export function fixWavHeader(buffer: ArrayBuffer): ArrayBuffer {
         const chunkSize = view.getUint32(offset + 4, true);
         if (chunkId === "data") {
             const actualDataSize = bytes.length - (offset + 8);
-            if (chunkSize === actualDataSize) return buffer; // already correct
-            view.setUint32(offset + 4, actualDataSize, true); // data chunk size
-            view.setUint32(4, bytes.length - 8, true); // RIFF chunk size
+            // A valid data chunk can be followed by metadata or a pad byte.
+            if (chunkSize > actualDataSize) {
+                view.setUint32(offset + 4, actualDataSize, true);
+                view.setUint32(4, bytes.length - 8, true);
+            } else if (view.getUint32(4, true) > bytes.length - 8) {
+                view.setUint32(4, bytes.length - 8, true);
+            }
             return buffer;
         }
-        offset += 8 + chunkSize;
+        offset += 8 + chunkSize + (chunkSize % 2);
     }
     return buffer; // no data chunk found
 }

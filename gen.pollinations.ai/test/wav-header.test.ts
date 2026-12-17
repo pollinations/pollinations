@@ -59,3 +59,36 @@ describe("fixWavHeader", () => {
         expect(view.getUint32(4, true)).toBe(44 + dataBytes - 8);
     });
 });
+
+describe("fixWavHeader chunk boundaries", () => {
+    it("skips an odd-sized padded chunk before the audio", () => {
+        const source = new Uint8Array(makeWav(8, 0x7fffffff));
+        const bytes = new Uint8Array(source.length + 10);
+        bytes.set(source.subarray(0, 36));
+        bytes.set([74, 85, 78, 75, 1, 0, 0, 0, 123, 0], 36);
+        bytes.set(source.subarray(36), 46);
+        const view = new DataView(fixWavHeader(bytes.buffer));
+        expect(view.getUint32(50, true)).toBe(8);
+        expect(view.getUint32(4, true)).toBe(bytes.length - 8);
+    });
+
+    it("preserves the data size when a valid trailing chunk exists", () => {
+        const source = new Uint8Array(makeWav(8, 8));
+        const bytes = new Uint8Array(source.length + 12);
+        bytes.set(source);
+        bytes.set([74, 85, 78, 75, 4, 0, 0, 0], source.length);
+        new DataView(bytes.buffer).setUint32(4, bytes.length - 8, true);
+        const before = bytes.slice();
+        fixWavHeader(bytes.buffer);
+        expect(bytes).toEqual(before);
+    });
+
+    it("repairs an oversized RIFF size without changing valid data size", () => {
+        const buffer = makeWav(8, 8);
+        const view = new DataView(buffer);
+        view.setUint32(4, 0x7fffffff, true);
+        fixWavHeader(buffer);
+        expect(view.getUint32(40, true)).toBe(8);
+        expect(view.getUint32(4, true)).toBe(buffer.byteLength - 8);
+    });
+});

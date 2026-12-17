@@ -53,7 +53,7 @@ export function AccessChips({
         scopes.map((scope) => scopeNames.get(scope) ?? scope),
     );
     if (children) {
-        // Profile badges already identify the account. Keep unrelated grants visible.
+        // Profile details already identify the account. Keep unrelated grants visible.
         labels.delete("Identity");
         labels.delete("Profile");
         labels.delete("Email");

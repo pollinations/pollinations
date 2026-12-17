@@ -33,7 +33,7 @@ const providers = {
     discord: {
         name: "Discord",
         Icon: DiscordIcon,
-        description: "Unlock community quests with Discord.",
+        description: "Unlock community quests.",
     },
 };
 type Provider = keyof typeof providers;
@@ -168,20 +168,17 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 name={name}
                 status={
                     account && (
-                        <>
-                            <span
-                                className={cn(
-                                    "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
-                                    current
-                                        ? "text-intent-success-text"
-                                        : "text-intent-info-text",
-                                )}
-                            >
-                                <span className="size-1.5 rounded-full bg-current" />
-                                {current ? "Current session" : "Connected"}
-                            </span>
-                            <Since date={account.createdAt} />
-                        </>
+                        <span
+                            className={cn(
+                                "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
+                                current
+                                    ? "text-intent-success-text"
+                                    : "text-intent-info-text",
+                            )}
+                        >
+                            <span className="size-1.5 rounded-full bg-current" />
+                            {current ? "Current session" : "Connected"}
+                        </span>
                     )
                 }
                 action={
@@ -225,17 +222,22 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 }
             >
                 {account ? (
-                    <ProviderDetails
-                        key={account.id}
-                        account={account}
-                        providerName={name}
-                        username={
-                            provider === "github"
-                                ? props.githubUsername
-                                : undefined
-                        }
-                        signInImage={current ? props.signInImage : undefined}
-                    />
+                    <>
+                        <ProviderDetails
+                            key={account.id}
+                            account={account}
+                            providerName={name}
+                            username={
+                                provider === "github"
+                                    ? props.githubUsername
+                                    : undefined
+                            }
+                            signInImage={
+                                current ? props.signInImage : undefined
+                            }
+                        />
+                        <Since date={account.createdAt} />
+                    </>
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
                         {description}
@@ -338,7 +340,7 @@ export function Since({
     return (
         <div className="flex items-center gap-1 text-xs text-theme-text-muted">
             <ClockIcon className="size-3.5 shrink-0" />
-            {member ? "Member since" : "Linked"}{" "}
+            {member ? "Member since" : "Connected since"}{" "}
             {new Date(date).toLocaleDateString(undefined, {
                 dateStyle: "medium",
             })}

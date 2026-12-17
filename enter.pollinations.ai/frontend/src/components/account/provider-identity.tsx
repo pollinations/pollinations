@@ -1,11 +1,4 @@
-import {
-    AccountIcon,
-    CheckIcon,
-    Chip,
-    MailIcon,
-    Tooltip,
-    WarningIcon,
-} from "@pollinations/ui";
+import { CheckIcon, Tooltip, WarningIcon } from "@pollinations/ui";
 import { useState } from "react";
 import { AccessChips } from "./access-chips.tsx";
 
@@ -53,23 +46,22 @@ export function ProviderIdentity({
     return (
         <AccessChips scopes={scopes} connected>
             {(label || photo) && (
-                <Chip
-                    intent="neutral"
-                    size="md"
-                    className="max-w-full max-sm:px-1.5 max-sm:text-xs"
-                >
-                    {photo ? (
+                <span className="inline-flex max-w-full items-center gap-1.5 text-theme-text-base">
+                    {photo && (
                         <img
                             src={photo}
                             alt=""
                             className="size-4 shrink-0 rounded-full object-cover"
                             onError={() => setFailedPhoto(photo)}
                         />
-                    ) : (
-                        <AccountIcon className="size-3.5 shrink-0" />
                     )}
-                    <span className="truncate">{label || providerName}</span>
-                </Chip>
+                    <span>{label || providerName}</span>
+                </span>
+            )}
+            {address && (label || photo) && (
+                <span aria-hidden="true" className="hidden sm:inline">
+                    ·
+                </span>
             )}
             {address && (
                 <Tooltip
@@ -80,20 +72,15 @@ export function ProviderIdentity({
                     displayContents
                     className="min-w-0 max-w-full"
                 >
-                    <Chip
-                        intent="neutral"
-                        size="md"
-                        className="max-w-full max-sm:px-1.5 max-sm:text-xs"
-                    >
-                        <MailIcon className="size-3.5 shrink-0" />
-                        <span className="truncate">{address}</span>
+                    <span className="inline-flex min-w-0 max-w-full items-center gap-1">
+                        <span className="min-w-0">{address}</span>
                         {verified === true && (
                             <CheckIcon className="size-3.5 shrink-0 text-intent-success-text" />
                         )}
                         {verified === false && (
                             <WarningIcon className="size-3.5 shrink-0 text-intent-warning-text" />
                         )}
-                    </Chip>
+                    </span>
                 </Tooltip>
             )}
         </AccessChips>

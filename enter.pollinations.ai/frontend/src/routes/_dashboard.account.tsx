@@ -88,7 +88,7 @@ function AccountPage() {
             intent="commit"
             icon={<SignOutIcon />}
             disabled={isSigningOut}
-            className="shrink-0"
+            className="shrink-0 max-sm:px-2"
             onClick={() => void handleSignOut()}
         >
             {isSigningOut ? "Signing out…" : "Sign out"}

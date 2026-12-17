@@ -170,24 +170,30 @@ export function ConnectedAccounts(props: ConnectionProps) {
         const action = account ? "Disconnect" : "Connect";
         return (
             <Surface className="flex flex-col gap-1.5 py-3">
-                <div className="flex items-center justify-between gap-2">
-                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-                        <div className="flex items-center gap-2">
-                            <Icon className="size-5 shrink-0" />
-                            <Text tone="strong" weight="semibold">
-                                {name}
-                            </Text>
+                <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 sm:flex sm:justify-between">
+                    <div className="contents sm:flex sm:min-w-0 sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1">
+                        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                            <div className="flex items-center gap-2">
+                                <Icon className="size-5 shrink-0" />
+                                <Text tone="strong" weight="semibold">
+                                    {name}
+                                </Text>
+                            </div>
+                            {account && (
+                                <Chip
+                                    size="sm"
+                                    intent={current ? "success" : "info"}
+                                >
+                                    <span className="size-1.5 rounded-full bg-current" />
+                                    {current ? "Current session" : "Connected"}
+                                </Chip>
+                            )}
                         </div>
                         {account && (
-                            <Chip
-                                size="sm"
-                                intent={current ? "success" : "info"}
-                            >
-                                <span className="size-1.5 rounded-full bg-current" />
-                                {current ? "Current session" : "Connected"}
-                            </Chip>
+                            <div className="col-span-2 row-start-2">
+                                <Since date={account.createdAt} />
+                            </div>
                         )}
-                        {account && <Since date={account.createdAt} />}
                     </div>
                     {current ? (
                         props.signOut
@@ -195,6 +201,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                         <div className="flex shrink-0 items-center gap-1">
                             <Button
                                 type="button"
+                                className="max-sm:px-2"
                                 aria-label={`${action} ${name}`}
                                 data-theme={account ? undefined : "accent"}
                                 intent={account ? "commit" : undefined}

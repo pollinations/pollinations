@@ -50,8 +50,8 @@ export function AccessChips({
     );
     if (!labels.size) return null;
     return (
-        <div className="flex flex-wrap items-center gap-1.5 text-sm text-theme-text-muted">
-            <span className="mr-1">
+        <div className="flex flex-wrap items-center gap-1 text-xs text-theme-text-muted sm:gap-1.5 sm:text-sm">
+            <span className="sm:mr-1">
                 {connected ? "Access granted" : "Access requested"}
             </span>
             {Array.from(labels, (label) => {
@@ -66,8 +66,12 @@ export function AccessChips({
                         tapEnabled
                         align="center"
                     >
-                        <Chip intent="neutral" size="md" className="max-w-52">
-                            <Icon className="size-3.5 shrink-0" />
+                        <Chip
+                            intent="neutral"
+                            size="md"
+                            className="max-w-52 max-sm:px-1.5 max-sm:text-xs"
+                        >
+                            <Icon className="size-3 shrink-0 sm:size-3.5" />
                             <span className="truncate">{label}</span>
                         </Chip>
                     </Tooltip>

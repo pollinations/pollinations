@@ -54,7 +54,6 @@
       "merge_sha": "365ed20ddc1e1cb9f863b5cb901ccf28c3ca6593",
       "merged_at": "2026-12-17T12:27:50Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/observability",
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
     }

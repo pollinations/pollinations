@@ -393,11 +393,11 @@ function QuestBalanceNote() {
                 </span>{" "}
                 cannot pay for <PaidTerm>paid-only models</PaidTerm>. Those need
                 a <PaidTerm>paid balance</PaidTerm>.{" "}
-                {/* Same FAQ entry as the Credits page footnote. */}
+                {/* Same Help entry as the Credits page footnote. */}
                 <InlineLink
                     as={Link}
-                    to="/news"
-                    hash="how-does-my-pollen-wallet-work"
+                    to="/help"
+                    hash="how-do-i-pay"
                     external={false}
                     tone="quiet"
                 >
@@ -785,9 +785,12 @@ function RewardLine({ reward }: { reward: QuestReward }) {
         reward.questId?.startsWith(prefix),
     );
     const SourceIcon = github?.[1] ?? ReceiptIcon;
-    // GitHub rows start with their number. Saved PR and issue titles read
-    // "Merged PR #12: …"; a GitHub quest's is just the issue title.
-    const number = reward.questId?.match(/:(\d+)$/)?.[1];
+    // GitHub rows start with the number they link to. Saved PR and issue
+    // titles read "Merged PR #12: …"; a GitHub quest's is just the issue
+    // title, and newer quest rewards link the PR that completed the quest.
+    const number =
+        githubNumberFromUrl(reward.url) ??
+        reward.questId?.match(/:(\d+)$/)?.[1];
     const title = github
         ? `#${number} ${reward.title.replace(/^[^#]*#\d+: /, "")}`
         : reward.title;

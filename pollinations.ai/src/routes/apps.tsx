@@ -1,10 +1,8 @@
 import {
     Button,
-    ChevronIcon,
     ClockIcon,
     ContentHeader,
     cn,
-    Dropdown,
     EditableCombobox,
     EditableComboboxToken,
     EmptyState,
@@ -13,6 +11,7 @@ import {
     PlusIcon,
     SearchIcon,
     Skeleton,
+    SortMenu,
     StableLabel,
     Surface,
     TabButton,
@@ -38,7 +37,6 @@ import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
     APP_PLATFORMS,
-    APP_SORTS,
     type AppPlatform,
     type AppSearch,
     type AppSort,
@@ -297,6 +295,7 @@ function AppSearchInput({
 
     return (
         <EditableCombobox
+            search
             value={visibleSearch}
             options={options}
             onChange={handleChange}
@@ -365,6 +364,7 @@ function AppsPage() {
         [search.platform],
     );
     const sort = search.sort ?? "fresh";
+    const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
     const { data: apps, loading, failed } = useAppDirectory();
 
@@ -564,66 +564,22 @@ function AppsPage() {
                             </span>
                         </div>
 
-                        <div className="flex min-h-11 items-center gap-3">
-                            <Dropdown
-                                align="end"
-                                className="min-w-40 p-1"
-                                trigger={(open) => {
-                                    const SortIcon = SORT_ICONS[sort];
-                                    return (
-                                        <Button
-                                            type="button"
-                                            size="md"
-                                            icon={<SortIcon />}
-                                            aria-label={`Sort apps: ${SORT_LABELS[sort]}`}
-                                            className="whitespace-nowrap"
-                                        >
-                                            <StableLabel
-                                                text={SORT_LABELS[sort]}
-                                                options={Object.values(
-                                                    SORT_LABELS,
-                                                )}
-                                            />
-                                            <ChevronIcon
-                                                expanded={open}
-                                                className="ml-2"
-                                            />
-                                        </Button>
-                                    );
-                                }}
-                            >
-                                {(close) => (
-                                    <div className="flex flex-col gap-1">
-                                        {APP_SORTS.map((value) => {
-                                            const OptionIcon =
-                                                SORT_ICONS[value];
-                                            return (
-                                                <TabButton
-                                                    key={value}
-                                                    active={sort === value}
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    icon={<OptionIcon />}
-                                                    className="w-full justify-start"
-                                                    onClick={() => {
-                                                        updateSearch({
-                                                            sort:
-                                                                value ===
-                                                                "fresh"
-                                                                    ? undefined
-                                                                    : value,
-                                                        });
-                                                        close();
-                                                    }}
-                                                >
-                                                    {SORT_LABELS[value]}
-                                                </TabButton>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </Dropdown>
-                        </div>
+                        <SortMenu
+                            label="Sort apps"
+                            labels={SORT_LABELS}
+                            value={sort}
+                            onChange={(value) =>
+                                updateSearch({
+                                    sort: value === "fresh" ? undefined : value,
+                                })
+                            }
+                        >
+                            <StableLabel
+                                text={SORT_LABELS[sort]}
+                                options={Object.values(SORT_LABELS)}
+                                prefix={<SortIcon className="size-4" />}
+                            />
+                        </SortMenu>
                     </div>
                 </div>
 

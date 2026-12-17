@@ -43,11 +43,13 @@ SQL >
         -- totals, under one route that doesn't name it. Qualified for the
         -- same reason as `events.fallback_used` below.
         if(events.private_route, 'private', events.model_used) as model_used,
-        -- Read through an aggregate rather than as a plain key: provider is a
-        -- grouping key only at the route grain, so selecting it directly would
-        -- leave every rollup row blank — and consumers read it to tell a
-        -- community model from an official one.
-        topK(1)(model_provider_used)[1] as provider,
+        -- Preserve the rollup provider used for community classification;
+        -- only mask provider identity on private execution routes.
+        if(
+            GROUPING(model_used) = 1,
+            topK(1)(model_provider_used)[1],
+            topK(1)(if(events.private_route, 'private', events.model_provider_used))[1]
+        ) as provider,
         -- 1 on the model total, 0 on a single route. From GROUPING rather than
         -- an empty-string test, so it stays correct whatever model_used holds.
         GROUPING(model_used) as is_rollup,
@@ -101,7 +103,11 @@ SQL >
         -- Non-final 503s retried elsewhere: capacity pressure, not a
         -- caller-visible failure.
         countIf(NOT is_final AND response_status = 503) as retried_503s,
-        maxIf(start_time, response_status >= 500) as last_error_at,
+        if(
+            GROUPING(model_used) = 1,
+            maxIf(start_time, is_final AND response_status >= 500),
+            maxIf(start_time, response_status >= 500)
+        ) as last_error_at,
         -- Route latency excludes earlier attempts. Historical rows without
         -- attempt timing are omitted instead of assigning request latency.
         round(if(
@@ -119,35 +125,43 @@ SQL >
             avgIf(response_time, response_status >= 200 AND response_status < 300),
             avgIf(attempt_response_time, response_status >= 200 AND response_status < 300)
         ), 0) as avg_latency_ms,
-        max(start_time) as last_request_at,
-        -- Completion tokens per second of full request duration, same
-        -- definition as model_health. Computed per group, so the rollup is the
-        -- true combined rate rather than an average of its routes' rates.
         if(
-            sumIf(
-                response_time,
-                response_status >= 200 AND response_status < 300
-                AND (token_count_completion_text > 0 OR token_count_completion_reasoning > 0)
-                AND response_time > 0
-            ) > 0,
+            GROUPING(model_used) = 1,
+            maxIf(start_time, is_final),
+            max(start_time)
+        ) as last_request_at,
+        -- Match the timing grain: full request for callers, attempt duration
+        -- for providers. Exclude rows without positive timing from both sums.
+        if(
+            GROUPING(model_used) = 1,
+            round(
+                sumIf(
+                    toUInt64(token_count_completion_text) + toUInt64(token_count_completion_reasoning),
+                    is_final AND response_status >= 200 AND response_status < 300
+                    AND (token_count_completion_text > 0 OR token_count_completion_reasoning > 0)
+                    AND response_time > 0
+                ) * 1000.0 / nullIf(sumIf(
+                    response_time,
+                    is_final AND response_status >= 200 AND response_status < 300
+                    AND (token_count_completion_text > 0 OR token_count_completion_reasoning > 0)
+                    AND response_time > 0
+                ), 0),
+                1
+            ),
             round(
                 sumIf(
                     toUInt64(token_count_completion_text) + toUInt64(token_count_completion_reasoning),
                     response_status >= 200 AND response_status < 300
                     AND (token_count_completion_text > 0 OR token_count_completion_reasoning > 0)
-                    AND response_time > 0
-                )
-                / (
-                    sumIf(
-                        response_time,
-                        response_status >= 200 AND response_status < 300
-                        AND (token_count_completion_text > 0 OR token_count_completion_reasoning > 0)
-                        AND response_time > 0
-                    ) / 1000
-                ),
+                    AND attempt_response_time > 0
+                ) * 1000.0 / nullIf(sumIf(
+                    attempt_response_time,
+                    response_status >= 200 AND response_status < 300
+                    AND (token_count_completion_text > 0 OR token_count_completion_reasoning > 0)
+                    AND attempt_response_time > 0
+                ), 0),
                 1
-            ),
-            NULL
+            )
         ) as tokens_per_second
     FROM generation_events_classified AS events
     WHERE start_time >= now() - interval least(greatest({{Int32(minutes, 60)}}, 1), 10080) minute

@@ -1,12 +1,13 @@
 import { UpstreamError } from "@shared/error.ts";
 import { FLUX31_VIDEO_ASPECT_RATIOS } from "@shared/registry/image.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const FLUX_MAX_MODEL = "black-forest-labs/flux-3-max";
 const FLUX_MAX_TEXT_ENDPOINT_ID = "blackforestlabs/flux-3-max/text-to-video";
@@ -97,11 +98,9 @@ async function runFluxVideoJob(
     endpointId: string,
     requestBody: Record<string, unknown>,
     label: string,
-): Promise<{
-    buffer: Buffer;
-    mimeType: string;
-    providerBilling: { units: number; unitCost: number };
-}> {
+    actualModel: string,
+    duration: number,
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey) {
         throw UpstreamError.fromProvider(500, {
@@ -175,19 +174,24 @@ async function runFluxVideoJob(
     });
 
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        ...videoBody(videoResponse),
         mimeType:
             result.video.content_type ||
             videoResponse.headers.get("content-type") ||
             "video/mp4",
-        providerBilling: { units, unitCost },
+        durationSeconds: duration,
+        trackingData: {
+            actualModel,
+            usage: { completionVideoSeconds: duration },
+            providerBilling: { units, unitCost },
+        },
     };
 }
 
 export async function callFluxMaxVideoAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const [startImage, endImage] = safeParams.image ?? [];
     const isImageToVideo = Boolean(startImage);
@@ -210,22 +214,13 @@ export async function callFluxMaxVideoAPI(
         requestBody.image_url = startImage;
         if (endImage) requestBody.end_image_url = endImage;
     }
-    const { buffer, mimeType, providerBilling } = await runFluxVideoJob(
+    return runFluxVideoJob(
         isImageToVideo ? FLUX_MAX_IMAGE_ENDPOINT_ID : FLUX_MAX_TEXT_ENDPOINT_ID,
         requestBody,
         "FLUX 3 Max",
+        FLUX_MAX_MODEL,
+        duration,
     );
-
-    return {
-        buffer,
-        mimeType,
-        durationSeconds: duration,
-        trackingData: {
-            actualModel: FLUX_MAX_MODEL,
-            usage: { completionVideoSeconds: duration },
-            providerBilling,
-        },
-    };
 }
 
 /**
@@ -236,7 +231,7 @@ export async function callFluxMaxVideoAPI(
 export async function callFlux31VideoAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
     const startImage = safeParams.image?.[0];
     const references = Object.entries({
@@ -266,20 +261,11 @@ export async function callFlux31VideoAPI(
         operation = "reference-to-video";
         Object.assign(requestBody, Object.fromEntries(references));
     }
-    const { buffer, mimeType, providerBilling } = await runFluxVideoJob(
+    return runFluxVideoJob(
         `blackforestlabs/flux-3.1/${operation}`,
         requestBody,
         "FLUX 3.1 Video",
+        FLUX31_MODEL,
+        duration,
     );
-
-    return {
-        buffer,
-        mimeType,
-        durationSeconds: duration,
-        trackingData: {
-            actualModel: FLUX31_MODEL,
-            usage: { completionVideoSeconds: duration },
-            providerBilling,
-        },
-    };
 }

@@ -70,6 +70,16 @@ const link = (value, base) => {
     }
 };
 
+const guidPermalink = (guid) => {
+    if (
+        guid?.["@_isPermaLink"] !== undefined &&
+        guid["@_isPermaLink"] !== "true"
+    )
+        return undefined;
+    // RSS permalink GUIDs are absolute; never resolve an opaque ID as a path.
+    return link(guid, undefined);
+};
+
 export function parseFeed(xml, base, limit) {
     if (
         /<!DOCTYPE|<!ENTITY/i.test(xml) ||
@@ -96,7 +106,9 @@ export function parseFeed(xml, base, limit) {
                 entry["itunes:title"],
                 entry["media:title"],
             ),
-            link: link(entry.link, xmlBase(entry, rootBase)),
+            link:
+                link(entry.link, xmlBase(entry, rootBase)) ??
+                (parsed.rss ? guidPermalink(entry.guid) : undefined),
             published: text(
                 entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
             ),

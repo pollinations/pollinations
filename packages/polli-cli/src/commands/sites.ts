@@ -38,6 +38,12 @@ export type SiteFile = {
     size: number;
 };
 
+const siteAssetHash = (file: string, base64: string) =>
+    createHash("sha256")
+        .update(base64 + extname(file).slice(1))
+        .digest("hex")
+        .slice(0, 32);
+
 /** Every file under `dir` as Cloudflare's upload manifest describes it: the
  * URL path, a hash and the size. As in Cloudflare's example, the hash covers
  * the base64 content plus the extension, so the same bytes as .js and .txt
@@ -60,12 +66,7 @@ export function collectSiteFiles(dir: string): SiteFile[] {
                 files.push({
                     path: `/${relative(dir, file).split(sep).join("/")}`,
                     file,
-                    hash: createHash("sha256")
-                        .update(
-                            content.toString("base64") + extname(file).slice(1),
-                        )
-                        .digest("hex")
-                        .slice(0, 32),
+                    hash: siteAssetHash(file, content.toString("base64")),
                     size: content.length,
                 });
             }
@@ -106,7 +107,7 @@ export async function verifySiteFiles(
                     cache: "no-store",
                 });
                 if (!response.ok) {
-                    await response.body?.cancel();
+                    await response.body?.cancel().catch(() => undefined);
                     throw new Error(`HTTP ${response.status}`);
                 }
                 const actual = Buffer.from(await response.arrayBuffer());
@@ -138,11 +139,19 @@ async function uploadBuckets(session: UploadSession, files: SiteFile[]) {
             const file = byHash.get(hash);
             if (!file)
                 throw new Error(`Cloudflare asked for unknown file ${hash}`);
+            const bytes = readFileSync(file.file);
+            const base64 = bytes.toString("base64");
+            if (
+                bytes.length !== file.size ||
+                siteAssetHash(file.file, base64) !== hash
+            ) {
+                throw new Error(
+                    `Site file changed during deployment: ${file.path}. Wait for the build to finish and retry.`,
+                );
+            }
             form.append(
                 hash,
-                new Blob([readFileSync(file.file).toString("base64")], {
-                    type: assetType(file.file),
-                }),
+                new Blob([base64], { type: assetType(file.file) }),
                 hash,
             );
         }

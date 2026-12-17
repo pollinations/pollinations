@@ -75,14 +75,36 @@ function sandbox(env) {
     );
 }
 
+function consent(url, env) {
+    return deviceConsent(url) || playRequest(url, env.PLAY_CLIENT_ID);
+}
+
+// A reload and a provider callback must agree on the same local destination.
+function dashboardTarget(target, env) {
+    const home = `${env.BETTER_AUTH_URL}/account`;
+    if (target?.origin !== env.BETTER_AUTH_URL) return home;
+    if (
+        consent(target, env) ||
+        ["/device", "/edit-key", "/top-up"].includes(target.pathname)
+    )
+        return target.href;
+    const next =
+        target.pathname === "/sign-in"
+            ? target.searchParams.get("next")
+            : target.pathname;
+    return dashboardPaths.includes(next) ? env.BETTER_AUTH_URL + next : home;
+}
+
 async function dashboard(request, url, env, ctx) {
     if (url.origin !== env.BETTER_AUTH_URL) return;
     const { pathname, search, searchParams } = url;
-    if (request.method === "GET" && pathname === "/sign-in") {
-        const next = url.searchParams.get("next");
-        const target = dashboardPaths.includes(next) ? next : "/account";
-        return Response.redirect(new URL(target, url), 302);
-    }
+    const route = `${request.method} ${pathname}`;
+    const read = request.method === "GET";
+    const origin = request.headers.get("Origin");
+    const sameOrigin = origin === url.origin;
+    const forward = () => worker.fetch(request, env, ctx);
+    if (route === "GET /sign-in")
+        return Response.redirect(dashboardTarget(url, env));
     const headers = {
         "Cache-Control": "private, no-store",
         "X-Robots-Tag": "noindex, nofollow",
@@ -128,11 +150,6 @@ async function dashboard(request, url, env, ctx) {
         });
     }
 
-    const origin = request.headers.get("Origin");
-    const sameOrigin = origin === url.origin;
-    const route = `${request.method} ${pathname}`;
-    const post = request.method === "POST";
-    const read = request.method === "GET";
     const denied = () => new Response(null, { status: 403, headers });
     if (
         read &&
@@ -141,15 +158,32 @@ async function dashboard(request, url, env, ctx) {
         searchParams.get("client_id") === env.PLAY_CLIENT_ID &&
         searchParams.get("redirect_uri") === play
     )
-        return worker.fetch(request, env, ctx);
-    if (
-        route === "POST /api/device/code" ||
-        route === "POST /api/device/token"
-    ) {
-        if (origin || search || request.headers.has("Cookie")) return denied();
-        return worker.fetch(request, env, ctx);
+        return forward();
+    // Enter checks identity and invitations. Keep browser cookies, device
+    // polling and public reads in separate groups.
+    switch (route) {
+        case "GET /api/quests/catalog":
+        case "GET /api/quests/standings":
+            return forward();
+        case "GET /api/device/info":
+        case "GET /api/auth/get-session":
+        case "GET /api/auth/list-accounts":
+        case "GET /api/account/media":
+            if (request.headers.get("Sec-Fetch-Site") === "same-origin")
+                return forward();
+            return;
+        case "POST /api/device/approve":
+        case "POST /api/device/deny":
+        case "POST /api/session-token":
+        case "POST /api/auth/sign-out":
+            return sameOrigin && !search ? forward() : denied();
+        case "POST /api/device/code":
+        case "POST /api/device/token":
+            if (origin || search || request.headers.has("Cookie"))
+                return denied();
+            return forward();
     }
-    if (post && pathname === "/api/oauth/token") {
+    if (route === "POST /api/oauth/token") {
         if (
             origin !== website ||
             request.headers.has("Cookie") ||
@@ -166,9 +200,9 @@ async function dashboard(request, url, env, ctx) {
             new Set(body.keys()).size !== body.size
         )
             return denied();
-        return worker.fetch(request, env, ctx);
+        return forward();
     }
-    if (post && pathname === "/api/oauth/code") {
+    if (route === "POST /api/oauth/code") {
         if (!sameOrigin) return denied();
         const body = await request
             .clone()
@@ -176,27 +210,21 @@ async function dashboard(request, url, env, ctx) {
             .catch(() => null);
         if (body?.clientId !== env.PLAY_CLIENT_ID || body?.redirectUri !== play)
             return denied();
-        return worker.fetch(request, env, ctx);
+        return forward();
     }
     if (pathname.startsWith("/api/stripe/") && sandbox(env)) {
         // Never expose the internal automatic top-up trigger.
-        if (read) return worker.fetch(request, env, ctx);
+        if (read) return forward();
         if (!sameOrigin || !request.headers.has("Cookie")) return denied();
         if (
             route === "POST /api/stripe/billing/portal" ||
             route === "PATCH /api/stripe/auto-top-up" ||
             /^POST \/api\/stripe\/checkout\/[\w-]+\/session$/.test(route)
         )
-            return worker.fetch(request, env, ctx);
+            return forward();
         return denied();
     }
-    if (route === "POST /api/webhooks/stripe" && sandbox(env))
-        return worker.fetch(request, env, ctx);
-    if (
-        route === "GET /api/quests/catalog" ||
-        route === "GET /api/quests/standings"
-    )
-        return worker.fetch(request, env, ctx);
+    if (route === "POST /api/webhooks/stripe" && sandbox(env)) return forward();
     if (
         sameOrigin &&
         !search &&
@@ -205,12 +233,18 @@ async function dashboard(request, url, env, ctx) {
         ) ||
             (request.method === "DELETE" && image))
     )
-        return worker.fetch(request, env, ctx);
-    const page =
-        read &&
-        (enterPages.includes(pathname) ||
-            deviceConsent(url) ||
-            playRequest(url, env.PLAY_CLIENT_ID));
+        return forward();
+    if (read && (enterPages.includes(pathname) || consent(url, env))) {
+        const asset = await env.DASHBOARD.fetch(request);
+        const response = new Response(asset.body, asset);
+        for (const [name, value] of Object.entries(headers))
+            response.headers.set(name, value);
+        response.headers.set(
+            "Content-Security-Policy",
+            `default-src 'self'; connect-src 'self' https://api.stripe.com https://checkout.stripe.com ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; script-src 'self' https://js.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://checkout.stripe.com`,
+        );
+        return response;
+    }
     if (read) {
         if (
             pathname.startsWith("/assets/") ||
@@ -224,7 +258,7 @@ async function dashboard(request, url, env, ctx) {
             pathname === "/api/auth/callback/google" ||
             pathname === "/api/auth/callback/github"
         ) {
-            const response = await worker.fetch(request, env, ctx);
+            const response = await forward();
             if (response.status < 400) return response;
             // A failed browser callback must never render an API error body.
             await response.body?.cancel();
@@ -233,64 +267,17 @@ async function dashboard(request, url, env, ctx) {
                 headers: { ...headers, Location: "/error" },
             });
         }
-        const browserApi =
-            (pathname === "/api/device/info" ||
-                pathname === "/api/auth/get-session" ||
-                pathname === "/api/auth/list-accounts" ||
-                pathname === "/api/account/media") &&
-            request.headers.get("Sec-Fetch-Site") === "same-origin";
-        if (!page && !browserApi) return;
-    } else {
-        if (
-            !post ||
-            search ||
-            ![
-                "/api/device/approve",
-                "/api/device/deny",
-                "/api/session-token",
-                "/api/auth/sign-out",
-                "/api/auth/sign-in/social",
-            ].includes(pathname)
-        )
-            return;
-        if (!sameOrigin) return denied();
+        return;
     }
-
-    if (page) {
-        const asset = await env.DASHBOARD.fetch(request);
-        const response = new Response(asset.body, asset);
-        for (const [name, value] of Object.entries(headers))
-            response.headers.set(name, value);
-        response.headers.set(
-            "Content-Security-Policy",
-            `default-src 'self'; connect-src 'self' https://api.stripe.com https://checkout.stripe.com ${env.GEN_BASE_URL} https://raw.githubusercontent.com/pollinations/pollinations/refs/heads/news/operations/social/news/data/index.json; script-src 'self' https://js.stripe.com; frame-src https://js.stripe.com https://hooks.stripe.com https://checkout.stripe.com; style-src 'self' 'unsafe-inline'; img-src 'self' https://media.pollinations.dev https://pollinations.dev data: https://lh3.googleusercontent.com https://avatars.githubusercontent.com; frame-ancestors 'none'; base-uri 'none'; form-action 'self' https://checkout.stripe.com`,
-        );
-        return response;
-    }
-    if (pathname !== "/api/auth/sign-in/social")
-        return worker.fetch(request, env, ctx);
+    if (route !== "POST /api/auth/sign-in/social") return;
+    if (search || !sameOrigin) return denied();
 
     // Rebuild Better Auth's input. No arbitrary callbacks, linking or providers.
     const input = await request.json().catch(() => null);
     if (input?.provider !== "google" && input?.provider !== "github")
         return denied();
     // Only return to a known dashboard page on this Enter origin.
-    const target = URL.parse(input.callbackURL);
-    const next =
-        target?.pathname === "/sign-in"
-            ? target.searchParams.get("next")
-            : target?.pathname;
-    const callbackURL =
-        target?.origin === url.origin &&
-        (deviceConsent(target) ||
-            target.pathname === "/device" ||
-            playRequest(target, env.PLAY_CLIENT_ID) ||
-            ["/edit-key", "/top-up"].includes(target.pathname))
-            ? target.href
-            : url.origin +
-              (target?.origin === url.origin && dashboardPaths.includes(next)
-                  ? next
-                  : "/account");
+    const callbackURL = dashboardTarget(URL.parse(input.callbackURL), env);
     const social = new Request(request, {
         body: JSON.stringify({ provider: input.provider, callbackURL }),
     });
@@ -336,7 +323,10 @@ function sandboxRoute(path, method) {
 
 // Gen owns the JSON API. File uploads, edits and reference images stay closed.
 function generationRoute({ pathname, search, searchParams }, method, request) {
-    if (method === "GET" && /^\/(image|text)\/[^/]+$/.test(pathname))
+    if (
+        method === "GET" &&
+        /^\/(image|text|audio|video)\/[^/]+$/.test(pathname)
+    )
         return ![...searchParams.keys()].some((k) =>
             /^(image$|reference_)/i.test(k),
         );

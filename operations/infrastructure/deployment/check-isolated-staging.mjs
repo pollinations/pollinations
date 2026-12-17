@@ -272,6 +272,8 @@ const playHeaders = {
 for (const url of [
     `${gen}/models`,
     `${gen}/image/test?model=flux`,
+    `${gen}/audio/test`,
+    `${gen}/video/test`,
     `${enter}/api/account/key`,
 ]) {
     const cors = await check(url, 204, {
@@ -288,6 +290,9 @@ for (const path of [
     "/image/test?key=invalid",
     "/image/test?image=invalid",
     "/image/test?reference_images=invalid",
+    "/video/test?image=invalid",
+    "/video/test?reference_videos=invalid",
+    "/audio/test?reference_audio=invalid",
     "/account/usage?key=invalid",
 ]) {
     await check(gen + path, 403, {
@@ -323,7 +328,13 @@ for (const path of ["/v1/images/edits", "/v1/audio/transcriptions"]) {
         },
     });
 }
-for (const path of ["/image/test", "/text/test", "/v1/jobs/test/result"]) {
+for (const path of [
+    "/image/test",
+    "/text/test",
+    "/audio/test",
+    "/video/test",
+    "/v1/jobs/test/result",
+]) {
     await check(`${gen}${path}`, 404);
     if (checkGeneration)
         await check(`${gen}${path}`, generation ? 401 : 403, {
@@ -331,6 +342,14 @@ for (const path of ["/image/test", "/text/test", "/v1/jobs/test/result"]) {
         });
 }
 await check(`${gen}/models?reliability=all&key=invalid`, 404);
+await check(`${enter}/api/auth/sign-out`, 403, {
+    method: "POST",
+    headers: { Origin: "https://example.org" },
+});
+await check(`${enter}/api/stripe/auto-top-up/trigger`, 403, {
+    method: "POST",
+    headers: { Origin: enter, Cookie: "test=1" },
+});
 
 const models = await check(`${gen}/v1/models`);
 assert.ok((await models.json()).data.length > 0);

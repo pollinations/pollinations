@@ -338,21 +338,102 @@ export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
 }
 
-// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
-// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
-// session; normally about 96% do, and 80% at the worst half hour of a week.
-// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
-// checks before opening.
+// Sign-in fails, per provider, at one of three steps. `rows` are the
+// infra_watch_sign_in rows (one per provider, last 30 minutes); `probe` maps
+// a provider to the error of its last two failed probes.
+// - The probe failed twice in a row. It needs no traffic, so it also
+//   covers the night.
+// - The provider sends almost nobody back: of SIGN_IN_MIN_STARTS or more
+//   started, under SIGN_IN_MIN_RETURN_SHARE returned. The worst half hour of
+//   16 Nov-16 Dec 2026 was 16% for Google and 11% for GitHub; Google's
+//   deleted client on 16-17 Dec returned 1 of 652.
+// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, under
+//   SIGN_IN_MIN_SHARE got a session; normally about 96% do, and 80% at the
+//   worst half hour of a week.
+// One card covers both providers. It holds for CONFIRM_CHECKS checks before
+// opening.
+const SIGN_IN_PROVIDERS = ["github", "google"];
+const SIGN_IN_MIN_STARTS = 10;
+const SIGN_IN_MIN_RETURN_SHARE = 0.05;
 const SIGN_IN_MIN_RETURNS = 10;
 const SIGN_IN_MIN_SHARE = 0.6;
-export function signInFailing([{ returned, completed } = {}]) {
-    if (
-        !(returned >= SIGN_IN_MIN_RETURNS) ||
-        completed >= SIGN_IN_MIN_SHARE * returned
-    )
-        return {};
-    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
+export function signInFailing(rows, probe = {}) {
+    const providers = SIGN_IN_PROVIDERS.flatMap((provider) => {
+        const {
+            started = 0,
+            returned = 0,
+            completed = 0,
+        } = rows.find((r) => r.provider === provider) ?? {};
+        if (probe[provider])
+            return [{ provider, stage: "probe", error: probe[provider] }];
+        if (
+            started >= SIGN_IN_MIN_STARTS &&
+            returned < SIGN_IN_MIN_RETURN_SHARE * started
+        )
+            return [{ provider, stage: "provider", started, returned }];
+        if (
+            returned >= SIGN_IN_MIN_RETURNS &&
+            completed < SIGN_IN_MIN_SHARE * returned
+        )
+            return [{ provider, stage: "callback", returned, completed }];
+        return [];
+    });
+    return providers.length
+        ? { signin: { kind: "SIGN_IN_FAILING", providers } }
+        : {};
 }
+
+// What a signed-out browser meets at the provider's authorize URL: an error,
+// or null when the provider would show its sign-in page. Google redirects a
+// refused client to its error page and names the error (deleted_client,
+// invalid_client, redirect_uri_mismatch, ...) in the protobuf `authError`.
+// GitHub shows a signed-out visitor its login page whatever the client ID,
+// so only an HTTP error tells anything there.
+export function signInProbeError(provider, status, location) {
+    if (provider === "google" && location?.includes("/signin/oauth/error")) {
+        const authError = new URL(location).searchParams.get("authError");
+        try {
+            const bytes = atob(
+                (authError ?? "").replace(/-/g, "+").replace(/_/g, "/"),
+            );
+            const name = bytes.match(/[a-z_]{4,}/)?.[0];
+            if (name) return name;
+        } catch {}
+        return "Google refused the sign-in";
+    }
+    return status >= 400 ? `${provider} HTTP ${status}` : null;
+}
+
+// Consecutive failed probes per provider. A result is an error, null for a
+// working sign-in, or undefined when the probe couldn't tell (a timeout, or
+// a 4xx from our start, which a rate limit gives too): that one changes
+// nothing.
+export function recordSignInProbes(previous = {}, results) {
+    return Object.fromEntries(
+        SIGN_IN_PROVIDERS.map((provider) => {
+            const result = results[provider];
+            if (result === undefined)
+                return [provider, previous[provider] ?? { count: 0 }];
+            return [
+                provider,
+                result
+                    ? {
+                          count: (previous[provider]?.count ?? 0) + 1,
+                          error: result,
+                      }
+                    : { count: 0 },
+            ];
+        }),
+    );
+}
+
+// The providers whose last two probes failed, with the latest error.
+export const signInProbeFailures = (probes = {}) =>
+    Object.fromEntries(
+        Object.entries(probes)
+            .filter(([, p]) => p.count >= 2)
+            .map(([provider, p]) => [provider, p.error]),
+    );
 
 // Errors without a model label and D1 failures trigger while any minute of the
 // last 30 had at least this many; quiet minutes have 0 to 6. They come in
@@ -1087,14 +1168,31 @@ function openRows(incident) {
             ["LATEST", info.error],
         ];
     if (kind === "SIGN_IN_FAILING")
-        return [
-            [
-                "SESSION",
-                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
-            ],
-            ["", "normally about 96% get one"],
-            ["", "back from GitHub/Google, no session"],
-        ];
+        return info.providers.flatMap((p) => {
+            const name = p.provider === "google" ? "Google" : "GitHub";
+            const label = name.toUpperCase();
+            const pct = (a, b) => Math.round((100 * a) / b);
+            if (p.stage === "probe")
+                return [
+                    [label, `probe failed 2x: ${p.error}`],
+                    ["", "a test sign-in, no user traffic"],
+                ];
+            if (p.stage === "provider")
+                return [
+                    [
+                        label,
+                        `${p.returned} of ${p.started} back 30m (${pct(p.returned, p.started)}%)`,
+                    ],
+                    ["", `${name} may be refusing sign-ins`],
+                ];
+            return [
+                [
+                    label,
+                    `${p.completed} of ${p.returned} returns 30m (${pct(p.completed, p.returned)}%)`,
+                ],
+                ["", "back from provider, no session"],
+            ];
+        });
     if (kind === "ENTER_DOWN")
         return [
             ["WHY", `key check failing ${CONFIRM_CHECKS}x`],
@@ -1249,7 +1347,7 @@ function closedStatus(incident) {
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
-        SIGN_IN_FAILING: "sign-ins create sessions again",
+        SIGN_IN_FAILING: "sign-ins complete again",
         SOURCE_DOWN: "Data access restored",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };

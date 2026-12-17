@@ -90,6 +90,16 @@ async function fake(input, init = {}) {
     }
     if (url.hostname === "discord.test") return discord(url, init);
     if (url.pathname === "/") return new Response("ok");
+    // The sign-in probe: Enter's start, then the provider's authorize URL.
+    if (url.href === "https://enter.pollinations.ai/api/auth/sign-in/social") {
+        const { provider } = JSON.parse(init.body);
+        world.signInStarts.push(
+            `${provider} ${init.headers["X-Infra-Watch-Probe"]}`,
+        );
+        return Response.json({ url: `https://${provider}.test/authorize` });
+    }
+    if (url.pathname === "/authorize")
+        return world.authorize(url.hostname.split(".")[0]);
     // Enter's key check, made with the probe key.
     if (url.href === "https://enter.pollinations.ai/api/account/key") {
         world.enterKey = init.headers.authorization;
@@ -136,7 +146,7 @@ async function fake(input, init = {}) {
         return Response.json({ data: [] });
     if (url.pathname.endsWith("/infra_watch_sign_in.json"))
         return world.signIn
-            ? Response.json({ data: [world.signIn] })
+            ? Response.json({ data: world.signIn })
             : new Response("unavailable", { status: 503 });
     if (url.pathname.endsWith("/infra_watch_payments.json"))
         return world.payments
@@ -240,7 +250,15 @@ beforeEach(async () => {
         legacy: [],
         legacyReads: 0,
         payments: [],
-        signIn: { returned: 40, completed: 38 },
+        signIn: [
+            { provider: "github", started: 45, returned: 40, completed: 38 },
+        ],
+        signInStarts: [],
+        authorize: () =>
+            new Response(null, {
+                status: 302,
+                headers: { location: "https://provider.test/login" },
+            }),
         early: [],
         d1: [],
         memory: [],
@@ -1534,9 +1552,13 @@ it("opens a sign-in card after three failing checks with a ping, keeps it while 
     const stub = watch();
     const signin = async () => (await stored(stub, "state")).open?.signin;
     // Too few returns to judge, then failing for two checks only.
-    world.signIn = { returned: 9, completed: 0 };
+    world.signIn = [
+        { provider: "github", started: 9, returned: 9, completed: 0 },
+    ];
     await checks(stub, 3);
-    world.signIn = { returned: 40, completed: 12 };
+    world.signIn = [
+        { provider: "github", started: 45, returned: 40, completed: 12 },
+    ];
     await checks(stub, 2);
     expect(await signin()).toBeUndefined();
     await stub.check();
@@ -1544,12 +1566,61 @@ it("opens a sign-in card after three failing checks with a ping, keeps it while 
     const [post] = posts(INFRA);
     expect(post.content).toBe(MAINTAINERS);
     expect(post.text).toContain("FAILING: sign-in (GitHub, Google)");
+    expect(post.text).toContain("GITHUB");
     expect(post.text).toContain("12 of 40 returns 30m (30%)");
     // The read fails: the card stays open.
     world.signIn = null;
     await stub.check();
     expect(await signin()).toBeDefined();
-    world.signIn = { returned: 40, completed: 38 };
+    world.signIn = [
+        { provider: "github", started: 45, returned: 40, completed: 38 },
+    ];
+    await stub.check();
+    await settle(stub);
+    expect(await signin()).toBeUndefined();
+    expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
+it("opens a sign-in card from two failed Google probes without any traffic, probes every 5 minutes, and keeps probes out of the funnel", async () => {
+    const stub = watch();
+    const signin = async () => (await stored(stub, "state")).open?.signin;
+    // Lets the next check probe again, as if 5 minutes had passed.
+    const later = () =>
+        runInDurableObject(stub, async (_instance, state) => {
+            const probe = await state.storage.get("signinProbe");
+            await state.storage.put("signinProbe", { ...probe, at: 0 });
+        });
+    world.signIn = [];
+    world.authorize = (provider) =>
+        new Response(null, {
+            status: 302,
+            headers: {
+                location:
+                    provider === "google"
+                        ? "https://accounts.google.com/signin/oauth/error?authError=Cg5kZWxldGVkX2NsaWVudBIdVGhlIE9BdXRoIGNsaWVudCB3YXMgZGVsZXRlZC4gkQM"
+                        : "https://github.com/login",
+            },
+        });
+    // One failed probe is not enough, however many checks see it.
+    await checks(stub, 4);
+    expect(await signin()).toBeUndefined();
+    expect(world.signInStarts).toEqual(["github 1", "google 1"]);
+    await later();
+    await checks(stub, 2);
+    expect(await signin()).toBeUndefined();
+    await stub.check();
+    const card = await signin();
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("GOOGLE");
+    expect(post.text).toContain("probe failed 2x: deleted_client");
+    expect(post.text).not.toContain("GITHUB");
+    // One working probe closes it.
+    world.authorize = () =>
+        new Response(null, {
+            status: 302,
+            headers: { location: "https://accounts.google.com/v3/signin" },
+        });
+    await later();
     await stub.check();
     await settle(stub);
     expect(await signin()).toBeUndefined();

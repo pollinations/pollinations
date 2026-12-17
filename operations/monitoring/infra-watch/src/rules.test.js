@@ -18,8 +18,11 @@ import {
     memoryKills,
     paymentsFailing,
     pings,
+    recordSignInProbes,
     STALE_MS,
     signInFailing,
+    signInProbeError,
+    signInProbeFailures,
     step,
     waiting,
 } from "./rules.js";
@@ -535,21 +538,91 @@ test("confirmed R2 writes name the generation result failure and preserve mixed 
     assert.doesNotMatch(text, /API keys|sign-in|billing/);
 });
 
+const gh = (started, returned, completed) => ({
+    provider: "github",
+    started,
+    returned,
+    completed,
+});
+const google = (started, returned, completed) => ({
+    ...gh(started, returned, completed),
+    provider: "google",
+});
+
 test("sign-in fails under 60% sessions with 10+ returns, never at a week's worst", () => {
     assert.deepEqual(signInFailing([]), {});
-    assert.deepEqual(signInFailing([{ returned: 9, completed: 0 }]), {});
+    assert.deepEqual(signInFailing([gh(9, 9, 0)]), {});
     // 80%, the worst half hour of 1-7 Nov 2026.
-    assert.deepEqual(signInFailing([{ returned: 100, completed: 80 }]), {});
-    assert.deepEqual(signInFailing([{ returned: 10, completed: 6 }]), {});
-    assert.deepEqual(signInFailing([{ returned: 10, completed: 5 }]).signin, {
+    assert.deepEqual(signInFailing([gh(110, 100, 80)]), {});
+    assert.deepEqual(signInFailing([gh(12, 10, 6)]), {});
+    assert.deepEqual(signInFailing([gh(12, 10, 5)]).signin, {
         kind: "SIGN_IN_FAILING",
-        returned: 10,
-        completed: 5,
+        providers: [
+            {
+                provider: "github",
+                stage: "callback",
+                returned: 10,
+                completed: 5,
+            },
+        ],
     });
 });
 
+test("sign-in fails per provider when the provider sends under 5% back, never at a month's worst", () => {
+    // 11% and 16%, the worst half hours of 16 Nov-16 Dec 2026.
+    assert.deepEqual(signInFailing([gh(103, 11, 10), google(45, 7, 6)]), {});
+    assert.deepEqual(signInFailing([google(9, 0, 0)]), {});
+    // Google's deleted client, 17 Dec 2026, while GitHub works.
+    assert.deepEqual(
+        signInFailing([gh(30, 28, 27), google(652, 1, 0)]).signin.providers,
+        [{ provider: "google", stage: "provider", started: 652, returned: 1 }],
+    );
+});
+
+test("a failed probe pair names the provider's own error, and only two in a row count", () => {
+    const deleted =
+        "https://accounts.google.com/signin/oauth/error?authError=Cg5kZWxldGVkX2NsaWVudBIdVGhlIE9BdXRoIGNsaWVudCB3YXMgZGVsZXRlZC4gkQM&flowName=GeneralOAuthFlow";
+    assert.equal(signInProbeError("google", 302, deleted), "deleted_client");
+    assert.equal(
+        signInProbeError(
+            "google",
+            302,
+            "https://accounts.google.com/signin/oauth/error?authError=!!",
+        ),
+        "Google refused the sign-in",
+    );
+    assert.equal(
+        signInProbeError(
+            "google",
+            302,
+            "https://accounts.google.com/v3/signin",
+        ),
+        null,
+    );
+    // A signed-out visitor gets GitHub's login page whatever the client.
+    assert.equal(
+        signInProbeError("github", 302, "https://github.com/login"),
+        null,
+    );
+    assert.equal(signInProbeError("github", 404, null), "github HTTP 404");
+
+    let probes = recordSignInProbes({}, { google: "deleted_client" });
+    assert.deepEqual(signInProbeFailures(probes), {});
+    // A probe that can't tell keeps the count.
+    probes = recordSignInProbes(probes, { google: undefined, github: null });
+    probes = recordSignInProbes(probes, { google: "deleted_client" });
+    assert.deepEqual(signInProbeFailures(probes), { google: "deleted_client" });
+    assert.deepEqual(
+        signInFailing([google(0, 0, 0)], signInProbeFailures(probes)).signin
+            .providers,
+        [{ provider: "google", stage: "probe", error: "deleted_client" }],
+    );
+    probes = recordSignInProbes(probes, { google: null });
+    assert.deepEqual(signInProbeFailures(probes), {});
+});
+
 test("sign-in opens after 3 failing checks, pings, and closes on a good one", () => {
-    const failing = signInFailing([{ returned: 40, completed: 12 }]);
+    const failing = signInFailing([gh(45, 40, 12), google(652, 1, 0)]);
     let r = step({}, failing, 1);
     r = step(r.state, failing, 2);
     assert.deepEqual(r.actions, []);
@@ -564,6 +637,8 @@ test("sign-in opens after 3 failing checks, pings, and closes on a good one", ()
     const text = plain(card.text);
     assert.ok(text.includes("FAILING: sign-in (GitHub, Google)"));
     assert.ok(text.includes("12 of 40 returns 30m (30%)"));
+    assert.ok(text.includes("1 of 652 back 30m (0%)"));
+    assert.ok(text.includes("Google may be refusing sign-ins"));
     r = step(r.state, {}, 4);
     assert.equal(r.actions[0].type, "close");
 });

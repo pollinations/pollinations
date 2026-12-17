@@ -1,6 +1,8 @@
 export type GpuServerEntry = {
     url: string;
     lastHeartbeat: number;
+    directUrl?: string;
+    tunnelHealthy?: boolean;
     // Last observed /generate latency, used by Gen's weighted routing.
     lastMs?: number;
 };

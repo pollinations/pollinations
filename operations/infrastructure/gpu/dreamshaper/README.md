@@ -48,6 +48,47 @@ bound and the GPU never saturates. The 4090 only pulls ahead with micro-batching
 (22.8 img/s at batch 16), which this worker does not do. Even batched, the 3060
 is cheaper per image ($0.0033 vs $0.0044 per 1k).
 
+## Optional backup route for an isolated test
+
+Leave both route settings unset for normal operation. The backup uses the
+same GPU and queue through the Cloudflare proxy. It can bypass a broken
+tunnel while the host and Cloudflare are both reachable.
+
+1. Use a dedicated test tunnel, test GPU token, isolated Gen Worker and KV.
+   Configure a separate proxied hostname with Full (strict) TLS, an Origin
+   Rule targeting the Vast port mapped to 8443 and per-hostname Authenticated
+   Origin Pulls. Keep DNS credentials off the GPU.
+2. Install [backup.nginx.conf](backup.nginx.conf) in the Nginx HTTP context.
+   Substitute the backup hostname and provision its origin cert, private key
+   and dedicated client CA separately. Verify Nginx starts after reboot.
+   Expose only the TLS port. Check rejection without the client certificate
+   or with the wrong backend token. Only POST /generate is proxied.
+3. Set `DREAMSHAPER_DIRECT_URL=https://backup.example.invalid` on the GPU
+   with the real hostname and set `REGISTER_URL` to the isolated HTTPS
+   /register endpoint. Inference binds to 127.0.0.1. Point the test tunnel
+   at http://127.0.0.1:8766. Enable heartbeats only after private checks.
+4. In the isolated Gen environment set the JSON variable
+   `DREAMSHAPER_BACKUP_ROUTES` to the exact origin pair, for example
+   `{"https://tunnel.example.invalid":"https://backup.example.invalid"}`.
+   Remove the pair or set the map to `{}` to return to tunnel-only routing,
+   even for cached registrations. No shared environment enables it by default.
+
+One reporter polls cloudflared's local /ready endpoint every second. Two
+failures or three successes publish a change without waiting for renewal.
+While the update propagates, Gen can replay a 530, a [Cloudflare-marked
+502](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-error-headers/)
+or a network failure once via the backup. A broken response can repeat GPU
+work inside one generation job. A silent connection may stall until timeout.
+429 and 503 never trigger this replay. The existing pool can still send a
+full tunnel worker's 503 to a different GPU.
+
+Before rollout, test three clean stops and three silent drops of the isolated
+TCP and UDP port 7844 relay at 120 requests/min. Keep the backup reachable.
+For each five-minute cut, look for three consecutive 10-second windows with
+at least 19 of 20 valid images each. Target 30 seconds to the later of the
+first passing window's start and the first complete backup image. Report
+stalls separately. Check the return to tunnel routing and the kill switch.
+
 ## Deployment
 
 Registers into the gen registry pool as type `sana` via `/register` heartbeat

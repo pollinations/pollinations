@@ -10,7 +10,7 @@ import { POLLEN_BILLING_PRECISION } from "./precision.ts";
  * is about the requests running at once times their cost, plus realtime
  * sessions, which count only when they end and keep spending until then.
  */
-export const QUEST_BACKUP_DAILY_CAP = 10;
+export const QUEST_BACKUP_DAILY_CAP = 25;
 
 /** A paid-only backup serving a model that accepts Quest credit. */
 export const isPaidBackup = (

@@ -3038,6 +3038,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000036925,
     },
   },
+  "meta/muse-image-2": {
+    "cost": {
+      "completionImageTokens": 0.01,
+    },
+    "price": {
+      "completionImageTokens": 0.01,
+    },
+  },
   "meta/muse-spark-1.2": {
     "cost": {
       "completionTextTokens": 0.00000425,

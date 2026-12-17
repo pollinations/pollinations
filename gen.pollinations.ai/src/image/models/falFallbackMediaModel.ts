@@ -1,10 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
-import {
-    FalError,
-    runFalJob,
-    runFalJobResponse,
-} from "../../model3d/models/falClient.ts";
+import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -93,6 +89,10 @@ type FalImageFallback = {
     label: string;
     textEndpoint: string;
     editEndpoint: string;
+    /** Bill fal's reported units at its live unit price. */
+    providerPriced?: boolean;
+    /** The endpoint's schema has no seed field. */
+    noSeed?: boolean;
 };
 
 const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
@@ -105,6 +105,13 @@ const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
         label: "fal FLUX.2 Klein 4B",
         textEndpoint: "fal-ai/flux-2/klein/4b",
         editEndpoint: "fal-ai/flux-2/klein/4b/edit",
+    },
+    "meta/muse-image-2": {
+        label: "Muse Image 2",
+        textEndpoint: "meta/muse-image-2",
+        editEndpoint: "meta/muse-image-2/edit",
+        providerPriced: true,
+        noSeed: true,
     },
 };
 
@@ -119,26 +126,31 @@ export async function callFalFallbackImage(
         });
     }
     const editing = params.image.length > 0;
+    const endpoint = editing ? config.editEndpoint : config.textEndpoint;
+    const input = {
+        prompt,
+        ...(editing ? { image_urls: params.image } : {}),
+        image_size: { width: params.width, height: params.height },
+        num_images: 1,
+    };
     let result: Record<string, unknown>;
+    let providerBilling: { units: number; unitCost: number } | undefined;
     try {
-        result = await runFalJob(
+        const apiKey = requireFalKey();
+        const unitCost = config.providerPriced
+            ? await falUnitPrice(endpoint, apiKey)
+            : undefined;
+        const response = await runFalJobResponse(
             {
-                endpoint: editing ? config.editEndpoint : config.textEndpoint,
-                input: withSeed(
-                    {
-                        prompt,
-                        ...(editing ? { image_urls: params.image } : {}),
-                        image_size: {
-                            width: params.width,
-                            height: params.height,
-                        },
-                        num_images: 1,
-                    },
-                    params,
-                ),
+                endpoint,
+                input: config.noSeed ? input : withSeed(input, params),
             },
-            requireFalKey(),
+            apiKey,
         );
+        if (unitCost !== undefined) {
+            providerBilling = { units: falBillableUnits(response), unitCost };
+        }
+        result = (await response.json()) as Record<string, unknown>;
     } catch (error) {
         throw toUpstreamError(error, config.label);
     }
@@ -163,6 +175,7 @@ export async function callFalFallbackImage(
                 actualModel: params.model,
                 // fal prices Seedream edits per output image; references are free.
                 usage: { completionImageTokens: 1 },
+                ...(providerBilling ? { providerBilling } : {}),
             },
         };
     } catch (error) {

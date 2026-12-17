@@ -1084,6 +1084,7 @@ const generateImage = async (
 
         case "bytedance/seedream-5.0-lite:fal":
         case "black-forest-labs/flux.2-klein-4b:fal":
+        case "meta/muse-image-2":
             return await callFalFallbackImage(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":

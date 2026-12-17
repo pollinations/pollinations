@@ -1232,6 +1232,26 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
+    "meta/muse-image-2": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meta",
+        category: "image",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal list rate per generated image (2026-12-17). Charges use fal's
+        // reported units at its live unit price.
+        cost: {
+            completionImageTokens: 0.01, // per image
+        },
+        title: "Muse Image 2",
+        description:
+            "Generate or edit photorealistic images and graphics with accurate text, using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+    },
     "tongyi-mai/z-image-turbo": {
         aliases: ["z-image", "z-image-turbo", "zimage"],
         provider: "vast",

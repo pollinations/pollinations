@@ -254,6 +254,51 @@ describe("Fal fallback media models", () => {
     });
 
     it.each([
+        [[], "meta/muse-image-2", {}],
+        [
+            ["https://example.com/a.png"],
+            "meta/muse-image-2/edit",
+            { image_urls: ["https://example.com/a.png"] },
+        ],
+    ] as const)(
+        "sends Muse Image 2 with %j references to %s, without a seed",
+        async (image, endpoint, extra) => {
+            const requests = mockFal(
+                { images: [{ url: MEDIA_URL, content_type: "image/png" }] },
+                200,
+                1,
+                0.01,
+            );
+            const resultPromise = callFalFallbackImage("a poster", {
+                ...baseParams,
+                model: "meta/muse-image-2",
+                width: 1536,
+                height: 1024,
+                image: [...image],
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                requests.find(
+                    (r) => r.url === `https://queue.fal.run/${endpoint}`,
+                )?.body,
+            ).toEqual({
+                prompt: "a poster",
+                ...extra,
+                image_size: { width: 1536, height: 1024 },
+                num_images: 1,
+            });
+            // Billed from fal's reported units at its live unit price.
+            expect(result.trackingData).toEqual({
+                actualModel: "meta/muse-image-2",
+                usage: { completionImageTokens: 1 },
+                providerBilling: { units: 1, unitCost: 0.01 },
+            });
+        },
+    );
+
+    it.each([
         [[], "fal-ai/flux-2/klein/4b", {}],
         [
             ["https://example.com/a.png"],

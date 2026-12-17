@@ -61,6 +61,19 @@ describe("caller metadata", () => {
 });
 
 describe("getChatRequestData", () => {
+    it("keeps the requested model but drops internal model settings", () => {
+        const body = CreateChatCompletionRequestSchema.parse({
+            model: "openai/gpt-5.4",
+            messages: [{ role: "user", content: "hello" }],
+            modelDef: { name: "custom" },
+            modelConfig: { provider: "custom" },
+        });
+        const request = getChatRequestData(body);
+        expect(request.model).toBe(body.model);
+        expect(request).not.toHaveProperty("modelDef");
+        expect(request).not.toHaveProperty("modelConfig");
+    });
+
     it("randomizes seed -1 without changing the caller's request", () => {
         vi.spyOn(Math, "random")
             .mockReturnValueOnce(0.25)

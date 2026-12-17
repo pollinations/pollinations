@@ -315,16 +315,18 @@ export function createAuth(
                 if (authContext.path === "/sign-in/social") {
                     if (authContext.body.provider === "discord")
                         throw discordConnectOnly();
-                    ctx?.waitUntil(
-                        captureProductEvent(env, "sign_in_started", "", {
-                            ...referringSource(
-                                authContext.headers,
-                                env.BETTER_AUTH_URL,
-                            ),
-                            ...visitorCountry(authContext.headers),
-                            provider: authContext.body.provider,
-                        }),
-                    );
+                    // Infra Watch's probe stays out of the funnel it alerts on.
+                    if (!authContext.headers?.has("x-infra-watch-probe"))
+                        ctx?.waitUntil(
+                            captureProductEvent(env, "sign_in_started", "", {
+                                ...referringSource(
+                                    authContext.headers,
+                                    env.BETTER_AUTH_URL,
+                                ),
+                                ...visitorCountry(authContext.headers),
+                                provider: authContext.body.provider,
+                            }),
+                        );
                 }
                 // The path is the route pattern, not the resolved URL, so the
                 // provider comes from params. Only with a code: a denial at

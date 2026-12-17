@@ -6084,6 +6084,7 @@
             "model": "google/gemma-4-31b-it"
           }
         ],
+        "typesafe/jev-1.16-20261216": "typesafe/jev-1.16:openrouter:typesafe",
         "typesafe/jev-1.13-20260917": [
           {
             "from": "2026-10",
@@ -6867,6 +6868,7 @@
             "model": "google/gemini-2.5-flash-lite"
           }
         ],
+        "typesafe-ai/jev-1.16.0": "typesafe/jev-1.16",
         "typesafe-ai/jev-1.13.0": [
           {
             "from": "2026-10",

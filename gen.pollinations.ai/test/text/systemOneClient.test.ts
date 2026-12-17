@@ -138,7 +138,11 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it.each(["typesafe/jev-1.14", "typesafe/jev-1.14:openrouter:typesafe"])(
+    it.each([
+        "typesafe/jev-1.14",
+        "typesafe/jev-1.14:openrouter:typesafe",
+        "typesafe/jev-1.16",
+    ])(
         "forwards Jev route pins without changing native question shapes: %s",
         async (model) => {
             const config: Record<string, unknown> = {
@@ -397,6 +401,14 @@ describe("System One adapter", () => {
             expect(findModelByName(name)?.name).toBe("typesafe/jev-1.14");
         },
     );
+
+    it("serves Jev 1.16 as its own model and leaves the jev alias on 1.14", () => {
+        expect(findModelByName("typesafe/jev-1.16")?.name).toBe(
+            "typesafe/jev-1.16",
+        );
+        expect(findModelByName("jev-1.16")).toBeNull();
+        expect(findModelByName("jev")?.name).toBe("typesafe/jev-1.14");
+    });
 
     it("resolves Kev 4B only by its OpenRouter id", () => {
         expect(findModelByName("jaredpalmer/kev-4b")?.name).toBe(

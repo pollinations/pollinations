@@ -818,6 +818,11 @@ const SUBJECT = {
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
 };
+// Only official models reach conditions()'s model alerts. Never export
+// arbitrary card keys or subjects: signup cards include email domains.
+export const incidentKey = (key) =>
+    modelOf(key) ?? (Object.hasOwn(HOSTS, key) ? SUBJECT[key] : "");
+
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
 const subjectOf = (key) =>
@@ -858,7 +863,7 @@ export const COLOR = {
     LOCKOUT: RED,
     SOURCE_DOWN: RED,
 };
-const GREEN = 0x639922;
+export const GREEN = 0x639922;
 export const NEUTRAL = 0x95a5a6;
 // Early errors that are neither sustained nor a large share of requests.
 const calm = (incident) =>

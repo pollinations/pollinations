@@ -116,6 +116,35 @@ if (process.argv.includes("--login")) {
     const session = await check(`${enter}/api/auth/get-session`, 200, browser);
     assert.equal(await session.json(), null);
     await check(`${enter}/api/account/media`, 401, browser);
+    // The preview forwards only same-origin account changes for Enter sessions.
+    for (const [path, body] of [
+        ["link-social", { provider: "google" }],
+        ["link-social", { provider: "github" }],
+        ["unlink-account", { accountId: "unlinked" }],
+    ]) {
+        const url = `${enter}/api/auth/${path}`;
+        const headers = {
+            Origin: enter,
+            "Content-Type": "application/json",
+            Cookie: "test=1",
+        };
+        const request = { method: "POST", headers, body: JSON.stringify(body) };
+        await check(url, 401, request);
+        await check(url, 403, {
+            ...request,
+            headers: { ...headers, Origin: gen },
+        });
+        await check(`${url}?other=1`, 403, request);
+    }
+    await check(`${enter}/api/auth/link-social`, 403, {
+        method: "POST",
+        headers: {
+            Origin: enter,
+            "Content-Type": "application/json",
+            Cookie: "test=1",
+        },
+        body: JSON.stringify({ provider: "discord" }),
+    });
     await check(
         `${enter}/authorize?user_code=ABCDEFGH&scope=profile&redirect_url=`,
     );

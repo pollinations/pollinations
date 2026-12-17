@@ -463,20 +463,34 @@ test("checks staging access against the Google email", () => {
     );
 });
 
-async function isolatedSignIn(provider: "github" | "google", emails: string) {
-    const origin = STAGING_WORKERS.enter;
-    const auth = createAuth({
+function isolatedAuth(emails: string) {
+    return createAuth({
         ...env,
         ENVIRONMENT: "staging",
-        BETTER_AUTH_URL: origin,
+        BETTER_AUTH_URL: STAGING_WORKERS.enter,
         PREVIEW_SERVICE: "enter",
         STAGING_ALLOWED_GITHUB_IDS: "",
         STAGING_ALLOWED_EMAILS: emails,
     } as unknown as Cloudflare.Env);
+}
+
+async function isolatedSignIn(
+    provider: "github" | "google",
+    emails: string,
+    session?: string,
+    callbackEmails = emails,
+) {
+    const origin = STAGING_WORKERS.enter;
+    const auth = isolatedAuth(emails);
+    const path = session ? "link-social" : "sign-in/social";
     const start = await auth.handler(
-        new Request(`${origin}/api/auth/sign-in/social`, {
+        new Request(`${origin}/api/auth/${path}`, {
             method: "POST",
-            headers: { Origin: origin, "Content-Type": "application/json" },
+            headers: {
+                Origin: origin,
+                "Content-Type": "application/json",
+                ...(session ? { Cookie: session } : {}),
+            },
             body: JSON.stringify({
                 provider,
                 callbackURL: `${origin}/account`,
@@ -489,10 +503,15 @@ async function isolatedSignIn(provider: "github" | "google", emails: string) {
     const state = params.get("state");
     const cookie = start.headers.get("set-cookie");
     if (!cookie || !state) throw new Error("Missing staging OAuth state");
-    const callback = await auth.handler(
+    const callback = await isolatedAuth(callbackEmails).handler(
         new Request(
             `${origin}/api/auth/callback/${provider}?code=test-code&state=${state}`,
-            { headers: { Cookie: cookie, Accept: "text/html" } },
+            {
+                headers: {
+                    Cookie: [session, cookie].filter(Boolean).join("; "),
+                    Accept: "text/html",
+                },
+            },
         ),
     );
     return callback;
@@ -525,6 +544,113 @@ for (const provider of ["github", "google"] as const) {
             expect(account).toEqual({ access: null, refresh: null, id: null });
     });
 }
+
+test("isolated Enter shows both provider profiles and refreshes them without retaining tokens", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "google", "tinybird");
+    const origin = STAGING_WORKERS.enter;
+    const allowed = "test@example.com,google-user@example.com";
+    const session = `__Secure-${sessionCookieFrom(await isolatedSignIn("github", allowed))}`;
+    const request = (path: string, body?: object, emails = allowed) =>
+        isolatedAuth(emails).handler(
+            new Request(`${origin}/api/auth/${path}`, {
+                method: body ? "POST" : "GET",
+                headers: {
+                    Cookie: session,
+                    Origin: origin,
+                    "Content-Type": "application/json",
+                },
+                body: body ? JSON.stringify(body) : undefined,
+            }),
+        );
+    mocks.google.state.user.email = "google-user@example.com";
+    mocks.google.state.user.name = "Google Name";
+    const withdrawn = await isolatedSignIn(
+        "google",
+        allowed,
+        session,
+        "google-user@example.com",
+    );
+    expect(withdrawn.headers.get("location")).toContain("/error");
+    expect(
+        (await providersByEmail("test@example.com")).map((a) => a.providerId),
+    ).toEqual(["github"]);
+    const link = await isolatedSignIn("google", allowed, session);
+    expect(link.headers.get("location")).toBe(`${origin}/account`);
+    const list = async () => {
+        const response = await request("list-accounts");
+        expect(response.status).toBe(200);
+        return (await response.json()) as {
+            id: string;
+            providerId: string;
+            providerProfile: {
+                name: string;
+                email: string;
+                image: string;
+                emailVerified: boolean;
+                login?: string;
+            };
+        }[];
+    };
+    const accounts = await list();
+    expect(accounts).toHaveLength(2);
+    const google = accounts.find((a) => a.providerId === "google");
+    expect(google?.providerProfile).toEqual({
+        name: "Google Name",
+        email: "google-user@example.com",
+        image: mocks.google.state.user.picture,
+        emailVerified: true,
+    });
+    expect(
+        accounts.find((a) => a.providerId === "github")?.providerProfile,
+    ).toMatchObject({
+        name: mocks.github.state.user.name,
+        login: mocks.github.state.user.login,
+        email: "test@example.com",
+        image: mocks.github.state.user.avatar_url,
+        emailVerified: true,
+    });
+    mocks.google.state.user.name = "New Google Name";
+    await isolatedSignIn("google", allowed);
+    expect(
+        (await list()).find((a) => a.providerId === "google")?.providerProfile
+            .name,
+    ).toBe("New Google Name");
+    const db = drizzle(env.DB);
+    const stored = await db
+        .select({
+            access: accountTable.accessToken,
+            refresh: accountTable.refreshToken,
+            id: accountTable.idToken,
+        })
+        .from(accountTable);
+    expect(stored).toHaveLength(2);
+    for (const row of stored)
+        expect(row).toEqual({ access: null, refresh: null, id: null });
+    const removed = "other@example.com";
+    expect((await request("list-accounts", undefined, removed)).status).toBe(
+        403,
+    );
+    expect(
+        (
+            await request(
+                "link-social",
+                { provider: "google", callbackURL: "/account" },
+                removed,
+            )
+        ).status,
+    ).toBe(403);
+    const unlink = { accountId: google?.id };
+    expect((await request("unlink-account", unlink, removed)).status).toBe(403);
+    expect((await request("unlink-account", unlink)).status).toBe(200);
+    expect((await list()).map((a) => a.providerId)).toEqual(["github"]);
+    await isolatedSignIn("google", allowed, session);
+    expect(
+        (await list()).find((a) => a.providerId === "google")?.providerProfile
+            .email,
+    ).toBe("google-user@example.com");
+});
 
 test.for(["github", "google"] as const)(
     "isolated %s refuses uninvited users before issuing a session",

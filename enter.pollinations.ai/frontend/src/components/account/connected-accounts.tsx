@@ -46,7 +46,15 @@ const providers = {
 type Provider = keyof typeof providers;
 type Account = NonNullable<
     Awaited<ReturnType<typeof authClient.listAccounts>>["data"]
->[number];
+>[number] & {
+    providerProfile?: {
+        name?: string;
+        email?: string | null;
+        emailVerified: boolean;
+        image?: string;
+        login?: string;
+    };
+};
 
 type ConnectionProps = {
     githubUsername: string;
@@ -157,8 +165,8 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     ? "Sign in with GitHub first to disconnect Google."
                     : undefined;
         const unavailable =
-            config.isolatedStaging ||
-            (provider === "discord" && !props.discordAvailable);
+            provider === "discord" &&
+            (!props.discordAvailable || config.isolatedStaging);
         const action = account ? "Disconnect" : "Connect";
         return (
             <Surface className="flex flex-col gap-3">
@@ -299,15 +307,20 @@ function ProviderDetails({
     }, [account.id]);
     // Only show identity fields. Provider responses also contain internal claims.
     const profile = info?.data as Record<string, unknown> | undefined;
-    const handle = profile?.login ?? profile?.username ?? username;
-    const name = info?.user.name;
-    const address = info?.user.email?.endsWith("@discord.invalid")
+    const user = info?.user ?? account.providerProfile;
+    const handle =
+        profile?.login ??
+        profile?.username ??
+        account.providerProfile?.login ??
+        username;
+    const name = user?.name;
+    const address = user?.email?.endsWith("@discord.invalid")
         ? undefined
-        : info?.user.email || email;
-    const photo = info?.user.image || image;
+        : user?.email || email;
+    const photo = user?.image || image;
     const tag = typeof handle === "string" && handle ? `@${handle}` : undefined;
     const label = [name !== handle && name, tag].filter(Boolean).join(" · ");
-    const verified = info?.user.email ? info.user.emailVerified : !!email;
+    const verified = user?.email ? user.emailVerified : !!email;
     if (!photo && !label && !address) return null;
     return (
         <div className="flex items-center gap-3 text-sm text-theme-text-muted [overflow-wrap:anywhere]">

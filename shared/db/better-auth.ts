@@ -109,6 +109,7 @@ export const account = sqliteTable("account", {
     mode: "timestamp",
   }),
   scope: text("scope"),
+  providerProfile: text("provider_profile"),
   password: text("password"),
   createdAt: integer("created_at", { mode: "timestamp" })
     .defaultNow()

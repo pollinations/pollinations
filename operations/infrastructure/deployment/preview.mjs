@@ -269,15 +269,36 @@ async function dashboard(request, url, env, ctx) {
         }
         return;
     }
-    if (route !== "POST /api/auth/sign-in/social") return;
+    const link = route === "POST /api/auth/link-social";
+    const unlink = route === "POST /api/auth/unlink-account";
+    if (!link && !unlink && route !== "POST /api/auth/sign-in/social") return;
     if (search || !sameOrigin) return denied();
+    if (
+        (link || unlink) &&
+        (!request.headers.has("Cookie") ||
+            !/^application\/json(?:;|$)/i.test(
+                request.headers.get("Content-Type") ?? "",
+            ))
+    )
+        return denied();
 
-    // Rebuild Better Auth's input. No arbitrary callbacks, linking or providers.
+    // Rebuild Better Auth's input. Never forward caller-supplied tokens, scopes or redirect options.
     const input = await request.json().catch(() => null);
+    if (unlink) {
+        if (typeof input?.accountId !== "string" || !input.accountId)
+            return denied();
+        const removal = new Request(request, {
+            body: JSON.stringify({ accountId: input.accountId }),
+        });
+        removal.headers.set("Content-Type", "application/json");
+        return worker.fetch(removal, env, ctx);
+    }
     if (input?.provider !== "google" && input?.provider !== "github")
         return denied();
     // Only return to a known dashboard page on this Enter origin.
-    const callbackURL = dashboardTarget(URL.parse(input.callbackURL), env);
+    const callbackURL = link
+        ? `${env.BETTER_AUTH_URL}/account`
+        : dashboardTarget(URL.parse(input.callbackURL), env);
     const social = new Request(request, {
         body: JSON.stringify({ provider: input.provider, callbackURL }),
     });

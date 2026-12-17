@@ -7,7 +7,11 @@ const vertexUsage = z.object({
     promptTokenCount: count.optional().default(0),
     candidatesTokenCount: count.optional().default(0),
     thoughtsTokenCount: count.optional().default(0),
-    totalTokenCount: count.positive(),
+    // A genuine zero-total receipt is valid zero usage (an empty or
+    // fully-cached turn), not a missing one; the component-sum check below
+    // still rejects unreconciled receipts. Mirror of the realtime proxy's
+    // zero-total_tokens rule.
+    totalTokenCount: count,
     promptTokensDetails: details.optional().default([]),
     candidatesTokensDetails: details.optional().default([]),
 });

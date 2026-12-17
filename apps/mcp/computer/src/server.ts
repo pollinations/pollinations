@@ -164,15 +164,15 @@ function formatOutput(result: {
     stderr: string;
     value?: unknown;
 }) {
-    const parts = [truncate(result.stdout)];
+    const parts = [result.stdout];
     if (result.stderr.length > 0) {
-        parts.push(`[stderr]\n${truncate(result.stderr)}`);
+        parts.push(`[stderr]\n${result.stderr}`);
     }
     // Only JavaScript returns a value; a module without a default export
     // returns null.
     if (result.value != null) {
-        parts.push(`[result]\n${truncate(JSON.stringify(result.value))}`);
+        parts.push(`[result]\n${JSON.stringify(result.value)}`);
     }
     if (result.exitCode !== 0) parts.push(`[exit code ${result.exitCode}]`);
-    return parts.join("\n");
+    return truncate(parts.join("\n"));
 }

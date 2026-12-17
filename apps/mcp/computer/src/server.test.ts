@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createComputerMcpServer } from "./server.ts";
+import { MAX_OUTPUT_BYTES } from "./truncate.ts";
 
 type Callback = (
     args: Record<string, unknown>,
@@ -23,6 +24,7 @@ function workspace(
             exitCode: number;
             stdout: string;
             stderr: string;
+            value?: unknown;
         }>;
         kill: () => Promise<void>;
     }>,
@@ -99,5 +101,33 @@ describe("computer abort handling", () => {
 
         expect(onExecCalls).toBe(1);
         expect(killed).toBe(true);
+    });
+});
+
+describe("computer output formatting", () => {
+    it("caps combined stdout, stderr, and return value at 64 KB", async () => {
+        const server = createComputerMcpServer(
+            workspace(async () => ({
+                result: async () => ({
+                    exitCode: 0,
+                    stdout: "a".repeat(40_000),
+                    stderr: "b".repeat(40_000),
+                    value: "c".repeat(40_000),
+                }),
+                kill: async () => undefined,
+            })),
+            () => undefined,
+        );
+
+        const result = await bashTool(server)(
+            { command: "echo hi" },
+            { signal: new AbortController().signal },
+        );
+        const text = (result.content[0] as { text: string }).text;
+
+        expect(new TextEncoder().encode(text).byteLength).toBeLessThanOrEqual(
+            MAX_OUTPUT_BYTES,
+        );
+        expect(text.endsWith("\n[output truncated]")).toBe(true);
     });
 });

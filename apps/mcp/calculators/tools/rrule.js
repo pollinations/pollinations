@@ -437,15 +437,25 @@ function periodCandidates(rule, startDate, periodIndex, week0Start, startYm) {
 // them resolves to some other day's instant, and the slow path folds them into
 // that next occurrence. List the dates the zone jumped over between two local
 // dates so the fast path can leave them out of COUNT.
+const MAX_TZ_TRANSITIONS = 2_000;
+
 function skippedLocalDates(fromDate, toDate, timezone) {
     const skipped = new Set();
+    if (Temporal.PlainDate.compare(toDate, fromDate) <= 0) {
+        return skipped;
+    }
     let cursor = Temporal.PlainDateTime.from(
         `${fromDate.toString()}T00:00`,
     ).toZonedDateTime(timezone);
     const end = Temporal.PlainDateTime.from(
         `${toDate.toString()}T00:00`,
     ).toZonedDateTime(timezone);
-    while (cursor.epochNanoseconds < end.epochNanoseconds) {
+    let transitions = 0;
+    while (
+        cursor.epochNanoseconds < end.epochNanoseconds &&
+        transitions < MAX_TZ_TRANSITIONS
+    ) {
+        transitions++;
         const next = cursor.getTimeZoneTransition("next");
         if (!next) break;
         // The wall-clock dates just before and just after the transition:
@@ -528,9 +538,27 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
         ? afterInstant.toZonedDateTimeISO(timezone).toPlainDate()
         : null;
     // Whole local days the zone skipped never yield an occurrence, so neither
-    // the fast path nor this conversion may count them toward COUNT.
-    const skippedDays = afterLocalDate
-        ? skippedLocalDates(startDate, afterLocalDate, timezone)
+    // the fast path nor this conversion may count them toward COUNT. Clamp the
+    // transition scan to the evaluation horizon and UNTIL cutoff.
+    let skippedScanEnd = afterLocalDate;
+    if (skippedScanEnd) {
+        const horizonEnd = Temporal.PlainDate.from({
+            year: Math.min(maxYear, 9999),
+            month: 12,
+            day: 31,
+        });
+        if (Temporal.PlainDate.compare(skippedScanEnd, horizonEnd) > 0) {
+            skippedScanEnd = horizonEnd;
+        }
+        if (
+            untilCutoffDate &&
+            Temporal.PlainDate.compare(skippedScanEnd, untilCutoffDate) > 0
+        ) {
+            skippedScanEnd = untilCutoffDate;
+        }
+    }
+    const skippedDays = skippedScanEnd
+        ? skippedLocalDates(startDate, skippedScanEnd, timezone)
         : new Set();
 
     const runs = [];

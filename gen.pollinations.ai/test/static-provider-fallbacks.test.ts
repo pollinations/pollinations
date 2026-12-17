@@ -880,6 +880,7 @@ describe("static provider fallbacks", () => {
         expect(fallback.cost).toEqual({
             promptTextTokens: 1.75 / 1_000_000,
             promptCachedTokens: 0.175 / 1_000_000,
+            promptCacheWriteTokens: 1.75 / 1_000_000,
             completionTextTokens: 14 / 1_000_000,
         });
 

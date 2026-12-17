@@ -3947,11 +3947,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "openai/gpt-5.3-codex:openai": {
     "cost": {
       "completionTextTokens": 0.000014,
+      "promptCacheWriteTokens": 0.00000175,
       "promptCachedTokens": 0.000000175,
       "promptTextTokens": 0.00000175,
     },
     "price": {
       "completionTextTokens": 0.000014,
+      "promptCacheWriteTokens": 0.00000175,
       "promptCachedTokens": 0.000000175,
       "promptTextTokens": 0.00000175,
     },

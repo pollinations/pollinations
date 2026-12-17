@@ -7,12 +7,14 @@ const log = debug("app:api");
 
 // Timeout duration in milliseconds
 const API_TIMEOUT_MS = 50000; // 50 seconds
+const MAX_RESPONSE_BYTES = 2 * 1024 * 1024; // 2 MiB
 
 /**
  * Create a text generation function for the Pollinations API
  */
 export const createGenerateTextWithHistory = (
     baseUrl: string,
+    timeoutMs: number = API_TIMEOUT_MS,
 ): GenerateTextWithHistory => {
     log("API Client created with baseUrl: %s", baseUrl);
 
@@ -34,43 +36,40 @@ export const createGenerateTextWithHistory = (
 
         log("Equivalent curl command:\n%s", curlCommand);
 
-        try {
-            // Create a promise that will reject after the timeout
-            const timeoutPromise = new Promise<never>((_, reject) => {
-                setTimeout(() => {
-                    reject(
-                        new Error(
-                            `Request timed out after ${API_TIMEOUT_MS}ms`,
-                        ),
-                    );
-                }, API_TIMEOUT_MS);
-            });
+        const controller = new AbortController();
+        let timedOut = false;
+        const timer = setTimeout(() => {
+            timedOut = true;
+            controller.abort();
+        }, timeoutMs);
 
-            // Create the actual request promise
-            const requestPromise = axios.post(url, requestData, {
+        try {
+            const response = await axios.post(url, requestData, {
                 headers: {
                     "Referer": "roblox",
                     "Content-Type": "application/json",
                     "Authorization": `Bearer ${process.env.TEXT_POLLINATIONS_TOKEN}`,
                 },
+                signal: controller.signal,
+                timeout: timeoutMs,
+                maxRedirects: 0,
+                maxContentLength: MAX_RESPONSE_BYTES,
             });
-
-            // Race the request against the timeout
-            const response = await Promise.race([
-                requestPromise,
-                timeoutPromise,
-            ]);
 
             return response.data.choices[0].message.content;
         } catch (error: any) {
             // Handle timeout errors
-            if (error.message?.includes("Request timed out")) {
+            if (
+                timedOut ||
+                error?.code === "ECONNABORTED" ||
+                error?.message?.includes("Request timed out")
+            ) {
                 log(
                     "Request timed out after %dms, waiting 60s before next request",
-                    API_TIMEOUT_MS,
+                    timeoutMs,
                 );
                 await new Promise((resolve) => setTimeout(resolve, 60000));
-                throw new NetworkTimeoutError(API_TIMEOUT_MS);
+                throw new NetworkTimeoutError(timeoutMs);
             }
 
             // Handle all other API errors - return empty string instead of throwing
@@ -89,6 +88,8 @@ export const createGenerateTextWithHistory = (
 
             await new Promise((resolve) => setTimeout(resolve, 60000)); // Wait before next request
             return ""; // Return empty string for non-timeout errors
+        } finally {
+            clearTimeout(timer);
         }
     };
 };

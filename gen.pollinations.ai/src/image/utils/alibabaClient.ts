@@ -64,6 +64,7 @@ export async function callAlibabaMedia(
             message: "Alibaba returned no task ID",
         });
     }
+    const deadline = Date.now() + 10 * 60 * 1_000;
     while (result.output?.task_status !== "SUCCEEDED") {
         const output = result.output;
         if (
@@ -88,7 +89,13 @@ export async function callAlibabaMedia(
                 },
             );
         }
-        await sleep(2_000);
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) {
+            throw UpstreamError.fromProvider(504, {
+                message: "Alibaba media generation timed out",
+            });
+        }
+        await sleep(Math.min(2_000, remaining));
         result = await read(
             await fetchUpstream(`${base}/tasks/${encodeURIComponent(id)}`, {
                 headers,

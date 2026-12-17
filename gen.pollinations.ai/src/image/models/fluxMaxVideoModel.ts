@@ -54,6 +54,8 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
 async function fetchFluxMaxRead(
     url: string,
     options: Parameters<typeof fetchUpstream>[1],
+    deadline = Date.now() + 10 * 60 * 1_000,
+    label = "Flux Max",
 ) {
     for (let attempt = 0; ; attempt++) {
         try {
@@ -65,7 +67,13 @@ async function fetchFluxMaxRead(
                 attempt >= 2
             )
                 throw error;
-            await sleep(FLUX_MAX_POLL_INTERVAL_MS);
+            const remaining = deadline - Date.now();
+            if (remaining <= 0) {
+                throw UpstreamError.fromProvider(504, {
+                    message: `${label} generation timed out`,
+                });
+            }
+            await sleep(Math.min(FLUX_MAX_POLL_INTERVAL_MS, remaining));
         }
     }
 }
@@ -131,11 +139,22 @@ async function runFluxVideoJob(
         });
     }
 
+    const deadline = Date.now() + 10 * 60 * 1_000;
     while (true) {
-        const statusResponse = await fetchFluxMaxRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: `${label} status check failed`,
-        });
+        if (Date.now() >= deadline) {
+            throw UpstreamError.fromProvider(504, {
+                message: `${label} generation timed out`,
+            });
+        }
+        const statusResponse = await fetchFluxMaxRead(
+            submission.status_url,
+            {
+                headers: authorization,
+                errorLabel: `${label} status check failed`,
+            },
+            deadline,
+            label,
+        );
         const status = await readJson<FalQueueStatus>(
             statusResponse,
             `${label} returned an invalid status`,
@@ -154,10 +173,15 @@ async function runFluxVideoJob(
         await sleep(FLUX_MAX_POLL_INTERVAL_MS);
     }
 
-    const resultResponse = await fetchFluxMaxRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: `${label} result fetch failed`,
-    });
+    const resultResponse = await fetchFluxMaxRead(
+        submission.response_url,
+        {
+            headers: authorization,
+            errorLabel: `${label} result fetch failed`,
+        },
+        deadline,
+        label,
+    );
     const units = falBillableUnits(resultResponse);
     const result = await readJson<FluxMaxResult>(
         resultResponse,
@@ -169,9 +193,14 @@ async function runFluxVideoJob(
         });
     }
 
-    const videoResponse = await fetchFluxMaxRead(result.video.url, {
-        errorLabel: `Failed to download ${label} output`,
-    });
+    const videoResponse = await fetchFluxMaxRead(
+        result.video.url,
+        {
+            errorLabel: `Failed to download ${label} output`,
+        },
+        deadline,
+        label,
+    );
 
     return {
         ...videoBody(videoResponse),

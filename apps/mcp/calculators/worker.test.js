@@ -2320,6 +2320,9 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     assert.deepEqual(red.rgb, { r: 255, g: 0, b: 0 });
     assert.deepEqual(red.hsl, { h: 0, s: 100, l: 50 });
 
+    const almostRed = await call(client, "convert_color", { color: "#ff0001" });
+    assert.equal(almostRed.hsl.h, 0);
+
     const green = await call(client, "convert_color", { color: "#00ff00" });
     assert.deepEqual(green.hsl, { h: 120, s: 100, l: 50 });
 

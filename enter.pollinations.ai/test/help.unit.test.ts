@@ -61,6 +61,8 @@ it("renders closed, readable answers and working links before JavaScript loads",
 it("offers copy controls for both support addresses without opening a mail app", () => {
     const html = renderToStaticMarkup(createElement(HelpContacts));
     expect(html).not.toContain("mailto:");
+    expect(html).toContain(">hello@pollinations.ai<");
+    expect(html).toContain(">billing@pollinations.ai<");
     expect(html).toContain(
         'aria-label="Copy general support email address, hello@pollinations.ai"',
     );

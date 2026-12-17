@@ -2,7 +2,8 @@ import {
     CardIcon,
     ChevronIcon,
     CodeIcon,
-    CopyField,
+    CopyButton,
+    CopyStateIcon,
     DiscordIcon,
     GitHubIcon,
     Heading,
@@ -10,7 +11,6 @@ import {
     KeyIcon,
     LinkCard,
     MailIcon,
-    PulseIcon,
     RocketIcon,
     ShieldCheckIcon,
     SparklesIcon,
@@ -199,13 +199,20 @@ const contacts = [
         color: "var(--polli-color-text-strong)",
     },
     {
-        label: "Model monitor",
-        description: "Check for outages",
-        href: "https://model-monitor.pollinations.ai",
-        icon: PulseIcon,
-        color: "var(--polli-color-success-text)",
+        label: "General support",
+        description: "hello@pollinations.ai",
+        icon: MailIcon,
+        color: "var(--polli-color-info-text)",
+    },
+    {
+        label: "Billing",
+        description: "billing@pollinations.ai",
+        icon: MailIcon,
+        color: "var(--polli-color-info-text)",
     },
 ];
+
+const contactClass = "polli:flex-row polli:items-center polli:p-3 polli:pr-9";
 
 export function HelpContacts() {
     return (
@@ -218,51 +225,49 @@ export function HelpContacts() {
             <Heading as="h2" size="section">
                 Contact
             </Heading>
-            <div className="grid gap-2 @min-[40rem]:grid-cols-3">
-                {contacts.map(({ label, description, href, icon, color }) => (
-                    <LinkCard
-                        key={href}
-                        href={href}
-                        className="polli:flex-row polli:items-center polli:p-3 polli:pr-9"
-                    >
-                        <IconTile icon={icon} color={color} />
-                        <span className="flex flex-col gap-0.5 leading-snug">
-                            <span className="font-semibold text-theme-text-strong">
-                                {label}
+            <div className="grid gap-2 @min-[36rem]:grid-cols-2">
+                {contacts.map(({ label, description, href, icon, color }) => {
+                    const content = (
+                        <>
+                            <IconTile icon={icon} color={color} />
+                            <span className="flex min-w-0 flex-col gap-0.5 leading-snug">
+                                <span className="font-semibold text-theme-text-strong">
+                                    {label}
+                                </span>
+                                <span className="text-sm leading-snug text-theme-text-base [overflow-wrap:anywhere]">
+                                    {description}
+                                </span>
                             </span>
-                            <span className="text-sm leading-snug text-theme-text-base">
-                                {description}
-                            </span>
-                        </span>
-                    </LinkCard>
-                ))}
-                <Surface className="col-span-full grid items-center gap-3 p-3 @min-[40rem]:grid-cols-[auto_1fr_1fr] @min-[40rem]:gap-6">
-                    <div className="flex items-center gap-2 font-semibold text-theme-text-strong">
-                        <IconTile
-                            icon={MailIcon}
-                            color="var(--polli-color-info-text)"
-                        />
-                        Email
-                    </div>
-                    {[
-                        ["General support", "hello@pollinations.ai"],
-                        ["Billing", "billing@pollinations.ai"],
-                    ].map(([label, address]) => (
-                        <div
-                            key={address}
-                            className="flex min-w-0 flex-col gap-1"
+                        </>
+                    );
+                    return href ? (
+                        <LinkCard
+                            key={label}
+                            href={href}
+                            className={contactClass}
                         >
-                            <span className="text-sm font-medium text-theme-text-base">
-                                {label}
-                            </span>
-                            <CopyField
-                                size="sm"
-                                label={`Copy ${label.toLowerCase()} email address, ${address}`}
-                                value={address}
-                            />
-                        </div>
-                    ))}
-                </Surface>
+                            {content}
+                        </LinkCard>
+                    ) : (
+                        <CopyButton
+                            key={label}
+                            value={description}
+                            aria-label={`Copy ${label.toLowerCase()} email address, ${description}`}
+                            className="min-w-0 rounded-card text-left"
+                        >
+                            {(copied) => (
+                                <LinkCard as="span" className={contactClass}>
+                                    {content}
+                                    <CopyStateIcon
+                                        copied={copied}
+                                        aria-hidden="true"
+                                        className="absolute right-4 top-4 size-4 text-theme-text-soft"
+                                    />
+                                </LinkCard>
+                            )}
+                        </CopyButton>
+                    );
+                })}
             </div>
         </Surface>
     );

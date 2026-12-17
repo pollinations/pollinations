@@ -29,8 +29,46 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (text)"
       ]
+    },
+    "23391": {
+      "merge_sha": "d0fb18ef786ad6f1716477071ad2a1c9ca5134b0",
+      "merged_at": "2026-12-17T01:06:28Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23392": {
+      "merge_sha": "cac19843c90b2f4bb21310c57c8ffcc5fe703048",
+      "merged_at": "2026-12-17T01:06:28Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "23393": {
+      "merge_sha": "e96c1fa09f3e1c55e41b493ef92ecd34e6736818",
+      "merged_at": "2026-12-17T01:08:02Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23396": {
+      "merge_sha": "70e39716c8fbc91833aa2e2c3ae484d208cdd99b",
+      "merged_at": "2026-12-17T00:59:50Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-infra-watch"
+      ]
     }
   },
-  "production": "711aa778deea25bed16072765671e50ebadfce63",
+  "production": "d561eceb5c5dced856d8114c0745a88d4066cdb3",
   "master": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57"
 }

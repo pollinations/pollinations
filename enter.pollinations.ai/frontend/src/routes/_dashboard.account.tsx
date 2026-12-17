@@ -97,50 +97,48 @@ function AccountPage() {
 
     return (
         <>
-            <Section title="Profile">
-                <Surface className="flex flex-col gap-3">
-                    <div className="flex items-center justify-between gap-2">
+            <Section title="Profile" panelClassName="gap-3">
+                <Surface className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 py-3">
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
                         <div className="flex items-center gap-2">
                             <BrandMark className="size-5 text-theme-text-strong" />
                             <Text tone="strong" weight="semibold">
                                 Pollinations
                             </Text>
                         </div>
-                        <CopyButton
-                            value={user.id}
-                            aria-label="Copy account ID"
-                            variant="button"
-                            intent="commit"
-                        >
-                            {(copied) => (
-                                <>
-                                    <span
-                                        className="size-4 [&>svg]:size-full"
-                                        aria-hidden="true"
-                                    >
-                                        <CopyStateIcon copied={copied} />
-                                    </span>
-                                    {copied ? "Copied" : "Copy ID"}
-                                </>
-                            )}
-                        </CopyButton>
+                        <Since date={user.createdAt} member />
                     </div>
-                    <div className="flex min-w-0 items-center gap-3">
+                    <CopyButton
+                        value={user.id}
+                        aria-label="Copy account ID"
+                        variant="button"
+                        intent="commit"
+                        className="whitespace-nowrap sm:row-span-2"
+                    >
+                        {(copied) => (
+                            <span className="inline-flex items-center gap-2">
+                                <CopyStateIcon
+                                    className="size-4"
+                                    copied={copied}
+                                    aria-hidden="true"
+                                />
+                                {copied ? "Copied" : "Copy ID"}
+                            </span>
+                        )}
+                    </CopyButton>
+                    <div className="col-span-2 flex min-w-0 items-center gap-2.5 sm:col-span-1">
                         <ProfileAvatar
                             name={displayName}
                             src={signInImage}
                             large
                         />
-                        <div className="min-w-0 [overflow-wrap:anywhere]">
-                            <Text weight="semibold" tone="strong">
+                        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
+                            <span className="font-semibold text-theme-text-strong">
                                 {displayName}
-                            </Text>
-                            <Text size="sm" tone="muted">
-                                {user.email}
-                            </Text>
+                            </span>
+                            <span>{user.email}</span>
                         </div>
                     </div>
-                    <Since date={user.createdAt} member />
                 </Surface>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await

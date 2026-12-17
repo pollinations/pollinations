@@ -169,22 +169,25 @@ export function ConnectedAccounts(props: ConnectionProps) {
             (!props.discordAvailable || config.isolatedStaging);
         const action = account ? "Disconnect" : "Connect";
         return (
-            <Surface className="flex flex-col gap-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-2">
-                        <Icon className="size-5 shrink-0" />
-                        <Text tone="strong" weight="semibold">
-                            {name}
-                        </Text>
+            <Surface className="flex flex-col gap-1.5 py-3">
+                <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                        <div className="flex items-center gap-2">
+                            <Icon className="size-5 shrink-0" />
+                            <Text tone="strong" weight="semibold">
+                                {name}
+                            </Text>
+                        </div>
                         {account && (
                             <Chip
                                 size="sm"
-                                intent={current ? "success" : "neutral"}
+                                intent={current ? "success" : "info"}
                             >
                                 <span className="size-1.5 rounded-full bg-current" />
                                 {current ? "Current session" : "Connected"}
                             </Chip>
                         )}
+                        {account && <Since date={account.createdAt} />}
                     </div>
                     {current ? (
                         props.signOut
@@ -230,7 +233,8 @@ export function ConnectedAccounts(props: ConnectionProps) {
                                 ? props.verifiedGoogleEmail
                                 : undefined
                         }
-                        image={current ? props.signInImage : undefined}
+                        current={!!current}
+                        profileImage={props.signInImage}
                     />
                 ) : (
                     <Text size="sm" tone="muted">
@@ -241,7 +245,6 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     scopes={account?.scopes ?? request}
                     connected={!!account}
                 />
-                {account && <Since date={account.createdAt} />}
             </Surface>
         );
     }
@@ -280,12 +283,14 @@ function ProviderDetails({
     account,
     username,
     email,
-    image,
+    current,
+    profileImage,
 }: {
     account: Account;
     username?: string;
     email?: string;
-    image?: string | null;
+    current: boolean;
+    profileImage?: string | null;
 }) {
     const [info, setInfo] =
         useState<Awaited<ReturnType<typeof authClient.accountInfo>>["data"]>();
@@ -317,32 +322,33 @@ function ProviderDetails({
     const address = user?.email?.endsWith("@discord.invalid")
         ? undefined
         : user?.email || email;
-    const photo = user?.image || image;
+    // The session photo already appears on the Pollinations card.
+    const photo =
+        !current && user?.image !== profileImage ? user?.image : undefined;
     const tag = typeof handle === "string" && handle ? `@${handle}` : undefined;
     const label = [name !== handle && name, tag].filter(Boolean).join(" · ");
     const verified = user?.email ? user.emailVerified : !!email;
     if (!photo && !label && !address) return null;
     return (
-        <div className="flex items-center gap-3 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
+        <div className="flex items-center gap-2 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
             {photo && (
                 <ProfileAvatar
                     name={label || address || account.providerId}
                     src={photo}
-                    large
                 />
             )}
-            <div className="min-w-0">
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                 {label && (
-                    <Text tone="strong" weight="semibold">
+                    <span className="font-semibold text-theme-text-strong">
                         {label}
-                    </Text>
+                    </span>
                 )}
                 {address && (
-                    <div>
+                    <span>
                         {address}
                         {verified === true && " · Verified"}
                         {verified === false && " · Unverified"}
-                    </div>
+                    </span>
                 )}
             </div>
         </div>
@@ -357,7 +363,7 @@ export function Since({
     member?: boolean;
 }) {
     return (
-        <div className="flex items-center gap-1.5 text-xs text-theme-text-muted">
+        <div className="flex items-center gap-1 text-xs text-theme-text-muted">
             <ClockIcon className="size-3.5" />
             {member ? "Member" : "Connected"} since{" "}
             {new Date(date).toLocaleDateString(undefined, {

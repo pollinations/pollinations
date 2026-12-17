@@ -814,6 +814,18 @@ test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     }
 });
 
+test("feed parser ignores DTD-like text inside CDATA and comments", () => {
+    const rss = parseFeed(
+        '<rss version="2.0"><channel><title>T</title><!-- <!DOCTYPE rss> --><item><title>E</title><description><![CDATA[<!DOCTYPE html><!ENTITY x "y"><p>Hello</p>]]></description></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        rss.entries[0].summary,
+        '<!DOCTYPE html><!ENTITY x "y"><p>Hello</p>',
+    );
+});
+
 test("history_on_this_day reports the full count before the limit", async (t) => {
     t.mock.method(globalThis, "fetch", async () =>
         Response.json({

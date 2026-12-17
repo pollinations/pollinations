@@ -7,10 +7,11 @@ import {
 } from "cloudflare:test";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { heldFromKey } from "@shared/billing/wallet-holds.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -324,9 +325,14 @@ const sandboxKey = (tierBalance = 10, pollenBudget?: number) =>
 const questPollen = async (userId: string) =>
     (await getUserBalance(drizzle(env.DB), userId)).tierBalance;
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function keyBudget(id: string) {
     const [key] = await drizzle(env.DB)
-        .select({ remaining: apikey.pollenBalance })
+        .select({
+            remaining: sql<
+                number | null
+            >`ROUND(${apikey.pollenBalance} - ${heldFromKey(id)}, 8)`,
+        })
         .from(apikey)
         .where(eq(apikey.id, id));
     return key.remaining;
@@ -857,6 +863,61 @@ test.each([
             .bind(owner.userId)
             .first<number>("n");
         expect(holds).toBe(0);
+    },
+);
+
+test.each(["create", "resume", "extend"])(
+    "a rejected lease debit rolls back %s without billing the caller",
+    async (operation) => {
+        const e2b = stubE2b();
+        const owner = await sandboxKey(10, 1);
+        const endAt = inSeconds(60);
+        if (operation !== "create") {
+            e2b.sandboxes.push(
+                keptSandbox("existing", owner.userId, {
+                    state: operation === "resume" ? "paused" : "running",
+                    endAt,
+                }),
+            );
+        }
+        await env.DB.exec(
+            `CREATE TRIGGER reject_lease BEFORE UPDATE OF tier_balance, pack_balance ON user BEGIN SELECT RAISE(ABORT, 'debit failed'); END;`,
+        );
+        try {
+            const response =
+                operation === "create"
+                    ? await createSandbox(owner.key, { timeout: 3600 })
+                    : await post(owner.key, "/v2/sandboxes/existing/connect", {
+                          timeout: 300,
+                      });
+            expect(response.status).toBe(500);
+            expect(await response.text()).not.toContain("debit failed");
+            if (operation === "create") {
+                expect(e2b.sandboxes).toHaveLength(0);
+                expect(await keeps()).toHaveLength(0);
+            } else if (operation === "resume") {
+                expect(e2b.sandboxes[0].state).toBe("paused");
+            } else {
+                expect(e2b.sandboxes[0].state).toBe("running");
+                expect(
+                    Math.abs(
+                        Date.parse(e2b.sandboxes[0].endAt) - Date.parse(endAt),
+                    ),
+                ).toBeLessThan(1500);
+            }
+            expect(await keyBudget(owner.id)).toBe(1);
+            expect(await questPollen(owner.userId)).toBe(10);
+            expect(e2b.leases()).toHaveLength(0);
+            expect(
+                await env.DB.prepare(
+                    "SELECT id FROM wallet_hold WHERE user_id = ?",
+                )
+                    .bind(owner.userId)
+                    .first(),
+            ).toBeNull();
+        } finally {
+            await env.DB.exec("DROP TRIGGER reject_lease");
+        }
     },
 );
 

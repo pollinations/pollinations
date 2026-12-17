@@ -46,6 +46,7 @@ class ImageRequest(BaseModel):
 
 pipe = None
 gpu_semaphore = asyncio.Semaphore(1)  # Serialize GPU inference to prevent CUDA hangs
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 # Shed load instead of building unbounded backlog: beyond this many in-flight
 # requests, reply 503 so the gateway falls back to its secondary provider.
@@ -82,7 +83,7 @@ async def send_heartbeat():
             url = f"https://{public_ip}" if port == 443 else f"http://{public_ip}:{port}"
             service_type = os.getenv("SERVICE_TYPE", "flux")  # Get service type from environment variable
             register_url = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
-            token = os.getenv("PLN_GPU_TOKEN", "")
+            token = os.getenv("PLN_GPU_TOKEN", "").split(",")[0]
             headers = {"Authorization": f"Bearer {token}"} if token else {}
             async with aiohttp.ClientSession() as session:
                 async with session.post(register_url, json={'url': url, 'type': service_type}, headers=headers) as response:
@@ -175,7 +176,7 @@ def verify_backend_token(
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True

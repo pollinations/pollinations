@@ -9,6 +9,7 @@ import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { heldFromKey } from "@shared/billing/wallet-holds.ts";
 import { apikey } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
@@ -27,7 +28,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import { expect, onTestFinished } from "vitest";
@@ -145,6 +146,32 @@ test("requires a funded direct key and shares the code execution limit across an
         tierBalance: 1,
         packBalance: 0,
     });
+});
+
+test("accepts a case-insensitive bearer scheme and extra whitespace", async () => {
+    const { key } = await createTestApiKey();
+    for (const authorization of [
+        `bearer ${key}`,
+        `Bearer    ${key}`,
+        `BEARER\t${key}`,
+    ]) {
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/calculators",
+            {
+                method: "POST",
+                headers: {
+                    Authorization: authorization,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    jsonrpc: "2.0",
+                    id: 1,
+                    method: "tools/list",
+                }),
+            },
+        );
+        expect(response.status).toBe(200);
+    }
 });
 
 test("lists the MCP servers exposed through Gen", async () => {
@@ -693,9 +720,14 @@ function exaSearch(key: string) {
     });
 }
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function keyBudget(id: string) {
     const key = await drizzle(env.DB)
-        .select({ remaining: apikey.pollenBalance })
+        .select({
+            remaining: sql<
+                number | null
+            >`ROUND(${apikey.pollenBalance} - ${heldFromKey(id)}, 8)`,
+        })
         .from(apikey)
         .where(eq(apikey.id, id))
         .get();
@@ -736,20 +768,23 @@ function toolCall(server: string, key: string, name: string) {
     });
 }
 
-test("concurrent receipt-priced MCP calls share a finite key budget", async () => {
+test("concurrent receipt-priced MCP calls take what a finite key budget has left, then stop", async () => {
     const { key, id, userId } = await createTestApiKey({
         user: { packBalance: 1 },
         pollenBudget: 0.3,
     });
+    // Neither cost is known up front: the second call sets aside the $0.05
+    // the first leaves, and its receipt overruns the key like a last request.
     const results = await Promise.all([
         toolCall("ffmpeg", key, "runFfmpeg"),
         toolCall("ffmpeg", key, "runFfmpeg"),
     ]);
-    expect(results.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
     expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
-        packBalance: 0.75,
+        packBalance: 0.5,
     });
-    expect(await keyBudget(id)).toBeCloseTo(0.05, 8);
+    expect(await keyBudget(id)).toBeCloseTo(-0.2, 8);
+    expect((await toolCall("ffmpeg", key, "runFfmpeg")).status).toBe(402);
     expect(await walletHoldAmount(userId)).toBeNull();
 });
 

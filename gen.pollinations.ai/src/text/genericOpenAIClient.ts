@@ -4,6 +4,7 @@ import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
 import { classifyTextApiError, textProviderRejection } from "./errors.ts";
+import { withoutGatewayOptions } from "./requestUtils.js";
 import { prepareMessages } from "./textGenerationUtils.js";
 import type {
     ChatCompletion,
@@ -426,17 +427,9 @@ export async function genericOpenAIClient(
         const preparedMessages = prepareMessages(messages);
         const {
             key: _key,
-            additionalHeaders: _additionalHeaders,
             jsonMode: _jsonMode,
-            modelConfig: _modelConfig,
-            modelDef: _modelDef,
-            normalizeFinishReasonAtTokenLimit:
-                _normalizeFinishReasonAtTokenLimit,
-            portkeyGatewayUrl: _portkeyGatewayUrl,
-            requestedModel: _requestedModel,
-            userApiKey: _userApiKey,
             ...cleanedOptions
-        } = options;
+        } = withoutGatewayOptions(options);
         const requestBody = cleanNullAndUndefined({
             model: modelName,
             messages: preparedMessages,
@@ -619,7 +612,7 @@ export async function genericOpenAIClient(
                     formattedChoice.finish_reason = "tool_calls";
                 }
                 if (
-                    _normalizeFinishReasonAtTokenLimit &&
+                    options.normalizeFinishReasonAtTokenLimit &&
                     formattedChoice.finish_reason === "stop" &&
                     typeof options.max_tokens === "number" &&
                     typeof data.usage?.completion_tokens === "number" &&

@@ -1,7 +1,8 @@
 TOKEN infra_watch_read READ
+TOKEN tinybird_leaderboards_read READ
 
 DESCRIPTION >
-    Community image leaderboard for the previous Monday through Sunday (UTC).
+    Community image leaderboard for the last 24 hours.
     Success is the share of counted requests returning 2xx. Exclude gateway
     refusals before counting. operations/monitoring/community-leaderboards
     checks current public listings and applies the ranking minimum.
@@ -9,10 +10,10 @@ DESCRIPTION >
 NODE infra_watch_image_leaderboard_node
 SQL >
     WITH
-        toMonday(now('UTC')) AS this_week,
+        now('UTC') AS cutoff,
         response_status >= 200 AND response_status < 300 AS ok
     SELECT
-        this_week - INTERVAL 7 DAY AS week_start,
+        formatDateTime(cutoff, '%Y-%m-%d %H:%i') AS as_of,
         replaceRegexpOne(resolved_model_requested, '^community/', '') AS model,
         count() AS requests,
         countIf(ok) AS images,
@@ -20,8 +21,8 @@ SQL >
         100.0 * images / requests AS success
     FROM generation_event_v2
     WHERE environment = 'production'
-        AND start_time >= this_week - INTERVAL 7 DAY
-        AND start_time < this_week
+        AND start_time > cutoff - INTERVAL 24 HOUR
+        AND start_time <= cutoff
         AND event_type = 'generate.image'
         AND model_provider_used = 'community'
         AND is_final

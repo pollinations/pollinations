@@ -2742,15 +2742,16 @@ const IMAGE_BASE_SERVICES = {
     },
     "kwaivgi/kling-v3.0-pro": {
         aliases: [],
-        provider: "fal",
+        provider: "azure",
         publisher: "Kuaishou",
         category: "video",
         addedDate: new Date("2026-11-13").getTime(),
-        priceMultiplier: 1,
+        // Azure costs 10% more than fal. Keep the existing public quote.
+        priceMultiplier: 1 / 1.1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.112,
-            completionAudioSeconds: 0.056,
+            completionVideoSeconds: 0.1232,
+            completionAudioSeconds: 0.0616,
         },
         aspectRatios: KLING_ASPECT_RATIOS,
         resolutions: ["1080p"],
@@ -3622,10 +3623,10 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-10-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal's price per returned second: $0.010 during Mirelo's launch
-        // promo, $0.015 from 2026-12-14. Charges use fal's reported seconds at
+        // fal's price per returned second from 2026-12-14, after Mirelo's
+        // launch promo ($0.010) ended. Charges use fal's reported seconds at
         // its live endpoint price.
-        cost: { completionVideoSeconds: 0.01 },
+        cost: { completionVideoSeconds: 0.015 },
         // The output keeps the source video's dimensions.
         resolutions: ["source"],
         title: "Mirelo SFX 2.0",

@@ -312,7 +312,7 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
-    const rates = withImageInputRate(rateDefinition);
+    const rates = withImageInputRate(effectiveRates(rateDefinition));
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];
@@ -331,6 +331,20 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
+}
+
+// Cached and cache-write tokens without their own rate bill at the text input
+// rate: a provider that publishes no separate rate for them charges them as
+// input. A sheet states a discount, a premium or a real 0 explicitly, and an
+// explicit rate wins. Media tokens get no such default.
+export function effectiveRates(rates: CostDefinition): CostDefinition {
+    const input = rates.promptTextTokens;
+    if (input === undefined) return rates;
+    return {
+        ...rates,
+        promptCachedTokens: rates.promptCachedTokens ?? input,
+        promptCacheWriteTokens: rates.promptCacheWriteTokens ?? input,
+    };
 }
 
 // Image tokens without their own rate bill at the text input rate: the usage
@@ -803,17 +817,18 @@ export function getCostSheetsForModel(svc: ModelDefinition): CostDefinition[] {
 }
 
 /**
- * True when `target` costs no more than `primary` for every usage type. A
- * usage type the primary does not price counts as free, so a target that
- * charges for it is rejected.
+ * True when `target` costs no more than `primary` for every usage type, both
+ * read as billed (`effectiveRates`). A usage type the primary does not price
+ * counts as free, so a target that charges for it is rejected.
  */
 export function isFallbackPricingAllowed(
     primary: PriceDefinition,
     target: PriceDefinition,
 ): boolean {
-    return Object.entries(target).every(
+    const quoted = effectiveRates(primary);
+    return Object.entries(effectiveRates(target)).every(
         ([usageType, price]) =>
-            (price ?? 0) <= (primary[usageType as UsageType] ?? 0),
+            (price ?? 0) <= (quoted[usageType as UsageType] ?? 0),
     );
 }
 

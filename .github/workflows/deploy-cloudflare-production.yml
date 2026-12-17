@@ -9,6 +9,7 @@ on:
       - 'gen.pollinations.ai/**'
       - 'media.pollinations.ai/**'
       - 'operations/monitoring/infra-watch/**'
+      - 'operations/infrastructure/gpu/zonos/**'
       - 'shared/**'
       - 'packages/sdk/**'
       - 'packages/ui/**'
@@ -38,6 +39,7 @@ on:
           - all
           - enter
           - gen
+          - zonos
           - media
           - infra-watch
         default: all
@@ -60,6 +62,8 @@ jobs:
       gen: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'gen') || steps.filter.outputs.gen == 'true' }}
       media: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'media') || steps.filter.outputs.media == 'true' }}
       infra_watch: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'infra-watch') || steps.filter.outputs.infra_watch == 'true' }}
+      zonos: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos == 'true' }}
+      zonos_image: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos_image == 'true' }}
       mcp_apps: ${{ steps.mcp-apps.outputs.apps || '[]' }}
     steps:
       - name: Checkout code
@@ -91,6 +95,11 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/deploy-cloudflare-production.yml'
               - '.github/scripts/production-d1-schema.py'
+            zonos:
+              - 'operations/infrastructure/gpu/zonos/**'
+            # Probe-only fixes use the already deployed private service.
+            zonos_image:
+              - 'operations/infrastructure/gpu/zonos/{Dockerfile,weights.sha256,start.sh,decode-reference.sh,speech.mjs,worker.js,wrangler.jsonc}'
             gen:
               - 'gen.pollinations.ai/**'
               # Bundled into Gen's code-agent outbound Worker.
@@ -137,19 +146,25 @@ jobs:
           BEFORE_SHA: ${{ github.event.before }}
           CURRENT_SHA: ${{ github.sha }}
         run: |
-          git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+          # A rename is a delete plus an add: the old path still needs its
+          # application redeployed without the file, and the news deploy posts
+          # hold the PR for both. Match dorny/paths-filter and the deploy-post
+          # target scan.
+          git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps --changed=changed.txt)
           MCP_APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => name.endsWith("-mcp"))))' "$APPS")
           echo "MCP applications: $MCP_APPS"
           echo "apps=$MCP_APPS" >> "$GITHUB_OUTPUT"
 
   deploy-infra-watch:
-    needs: [changes, migrate]
+    needs: [changes, schema, migrate]
     if: >-
       !cancelled() &&
       github.ref == 'refs/heads/production' &&
       needs.changes.outputs.infra_watch == 'true' &&
-      (needs.migrate.result == 'success' || needs.migrate.result == 'skipped')
+      (needs.schema.result == 'skipped' ||
+       (needs.schema.result == 'success' &&
+        (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')))
     runs-on: ubuntu-latest
     environment: production
     defaults:
@@ -158,11 +173,13 @@ jobs:
     steps:
       - &require-current-migration
         name: Recheck the latest schema record when retrying a failed Worker
-        if: needs.migrate.result == 'success' && needs.migrate.outputs.checked_attempt != github.run_attempt
+        if: >-
+          needs.schema.result == 'success' &&
+          (needs.migrate.outputs.checked_attempt || needs.schema.outputs.checked_attempt) != github.run_attempt
         working-directory: .
         env:
           GH_TOKEN: ${{ github.token }}
-          CHECKED_ID: ${{ needs.migrate.outputs.deployment_id }}
+          CHECKED_ID: ${{ needs.migrate.outputs.deployment_id || needs.schema.outputs.applied_id }}
         run: |
           set -euo pipefail
           latest=$(gh api "repos/$GITHUB_REPOSITORY/deployments?environment=production&task=d1-migration&per_page=1" --jq '.[0].id // empty')
@@ -229,29 +246,55 @@ jobs:
       - name: Typecheck
         run: npm run typecheck --workspace pollinations-gen
 
-  # One migration for all three workers: they share
-  # production-pollinations-enter-db, so the schema must move once, before any
-  # of them deploys. `d1 migrations apply` is idempotent.
-  #
-  # `!cancelled()` is required: without a status function here, a skipped
-  # test-gen (gen not deploying) would skip migrate too, and with it every
-  # deploy job.
-  migrate:
+  # Enter, Gen and Media share one schema. Check the GitHub receipt without
+  # asking for D1 access, even when Gen tests were skipped.
+  schema:
     needs: [changes, test-gen]
-    # Never move the schema unless at least one worker is going to deploy on
-    # top of it. Without this the job runs whenever the workflow fires, so any
-    # filter that wrongly reports false leaves migrations applied with every
-    # worker still on the old code — strictly worse than not deploying at all.
     if: >-
       !cancelled() &&
+      github.ref == 'refs/heads/production' &&
+      needs.changes.result == 'success' &&
       needs.test-gen.result != 'failure' &&
       (needs.changes.outputs.enter == 'true' ||
        needs.changes.outputs.gen == 'true' ||
        needs.changes.outputs.media == 'true')
     runs-on: ubuntu-latest
     environment: production
-    env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+    permissions:
+      contents: read
+      actions: read
+      deployments: read
+    outputs:
+      migrate: ${{ steps.schema.outputs.migrate }}
+      applied_id: ${{ steps.schema.outputs.applied_id }}
+      checked_attempt: ${{ steps.schema.outputs.checked_attempt }}
+    steps:
+      - &checkout-migrations
+        name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - &check-schema
+        name: Check the recorded production migration
+        id: schema
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: python3 .github/scripts/production-d1-schema.py
+
+  # Only an unproven schema needs the protected D1 environment. Recheck after
+  # approval because a retry can follow a newer production deployment.
+  migrate:
+    needs: schema
+    if: >-
+      !cancelled() &&
+      github.ref == 'refs/heads/production' &&
+      needs.schema.result == 'success' &&
+      needs.schema.outputs.migrate == 'true'
+    runs-on: ubuntu-latest
+    environment: production-d1-migrations
     outputs:
       checked_attempt: ${{ steps.schema.outputs.checked_attempt }}
       deployment_id: ${{ steps.attempt.outputs.id || steps.schema.outputs.applied_id }}
@@ -260,16 +303,8 @@ jobs:
       actions: read
       deployments: write
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-
-      - name: Check the recorded production migration
-        id: schema
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python3 .github/scripts/production-d1-schema.py
+      - *checkout-migrations
+      - *check-schema
 
       - name: Setup Node.js
         if: steps.schema.outputs.migrate == 'true'
@@ -289,8 +324,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.schema.outputs.target }}
           TREE: ${{ steps.schema.outputs.tree }}
+          HAS_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_D1_MIGRATIONS != '' }}
         run: |
           set -euo pipefail
+          if [[ "$HAS_TOKEN" != true ]]; then
+            echo "::error::Missing production D1 migration credential."
+            exit 1
+          fi
           id=$(gh api "repos/$GITHUB_REPOSITORY/deployments" -f ref="$GITHUB_SHA" \
             -f task=d1-migration -f environment=production -F auto_merge=false -F 'required_contexts[]' \
             -f "payload[target]=$TARGET" -f "payload[tree]=$TREE" -F "payload[run_id]=$GITHUB_RUN_ID" --jq .id)
@@ -301,7 +341,8 @@ jobs:
       - name: Run database migrations
         if: steps.schema.outputs.migrate == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_D1_MIGRATIONS }}
         run: npm run migrate:production --workspace pollinations-enter
 
       - name: Save successful migration receipt
@@ -326,11 +367,12 @@ jobs:
             -f log_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT" --silent
 
   deploy-enter:
-    needs: [changes, migrate, deploy-mcp-apps]
+    needs: [changes, schema, migrate, deploy-mcp-apps]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.changes.outputs.enter == 'true' &&
-      needs.migrate.result == 'success' &&
+      needs.schema.result == 'success' &&
+      (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success') &&
       (needs.deploy-mcp-apps.result == 'success' ||
        needs.deploy-mcp-apps.result == 'skipped')
     runs-on: ubuntu-latest
@@ -395,14 +437,46 @@ jobs:
           curl -fsS -X POST https://enter.pollinations.ai/api/admin/code-agents/redeploy \
             -H "Authorization: Bearer $token"
 
+  deploy-zonos:
+    needs: changes
+    if: needs.changes.outputs.zonos == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Build ZONOS without deployment credentials
+        if: needs.changes.outputs.zonos_image == 'true'
+        run: docker build --provenance=false -t "pollinations-zonos:$GITHUB_SHA" operations/infrastructure/gpu/zonos
+      - name: Publish private ZONOS
+        if: needs.changes.outputs.zonos_image == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: bash operations/infrastructure/gpu/zonos/deploy.sh
+
+      - name: Verify private Cloudflare speech before Gen
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: node operations/infrastructure/gpu/zonos/check.mjs
+
   deploy-gen:
     # Gen calls Enter through a service binding. Publish the target first
     # when both change, so their Worker deployments cannot overlap.
-    needs: [changes, migrate, deploy-media, deploy-mcp-apps, deploy-enter]
+    needs: [changes, schema, migrate, deploy-media, deploy-mcp-apps, deploy-enter, deploy-zonos]
     if: >-
       !cancelled() &&
       needs.changes.outputs.gen == 'true' &&
-      needs.migrate.result == 'success' &&
+      (needs.changes.outputs.zonos == 'false' || needs.deploy-zonos.result == 'success') &&
+      needs.schema.result == 'success' &&
+      (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success') &&
       (needs.changes.outputs.enter == 'false' || needs.deploy-enter.result == 'success') &&
       (needs.deploy-media.result == 'success' ||
        needs.deploy-media.result == 'skipped') &&
@@ -476,7 +550,7 @@ jobs:
             | curl -fsS -X PATCH "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
                 -H "Content-Type: application/json" --data @- --output /dev/null
 
-      - name: Verify production VPC binding
+      - name: Verify production GPU and ZONOS service bindings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
         run: |
@@ -484,7 +558,7 @@ jobs:
           version_id="$(./node_modules/.bin/wrangler deployments list --config gen.pollinations.ai/wrangler.toml --env production --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
           test -n "$version_id"
           ./node_modules/.bin/wrangler versions view "$version_id" --config gen.pollinations.ai/wrangler.toml --env production --json \
-            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC")'
+            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC") and all(.name != "ZONOS3_VPC") and any(.name == "ZONOS3_CONTAINER" and .service == "pollinations-zonos")'
 
       - name: Verify Enter answers after Gen's deploy
         run: |
@@ -503,13 +577,12 @@ jobs:
         run: npm run apply-lifecycle:production --workspace pollinations-gen
 
   deploy-media:
-    needs: [changes, migrate]
-    # always() as in deploy-enter: a skipped test-gen (no gen changes) would
-    # otherwise skip this job through migrate, even when media changed.
+    needs: [changes, schema, migrate]
     if: >-
-      always() &&
+      !cancelled() &&
       needs.changes.outputs.media == 'true' &&
-      needs.migrate.result == 'success'
+      needs.schema.result == 'success' &&
+      (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')
     runs-on: ubuntu-latest
     environment: production
     steps:

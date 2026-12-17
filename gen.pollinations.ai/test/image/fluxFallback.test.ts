@@ -24,6 +24,7 @@ import {
 import { callSelfHostedServer } from "../../src/image/createAndReturnImages.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 import worker from "../../src/index.ts";
+import { newJobCoordinatorIds } from "../helpers/generation-coordinators.ts";
 
 // Minimal in-memory KV stub matching the subset of KVNamespace we use
 // (same shape as availableServers.test.ts).
@@ -503,9 +504,7 @@ describe("Dreamshaper API response delivery", () => {
             expect(
                 (await getRegisteredServers("sana"))[0].lastMs,
             ).toBeUndefined();
-            const ids = (
-                await listDurableObjectIds(env.GENERATION_COORDINATOR)
-            ).filter((id) => !existingIds.has(id.toString()));
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(

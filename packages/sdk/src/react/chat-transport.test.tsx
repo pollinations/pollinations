@@ -559,6 +559,46 @@ describe("responses chat transport", () => {
         ]);
     });
 
+    it("keeps text and images in message-part order", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(
+                sseResponse(
+                    sse([{ type: "response.completed", response: {} }]),
+                ),
+            );
+        await collect(
+            await transportWithKey().sendMessages({
+                messages: [
+                    {
+                        role: "user",
+                        parts: [
+                            { type: "text", text: "Before:" },
+                            {
+                                type: "file",
+                                mediaType: "image/png",
+                                url: "https://media.example/before",
+                            },
+                            { type: "text", text: "After:" },
+                            {
+                                type: "file",
+                                mediaType: "image/png",
+                                url: "https://media.example/after",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        );
+        const body = JSON.parse(String(fetchMock.mock.calls[0][1]?.body));
+        expect(body.input[0].content).toEqual([
+            { type: "input_text", text: "Before:" },
+            { type: "input_image", image_url: "https://media.example/before" },
+            { type: "input_text", text: "After:" },
+            { type: "input_image", image_url: "https://media.example/after" },
+        ]);
+    });
+
     it("emits one error when the stream reports both error and response.failed", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             sseResponse(

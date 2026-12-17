@@ -15,10 +15,10 @@ const sandflow = {
     priceMultiplier: 1,
     inputModalities: ["text", "image"],
     outputModalities: ["3d"],
-    perUserRpm: 2,
 } satisfies Partial<ModelDefinition>;
 const freeSandflow = {
     ...sandflow,
+    perUserRpm: 1,
     aliases: [],
     paidOnly: false,
     flatRate: true,
@@ -27,6 +27,7 @@ const freeSandflow = {
 } satisfies Partial<ModelDefinition>;
 const paidSandflow = {
     ...sandflow,
+    perUserRpm: 2,
     aliases: [],
     paidOnly: true,
     flatRate: false,
@@ -85,6 +86,25 @@ const MODEL3D_BASE_SERVICES = {
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,
+    },
+    "meshy/meshy-7.5": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meshy",
+        category: "3d",
+        addedDate: new Date("2026-12-16").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        alpha: true,
+        flatRate: true,
+        cost: {
+            // fal reports usage in $0.80 units for the text-to-3D endpoint.
+            completionImageTokens: 0.8,
+        },
+        title: "Meshy 7.5",
+        description: "Generate an untextured GLB mesh from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["3d"],
     },
     "tripo3d/p2": {
         aliases: [],

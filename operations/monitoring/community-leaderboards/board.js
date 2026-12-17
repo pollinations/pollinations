@@ -1,4 +1,4 @@
-// Daily text and weekly image leaderboards. See .claude/skills/community-leaderboard/SKILL.md.
+// Daily text and image leaderboards. See .claude/skills/community-leaderboard/SKILL.md.
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -211,7 +211,7 @@ ${cards}
 </style></head>
 <body>
 <div class="hud">
-  <span class="px lime-tag">COMMUNITY MODELS &middot; ${kind === TEXT ? "DAILY" : "WEEKLY"}</span>
+  <span class="px lime-tag">COMMUNITY MODELS &middot; DAILY</span>
   <span class="px">${date}</span>
 </div>
 <div class="titlebar">
@@ -272,18 +272,6 @@ function buildDiscordMarkdown(
     return lines.join("\n");
 }
 
-function periodLabel(kind, row) {
-    if (kind === TEXT) return `Last 24 hours ending ${row.as_of} UTC`;
-    const start = new Date(row.week_start);
-    const end = new Date(start);
-    end.setUTCDate(start.getUTCDate() + 6);
-    const formatter = new Intl.DateTimeFormat("en-US", {
-        dateStyle: "medium",
-        timeZone: "UTC",
-    });
-    return `${formatter.formatRange(start, end)} UTC`;
-}
-
 // Count every active public model, even if it falls below the ranking cutoff.
 function board(kind, rows, listed) {
     const all = rows.filter((r) => listed.has(r.model) && r.requests > 0);
@@ -294,7 +282,7 @@ function board(kind, rows, listed) {
                 b[kind.count] - a[kind.count] || a.model.localeCompare(b.model),
         );
     if (ranked.length === 0) return null;
-    const date = periodLabel(kind, ranked[0]);
+    const date = `Last 24 hours ending ${ranked[0].as_of} UTC`;
     const shown = ranked.slice(0, TOP_N);
     const sum = (models, field) =>
         models.reduce((total, r) => total + r[field], 0);

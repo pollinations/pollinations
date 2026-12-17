@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { imageBoard, textBoard } from "./board.js";
 
-const MONDAY = "2026-12-28";
+const AS_OF = "2026-12-29 12:05";
 // The public models; p/secret, the busiest, is private.
 const LISTED = new Set([
     "a/chatty",
@@ -14,7 +14,7 @@ const LISTED = new Set([
     "d/refused",
 ]);
 const text = (model, requests, total_tokens, median_tps, success = 100) => ({
-    as_of: "2026-12-29 12:05",
+    as_of: AS_OF,
     model,
     requests,
     total_tokens,
@@ -22,7 +22,7 @@ const text = (model, requests, total_tokens, median_tps, success = 100) => ({
     success,
 });
 const image = (model, requests, images, median_seconds, success) => ({
-    week_start: MONDAY,
+    as_of: AS_OF,
     model,
     requests,
     images,
@@ -80,12 +80,12 @@ test("the image board ranks by images and awards the lowest median time", () => 
         LISTED,
     );
     const lines = board.markdown.split("\n");
-    assert.match(
+    assert.equal(
         lines[0],
-        /^# 🖼️ COMMUNITY IMAGE MODEL LEADERBOARD — Dec 28, 2026\s*–\s*Jan 3, 2027 UTC$/,
+        "# 🖼️ COMMUNITY IMAGE MODEL LEADERBOARD — Last 24 hours ending 2026-12-29 12:05 UTC",
     );
     assert.ok(board.html.includes(lines[0].split(" — ")[1]));
-    assert.match(board.html, /COMMUNITY MODELS &middot; WEEKLY/);
+    assert.match(board.html, /COMMUNITY MODELS &middot; DAILY/);
     assert.equal(
         lines[2],
         "**498 images** generated across 3 active models (528 requests).",
@@ -141,7 +141,8 @@ test("the image board explains output outside the table and shows actual complet
             /2 shown · 2 qualified · 29 images from other models/,
         );
         assert.match(output, /97\.78%/);
-        assert.doesNotMatch(output, /PERFECT|flawless|24H|24 hours/);
+        assert.match(output, /Last 24 hours ending/);
+        assert.doesNotMatch(output, /PERFECT|flawless|WEEKLY/);
     }
     assert.match(board.html, /13\.64%/);
     assert.match(board.html, /10\+ requests and at least 1 image/);

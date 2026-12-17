@@ -1,5 +1,5 @@
+import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
 import { describe, expect, test } from "vitest";
-import { redirectUriMatchesAllowlist } from "../src/routes/url-utils.ts";
 
 describe("redirectUriMatchesAllowlist", () => {
     test("returns false when allowlist is empty or missing", () => {
@@ -164,5 +164,39 @@ describe("redirectUriMatchesAllowlist", () => {
         expect(
             redirectUriMatchesAllowlist("not a url", ["https://app.com/cb"]),
         ).toBe(false);
+    });
+});
+
+describe("redirectUriMatchesAllowlist exactQuery", () => {
+    test("rejects extra query params the lenient matcher accepts", () => {
+        expect(
+            redirectUriMatchesAllowlist("https://app.com/cb?state=x", [
+                "https://app.com/cb",
+            ]),
+        ).toBe(true);
+        expect(
+            redirectUriMatchesAllowlist(
+                "https://app.com/cb?state=x",
+                ["https://app.com/cb"],
+                { exactQuery: true },
+            ),
+        ).toBe(false);
+    });
+
+    test("still ignores a trailing slash and loopback port", () => {
+        expect(
+            redirectUriMatchesAllowlist(
+                "https://app.com/cb/",
+                ["https://app.com/cb"],
+                { exactQuery: true },
+            ),
+        ).toBe(true);
+        expect(
+            redirectUriMatchesAllowlist(
+                "http://localhost:9999/cb",
+                ["http://localhost:3000/cb"],
+                { exactQuery: true },
+            ),
+        ).toBe(true);
     });
 });

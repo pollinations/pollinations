@@ -177,6 +177,44 @@ class NotesAndIndexTest(unittest.TestCase):
         self.assertEqual(entries[0]["changes"], {"pricing": {"before": {"a": "1"}, "after": {"a": "2"}}})
         self.assertNotIn("pr", entries[0])  # a record change has no PR
 
+    def test_unspecified_reference_limit_is_not_a_lost_capability(self):
+        model = {"name": "clip", "video_capabilities": ["start_frame", "reference_images"]}
+        limited = {**model, "max_reference_images": 2}
+        for unknown in (model, {**model, "max_reference_images": None}):
+            self.assertEqual(model_changes([limited], [unknown], "day"), [])
+            self.assertEqual(model_posts.updates(limited, unknown), [])
+            event, = model_changes([unknown], [limited], "day")
+            self.assertEqual(event["changes"]["max_reference_images"]["after"], 2)
+        changed = {**model, "paid_only": True}
+        event, = model_changes([limited], [changed], "day")
+        self.assertEqual(set(event["changes"]), {"paid_only"})
+        self.assertEqual(model_posts.updates(limited, changed), ["🔵 Now 💳 Paid"])
+        removed = {**model, "video_capabilities": ["start_frame"]}
+        self.assertIn("Video features removed", " ".join(model_posts.updates(limited, removed)))
+        zero = {**model, "max_reference_images": 0}
+        event, = model_changes([limited], [zero], "day")
+        self.assertEqual(event["changes"]["max_reference_images"], {"before": 2, "after": 0})
+        self.assertEqual(model_posts.updates(limited, zero), ["🔵 Reference images: 2 → 0"])
+
+    def test_video_feature_loss_reaches_enter_even_without_a_previous_limit(self):
+        clip = {"name": "clip", "video_capabilities": ["start_frame", "reference_images"]}
+        frames_only = {**clip, "video_capabilities": ["start_frame"]}
+        for before in (clip, {**clip, "max_reference_images": 9}):
+            snapshots = [("2026-12-16", {"video": [before]}), ("2026-12-17", {"video": [frames_only]})]
+            entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-17")
+            self.assertEqual(entry["changes"], {"capabilities": {
+                "before": ["reference_images", "start_frame"], "after": ["start_frame"]}})
+
+    def test_video_feature_order_is_quiet_and_other_features_survive(self):
+        clip = {"name": "clip", "capabilities": ["tools"], "video_capabilities": ["start_frame", "reference_images"]}
+        reordered = {**clip, "video_capabilities": ["reference_images", "start_frame"]}
+        updated = {**clip, "capabilities": ["reasoning"], "video_capabilities": ["start_frame"]}
+        snapshots = [("2026-12-16", {"video": [clip]}), ("2026-12-17", {"video": [reordered]}),
+                     ("2026-12-18", {"video": [updated]})]
+        entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-18")
+        self.assertEqual(entry["changes"]["capabilities"], {
+            "before": ["reference_images", "start_frame", "tools"], "after": ["reasoning", "start_frame"]})
+
     def test_index_follows_models_into_a_category_split_off_a_recorded_one(self):
         decider = {"name": "decider", "title": "Decider", "category": "text", "pricing": {"a": "1"}}
         renamed = {"name": "decider-v1", "title": "Decider V1", "category": "text"}
@@ -1000,6 +1038,18 @@ class PostsTest(unittest.TestCase):
             saved = self.new("catalog", today)[2]
         self.assertEqual(list(saved), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
 
+    def test_frame_counts_are_not_guidance_limits(self):
+        def snapshot(limit):
+            return {**EMPTY_CATALOG, "video": [{"name": "clip", "max_reference_images": limit}]}
+
+        snapshots = [("2026-12-14", snapshot(2)), ("2026-12-15", snapshot(9)), ("2026-12-16", snapshot(12))]
+        entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-16")
+        self.assertEqual(entry["changes"]["max_reference_images"], {"before": 9, "after": 12})
+        self.assertEqual(snapshots[1][1], snapshot(9))
+        for date, catalog in snapshots[:2]:
+            self.put(f"data/models/{date}.json", catalog)
+        self.assertEqual(self.new("models", "2026-12-21")[2], {})
+
     def test_model_post_compares_the_recorded_catalog_a_week_apart(self):
         last_week = {**EMPTY_CATALOG, "text": [{"name": "kept", "paid_only": False}]}
         this_week = {**EMPTY_CATALOG, "text": [{"name": "kept", "paid_only": True}, {"name": "new", "title": "Nëw"},
@@ -1582,6 +1632,18 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertIn("deploy-cloudflare-production.yml:deploy-enter", targets)
         self.assertIn("deploy-cloudflare-production.yml:deploy-gen", targets)
 
+    def test_deploy_workflows_keep_old_paths_of_renamed_files(self):
+        # required_targets holds a deploy post for every path a rename left,
+        # so the workflows that discover applications must see both paths too.
+        root = Path(deploy_posts.get_repo_root())
+        for name in ("deploy-applications.yml", "deploy-cloudflare-production.yml"):
+            text = (root / ".github/workflows" / name).read_text()
+            commands = [line.strip() for line in text.splitlines()
+                        if "git diff" in line and "--name-only" in line]
+            self.assertTrue(commands, name)
+            for command in commands:
+                self.assertIn("--no-renames", command, f"{name}: {command}")
+
     def test_infra_watch_filter_names_the_real_deploy_job(self):
         workflow = "deploy-cloudflare-production.yml"
         targets = deploy_posts.required_targets(["shared/registry/text.ts"])
@@ -1659,8 +1721,11 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual({n: pr["required"] for n, pr in state["held"].items()},
                          {"8": [f"{legacy}:deploy (text)"],
                           "9": [f"{legacy}:deploy (image)", f"{legacy}:deploy (text)"]})  # shared/ is in both
-        # Each job checks out master when it starts: a deploy started before a merge does not
-        # ship it, and a rollback (no "Deploy master") ships nothing.
+        # Both legs check out the revision the check job resolved once: a run resolved before a
+        # merge does not ship it, and a rollback (no "Deploy master") ships nothing.
+        def check(resolved):
+            return {"name": "check", "conclusion": "success", "steps": [
+                {"name": deploy_posts.RESOLVE, "conclusion": "success", "started_at": resolved}]}
         def job(worker, started, deploy="success"):
             return {"name": f"deploy ({worker})", "conclusion": "success", "started_at": started,
                     "steps": [{"name": "Deploy master", "conclusion": deploy}]}
@@ -1668,8 +1733,10 @@ class DeploymentReadinessTest(unittest.TestCase):
                  "status": "completed", "updated_at": "2026-10-21T13:01:00Z"},
                 {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
                  "status": "completed", "updated_at": "2026-10-21T11:01:00Z"}]
-        jobs = {1: [job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
-                2: [job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
+        jobs = {1: [check("2026-10-21T11:00:00Z"),
+                    job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
+                2: [check("2026-10-21T13:00:00Z"),
+                    job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
         def runs_api(path, **params):
             if path.endswith("/runs"):
                 self.assertNotIn("branch", params)  # dispatched from main or production
@@ -1730,7 +1797,7 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(state["held"]["20599"]["required"],
                          [f"{deploy_posts.LEGACY}:deploy (text)"])
 
-    def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
+    def test_legacy_run_resolved_before_a_merge_does_not_ship_it_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
                       "required": [f"{legacy}:deploy (text)"]},
@@ -1742,21 +1809,65 @@ class DeploymentReadinessTest(unittest.TestCase):
                 # Finished before the merge: its jobs are never fetched.
                 {"id": 1, "head_sha": "main", "created_at": "2026-10-20T09:00:00Z",
                  "status": "completed", "updated_at": "2026-10-20T09:01:00Z"}]
-        job = {"name": "deploy (text)", "conclusion": "success",
-               "started_at": "2026-10-21T11:00:00Z",
-               "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T09:59:30Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T10:00:05Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
         fetched = []
 
         def api(path, **params):
             if path.endswith("/runs"):
                 return {"workflow_runs": runs}
             fetched.append(path)
-            return {"jobs": [job] if path == "actions/runs/2/jobs" else []}
+            return {"jobs": [check, text] if path == "actions/runs/2/jobs" else []}
 
         with patch("deploy_posts.github", side_effect=api):
+            # The runner queue delayed the deploy leg past the merge, but the run resolved
+            # master before it, so the deployed revision does not contain the PRs.
             self.assertEqual(deploy_posts.waiting_for(held),
-                             {"7": [], "8": [f"{legacy}:deploy (image)"]})
+                             {"7": [f"{legacy}:deploy (text)"], "8": [f"{legacy}:deploy (image)"]})
         self.assertEqual(fetched, ["actions/runs/2/jobs"])
+
+    def test_legacy_run_resolved_after_a_merge_ships_it(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T11:00:01Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+    def test_legacy_run_without_the_resolution_timing_releases_nothing(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": [f"{legacy}:deploy (text)"]})
 
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"

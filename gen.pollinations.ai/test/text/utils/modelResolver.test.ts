@@ -1,5 +1,5 @@
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
 import { resolveModelConfig } from "../../../src/text/utils/modelResolver.js";
 
@@ -400,16 +400,20 @@ describe("resolveModelConfig", () => {
         ).toThrow("Model configuration not found for: gpt-6-astra");
     });
 
-    it("pins the GPT-5 Nano backup to its exact OpenAI checkpoint and Standard tier", () => {
+    it("pins the GPT-5 Nano Chat fallback to OpenRouter Azure Standard", () => {
         const resolved = resolveModelConfig(messages, {
-            model: "openai/gpt-5-nano:openai",
+            model: "openai/gpt-5-nano:openrouter:azure",
             service_tier: "priority",
         });
-        expect(resolved.options.model).toBe("gpt-5-nano-2025-08-07");
+        expect(resolved.options.model).toBe("openai/gpt-5-nano-2025-08-07");
         expect(resolved.options.service_tier).toBe("default");
+        expect(resolved.options.provider).toEqual({
+            only: ["azure"],
+            allow_fallbacks: false,
+        });
         expect(resolved.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint: "https://api.openai.com/v1/chat/completions",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
             supportsMaxCompletionTokens: true,
             supportsStreamOptions: true,
         });
@@ -564,15 +568,15 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Hy4 Preview to Tencent on OpenRouter without fallback", () => {
+    it("pins Hy4 to Tencent on OpenRouter, also for the Hy4 Preview ID", () => {
         const result = resolveModelConfig(messages, {
             model: "tencent/hy4-preview",
         });
 
-        expect(result.options.model).toBe("tencent/hy4-preview");
+        expect(result.options.model).toBe("tencent/hy4");
         expect(result.options.max_tokens).toBe(64000);
         expect(result.options.provider).toEqual({
-            only: ["tencent/fp8"],
+            only: ["tencent/fp4"],
             allow_fallbacks: false,
         });
     });
@@ -1065,17 +1069,36 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes Kimi K3.1 Pro Highspeed through Vercel AI Gateway without fallback", () => {
+    it("routes Kimi K3.1 Pro Highspeed to the second Fireworks account's Ultra-fast router, then Vercel", () => {
+        vi.stubEnv("FIREWORKS_NEO_API_KEY", "first-account");
+        vi.stubEnv("FIREWORKS_API_KEY_2", "second-account");
         const result = resolveModelConfig(messages, {
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         });
+        vi.unstubAllEnvs();
 
-        expect(result.options.model).toBe("moonshotai/kimi-k3.1-pro-highspeed");
+        expect(result.options.model).toBe(
+            "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast",
+        );
         expect(result.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            authKey: "second-account",
+        });
+        expect(
+            TEXT_SERVICES["moonshotai/kimi-k3.1-pro-highspeed"].fallbacks,
+        ).toEqual(["moonshotai/kimi-k3.1-pro-highspeed:vercel"]);
+
+        const fallback = resolveModelConfig(messages, {
+            model: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        });
+        expect(fallback.options.model).toBe(
+            "moonshotai/kimi-k3.1-pro-highspeed",
+        );
+        expect(fallback.options.modelConfig).toMatchObject({
             provider: "openai",
             "custom-host": "https://ai-gateway.vercel.sh/v1",
         });
-        expect(result.options.provider).toBeUndefined();
     });
 
     it("rejects retired Mercury 2.5 Preview", () => {
@@ -1448,6 +1471,35 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
+    it("routes DeepSeek V4.1 Flash 1214 to Fireworks with a Cloudflare-pinned OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4.1-flash-1214",
+        });
+        const fallback = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4.1-flash-1214:openrouter",
+        });
+
+        expect(primary.options.model).toBe(
+            "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+        );
+        expect(primary.options.modelConfig).toMatchObject({
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+        });
+        expect(primary.options.provider).toBeUndefined();
+        expect(fallback.options.model).toBe(
+            "deepseek/deepseek-v4.1-flash-1214",
+        );
+        expect(fallback.options.modelConfig).toMatchObject({
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
+        });
+        expect(fallback.options.provider).toEqual({
+            only: ["cloudflare"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("routes DeepSeek V4.1 Flash 1017 to its Azure deployment with a Fireworks fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "deepseek/deepseek-v4.1-flash-1017",
@@ -1589,7 +1641,7 @@ describe("resolveModelConfig", () => {
             "mistralai/mistral-small-3.2-24b-instruct",
             "deepinfra/fp8",
         ],
-        ["gemma", "google/gemma-4-26b-a4b-it", "deepinfra/fp8"],
+        ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
         ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
@@ -1641,20 +1693,6 @@ describe("resolveModelConfig", () => {
             ignore: ["deepinfra/fp8/priority", "cloudflare"],
             allow_fallbacks: false,
         });
-    });
-
-    it("routes Qwen Vision Pro directly to Alibaba without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "qwen-vision-pro",
-        });
-
-        expect(result.options.model).toBe("qwen3-vl-235b-a22b-thinking");
-        expect(result.options.modelConfig).toMatchObject({
-            provider: "openai",
-            directEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/chat/completions",
-        });
-        expect(result.options.provider).toBeUndefined();
     });
 
     it("pins Mistral Small 4's backup to its quoted standard ZDR endpoint", () => {

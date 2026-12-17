@@ -38,50 +38,20 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
   `elliot@pollinations.ai` stays on that account and mail to
   `elliot@myceli.ai` stays on Myceli. For every operator, verify their own
   addresses. Never infer access to a colleague's mailbox.
-- Pass From explicitly and show it in the preview. If the recipient is
+- Pass From explicitly and show it in chat. If the recipient is
   ambiguous or the sender isn't available, keep triage read-only until
   resolved. Never silently substitute the default account or change Reply-To.
-- Sign human replies with the actual operator's first name in both formats,
-  including replies from shared aliases. For example, Thomas answering Billing
-  sends from `billing@pollinations.ai` and signs Thomas. Confirm an unclear
-  identity before sending. Replace `{{first_name}}` in the example and check
-  that no placeholders remain. Automated notices use Pollinations alone.
+- Sign replies and forwards with the operator's first name alone above
+  quoted history in both formats. No logo or closing phrase. For example,
+  Thomas answering Billing signs Thomas. Confirm an unclear identity.
+- For new conversations, include the signature once. The Gmail API does
+  not append it. Reuse only the verified signature block from a message
+  the same operator sent from the same address. Exclude quoted history.
+  If none is available, use Gmail's composer. Check the name and Pollinations
+  logo in the signature. Leave signature settings alone.
+- Automated notices use Pollinations alone.
 - Preserve read state. Verify sender, recipients, thread and both bodies after
   saving a draft and after sending.
-
-## Footer delivery
-
-Workspace owns the shared logo. The skill writes the first name above quoted
-history. Never insert a second logo, brand link or team sign-off into the
-outgoing body. Ignore signatures inside earlier quoted messages.
-
-- Gmail API sends use the submitted body. In the web composer, inspect the
-  draft after selecting From. New mail and replies may have different defaults.
-  Reuse one sign-off and avoid duplicating a prefilled signature.
-- Check **Gmail → Compliance → Append footer** for the sender's organizational
-  unit, inherited rules and recipient scope. Check Myceli separately from
-  Pollinations. On 15 December 2026 both workspaces had the root rule
-  `Pollinations signature — shared wordmark` enabled for outbound and
-  internal mail. The Pollinations pilot was disabled. Verify current coverage
-  from settings or a delivered copy. Another operator's settings or a Sent
-  copy alone cannot establish delivery.
-- In the review page, show the confirmed footer separately, in its actual
-  position. Google can append it after quoted history. If coverage is unknown
-  or missing, keep the first name and flag the gap in the preview.
-
-### Workspace rollout
-
-The [bee artwork](../assets/signature.png) is for Workspace setup and preview
-only. It uses the Polli bee and Pollinations lettering without the domain
-suffix. [Pinned PNG](https://raw.githubusercontent.com/pollinations/pollinations/2fde6b6c6a9059910f6baee94ed71079c88724ba/.claude/skills/pollinations-support-triage/assets/signature.png)
-for a 138 × 32 display, linked to https://pollinations.ai with alt text
-`Pollinations` where supported.
-
-With separate admin approval, update the existing branding rule in place.
-Check for competing rules and preserve unrelated compliance text. Test
-authorized deliveries from each sender using new mail and replies. Check
-the recipient's HTML and plain text for duplicate names, logos and links.
-See [Google's footer documentation](https://knowledge.workspace.google.com/admin/gmail/advanced/add-a-standard-footer-to-outgoing-emails).
 
 ## Production evidence
 

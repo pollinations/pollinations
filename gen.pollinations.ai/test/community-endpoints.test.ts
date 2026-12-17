@@ -10150,6 +10150,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
             method: "POST",
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -10165,6 +10166,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
             method: "POST",
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );

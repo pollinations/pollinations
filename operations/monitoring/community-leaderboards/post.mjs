@@ -1,4 +1,4 @@
-// Posts the daily text and weekly image leaderboards to #dev-community-models
+// Posts the daily text and image leaderboards to #dev-community-models
 // (.github/workflows/monitor-community-leaderboards.yml). Each board's rows
 // come from its Tinybird pipe, the board is screenshotted in Chrome, and
 // each board goes out as its own webhook message, its image right below its

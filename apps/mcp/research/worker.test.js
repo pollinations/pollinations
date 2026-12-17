@@ -1692,6 +1692,9 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     for (const doiInput of [
         "10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
+        "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
         assert.notEqual(doiRes.isError, true, JSON.stringify(doiRes));
@@ -1710,7 +1713,24 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 6);
+});
+
+test("DataCite search accepts every DataCite resource type", async (t) => {
+    const types = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        types.push(new URL(input).searchParams.get("resource-type-id"));
+        return Response.json({ meta: { total: 0 }, data: [] });
+    });
+    const c = await client(t);
+    for (const resource_type of ["journal-article", "dissertation", "image"]) {
+        const res = await call(c, "datacite_search", {
+            query: "x",
+            resource_type,
+        });
+        assert.notEqual(res.isError, true, JSON.stringify(res));
+    }
+    assert.deepEqual(types, ["journal-article", "dissertation", "image"]);
 });
 
 test("DataCite truncates abstracts on code points, not UTF-16 units", async (t) => {
@@ -2100,6 +2120,44 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("C.2"), [19, 19]);
 });
 
+test("rfc_section finds indented top-level headings of older RFCs", () => {
+    const text = [
+        "     RFC #  822",
+        "",
+        "     1.  INTRODUCTION ...........................................    1",
+        "",
+        "         1.1.  Scope ............................................    1",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS .................................    3",
+        "",
+        "     1.  INTRODUCTION",
+        "",
+        "         1.1.  SCOPE",
+        "",
+        "              This standard specifies a syntax.",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "             This specification uses ABNF.",
+        "",
+        "     A.  EXAMPLES",
+        "",
+        "             Example text.",
+        "",
+        "     B.  SIMPLE FIELD PARSING",
+        "",
+        "             Parse text.",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1"), [9, 14]);
+    assert.deepEqual(read("1.1"), [11, 14]);
+    assert.deepEqual(read("2"), [15, 18]);
+    assert.deepEqual(read("A"), [19, 22]);
+});
+
 test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {
     const text = [
         "Appendix A.  Example Messages",
@@ -2136,4 +2194,47 @@ test("RFC sections recognize colon-delimited appendix titles", () => {
     assert.match(result.content, /Example text/);
     assert.doesNotMatch(result.content, /Appendix B/);
     assert.equal(result.truncated, false);
+});
+
+test("World Bank returns an empty result for a date range with no rows", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.searchParams.get("date"), "2099:2099");
+        return Response.json([
+            {
+                page: 0,
+                pages: 0,
+                per_page: 0,
+                total: 0,
+                sourceid: null,
+                lastupdated: null,
+            },
+            null,
+        ]);
+    });
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["US"],
+        start_year: 2099,
+        end_year: 2099,
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(value(result), {
+        indicator: { code: "SP.POP.TOTL", name: null, unit: null },
+        countries: [],
+        requested_countries: ["US"],
+        years: { start: 2099, end: 2099 },
+    });
+});
+
+test("World Bank still rejects missing rows when the response reports data", async (t) => {
+    mock.method(globalThis, "fetch", async () =>
+        Response.json([{ page: 1, pages: 1, total: 1 }, null]),
+    );
+    const result = await call(await client(t), "get_indicator_data", {
+        indicator: "SP.POP.TOTL",
+        countries: ["US"],
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /World Bank rejected the request/);
 });

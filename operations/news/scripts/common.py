@@ -1015,6 +1015,28 @@ _DIFF_IGNORED_FIELDS: frozenset[str] = frozenset(
 )
 
 
+def catalog_for_news(previous, current, previous_date, current_date):
+    """Compare video limits only within the same definition of max_reference_images."""
+    # The first snapshot after #22732 counts guidance images instead of frame slots.
+    # Skip just that comparison when a daily or weekly interval spans the change.
+    # Remove this migration after 2027-01-14, once the 30-day index window has moved past it.
+    if not previous or not current or not current.get("video"):
+        return current
+    if not (previous_date < "2026-12-15" <= current_date):
+        return current
+    existing = {_model_key(m) for m in previous.get("video", [])}
+    videos = [model.copy() for model in current["video"]]
+    for model in videos:
+        if _model_key(model) in existing:
+            model.pop("max_reference_images", None)
+    return {**current, "video": videos}
+
+
+def unspecified_limit(field, value):
+    # A missing limit is unspecified. A new limit, including zero, is news.
+    return field == "max_reference_images" and value is None
+
+
 def _normalize_for_diff(model: dict[str, Any]) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for k, v in model.items():

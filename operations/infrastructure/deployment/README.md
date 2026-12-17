@@ -17,9 +17,23 @@ the selected branch before approving a deployment. Neither path synchronizes sec
 - Gen deploys its nine private MCP Workers first, skipping unchanged versions.
   The isolated account needs the `pollinations-repo` AI Search index, Browser
   Rendering and Dynamic Workers. Composio has its own deployment target.
-- Deploy the website and image router from the root with
-  `npx wrangler deploy --config operations/infrastructure/staging/wrangler.toml --profile myceli-staging-deploy`.
+- `all` deploys the website and then its router (`staging-gate`). Use the
+  same deployment command with `--service staging-gate` for the router alone.
+  The Wrangler staging sections supply build inputs only.
 - Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
+
+GitHub also runs `check-invited-staging.mjs` after publishing Gen (`gen`, `api`
+or `all`). Only that step receives `STAGING_SMOKE_API_KEY` from the protected
+`staging` environment. It checks the invited key, model catalog and a short
+text reply. The key is limited to `openai/gpt-5.4-nano`, no account scopes,
+0.1 credits total and 30 days. An expired or missing key fails the check.
+Renewal needs separate approval.
+
+For generation use `Authorization: Bearer sk_…` from the CLI, the staging
+website or Enter. Third-party browser origins, `X-API-Key`, keys in URLs,
+multipart uploads, image edits and reference inputs on simple GET routes
+stay closed. Text, image, audio and video GET requests use the same live
+Enter check as JSON generation, including before cache hits.
 
 Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
 `STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
@@ -42,11 +56,28 @@ Use only Stripe sandbox settings and a sandbox webhook for
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
 
+### Production D1 access
+
+Before merging, configure these GitHub environments with branch restrictions
+and separate account-owned Cloudflare tokens. Scheduled workflows run from
+`main` as soon as the change lands. Keep each token in its environment only.
+
+| Environment | Allowed branch | Environment secret | D1 permission |
+| --- | --- | --- | --- |
+| `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` | Edit |
+| `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` | Read |
+| `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` | Edit |
+
+Fraud review keeps automatic bans off. Username sync updates user records.
+Verify both scheduled runs and the next required migration in Cloudflare's
+audit logs before retiring D1 access on the shared deployment credential.
+Worker deployments still use that credential, including the Enter reload after Gen.
+
 For a code-only hotfix, dispatch `Deploy / Cloudflare production` from the
 `production` branch and select `enter`, `gen`, or `media`. The workflow
 checks the latest production D1 migration attempt on GitHub. If the target
-and SQL fingerprint match its successful receipt, the migration job can finish
-without contacting D1. With the current Wrangler settings, the fingerprint
+and SQL fingerprint match its successful receipt, the workflow skips the
+protected migration job entirely. With the current Wrangler settings, the fingerprint
 covers top-level SQL migrations. Snapshot and deferred-file edits can reuse
 the receipt. Gen tests and Worker deployment checks still run as usual.
 

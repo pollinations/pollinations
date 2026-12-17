@@ -7,13 +7,13 @@ import {
     LockIcon,
     LogInIcon,
     LogOutIcon,
+    SearchInput,
     Section,
     Surface,
     Text,
 } from "@pollinations/ui";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
-import { CatalogSearchInput } from "../catalog-search-input.tsx";
 import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
 
 type Connection = {
@@ -240,7 +240,9 @@ export function ConnectedApps() {
     return (
         <Section title="Connected apps">
             <div className="flex flex-wrap items-center gap-2">
-                <CatalogSearchInput
+                <SearchInput
+                    trimOnBlur
+                    className="min-w-[min(100%,16rem)] flex-1"
                     label="Search apps"
                     value={search}
                     onChange={setSearch}

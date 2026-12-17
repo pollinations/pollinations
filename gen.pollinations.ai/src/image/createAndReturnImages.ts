@@ -12,7 +12,7 @@ import {
     recordLatency,
     type ServerType,
 } from "./availableServers.ts";
-import { getImageEnv } from "./env.ts";
+import { getGpuTokens, getImageEnv } from "./env.ts";
 import { callAlibabaImage } from "./models/alibabaImageModel.ts";
 import {
     callAzureFlux2,
@@ -245,8 +245,8 @@ export const callSelfHostedServer = async (
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...(getImageEnv("PLN_GPU_TOKEN") && {
-                        "x-backend-token": getImageEnv("PLN_GPU_TOKEN"),
+                    ...(getGpuTokens()[0] && {
+                        "x-backend-token": getGpuTokens()[0],
                     }),
                 },
                 body: JSON.stringify(body),

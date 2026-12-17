@@ -35,6 +35,20 @@ const QUOTA_BOUND_MODELS = new Set([
 ]);
 
 describe("model rate limiting", () => {
+    it("publishes 1 RPM per free Sandflow model and 2 RPM per paid model", () => {
+        for (const [id, rpm] of [
+            ["sandflow/dust-v1-9b", 1],
+            ["sandflow/sand3d-instant-v1", 1],
+            ["sandflow/sand3d-instant-v1:paid", 2],
+            ["sandflow/sand3d-object-v1", 2],
+        ] as const) {
+            expect(
+                modelInfoFromDefinition(id, getRegistryModelDefinition(id))
+                    .per_user_rpm,
+            ).toBe(rpm);
+        }
+    });
+
     it("caps Ling at 8 RPM and publishes its limit", async () => {
         const definition = TEXT_SERVICES["inclusionai/ling-3.1-flash"];
         expect(definition.perUserRpm).toBe(8);

@@ -1,6 +1,7 @@
 import {
     collectUpstreamHeaders,
     remapUpstreamStatus,
+    UpstreamError,
     upstreamRequestId,
 } from "@shared/error.ts";
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
@@ -31,6 +32,7 @@ export type DirectResponsesTarget = {
     aws?: BedrockCredentials;
     model: string;
     defaults: JsonObject;
+    minOutputTokens?: number;
     serviceTier?: string;
     imageConversionModel?: string;
     reasoningEffortOverride?: string;
@@ -70,6 +72,9 @@ export function responsesTargetFromConfig(
             ? { disableReasoningForForcedTools: true as const }
             : {}),
         endpoint,
+        ...(typeof config.minOutputTokens === "number"
+            ? { minOutputTokens: config.minOutputTokens }
+            : {}),
         ...(typeof config.serviceTier === "string"
             ? { serviceTier: config.serviceTier }
             : {}),
@@ -189,6 +194,15 @@ export async function callDirectResponses(
     target: DirectResponsesTarget,
     fetcher: typeof fetch = fetch,
 ): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
+    if (
+        target.minOutputTokens !== undefined &&
+        request.max_output_tokens != null &&
+        request.max_output_tokens < target.minOutputTokens
+    ) {
+        throw new UpstreamError(400, {
+            message: `This route requires an output token limit of at least ${target.minOutputTokens}`,
+        });
+    }
     if (target.streamUpstream && !request.stream) {
         const result = await callDirectResponses(
             { ...request, stream: true },

@@ -30,7 +30,7 @@ SQL >
         approved_date,
         byop,
         requests_24h
-    FROM app_directory
+    FROM current_app_directory
     WHERE name != ''
     {% if defined(category) %}
     AND category = {{String(category)}}

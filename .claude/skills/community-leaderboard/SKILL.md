@@ -1,6 +1,6 @@
 ---
 name: community-leaderboard
-description: Preview, rerun, or redesign the daily text and weekly image leaderboards posted to Discord. Use when asked to build, regenerate, redesign, or post the community model leaderboard, or when extending its design (e.g. new stat panels, palette changes).
+description: Preview, rerun, or redesign the daily text and image leaderboards posted to Discord. Use when asked to build, regenerate, redesign, or post the community model leaderboard, or when extending its design (e.g. new stat panels, palette changes).
 allowed-tools: Bash
 ---
 
@@ -8,9 +8,9 @@ allowed-tools: Bash
 
 The GitHub Action `Monitor / community leaderboards`
 (`.github/workflows/monitor-community-leaderboards.yml`) posts to
-#dev-community-models at 12:00 UTC. The daily text board ranks by tokens
-served in the last 24 hours. Mondays also include the image board, ranked
-by images generated the previous Monday through Sunday in UTC. Both check
+#dev-community-models every day at 12:00 UTC. Both boards cover the last
+24 hours. The text board ranks by tokens served and the image board ranks
+by images generated. Both check
 Gen's public catalog to exclude private models and unrelated categories.
 
 | File | Role |
@@ -20,7 +20,7 @@ Gen's public catalog to exclude private models and unrelated categories.
 | `operations/monitoring/community-leaderboards/board.test.js` | Board tests, run by `node --test board.test.js` in that directory |
 | `operations/monitoring/community-leaderboards/fonts-embedded.css` | Embedded fonts (see Brand system) |
 | `enter.pollinations.ai/observability/endpoints/infra_watch_text_leaderboard.pipe` | Text board rows (last 24 hours) |
-| `enter.pollinations.ai/observability/endpoints/infra_watch_image_leaderboard.pipe` | Image board rows (previous week) |
+| `enter.pollinations.ai/observability/endpoints/infra_watch_image_leaderboard.pipe` | Image board rows (last 24 hours) |
 
 Totals cover every active public model in the category. Show the top 10
 with output and at least 50 text or 10 image requests. The speed panel
@@ -51,7 +51,7 @@ gh workflow run monitor-community-leaderboards.yml -f boards=text
 
 The workflow runs the script from the `production` branch, so a board change
 shows in the post only after it is promoted. Coordinate promotion with
-the Tinybird endpoints. Text supplies the UTC cutoff `as_of` and images supply the Monday `week_start`.
+the Tinybird endpoints. Both supply the UTC cutoff `as_of`.
 
 ## Design decisions (read before changing anything)
 

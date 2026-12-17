@@ -3432,6 +3432,8 @@
         "krea/v2/medium/text-to-image": "krea",
         "meta/muse-image-2": "meta/muse-image-2",
         "meta/muse-image-2/edit": "meta/muse-image-2",
+        "meta/muse-video-2/image-to-video": "meta/muse-video-2",
+        "meta/muse-video-2/text-to-video": "meta/muse-video-2",
         "minimax/h3-max-turbo/image-to-video": "minimax/minimax-h3-max-turbo",
         "minimax/h3-max-turbo/text-to-video": "minimax/minimax-h3-max-turbo",
         "minimax/h3-max/image-to-video": "minimax/minimax-h3-max",
@@ -6831,6 +6833,7 @@
       "aliases": [],
       "modelLabels": {
         "meta/muse-image-2.0": "meta/muse-image-2:vercel",
+        "meta/muse-video-2.0": "meta/muse-video-2:vercel",
         "meta/muse-spark-1.1": "muse-spark-1.1",
         "meta/muse-spark-1.2": "muse-spark-1.2",
         "meta/muse-spark-1.2-contributor": "muse-spark-1.2",

@@ -1196,6 +1196,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000012,
     },
   },
+  "cohere/embed-v5.0-fast": {
+    "cost": {
+      "promptImageTokens": 0.0000004,
+      "promptTextTokens": 0.00000008,
+    },
+    "price": {
+      "promptImageTokens": 0.0000003,
+      "promptTextTokens": 0.00000006,
+    },
+  },
   "deepseek/deepseek-v4-flash-vision-exp": {
     "cost": {
       "completionTextTokens": 0.0000006468,

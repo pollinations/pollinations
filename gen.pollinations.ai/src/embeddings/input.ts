@@ -182,10 +182,12 @@ export async function inputToCohereImage(
             continue;
         }
         if (part.type !== "image_url") {
-            badRequest("Cohere Embed v4 supports text and image input only");
+            badRequest(
+                "Cohere embedding models support text and image input only",
+            );
         }
         if (image) {
-            badRequest("Cohere Embed v4 supports one image per input");
+            badRequest("Cohere embedding models support one image per input");
         }
         const { inlineData } = await imageUrlToInlineData(part.image_url.url);
         if (!inlineData) {

@@ -293,7 +293,12 @@ export const mcpRoutes = new Hono<Env>()
         }),
     )
     .use("/mcp/:serverId", auth())
-    .post("/mcp/:serverId", async (c, next) => {
+    // The cap must cover every method that can carry a body, not only POST:
+    // the proxy handler below forwards request.body for PUT/PATCH/DELETE too
+    // (requestForMcp drops bodies only for GET/HEAD), so a .post-only cap
+    // left non-POST requests unbounded. bodyLimit is a no-op for bodyless
+    // GET/HEAD, so mounting it here is safe for every method.
+    .use("/mcp/:serverId", async (c, next) => {
         c.var.auth.requireUser();
         return limitMcpBody(c, next);
     })

@@ -167,9 +167,9 @@ const enterHealth = (key) =>
 
 // Starts a sign-in as the dashboard does and follows the provider's authorize
 // URL without signing in: an error, null when sign-in works, or undefined
-// when the probe can't tell (a timeout, or a 4xx from our start, which a
-// rate limit gives too). The header keeps it out of the sign-in funnel the
-// rules read.
+// when rate-limited, which tells nothing. Any other failure counts, a
+// timeout too: only two in a row alert. The header keeps it out of the
+// sign-in funnel the rules read.
 const SIGN_IN_START = "https://enter.pollinations.ai/api/auth/sign-in/social";
 const SIGN_IN_PROBE_MS = 5 * 60_000;
 const signInProbe = (provider) =>
@@ -186,19 +186,21 @@ const signInProbe = (provider) =>
         });
         if (!start.ok) {
             start.body?.cancel();
-            return start.status >= 500
-                ? `sign-in start HTTP ${start.status}`
-                : undefined;
+            return start.status === 429
+                ? undefined
+                : `sign-in start HTTP ${start.status}`;
         }
-        const { url } = await start.json();
+        const { url } = await start.json().catch(() => ({}));
+        if (!URL.canParse(url)) return "sign-in start gave no provider URL";
         const res = await fetch(url, { signal, redirect: "manual" });
         res.body?.cancel();
         return signInProbeError(
             provider,
             res.status,
             res.headers.get("location"),
+            url,
         );
-    }).catch(() => undefined);
+    }).catch((error) => `sign-in probe: ${error.message}`);
 
 // Include title-only changes when deciding whether to edit a posted card.
 const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);

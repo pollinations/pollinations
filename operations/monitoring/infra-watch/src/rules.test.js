@@ -605,6 +605,17 @@ test("a failed probe pair names the provider's own error, and only two in a row 
         null,
     );
     assert.equal(signInProbeError("github", 404, null), "github HTTP 404");
+    assert.equal(signInProbeError("google", 429, null), undefined);
+    // A relative redirect resolves against the authorize URL.
+    assert.equal(
+        signInProbeError(
+            "google",
+            302,
+            "/signin/oauth/error?authError=Cg5kZWxldGVkX2NsaWVudA",
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+        ),
+        "deleted_client",
+    );
 
     let probes = recordSignInProbes({}, { google: "deleted_client" });
     assert.deepEqual(signInProbeFailures(probes), {});

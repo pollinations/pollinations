@@ -388,10 +388,12 @@ export function signInFailing(rows, probe = {}) {
 // refused client to its error page and names the error (deleted_client,
 // invalid_client, redirect_uri_mismatch, ...) in the protobuf `authError`.
 // GitHub shows a signed-out visitor its login page whatever the client ID,
-// so only an HTTP error tells anything there.
-export function signInProbeError(provider, status, location) {
+// so only an HTTP error tells anything there. A rate limit tells nothing:
+// undefined. `url` is the authorize URL, for a relative `location`.
+export function signInProbeError(provider, status, location, url) {
+    if (status === 429) return undefined;
     if (provider === "google" && location?.includes("/signin/oauth/error")) {
-        const authError = new URL(location).searchParams.get("authError");
+        const authError = new URL(location, url).searchParams.get("authError");
         try {
             const bytes = atob(
                 (authError ?? "").replace(/-/g, "+").replace(/_/g, "/"),
@@ -405,9 +407,7 @@ export function signInProbeError(provider, status, location) {
 }
 
 // Consecutive failed probes per provider. A result is an error, null for a
-// working sign-in, or undefined when the probe couldn't tell (a timeout, or
-// a 4xx from our start, which a rate limit gives too): that one changes
-// nothing.
+// working sign-in, or undefined when rate-limited: that one changes nothing.
 export function recordSignInProbes(previous = {}, results) {
     return Object.fromEntries(
         SIGN_IN_PROVIDERS.map((provider) => {
@@ -1174,8 +1174,8 @@ function openRows(incident) {
             const pct = (a, b) => Math.round((100 * a) / b);
             if (p.stage === "probe")
                 return [
-                    [label, `probe failed 2x: ${p.error}`],
-                    ["", "a test sign-in, no user traffic"],
+                    [label, "test sign-in failed 2x:"],
+                    ["", p.error],
                 ];
             if (p.stage === "provider")
                 return [

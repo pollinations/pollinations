@@ -96,6 +96,8 @@ async function fake(input, init = {}) {
         world.signInStarts.push(
             `${provider} ${init.headers["X-Infra-Watch-Probe"]}`,
         );
+        if (world.startStatus)
+            return new Response(null, { status: world.startStatus });
         return Response.json({ url: `https://${provider}.test/authorize` });
     }
     if (url.pathname === "/authorize")
@@ -1612,7 +1614,8 @@ it("opens a sign-in card from two failed Google probes without any traffic, prob
     const card = await signin();
     const [post] = posts(INFRA);
     expect(post.text).toContain("GOOGLE");
-    expect(post.text).toContain("probe failed 2x: deleted_client");
+    expect(post.text).toContain("test sign-in failed 2x:");
+    expect(post.text).toContain("deleted_client");
     expect(post.text).not.toContain("GITHUB");
     // One working probe closes it.
     world.authorize = () =>
@@ -1625,6 +1628,29 @@ it("opens a sign-in card from two failed Google probes without any traffic, prob
     await settle(stub);
     expect(await signin()).toBeUndefined();
     expect(over(edits(card.messageId).at(-1))).toBe(true);
+});
+
+it("counts a refused sign-in start as a failed probe, but not a rate limit", async () => {
+    const stub = watch();
+    const signin = async () => (await stored(stub, "state")).open?.signin;
+    const later = () =>
+        runInDurableObject(stub, async (_instance, state) => {
+            const probe = await state.storage.get("signinProbe");
+            await state.storage.put("signinProbe", { ...probe, at: 0 });
+        });
+    world.signIn = [];
+    world.startStatus = 403;
+    await stub.check();
+    // A rate limit between two refusals neither counts nor resets.
+    world.startStatus = 429;
+    await later();
+    await stub.check();
+    world.startStatus = 403;
+    await later();
+    await checks(stub, 3);
+    expect(await signin()).toBeDefined();
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("sign-in start HTTP 403");
 });
 
 it("opens an Enter card after three failed key checks, never for a refused key, and closes it once Enter answers", async () => {

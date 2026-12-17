@@ -9,10 +9,37 @@ import {
     type Update,
     webhookSecret,
 } from "./mama.ts";
+import { webhookAuthorized } from "./webhook-guard.ts";
 
 type Env = { MAMA: DurableObjectNamespace<Mama> };
 
 const HOUR_MS = 3_600_000;
+const MAX_WEBHOOK_BODY_BYTES = 1024 * 1024;
+
+async function readBoundedText(
+    request: Request,
+    maxBytes: number,
+): Promise<string | null> {
+    if (!request.body) return "";
+    const reader = request.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    try {
+        for (;;) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            total += value.byteLength;
+            if (total > maxBytes) {
+                await reader.cancel();
+                return null;
+            }
+            chunks.push(value);
+        }
+    } finally {
+        reader.releaseLock();
+    }
+    return new TextDecoder().decode(Buffer.concat(chunks, total));
+}
 
 export class Mama extends DurableObject<Env> {
     constructor(ctx: DurableObjectState, env: Env) {
@@ -37,14 +64,24 @@ export class Mama extends DurableObject<Env> {
 
 export default {
     async fetch(request: Request, env: Env) {
+        const expected = await webhookSecret();
         if (
             request.method !== "POST" ||
-            request.headers.get("x-telegram-bot-api-secret-token") !==
-                (await webhookSecret())
+            !(await webhookAuthorized(request, expected))
         ) {
             return new Response("Not found", { status: 404 });
         }
-        await env.MAMA.getByName("mama").update(await request.json());
+        const raw = await readBoundedText(request, MAX_WEBHOOK_BODY_BYTES);
+        if (raw === null) {
+            return new Response("Payload too large", { status: 413 });
+        }
+        let update: Update;
+        try {
+            update = JSON.parse(raw) as Update;
+        } catch {
+            return new Response("Invalid JSON", { status: 400 });
+        }
+        await env.MAMA.getByName("mama").update(update);
         return new Response("ok");
     },
 };

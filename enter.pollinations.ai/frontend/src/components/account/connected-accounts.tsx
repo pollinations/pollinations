@@ -7,6 +7,7 @@ import {
     DiscordIcon,
     GitHubIcon,
     GoogleIcon,
+    Heading,
     Surface,
     Text,
     Tooltip,
@@ -248,7 +249,12 @@ export function ConnectedAccounts(props: ConnectionProps) {
 
     return (
         <>
-            {!active && props.signOut}
+            <div className="flex items-center justify-between gap-2">
+                <Heading as="h3" size="subsection">
+                    Connected accounts
+                </Heading>
+                {!active && props.signOut}
+            </div>
             {error && <Alert intent="danger">{error}</Alert>}
             {card("google", google)}
             {card("github", github)}

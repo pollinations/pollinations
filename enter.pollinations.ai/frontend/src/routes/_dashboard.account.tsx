@@ -1,5 +1,6 @@
 import {
     Alert,
+    BrandMark,
     Button,
     ConfirmationDialog,
     CopyButton,
@@ -9,7 +10,6 @@ import {
     FieldStack,
     GitHubIcon,
     GoogleIcon,
-    Heading,
     InlineLink,
     Input,
     MailIcon,
@@ -88,16 +88,15 @@ function AccountPage() {
 
     return (
         <>
-            <Surface
-                as="section"
-                variant="panel"
-                className="flex flex-col gap-3"
-            >
-                <header className="flex items-center justify-between gap-2 pr-3.5 sm:pr-4">
-                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                        <Heading as="h2" size="section">
-                            Profile
-                        </Heading>
+            <Section title="Profile" panelClassName="gap-3">
+                <Surface className="flex items-center justify-between gap-2 py-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+                        <div className="flex items-center gap-1.5 sm:gap-2">
+                            <BrandMark className="size-5 text-theme-text-strong" />
+                            <Text tone="strong" weight="semibold">
+                                Pollinations
+                            </Text>
+                        </div>
                         <Since date={user.createdAt} member />
                     </div>
                     <CopyButton
@@ -118,7 +117,7 @@ function AccountPage() {
                             </span>
                         )}
                     </CopyButton>
-                </header>
+                </Surface>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
                     promise={profile}
@@ -147,7 +146,7 @@ function AccountPage() {
                         )
                     }
                 </Await>
-            </Surface>
+            </Section>
 
             <div id="connectors" className="scroll-mt-6">
                 <ConnectedApps />

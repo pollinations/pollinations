@@ -48,6 +48,9 @@ export async function atomicDeductUserBalance(
     lastPackPollen: number | null;
     postDeductionBalance: number | null;
 }> {
+    if (!Number.isFinite(amount)) {
+        throw new RangeError(`Invalid deduction amount: ${amount}`);
+    }
     if (amount <= 0) {
         return {
             ok: true,
@@ -122,6 +125,9 @@ export async function atomicReserveApiKeyBalance(
     apiKeyId: string,
     amount: number,
 ): Promise<{ ok: boolean; reserved: number }> {
+    if (!Number.isFinite(amount)) {
+        throw new RangeError(`Invalid API key reservation amount: ${amount}`);
+    }
     if (amount <= 0) return { ok: true, reserved: 0 };
 
     const result = await db.run(sql`
@@ -145,6 +151,9 @@ export async function atomicAdjustApiKeyBalance(
     apiKeyId: string,
     amount: number,
 ): Promise<{ ok: boolean }> {
+    if (!Number.isFinite(amount)) {
+        throw new RangeError(`Invalid API key adjustment amount: ${amount}`);
+    }
     if (amount === 0) return { ok: true };
 
     const result = await db.run(sql`
@@ -168,6 +177,9 @@ export async function atomicCreditUserBalance(
     bucket: Bucket,
     amount: number,
 ): Promise<{ ok: boolean; newBalance: number | null }> {
+    if (!Number.isFinite(amount)) {
+        throw new RangeError(`Invalid credit amount: ${amount}`);
+    }
     if (amount <= 0) return { ok: true, newBalance: null };
 
     const column = BUCKET_COLUMNS[bucket];

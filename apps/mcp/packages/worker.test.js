@@ -181,6 +181,36 @@ test("nuget_package confirms an exact unlisted version from the flat container",
     assert.equal(urls.length, 3);
 });
 
+test("nuget_package confirms an exact version when every version is unlisted", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) => {
+        const href = String(url);
+        if (href.startsWith("https://azuresearch-usnc.nuget.org/query"))
+            return Response.json({ totalHits: 0, data: [] });
+        assert.equal(
+            href,
+            "https://api.nuget.org/v3-flatcontainer/onlyunlisted/index.json",
+        );
+        return Response.json({ versions: ["1.0.0", "2.0.0"] });
+    });
+    const c = await clientFor(t);
+    const unlisted = await call(c, "nuget_package", {
+        id: "OnlyUnlisted",
+        version: "2.0.0",
+    });
+    assert.deepEqual(unlisted.requestedVersion, {
+        version: "2.0.0",
+        downloads: null,
+        isPrerelease: false,
+    });
+    assert.equal(unlisted.id, "OnlyUnlisted");
+    const listed = await c.callTool({
+        name: "nuget_package",
+        arguments: { id: "OnlyUnlisted" },
+    });
+    assert.equal(listed.isError, true);
+    assert.match(listed.content[0].text, /no package with the id/);
+});
+
 test("nuget_package reports an unknown package and rejects an impossible id without asking", async (t) => {
     let requests = 0;
     t.mock.method(globalThis, "fetch", async () => {

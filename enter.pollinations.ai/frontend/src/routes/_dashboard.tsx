@@ -99,7 +99,11 @@ export const Route = createFileRoute("/_dashboard")({
         }
         const session = result.data?.session;
         lastDashboardSession = {
-            user,
+            // Use this login's photo only in Enter. Leave the stored profile alone.
+            user:
+                user && session?.signInProvider
+                    ? { ...user, image: session.signInImage ?? null }
+                    : user,
             signInProvider:
                 session?.signInProvider ??
                 (session?.googleVerified ? "google" : null),

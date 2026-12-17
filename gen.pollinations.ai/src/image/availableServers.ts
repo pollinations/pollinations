@@ -193,7 +193,14 @@ async function tryTunnel(url: string, options: ReplayableRequestInit) {
         const edge502 =
             response.status === 502 &&
             (response.headers.has("cf-error-type") ||
-                response.headers.has("cf-error-origin"));
+                response.headers.has("cf-error-origin") ||
+                // Disconnected tunnels also return this plain response without
+                // diagnostic headers. Preserve other 502 bodies for the caller.
+                (response.headers
+                    .get("content-type")
+                    ?.startsWith("text/plain") &&
+                    (await response.clone().text()).trim() ===
+                        "error code: 502"));
         if (response.status === 530 || edge502) {
             console.warn("[sana] Retrying via backup", {
                 gpu: new URL(url).hostname,

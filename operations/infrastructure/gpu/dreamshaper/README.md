@@ -77,9 +77,10 @@ tunnel while the host and Cloudflare are both reachable.
 
 One reporter polls cloudflared's local /ready endpoint every second. Two
 failures or three successes publish a change without waiting for renewal.
-While the update propagates, Gen can replay a 530, a [Cloudflare-marked
-502](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-error-headers/)
-or a network failure once via the backup. A broken response can repeat GPU
+While the update propagates, Gen can retry once via the backup on a 530,
+a tunnel 502 or a network failure. A 502 qualifies if it has
+[Cloudflare error headers](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-error-headers/)
+or the plain-text body `error code: 502`. A broken response can repeat GPU
 work inside one generation job. A silent connection may stall until timeout.
 429 and 503 never trigger a replay on the same GPU. A queue-full 503,
 Cloudflare 1033 or network failure during fetch on either route can move

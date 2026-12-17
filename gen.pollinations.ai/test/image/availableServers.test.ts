@@ -446,6 +446,25 @@ describe("DreamShaper backup route", () => {
         },
     );
 
+    it("retries the plain 502 returned by a disconnected tunnel without diagnostic headers", async () => {
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                new Response("error code: 502\n", {
+                    status: 502,
+                    headers: {
+                        "content-type": "text/plain; charset=UTF-8",
+                        "cf-ray": "test",
+                    },
+                }),
+            )
+            .mockResolvedValueOnce(new Response("image"));
+        const result = await fetchFromWeightedServer("sana", options);
+        expect(result.routeUrl).toBe(directUrl);
+        expect(await result.response.text()).toBe("image");
+        expect(request).toHaveBeenCalledTimes(2);
+    });
+
     it.each([302, 429, 503, 502, 500])(
         "does not switch routes for an origin %s",
         async (status) => {

@@ -135,21 +135,28 @@ function dailyRows(
 
 export function dailyDigest(rows, official, day) {
     const server = [];
-    const client = [];
+    const after = [];
+    const before = [];
+    const disconnects = [];
     const rescued = [];
     for (const row of rows) {
         const { model } = row;
         if (!official.has(model)) continue;
 
         const final5xx = Number(row.final_5xx);
-        const final4xx = Number(row.final_4xx);
         const total = Number(row.final_2xx) + final5xx;
-        if (listed(final4xx, Number(row.final_requests)))
-            client.push({
-                model,
-                count: final4xx,
-                affected: Number(row.accounts_4xx),
-            });
+        for (const [section, count, accounts] of [
+            [after, row.after_4xx, row.accounts_after_4xx],
+            [before, row.before_4xx, row.accounts_before_4xx],
+            [disconnects, row.final_499, row.accounts_499],
+        ]) {
+            if (listed(Number(count), Number(row.final_requests)))
+                section.push({
+                    model,
+                    count: Number(count),
+                    affected: Number(accounts),
+                });
+        }
         if (listed(final5xx, total)) {
             server.push({
                 model,
@@ -172,7 +179,9 @@ export function dailyDigest(rows, official, day) {
             rate: true,
             accounts: true,
         }),
-        dailyRows("FINAL 4XX", "count", client, { accounts: true }),
+        dailyRows("FINAL 4XX AFTER CALL", "count", after, { accounts: true }),
+        dailyRows("FINAL 4XX BEFORE CALL", "count", before, { accounts: true }),
+        dailyRows("499 DISCONNECTS", "count", disconnects, { accounts: true }),
         dailyRows("FALLBACK SAVED IT", "saved", rescued, { rate: true }),
     ].filter((section) => section.length);
     if (!sections.length) return null;

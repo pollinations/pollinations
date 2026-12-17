@@ -367,8 +367,8 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
         final_requests: 84,
         final_2xx: 64,
         final_5xx: 0,
-        final_4xx: 20,
-        accounts_4xx: 1,
+        before_4xx: 20,
+        accounts_before_4xx: 1,
         fallback_rescues: 38,
         primary_spills: 0,
     };
@@ -399,7 +399,7 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
     expect(daily.text).toContain("DAILY · 10 Dec");
     expect(daily.text).toContain("FALLBACK SAVED IT");
     expect(daily.text).toMatch(/a\/model +38 +59\.38%/);
-    expect(daily.text).toContain("FINAL 4XX");
+    expect(daily.text).toContain("FINAL 4XX BEFORE CALL");
     expect(daily.text).toMatch(/a\/model +20 +1/);
     expect(daily.text).not.toContain("FINAL 5XX");
     expect(world.dailyReads).toEqual([dayStart, dayStart]);

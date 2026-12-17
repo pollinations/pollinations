@@ -109,8 +109,11 @@ export function parseFeed(xml, base, limit) {
             link:
                 link(entry.link, xmlBase(entry, rootBase)) ??
                 (parsed.rss ? guidPermalink(entry.guid) : undefined),
-            published: text(
-                entry.pubDate ?? entry.date ?? entry.published ?? entry.updated,
+            published: firstText(
+                entry.pubDate,
+                entry.date,
+                entry.published,
+                entry.updated,
             ),
             // Keep markup as data; do not promise an HTML sanitiser.
             summary: cutCharacters(

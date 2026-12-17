@@ -26,6 +26,8 @@ from pathlib import Path
 
 import requests
 from common import (
+    MAX_IMAGE_BYTES,
+    is_allowed_media_url,
     DISCORD_CHUNK_SIZE,
     NEWS_BRANCH,
     GITHUB_API_BASE,
@@ -209,12 +211,14 @@ def next_slot(channel: str, after: datetime) -> str:
 
 def pictures_load(urls: list[str]) -> bool:
     """Wait for the pictures to be served, as today: up to six tries, 10 s apart."""
+    if not all(is_allowed_media_url(url) for url in urls):
+        return False
     for attempt in range(6):
         if attempt:
             time.sleep(10)
         try:
             if all(
-                requests.head(url, timeout=10, allow_redirects=True).status_code == 200
+                requests.head(url, timeout=10, allow_redirects=False).status_code == 200
                 for url in urls
             ):
                 return True
@@ -235,7 +239,7 @@ def buffer_post(channel: str, post: dict):
         if channel == "linkedin":
             raise ValueError(f"{len(text)} characters, over {LIMITS[channel]}")
         text = text[: LIMITS[channel] - 3] + "..."
-    pictures = get_post_image_urls(post)
+    pictures = [u for u in get_post_image_urls(post) if is_allowed_media_url(u)]
     pictures = pictures if channel == "instagram" else pictures[:1]
     if not pictures_load(pictures):
         print("  Warning: its pictures don't load")  # as today, it is scheduled anyway
@@ -327,15 +331,33 @@ def send_discord(webhook: str, payloads: list[dict], picture: bytes | None = Non
 
 def download(url: str) -> bytes | None:
     """A picture's bytes; as today, the post goes without it when it can't be fetched."""
+    if not is_allowed_media_url(url):
+        return None
     try:
-        resp = requests.get(url, timeout=30)
+        resp = requests.get(url, timeout=30, allow_redirects=False, stream=True)
+        try:
+            if resp.status_code != 200 or "image" not in resp.headers.get("content-type", ""):
+                return None
+            if hasattr(resp, "iter_content"):
+                chunks = []
+                total = 0
+                for chunk in resp.iter_content(chunk_size=65536):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_IMAGE_BYTES:
+                        return None
+                    chunks.append(chunk)
+                return b"".join(chunks)
+            content = getattr(resp, "content", None)
+            if not isinstance(content, (bytes, bytearray)) or len(content) > MAX_IMAGE_BYTES:
+                return None
+            return bytes(content)
+        finally:
+            if hasattr(resp, "close"):
+                resp.close()
     except requests.RequestException:
         return None
-    return (
-        resp.content
-        if resp.status_code == 200 and "image" in resp.headers.get("content-type", "")
-        else None
-    )
 
 
 def weekly_discord(post: dict):

@@ -9,7 +9,7 @@ import unittest
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import call, patch
+from unittest.mock import MagicMock, call, patch
 
 import requests
 
@@ -2042,3 +2042,71 @@ class DeployPostFailureIsolationTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DeliverMediaUrlGuardTests(unittest.TestCase):
+    def test_is_allowed_media_url_strict_allowlist(self):
+        self.assertTrue(common.is_allowed_media_url("https://media.pollinations.ai/abc123.jpg"))
+        self.assertTrue(
+            common.is_allowed_media_url(
+                "https://raw.githubusercontent.com/pollinations/pollinations/news/0.jpg"
+            )
+        )
+        for bad in (
+            "https://raw.githubusercontent.com/evil/repo/main/0.jpg",
+            "https://raw.githubusercontent.com/pollinations/pollinations/../../evil/repo/0.jpg",
+            "http://media.pollinations.ai/abc123.jpg",
+            "https://evil.example/abc123.jpg",
+            "http://169.254.169.254/latest/meta-data/",
+            "https://media.pollinations.ai@evil.example/x.jpg",
+            "https://media.pollinations.ai:8443/abc.jpg",
+            "file:///etc/passwd",
+            "",
+        ):
+            self.assertFalse(common.is_allowed_media_url(bad), bad)
+
+    def test_pictures_load_rejects_disallowed_urls_and_disables_redirects(self):
+        with patch.object(deliver.requests, "head") as mock_head:
+            self.assertFalse(deliver.pictures_load(["http://169.254.169.254/latest/meta-data/"]))
+            mock_head.assert_not_called()
+
+        mock_resp = MagicMock(status_code=200)
+        with patch.object(deliver.requests, "head", return_value=mock_resp) as mock_head:
+            self.assertTrue(deliver.pictures_load(["https://media.pollinations.ai/pic.jpg"]))
+            mock_head.assert_called_once_with(
+                "https://media.pollinations.ai/pic.jpg",
+                timeout=10,
+                allow_redirects=False,
+            )
+
+    def test_download_blocks_unsafe_urls_redirects_and_oversized_streams(self):
+        with patch.object(deliver.requests, "get") as mock_get:
+            self.assertIsNone(deliver.download("https://evil.example/pic.jpg"))
+            mock_get.assert_not_called()
+
+        # Oversized stream returns None
+        oversized = MagicMock()
+        oversized.status_code = 200
+        oversized.headers = {"content-type": "image/jpeg"}
+        oversized.iter_content.return_value = [b"x" * (6 * 1024 * 1024), b"y" * (5 * 1024 * 1024)]
+        oversized.__enter__.return_value = oversized
+        with patch.object(deliver.requests, "get", return_value=oversized) as mock_get:
+            self.assertIsNone(deliver.download("https://media.pollinations.ai/huge.jpg"))
+            mock_get.assert_called_once_with(
+                "https://media.pollinations.ai/huge.jpg",
+                timeout=30,
+                allow_redirects=False,
+                stream=True,
+            )
+
+        # Valid image under cap returns bytes
+        valid = MagicMock()
+        valid.status_code = 200
+        valid.headers = {"content-type": "image/jpeg"}
+        valid.iter_content.return_value = [b"hello", b"world"]
+        valid.__enter__.return_value = valid
+        with patch.object(deliver.requests, "get", return_value=valid):
+            self.assertEqual(
+                deliver.download("https://media.pollinations.ai/ok.jpg"),
+                b"helloworld",
+            )

@@ -453,8 +453,8 @@ def generate_image(
 
     # The image service keeps the picture for 30 days: posts save its link, never the file.
     media = response.links.get("enclosure", {}).get("url")
-    if not media:
-        print("  No media link in the response")
+    if not media or not is_allowed_media_url(media):
+        print("  No valid media link in the response")
         return None, None
     img_format = "JPEG" if is_jpeg else ("PNG" if is_png else "WebP")
     print(f"  Image generated successfully ({img_format}, {len(image_bytes):,} bytes): {media}")
@@ -1134,3 +1134,36 @@ def diff_models(
                 removed[cat].append(model)
 
     return Diff(added=added, removed=removed, changed=changed)
+
+
+ALLOWED_MEDIA_HOSTS = frozenset({"media.pollinations.ai", "raw.githubusercontent.com"})
+ALLOWED_RAW_GITHUB_PREFIX = "/pollinations/pollinations/"
+MAX_IMAGE_BYTES = 10 * 1024 * 1024
+
+
+def is_allowed_media_url(url: str) -> bool:
+    """Only allow HTTPS URLs on media.pollinations.ai or raw.githubusercontent.com/pollinations/pollinations/."""
+    if not isinstance(url, str) or not url:
+        return False
+    from urllib.parse import urlparse
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    if (
+        parsed.scheme != "https"
+        or parsed.username is not None
+        or parsed.password is not None
+        or parsed.port not in (None, 443)
+    ):
+        return False
+    host = (parsed.hostname or "").lower()
+    if host not in ALLOWED_MEDIA_HOSTS:
+        return False
+    if host == "raw.githubusercontent.com":
+        path = parsed.path or ""
+        if "\\" in path or not path.startswith(ALLOWED_RAW_GITHUB_PREFIX):
+            return False
+        if any(seg in (".", "..") for seg in path.split("/")):
+            return False
+    return True

@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
     CONTENT_POLICY_STATUS,
+    isAccountLevelBlock,
     isContentPolicyViolation,
 } from "../image/utils/contentModeration.ts";
 import type { ServiceError } from "./types.js";
@@ -16,6 +17,8 @@ export function textProviderRejection(details: unknown) {
     const code = isPlainObject(error) ? error.code : undefined;
     const message = isPlainObject(error) ? error.message : error;
     const text = typeof message === "string" ? message : "";
+    if (code === "content_filter" && !isAccountLevelBlock(text))
+        return { status: CONTENT_POLICY_STATUS } as const;
     if (
         code === "context_length_exceeded" ||
         code === "context_window_exceeded" ||

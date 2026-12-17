@@ -590,6 +590,46 @@ export function getDefaultErrorMessage(status: number): string {
     return messages[status] || "UNKNOWN_ERROR";
 }
 
+/** Azure's resource-wide block mentions content policy even for valid prompts. */
+export function isAccountLevelBlock(
+    message: string | null | undefined,
+): boolean {
+    return (
+        message
+            ?.toLowerCase()
+            .includes("your resource has been temporarily blocked") ?? false
+    );
+}
+
+/** Inspect error fields, not echoed prompts or inputs; keep the public body untouched. */
+export function providerErrorText(
+    body: string | null | undefined,
+): string | undefined {
+    if (!body) return undefined;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(body);
+    } catch {
+        return body;
+    }
+    function messages(value: unknown): string[] {
+        if (typeof value === "string") return [value];
+        if (Array.isArray(value)) return value.flatMap(messages);
+        if (!value || typeof value !== "object") return [];
+        const error = value as Record<string, unknown>;
+        return [
+            "error",
+            "details",
+            "detail",
+            "message",
+            "msg",
+            "code",
+            "type",
+        ].flatMap((key) => messages(error[key]));
+    }
+    return messages(parsed).join("; ") || undefined;
+}
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -621,8 +661,18 @@ export function errorCategory(error: Error): string {
     if (error.message === "Better Auth error") return "authentication";
     const upstream = error instanceof UpstreamError ? error : undefined;
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
+    const responseBody =
+        "responseBody" in error && typeof error.responseBody === "string"
+            ? error.responseBody
+            : undefined;
     if (
-        upstream?.upstreamStatus === 429 ||
+        [error.message, cause, responseBody].some((value) =>
+            isAccountLevelBlock(providerErrorText(value)),
+        )
+    )
+        return "provider_account_blocked";
+    if (
+        ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
     )
         return "rate_limited";

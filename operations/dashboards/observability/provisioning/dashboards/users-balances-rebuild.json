@@ -34,7 +34,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Latest non-banned accounts, independent of the date picker. Positive is the credit held above zero. Net includes overdrafts. Both rows cover the same accounts.",
+      "description": "Latest complete snapshot of non-banned accounts from the past 48 hours, independent of the date picker. Positive credit excludes overdrafts. Net credit includes them. Both rows cover the same accounts.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -193,7 +193,7 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  wallet.1 AS balance,\n  countIf(wallet.2 > 0) AS holders,\n  sumIf(wallet.2, wallet.2 > 0) AS positive,\n  countIf(wallet.2 < 0) AS below_zero,\n  sumIf(wallet.2, wallet.2 < 0) AS overdraft,\n  sum(wallet.2) AS net,\n  count() AS accounts,\n  toString(max(synced_at)) AS snapshot\nFROM d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\nGROUP BY balance\nORDER BY balance DESC",
+          "rawSql": "SELECT\n  wallet.1 AS balance,\n  countIf(wallet.2 > 0) AS holders,\n  sumIf(wallet.2, wallet.2 > 0) AS positive,\n  countIf(wallet.2 < 0) AS below_zero,\n  sumIf(wallet.2, wallet.2 < 0) AS overdraft,\n  sum(wallet.2) AS net,\n  count() AS accounts,\n  toString(max(synced_at)) AS snapshot\nFROM current_d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE banned = 0\nGROUP BY balance\nORDER BY balance DESC",
           "refId": "A"
         }
       ],
@@ -456,7 +456,7 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  ranked.balance AS balance,\n  ranked.side AS side,\n  ranked.account AS account,\n  ranked.amount AS amount,\n  if(last_success > toDateTime(0), toString(last_success), 'None in 30 days') AS last_seen\nFROM (\n  SELECT\n    id,\n    wallet.1 AS balance,\n    if(wallet.2 > 0, 'Positive', 'Overdraft') AS side,\n    coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS account,\n    wallet.2 AS amount\n  FROM d1_user\n  ARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\n  WHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n    AND banned = 0\n    AND wallet.2 != 0\n  ORDER BY abs(amount) DESC, id\n  LIMIT 10 BY balance, side\n) AS ranked\nLEFT JOIN (\n  SELECT user_id, max(start_time) AS last_success\n  FROM generation_event_v2\n  WHERE environment IN ('production', 'debug-prod-copy')\n    AND start_time >= (SELECT max(synced_at) FROM d1_user) - INTERVAL 30 DAY\n    AND start_time < (SELECT max(synced_at) FROM d1_user)\n    AND is_final AND response_status >= 200 AND response_status < 300\n  GROUP BY user_id\n) AS activity ON activity.user_id = ranked.id\nORDER BY balance DESC, side DESC, abs(amount) DESC, ranked.id",
+          "rawSql": "SELECT\n  ranked.balance AS balance,\n  ranked.side AS side,\n  ranked.account AS account,\n  ranked.amount AS amount,\n  if(last_success > toDateTime(0), toString(last_success), 'None in 30 days') AS last_seen\nFROM (\n  SELECT\n    id,\n    wallet.1 AS balance,\n    if(wallet.2 > 0, 'Positive', 'Overdraft') AS side,\n    coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS account,\n    wallet.2 AS amount\n  FROM current_d1_user\n  ARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\n  WHERE banned = 0\n    AND wallet.2 != 0\n  ORDER BY abs(amount) DESC, id\n  LIMIT 10 BY balance, side\n) AS ranked\nLEFT JOIN (\n  SELECT user_id, max(start_time) AS last_success\n  FROM generation_event_v2\n  WHERE environment IN ('production', 'debug-prod-copy')\n    AND start_time >= (SELECT max(synced_at) FROM current_d1_user) - INTERVAL 30 DAY\n    AND start_time < (SELECT max(synced_at) FROM current_d1_user)\n    AND is_final AND response_status >= 200 AND response_status < 300\n  GROUP BY user_id\n) AS activity ON activity.user_id = ranked.id\nORDER BY balance DESC, side DESC, abs(amount) DESC, ranked.id",
           "refId": "A"
         }
       ],
@@ -468,7 +468,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Registrations by day for non-banned accounts in the latest snapshot. Deleted accounts are absent. The legend totals the selected period.",
+      "description": "Daily registrations for non-banned accounts in the latest complete snapshot. The last bar can be partial until the next four-hour sync. The legend totals the selected period.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -518,7 +518,7 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
+          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM current_d1_user\nWHERE banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
           "refId": "A"
         }
       ],
@@ -849,7 +849,7 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  wallet.1 AS balance,\n  if(id IN (\n    SELECT user_id\n    FROM generation_event_v2\n    WHERE environment IN ('production', 'debug-prod-copy')\n      AND start_time >= (SELECT max(synced_at) FROM d1_user) - INTERVAL 30 DAY\n      AND start_time < (SELECT max(synced_at) FROM d1_user)\n      AND is_final AND response_status >= 200 AND response_status < 300\n  ), 'Active', 'No success') AS activity,\n  count() AS holders,\n  sum(wallet.2) AS positive,\n  positive / nullIf(sum(positive) OVER (PARTITION BY balance), 0) AS share\nFROM d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\n  AND wallet.2 > 0\nGROUP BY balance, activity\nORDER BY balance DESC, activity",
+          "rawSql": "SELECT\n  wallet.1 AS balance,\n  if(id IN (\n    SELECT user_id\n    FROM generation_event_v2\n    WHERE environment IN ('production', 'debug-prod-copy')\n      AND start_time >= (SELECT max(synced_at) FROM current_d1_user) - INTERVAL 30 DAY\n      AND start_time < (SELECT max(synced_at) FROM current_d1_user)\n      AND is_final AND response_status >= 200 AND response_status < 300\n  ), 'Active', 'No success') AS activity,\n  count() AS holders,\n  sum(wallet.2) AS positive,\n  positive / nullIf(sum(positive) OVER (PARTITION BY balance), 0) AS share\nFROM current_d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE banned = 0\n  AND wallet.2 > 0\nGROUP BY balance, activity\nORDER BY balance DESC, activity",
           "refId": "A"
         }
       ],

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 
@@ -93,17 +94,21 @@ test("a snapshot can update only a still-matching account and username", () => {
     db.close();
 });
 
-test("only a fresh, complete snapshot with no quarantined rows can start a sync", () => {
+test("username writes require the newest snapshot to be complete and fresh", () => {
     const db = new DatabaseSync(":memory:");
     db.function("toUnixTimestamp", (value) => value);
     db.function("now", () => 100000);
-    db.exec(`CREATE TABLE d1_user(id TEXT, github_id INTEGER, github_username TEXT, synced_at INTEGER);
-        CREATE TABLE d1_user_quarantine(id TEXT);
-        INSERT INTO d1_user VALUES ('old', 1, 'old', 70000);`);
+    const pipe = readFileSync(
+        new URL("../observability/pipes/current_d1_user.pipe", import.meta.url),
+        "utf8",
+    ).split("SQL >")[1];
+    db.exec(`CREATE TABLE d1_user(id TEXT, github_id INTEGER, github_username TEXT, synced_at INTEGER, snapshot_rows INTEGER);
+        CREATE VIEW current_d1_user AS ${pipe};
+        INSERT INTO d1_user VALUES ('old', 1, 'old', 70000, 1);`);
     const read = () => db.prepare(snapshotSql).all();
     assert.throws(() => snapshotUsers({ data: read() }), /stale/);
-    db.exec(`INSERT INTO d1_user VALUES ('first', 2, 'one', 99999), ('second', 3, 'two', 99999),
-        ('unlinked', NULL, NULL, 99999), ('earlier', 4, 'four', 99998);`);
+    db.exec(`INSERT INTO d1_user VALUES ('first', 2, 'one', 99999, 3), ('second', 3, 'two', 99999, 3),
+        ('unlinked', NULL, NULL, 99999, 3), ('earlier', 4, 'four', 99998, 1);`);
     const data = read();
     assert.deepEqual(
         snapshotUsers({ data })
@@ -115,8 +120,16 @@ test("only a fresh, complete snapshot with no quarantined rows can start a sync"
         () => snapshotUsers({ data: data.slice(0, 1), rows: 1 }),
         /Incomplete/,
     );
-    db.exec("INSERT INTO d1_user_quarantine VALUES ('missing')");
-    assert.throws(() => snapshotUsers({ data: read() }), /quarantined/);
+    // A quarantined or delayed row leaves the newest upload short. Analytics
+    // still see the previous snapshot, but username writes must stop.
+    db.exec("INSERT INTO d1_user VALUES ('partial', 5, 'five', 100000, 2)");
+    assert.equal(
+        db.prepare("SELECT count(*) AS n FROM current_d1_user").get().n,
+        3,
+    );
+    assert.throws(() => snapshotUsers({ data: read() }), /incomplete/);
+    db.exec("INSERT INTO d1_user VALUES ('rest', 6, 'six', 100000, 2)");
+    assert.equal(snapshotUsers({ data: read() }).length, 2);
     db.close();
 });
 

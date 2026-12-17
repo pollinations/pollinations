@@ -128,6 +128,7 @@ describe("fetchFromWeightedServer", () => {
 
     it.each([
         "error code: 1033\n",
+        "Error 1016 earlier, error code: 1033",
         '<h1><span data-translate="error">Error</span> <span>1033</span></h1>',
     ])("retries a disconnected Cloudflare tunnel: %s", async (body) => {
         await registerServer("https://w1", "sana");
@@ -169,6 +170,38 @@ describe("fetchFromWeightedServer", () => {
             expect(fetchMock).toHaveBeenCalledTimes(1);
         },
     );
+
+    it("identifies each 530 route without logging the body or URL parameters", async () => {
+        await registerServer("https://w1?private-marker", "sana");
+        await registerServer("https://w2", "sana");
+        const warn = vi
+            .spyOn(console, "warn")
+            .mockImplementation(() => undefined);
+        const fail = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                new Response("Error 1033 private-marker", { status: 530 }),
+            )
+            .mockResolvedValueOnce(
+                new Response("error code: 1016 private-marker", {
+                    status: 530,
+                }),
+            );
+        await expect(
+            fetchFromWeightedServer("sana", { method: "POST" }),
+        ).rejects.toMatchObject({ status: 530 });
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining("host=w1 cloudflare=1033"),
+        );
+        expect(fail).toHaveBeenCalledWith(
+            expect.stringContaining("host=w2 cloudflare=1016"),
+        );
+        expect(
+            JSON.stringify([warn.mock.calls, fail.mock.calls]),
+        ).not.toContain("private-marker");
+    });
 
     it("tries each disconnected tunnel once and preserves the last error", async () => {
         await registerServer("https://w1", "sana");

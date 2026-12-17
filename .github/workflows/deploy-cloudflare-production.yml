@@ -461,8 +461,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
         run: bash operations/infrastructure/gpu/zonos/deploy.sh
 
-      # Gen has access to the existing Vast VPC. The registry publisher does not.
-      - name: Verify private Cloudflare and Vast speech before Gen
+      - name: Verify private Cloudflare speech before Gen
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
@@ -559,7 +558,7 @@ jobs:
           version_id="$(./node_modules/.bin/wrangler deployments list --config gen.pollinations.ai/wrangler.toml --env production --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
           test -n "$version_id"
           ./node_modules/.bin/wrangler versions view "$version_id" --config gen.pollinations.ai/wrangler.toml --env production --json \
-            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC") and any(.name == "ZONOS3_VPC") and any(.name == "ZONOS3_CONTAINER" and .service == "pollinations-zonos")'
+            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC") and all(.name != "ZONOS3_VPC") and any(.name == "ZONOS3_CONTAINER" and .service == "pollinations-zonos")'
 
       - name: Verify Enter answers after Gen's deploy
         run: |

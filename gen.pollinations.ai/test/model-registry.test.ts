@@ -214,6 +214,7 @@ describe("getGenerationModelRegistry", () => {
             "vllm-sr/d3",
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
+            "zyphra/zonos3-mini",
         ]);
         const questModels = [];
         for (const id of getModels()) {

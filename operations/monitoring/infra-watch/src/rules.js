@@ -79,16 +79,8 @@ export function modelCondition(info) {
     return null;
 }
 
-// One post a day for the day before, from one read of its requests: the
-// models whose callers got errors, then those a fallback rescued. A 4xx
-// from a fallback answers a request its primary already failed, so it
-// counts as an error the caller saw, not the caller's mistake. Rescues
-// come from Gen's `fallback_rescues`: a fallback that failed too saved
-// nothing. A 503 spill handed to a fallback is capacity, not a failing
-// primary, so primary spills are taken off. Primary-weak models get no card
-// of their own; live outages still do. A model is listed with
-// DAILY_MIN_COUNT requests that are 100 or more, or 1% of its requests;
-// most first.
+// Show the highest-volume models in each daily section. A model needs at
+// least 10 outcomes and either 100 outcomes or 1% of its eligible requests.
 const DAILY_MIN_COUNT = 10;
 const DAILY_MAX_ROWS = 8;
 const DAILY_NAME = 24;
@@ -102,68 +94,110 @@ function shortName(model) {
         ? `${name.slice(0, DAILY_NAME - 1)}…`
         : name;
 }
-function dailyRows(heading, column, models) {
+
+function dailyRate(count, total) {
+    const rate = Math.round((10_000 * count) / total) / 100;
+    if (rate === 0) return "<0.01%";
+    if (rate === 100 && count < total) return "<100%";
+    return `${rate}%`;
+}
+
+function dailyRows(
+    heading,
+    column,
+    models,
+    { rate = false, accounts = false } = {},
+) {
     if (!models.length) return [];
     const shown = models
         .sort((a, b) => b.count - a.count)
         .slice(0, DAILY_MAX_ROWS);
+    const columns = (name, count, percent, affected) =>
+        name.padEnd(DAILY_NAME) +
+        count.padStart(8) +
+        (rate ? percent.padStart(8) : "") +
+        (accounts ? affected.padStart(9) : "");
     return [
-        `${heading.padEnd(DAILY_NAME)}${column.padStart(8)}`,
-        ...shown.map(
-            ({ model, count, total }) =>
-                `${shortName(model).padEnd(DAILY_NAME)}${count.toLocaleString("en-US").padStart(8)}${`${Math.round((100 * count) / total)}%`.padStart(5)}`,
+        columns(heading, column, "rate", "accounts"),
+        ...shown.map(({ model, count, total, affected }) =>
+            columns(
+                shortName(model),
+                count.toLocaleString("en-US"),
+                rate ? dailyRate(count, total) : "",
+                accounts ? affected.toLocaleString("en-US") : "",
+            ),
         ),
         ...(models.length > shown.length
             ? [`+${models.length - shown.length} more`]
             : []),
     ];
 }
+
 export function dailyDigest(rows, official, day) {
-    const users = [];
+    const server = [];
+    const after = [];
+    const before = [];
+    const disconnects = [];
     const rescued = [];
-    for (const r of rows) {
-        if (!r.is_rollup || !official.has(r.model)) continue;
-        const routes = rows.filter((x) => x.model === r.model && !x.is_rollup);
-        const sum = (list, field) =>
-            list.reduce((n, x) => n + (x[field] ?? 0), 0);
-        const fallback4xx =
-            sum(
-                routes.filter((x) => x.fallback_used),
-                "errors_4xx",
-            ) -
-            sum(
-                routes.filter((x) => x.fallback_used),
-                "errors_402",
-            );
-        const total = r.total_requests - r.errors_4xx + fallback4xx;
-        const failed = total - r.status_2xx;
-        if (listed(failed, total)) {
-            users.push({ model: r.model, count: failed, total });
+    for (const row of rows) {
+        const { model } = row;
+        if (!official.has(model)) continue;
+
+        const final5xx = Number(row.final_5xx);
+        const total = Number(row.final_2xx) + final5xx;
+        for (const [section, count, accounts] of [
+            [after, row.after_4xx, row.accounts_after_4xx],
+            [before, row.before_4xx, row.accounts_before_4xx],
+            [disconnects, row.final_499, row.accounts_499],
+        ]) {
+            if (listed(Number(count), Number(row.final_requests)))
+                section.push({
+                    model,
+                    count: Number(count),
+                    affected: Number(accounts),
+                });
+        }
+        if (listed(final5xx, total)) {
+            server.push({
+                model,
+                count: final5xx,
+                total,
+                affected: Number(row.accounts_5xx),
+            });
             continue;
         }
-        const spills = sum(
-            routes.filter((x) => !x.fallback_used),
-            "retried_503s",
+
+        // A 503 handed off from a full primary queue counts as capacity spill.
+        const saved = Math.max(
+            0,
+            Number(row.fallback_rescues) - Number(row.primary_spills),
         );
-        const saved = Math.max(0, (r.fallback_rescues ?? 0) - spills);
-        if (listed(saved, total))
-            rescued.push({ model: r.model, count: saved, total });
+        if (listed(saved, total)) rescued.push({ model, count: saved, total });
     }
-    if (!users.length && !rescued.length) return null;
-    const color = users.length ? RED : AMBER;
+    const sections = [
+        dailyRows("FINAL 5XX", "failed", server, {
+            rate: true,
+            accounts: true,
+        }),
+        dailyRows("FINAL 4XX AFTER CALL", "count", after, { accounts: true }),
+        dailyRows("FINAL 4XX BEFORE CALL", "count", before, { accounts: true }),
+        dailyRows("499 DISCONNECTS", "count", disconnects, { accounts: true }),
+        dailyRows("FALLBACK SAVED IT", "saved", rescued, { rate: true }),
+    ].filter((section) => section.length);
+    if (!sections.length) return null;
+
+    const color = server.length ? RED : AMBER;
     const date = new Date(`${day}T00:00:00Z`).toLocaleDateString("en-GB", {
         day: "numeric",
         month: "short",
         timeZone: "UTC",
     });
-    const lines = [
-        ...dailyRows("USERS GOT ERRORS", "failed", users),
-        ...(users.length && rescued.length ? [""] : []),
-        ...dailyRows("FALLBACK SAVED IT", "saved", rescued),
-    ];
+    const lines = sections.flatMap((section, index) =>
+        index ? ["", ...section] : section,
+    );
     return {
         text: panel(
-            `DAILY · ${date}`,
+            `DAILY · ${date} UTC`,
             lines.map((line) => [line, ""]),
             color,
         ),
@@ -304,21 +338,102 @@ export function paymentsFailing(rows) {
     return rows.length ? { payments: { kind: "PAYMENTS_FAILING", rows } } : {};
 }
 
-// Sign-in is failing when, of at least SIGN_IN_MIN_RETURNS people sent back
-// by GitHub or Google in the last 30 minutes, under SIGN_IN_MIN_SHARE got a
-// session; normally about 96% do, and 80% at the worst half hour of a week.
-// `rows` is the single infra_watch_sign_in row. It holds for CONFIRM_CHECKS
-// checks before opening.
+// Sign-in fails, per provider, at one of three steps. `rows` are the
+// infra_watch_sign_in rows (one per provider, last 30 minutes); `probe` maps
+// a provider to the error of its last two failed probes.
+// - The probe failed twice in a row. It needs no traffic, so it also
+//   covers the night.
+// - The provider sends almost nobody back: of SIGN_IN_MIN_STARTS or more
+//   started, under SIGN_IN_MIN_RETURN_SHARE returned. The worst half hour of
+//   16 Nov-16 Dec 2026 was 16% for Google and 11% for GitHub; Google's
+//   deleted client on 16-17 Dec returned 1 of 652.
+// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, under
+//   SIGN_IN_MIN_SHARE got a session; normally about 96% do, and 80% at the
+//   worst half hour of a week.
+// One card covers both providers. It holds for CONFIRM_CHECKS checks before
+// opening.
+const SIGN_IN_PROVIDERS = ["github", "google"];
+const SIGN_IN_MIN_STARTS = 10;
+const SIGN_IN_MIN_RETURN_SHARE = 0.05;
 const SIGN_IN_MIN_RETURNS = 10;
 const SIGN_IN_MIN_SHARE = 0.6;
-export function signInFailing([{ returned, completed } = {}]) {
-    if (
-        !(returned >= SIGN_IN_MIN_RETURNS) ||
-        completed >= SIGN_IN_MIN_SHARE * returned
-    )
-        return {};
-    return { signin: { kind: "SIGN_IN_FAILING", returned, completed } };
+export function signInFailing(rows, probe = {}) {
+    const providers = SIGN_IN_PROVIDERS.flatMap((provider) => {
+        const {
+            started = 0,
+            returned = 0,
+            completed = 0,
+        } = rows.find((r) => r.provider === provider) ?? {};
+        if (probe[provider])
+            return [{ provider, stage: "probe", error: probe[provider] }];
+        if (
+            started >= SIGN_IN_MIN_STARTS &&
+            returned < SIGN_IN_MIN_RETURN_SHARE * started
+        )
+            return [{ provider, stage: "provider", started, returned }];
+        if (
+            returned >= SIGN_IN_MIN_RETURNS &&
+            completed < SIGN_IN_MIN_SHARE * returned
+        )
+            return [{ provider, stage: "callback", returned, completed }];
+        return [];
+    });
+    return providers.length
+        ? { signin: { kind: "SIGN_IN_FAILING", providers } }
+        : {};
 }
+
+// What a signed-out browser meets at the provider's authorize URL: an error,
+// or null when the provider would show its sign-in page. Google redirects a
+// refused client to its error page and names the error (deleted_client,
+// invalid_client, redirect_uri_mismatch, ...) in the protobuf `authError`.
+// GitHub shows a signed-out visitor its login page whatever the client ID,
+// so only an HTTP error tells anything there. A rate limit tells nothing:
+// undefined. `url` is the authorize URL, for a relative `location`.
+export function signInProbeError(provider, status, location, url) {
+    if (status === 429) return undefined;
+    if (provider === "google" && location?.includes("/signin/oauth/error")) {
+        const authError = new URL(location, url).searchParams.get("authError");
+        try {
+            const bytes = atob(
+                (authError ?? "").replace(/-/g, "+").replace(/_/g, "/"),
+            );
+            const name = bytes.match(/[a-z_]{4,}/)?.[0];
+            if (name) return name;
+        } catch {}
+        return "Google refused the sign-in";
+    }
+    return status >= 400 ? `${provider} HTTP ${status}` : null;
+}
+
+// Consecutive failed probes per provider. A result is an error, null for a
+// working sign-in, or undefined when rate-limited: that one changes nothing.
+export function recordSignInProbes(previous = {}, results) {
+    return Object.fromEntries(
+        SIGN_IN_PROVIDERS.map((provider) => {
+            const result = results[provider];
+            if (result === undefined)
+                return [provider, previous[provider] ?? { count: 0 }];
+            return [
+                provider,
+                result
+                    ? {
+                          count: (previous[provider]?.count ?? 0) + 1,
+                          error: result,
+                      }
+                    : { count: 0 },
+            ];
+        }),
+    );
+}
+
+// The providers whose last two probes failed, with the latest error.
+export const signInProbeFailures = (probes = {}) =>
+    Object.fromEntries(
+        Object.entries(probes)
+            .filter(([, p]) => p.count >= 2)
+            .map(([provider, p]) => [provider, p.error]),
+    );
 
 // Errors without a model label and D1 failures trigger while any minute of the
 // last 30 had at least this many; quiet minutes have 0 to 6. They come in
@@ -818,6 +933,11 @@ const SUBJECT = {
     memoryFeed: "Worker memory checks",
     holdsFeed: "lockout checks",
 };
+// Only official models reach conditions()'s model alerts. Never export
+// arbitrary card keys or subjects: signup cards include email domains.
+export const incidentKey = (key) =>
+    modelOf(key) ?? (Object.hasOwn(HOSTS, key) ? SUBJECT[key] : "");
+
 // Sign-up cards are about an email domain.
 const DOMAIN_KEY = /^signup:/;
 const subjectOf = (key) =>
@@ -858,7 +978,7 @@ export const COLOR = {
     LOCKOUT: RED,
     SOURCE_DOWN: RED,
 };
-const GREEN = 0x639922;
+export const GREEN = 0x639922;
 export const NEUTRAL = 0x95a5a6;
 // Early errors that are neither sustained nor a large share of requests.
 const calm = (incident) =>
@@ -1048,14 +1168,31 @@ function openRows(incident) {
             ["LATEST", info.error],
         ];
     if (kind === "SIGN_IN_FAILING")
-        return [
-            [
-                "SESSION",
-                `${info.completed} of ${info.returned} returns 30m (${Math.round((100 * info.completed) / info.returned)}%)`,
-            ],
-            ["", "normally about 96% get one"],
-            ["", "back from GitHub/Google, no session"],
-        ];
+        return info.providers.flatMap((p) => {
+            const name = p.provider === "google" ? "Google" : "GitHub";
+            const label = name.toUpperCase();
+            const pct = (a, b) => Math.round((100 * a) / b);
+            if (p.stage === "probe")
+                return [
+                    [label, "test sign-in failed 2x:"],
+                    ["", p.error],
+                ];
+            if (p.stage === "provider")
+                return [
+                    [
+                        label,
+                        `${p.returned} of ${p.started} back 30m (${pct(p.returned, p.started)}%)`,
+                    ],
+                    ["", `${name} may be refusing sign-ins`],
+                ];
+            return [
+                [
+                    label,
+                    `${p.completed} of ${p.returned} returns 30m (${pct(p.completed, p.returned)}%)`,
+                ],
+                ["", "back from provider, no session"],
+            ];
+        });
     if (kind === "ENTER_DOWN")
         return [
             ["WHY", `key check failing ${CONFIRM_CHECKS}x`],
@@ -1210,7 +1347,7 @@ function closedStatus(incident) {
         LEGACY_DOWN: "hourly traffic and reliability recovered",
         COMMUNITY_DOWN: "community cycle alert cleared",
         WATCH_DOWN: "monitor checks resumed",
-        SIGN_IN_FAILING: "sign-ins create sessions again",
+        SIGN_IN_FAILING: "sign-ins complete again",
         SOURCE_DOWN: "Data access restored",
     };
     return { status: "RECOVERED", rows: [["CHECK", checks[kind]]], color };

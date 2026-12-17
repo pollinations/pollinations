@@ -37,3 +37,22 @@ test("a change in MCP deployment settings invalidates the active tag", async () 
     worker.config.vars.POLLINATIONS_BASE_URL = "https://example.org";
     assert.notEqual(mcpTag(worker), tag);
 });
+
+test("the staging router owns only .dev and serves the isolated website", async () => {
+    const { experimental_readRawConfig } = await import("wrangler");
+    const { account } = await import("./staging-workers.mjs");
+    const { rawConfig } = experimental_readRawConfig({
+        config: require("node:path").resolve(
+            __dirname,
+            "../staging/wrangler.toml",
+        ),
+    });
+    assert.equal(rawConfig.account_id, account);
+    assert.deepEqual(rawConfig.routes.map(({ pattern }) => pattern).sort(), [
+        "media.pollinations.dev",
+        "pollinations.dev",
+    ]);
+    assert.equal(rawConfig.services.length, 1);
+    assert.equal(rawConfig.services[0].binding, "WEBSITE");
+    assert.equal(rawConfig.services[0].service, "website");
+});

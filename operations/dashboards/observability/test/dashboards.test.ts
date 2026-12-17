@@ -74,7 +74,7 @@ test("starts every linear time-series y-axis at zero", () => {
     assert.deepEqual(missing, []);
 });
 
-test("never reads internal Tinybird pipes, which Grafana's token cannot read", () => {
+test("only reads Tinybird pipes explicitly granted to Grafana's token", () => {
     const pipesDir = new URL(
         "../../../../enter.pollinations.ai/observability/pipes/",
         import.meta.url,
@@ -82,6 +82,12 @@ test("never reads internal Tinybird pipes, which Grafana's token cannot read", (
     // No internal pipes left means nothing to guard, not a broken deploy.
     const pipes = (existsSync(pipesDir) ? readdirSync(pipesDir) : [])
         .filter((file) => file.endsWith(".pipe"))
+        .filter(
+            (file) =>
+                !/^TOKEN tinybird_read READ$/m.test(
+                    readFileSync(new URL(file, pipesDir), "utf8"),
+                ),
+        )
         .map((file) => file.slice(0, -".pipe".length));
     const dir = new URL("../provisioning/dashboards/", import.meta.url);
     const reads = readdirSync(dir)
@@ -143,5 +149,25 @@ test("fallback panels count only final rescues and keep the two balances separat
             sql,
             /sumMergeIf\(fallback_cost, funding_source = 'paid'\) AS paid_cost/,
         );
+    }
+});
+
+test("wallet panels never read partial user uploads, even for the activity cutoff", () => {
+    const dashboard = JSON.parse(
+        readFileSync(
+            new URL(
+                "../provisioning/dashboards/users-balances-rebuild.json",
+                import.meta.url,
+            ),
+            "utf8",
+        ),
+    );
+    for (const { id, title, targets } of dashboard.panels) {
+        for (const { rawSql = "" } of targets ?? []) {
+            assert.doesNotMatch(rawSql, /\bd1_user\b/i, title);
+            if ([1, 6, 7, 10].includes(id)) {
+                assert.match(rawSql, /\bcurrent_d1_user\b/, title);
+            }
+        }
     }
 });

@@ -1516,8 +1516,12 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
-        name: "tencent/hy4-preview",
-        config: portkeyConfig["tencent/hy4-preview"],
+        name: "tencent/hy4",
+        config: portkeyConfig["tencent/hy4"],
+    },
+    {
+        name: "tencent/hy4:deepinfra",
+        config: portkeyConfig["tencent/Hy4"],
     },
     {
         name: "upstage/solar-mini-4-5",
@@ -1800,6 +1804,11 @@ const models: ModelDefinition[] = [
     {
         name: "meta/llama-4-maverick",
         config: portkeyConfig["Llama-4-Maverick-17B-128E-Instruct-FP8"],
+        transform: stripReasoning,
+    },
+    {
+        name: "meta/llama-4-maverick:openrouter:parasail-fp8",
+        config: portkeyConfig["meta/llama-4-maverick:openrouter:parasail-fp8"],
         transform: stripReasoning,
     },
     {

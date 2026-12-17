@@ -561,9 +561,14 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-5.6-terra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
-    "gpt-5.6-luna-openai": createDirectOpenAIResponsesConfig("gpt-5.6-luna"),
-    "gpt-5.6-luna-bedrock": () =>
-        createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
+    "gpt-5.6-luna-openai": () => ({
+        ...createDirectOpenAIResponsesConfig("gpt-5.6-luna")(),
+        minOutputTokens: 16,
+    }),
+    "gpt-5.6-luna-bedrock": () => ({
+        ...createBedrockResponsesConfig("global.openai.gpt-5.6-luna"),
+        minOutputTokens: 16,
+    }),
     "gpt-5.6-luna": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
@@ -968,13 +973,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
     "tencent/Hy4-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
-    "tencent/hy4-preview": () =>
+    "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
+    "tencent/hy4": () =>
         createOpenRouterModelConfig({
-            model: "tencent/hy4-preview",
+            model: "tencent/hy4",
             defaultOptions: {
                 max_tokens: 64000,
                 provider: {
-                    only: ["tencent/fp8"],
+                    only: ["tencent/fp4"],
                     allow_fallbacks: false,
                 },
             },
@@ -1738,6 +1744,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
             "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/deployments/Llama-4-Maverick-17B-128E-Instruct-FP8/chat/completions?api-version=2024-12-01-preview",
             { requiresBase64ImageUrls: true },
+        ),
+    "meta/llama-4-maverick:openrouter:parasail-fp8":
+        createPinnedOpenRouterConfig(
+            "meta-llama/llama-4-maverick",
+            "parasail/fp8",
         ),
     // -- OpenRouter (Qwen Coder, Qwen VL) -------------------------------------
     // Exact provider pins keep OpenRouter routing and billing deterministic.

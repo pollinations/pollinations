@@ -43,7 +43,7 @@ const VIDEO_FRAME_LIMITS = [
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],
-    ["kwaivgi/kling-v3.0-pro:azure", 2],
+    ["kwaivgi/kling-v3.0-pro:fal", 2],
     ["kwaivgi/kling-v4.0-flash", 1],
     ["lightricks/ltx-2.5-fast", 2],
     ["lightricks/ltx-2.5-fast:fal", 2],
@@ -58,44 +58,135 @@ const VIDEO_FRAME_LIMITS = [
     ["heygen/heygen-avatar-6-turbo:openrouter", 1],
     ["heygen/heygen-video-1", 1],
     ["heygen/heygen-video-1:openrouter", 1],
+    ["meta/muse-video-2", 1],
+    ["meta/muse-video-2:vercel", 1],
     ["minimax/minimax-h3", 0],
     ["minimax/minimax-h3-max", 2],
     ["minimax/minimax-h3-max-turbo", 2],
     ["prunaai/p-video", 1],
     ["prunaai/p-video:replicate", 1],
-    ["prunaai/p-video-2-pro-replace", 0, 2],
+    ["prunaai/p-video-2-pro-replace", 0],
     ["prunaai/p-video-2-pro-lipsync", 0],
     ["prunaai/p-video-upscale", 0],
     ["kandinskylab/kandinsky-6.0-lite", 1],
     ["mirelo/sfx-2.0", 0],
-] as const satisfies readonly (readonly [ImageModelName, number, number?])[];
+] as const satisfies readonly (readonly [ImageModelName, number])[];
 
 describe("video frame capabilities", () => {
-    it.each(["reference_images", "reference_videos", "reference_audios"])(
-        "rejects Seedance Flash frames combined with %s before dispatch",
-        (field) => {
-            const result = ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.5-flash",
-                image: ["https://example.com/frame.png"],
-                [field]: ["https://example.com/reference"],
-            });
-            expect(
-                result.error?.issues.map((issue) => issue.message),
-            ).toContain(
-                "Seedance Flash keyframes cannot be combined with reference images, videos or audio.",
+    it.each([
+        ["bytedance/seedance-2.0", 3],
+        ["bytedance/seedance-2.5", 10],
+        ["alibaba/wan-3.0", 5],
+        ["minimax/minimax-h3-max", 3],
+    ] as const)("limits %s to %i reference audio clips", (model, limit) => {
+        const clips = Array.from(
+            { length: limit },
+            (_, i) => `https://example.com/${i}.mp3`,
+        );
+        const params = {
+            model,
+            reference_images: ["https://example.com/photo.jpg"],
+        };
+        expect(
+            ImageParamsSchema.parse({ ...params, reference_audios: clips })
+                .reference_audios,
+        ).toEqual(clips);
+        const result = ImageParamsSchema.safeParse({
+            ...params,
+            reference_audios: [...clips, "https://example.com/extra.mp3"],
+        });
+        expect(result.error?.issues[0]?.path).toEqual(["reference_audios"]);
+    });
+
+    it.each([
+        ["bytedance/seedance-2.0", "reference_images", 9],
+        ["bytedance/seedance-2.0", "reference_videos", 3],
+        ["bytedance/seedance-2.5", "reference_images", 30],
+        ["bytedance/seedance-2.5", "reference_videos", 10],
+    ] as const)(
+        "limits %s %s to %i independently of frames",
+        (model, field, limit) => {
+            const urls = Array.from(
+                { length: limit },
+                (_, i) => `https://example.com/${i}`,
             );
+            const params = { model, aspectRatio: "adaptive" };
+            expect(
+                ImageParamsSchema.parse({ ...params, [field]: urls })[field],
+            ).toEqual(urls);
+            const result = ImageParamsSchema.safeParse({
+                ...params,
+                [field]: [...urls, "https://example.com/extra"],
+            });
+            expect(result.error?.issues[0]?.path).toEqual([field]);
         },
     );
 
-    it("rejects a FLUX 3.1 Video start frame combined with references", () => {
-        const result = ImageParamsSchema.safeParse({
-            model: "black-forest-labs/flux-3.1-video",
-            image: ["https://example.com/frame.png"],
-            reference_videos: ["https://example.com/reference.mp4"],
-        });
-        expect(result.error?.issues.map((issue) => issue.message)).toContain(
-            "FLUX 3.1 Video cannot combine an opening frame with reference images, videos or audio.",
-        );
+    it.each([
+        "bytedance/seedance-2.0",
+        "bytedance/seedance-2.5",
+        "bytedance/seedance-2.5-flash",
+        "black-forest-labs/flux-3.1-video",
+        "alibaba/wan-2.7",
+        "alibaba/wan-3.0",
+        "alibaba/happywan",
+        "alibaba/happywan-prime",
+        "minimax/minimax-h3-max",
+    ])("checks %s frames against each supported reference type", (model) => {
+        for (const field of [
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ]) {
+            if (model === "alibaba/wan-2.7" && field === "reference_audios")
+                continue;
+            const params = {
+                model,
+                [field]: ["https://example.com/reference"],
+            };
+            expect(ImageParamsSchema.safeParse(params).success, field).toBe(
+                true,
+            );
+            const result = ImageParamsSchema.safeParse({
+                ...params,
+                image: ["https://example.com/frame.png"],
+            });
+            if (
+                model === "bytedance/seedance-2.0" &&
+                field !== "reference_images"
+            ) {
+                expect(result.success, field).toBe(true);
+            } else {
+                expect(result.error?.issues, field).toContainEqual(
+                    expect.objectContaining({
+                        path: ["image"],
+                        message: expect.stringContaining(field),
+                    }),
+                );
+            }
+        }
+    });
+
+    it("keeps permissive routes open to ratios beyond the advertised fixed shapes", () => {
+        for (const model of getVideoModelIds()) {
+            const service: ModelDefinition =
+                IMAGE_SERVICES[model as ImageModelName];
+            if (!service.selectableAspectRatios) continue;
+            expect(service.aspectRatios, model).toBeUndefined();
+            for (const aspectRatio of ASPECT_RATIOS) {
+                const result = ImageParamsSchema.safeParse({
+                    model,
+                    aspectRatio,
+                    ...(model.startsWith("heygen/heygen-avatar-6") && {
+                        image: ["https://example.com/face.png"],
+                        reference_audios: ["https://example.com/voice.mp3"],
+                    }),
+                });
+                expect(result.success, `${model} ${aspectRatio}`).toBe(
+                    aspectRatio !== "2:1",
+                );
+            }
+        }
     });
 
     it("accepts 2:1 only for FLUX 3.1 Video", () => {
@@ -108,7 +199,7 @@ describe("video frame capabilities", () => {
     it.each([
         "kwaivgi/kling-v3.0-std",
         "kwaivgi/kling-v3.0-pro",
-        "kwaivgi/kling-v3.0-pro:azure",
+        "kwaivgi/kling-v3.0-pro:fal",
         "kwaivgi/kling-v4.0-flash",
     ])("%s keeps accepting ignored ratios with a start frame", (model) => {
         for (const aspectRatio of ASPECT_RATIOS) {
@@ -188,20 +279,60 @@ describe("video frame capabilities", () => {
         );
     });
 
+    it.each([
+        ["bytedance/seedance-1-pro-fast", 1],
+        ["google/veo-3.1-fast", 2],
+        ["bytedance/seedance-2.0", 2],
+        ["bytedance/seedance-2.5", 2],
+    ] as const)(
+        "accepts one image per supported frame on %s",
+        (model, count) => {
+            const image = Array.from(
+                { length: count },
+                (_, i) => `https://example.com/${i}.png`,
+            );
+            expect(ImageParamsSchema.parse({ model, image }).image).toEqual(
+                image,
+            );
+            const extra = ImageParamsSchema.safeParse({
+                model,
+                image: [...image, "https://example.com/extra.png"],
+            });
+            expect(extra.error?.issues[0]?.path).toEqual(["image"]);
+        },
+    );
+
+    it("keeps Pruna replacement photos distinct from video frames", () => {
+        const model = "prunaai/p-video-2-pro-replace";
+        const photos = [
+            "https://example.com/a.png",
+            "https://example.com/b.png",
+        ];
+        for (const field of ["image", "reference_images"]) {
+            expect(
+                ImageParamsSchema.safeParse({ model, [field]: photos }).success,
+            ).toBe(true);
+            expect(
+                ImageParamsSchema.safeParse({
+                    model,
+                    [field]: [...photos, ...photos],
+                }).error?.issues[0]?.path,
+            ).toEqual([field]);
+        }
+    });
+
     it("keeps the explicit test matrix in sync with every deployed video model", () => {
         expect(getVideoModelIds().sort()).toEqual(
             VIDEO_FRAME_LIMITS.map(([model]) => model).sort(),
         );
 
-        for (const [
-            model,
-            maxFrames,
-            maxImages = maxFrames,
-        ] of VIDEO_FRAME_LIMITS) {
+        for (const [model, maxFrames] of VIDEO_FRAME_LIMITS) {
             const definition = IMAGE_SERVICES[model] as ModelDefinition;
             const capabilities = definition.videoCapabilities ?? [];
 
-            expect(definition.maxReferenceImages ?? 0, model).toBe(maxImages);
+            if (!capabilities.includes("reference_images")) {
+                expect(definition.maxReferenceImages, model).toBeUndefined();
+            }
             expect(capabilities.includes("start_frame"), model).toBe(
                 maxFrames >= 1,
             );

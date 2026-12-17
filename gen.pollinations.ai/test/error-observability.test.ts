@@ -889,6 +889,19 @@ describe("error observability", () => {
         }
     });
 
+    it.each([
+        [
+            "The Workers runtime canceled this request because it detected that your Worker's code had hung and would never generate a response. Refer to: https://developers.cloudflare.com/workers/observability/errors/",
+            "worker_hung",
+        ],
+        [
+            "Refusing to store empty generated media",
+            "Refusing to store empty generated media",
+        ],
+    ])("names the Media write failure %j", (message, label) => {
+        expect(errorCategory(new Error(message))).toBe(label);
+    });
+
     it("asks clients to retry later when D1 is overloaded", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
         const overloaded = new Error(

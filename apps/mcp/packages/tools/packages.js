@@ -2,6 +2,20 @@ import { prerelease, rcompare, valid } from "semver";
 import { z } from "zod";
 import { fetchJson, fetchText } from "../fetch.js";
 
+// Older PyPI packages name their licence only in a classifier, and some put the
+// whole licence text in `license`.
+function pypiLicense({ license_expression, license, classifiers }) {
+    const named = classifiers
+        ?.filter((c) => c.startsWith("License :: "))
+        .map((c) => c.split(" :: ").at(-1))
+        .join(", ");
+    // setuptools wrote UNKNOWN when the package declared no license.
+    const declared =
+        license?.trim().toUpperCase() === "UNKNOWN" ? undefined : license;
+    const short = declared?.length <= 100 && declared;
+    return license_expression || short || named || license;
+}
+
 // Registry metadata selection from xiaotian1171 (#17699).
 export async function lookup({ ecosystem, name, version }) {
     const patterns = {
@@ -49,6 +63,10 @@ export async function lookup({ ecosystem, name, version }) {
     if (ecosystem === "pypi") {
         const data = await fetchJson(
             `https://pypi.org/pypi/${encoded}/${version ? `${encodeURIComponent(version)}/` : ""}json`,
+            undefined,
+            // Without a version PyPI lists every file ever released: about
+            // 10 MB for aiohttp and grpcio.
+            16,
         );
         const info = data.info;
         return {
@@ -56,7 +74,7 @@ export async function lookup({ ecosystem, name, version }) {
             name: info.name,
             version: info.version,
             description: info.summary,
-            license: info.license_expression || info.license,
+            license: pypiLicense(info),
             projectUrls: info.project_urls,
             requiresPython: info.requires_python,
             dependencies: info.requires_dist,
@@ -298,13 +316,27 @@ export async function lookup({ ecosystem, name, version }) {
     }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
-    const path =
-        lower.length < 3
-            ? `${lower.length}/${lower}`
-            : lower.length === 3
-              ? `3/${lower[0]}/${lower}`
-              : `${lower.slice(0, 2)}/${lower.slice(2, 4)}/${lower}`;
-    const releases = (await fetchText(`https://index.crates.io/${path}`))
+    const index = (crate) => {
+        const path =
+            crate.length < 3
+                ? `${crate.length}/${crate}`
+                : crate.length === 3
+                  ? `3/${crate[0]}/${crate}`
+                  : `${crate.slice(0, 2)}/${crate.slice(2, 4)}/${crate}`;
+        return fetchText(`https://index.crates.io/${path}`);
+    };
+    // crates.io treats - and _ as the same, but its index has only the
+    // published spelling. Rust code writes async-trait as async_trait.
+    const other = lower.includes("_")
+        ? lower.replaceAll("_", "-")
+        : lower.replaceAll("-", "_");
+    const releases = (
+        await index(lower).catch((error) => {
+            if (other === lower || !error.message.endsWith("HTTP 404"))
+                throw error;
+            return index(other);
+        })
+    )
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));

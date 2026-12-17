@@ -40,6 +40,7 @@ MAX_PIXELS = int(os.getenv("MAX_PIXELS", str(2048 * 1024)))
 QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "8"))
 SERVICE_TYPE = os.getenv("SERVICE_TYPE", "moss")
 REGISTER_URL = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 
 
@@ -47,6 +48,9 @@ def _truthy_env(value: str | None) -> bool:
     if value is None:
         return False
     return value.strip().lower() in {"1", "true", "yes"}
+
+
+COMPILE_TRANSFORMER = _truthy_env(os.getenv("COMPILE_TRANSFORMER", "true"))
 
 
 def align_dimensions(width: int, height: int, max_pixels: int = MAX_PIXELS) -> tuple[int, int]:
@@ -98,7 +102,7 @@ async def send_heartbeat() -> None:
         return
     try:
         url = f"https://{public_ip}"
-        token = BACKEND_TOKEN or os.getenv("PLN_GPU_TOKEN", "")
+        token = (BACKEND_TOKEN or os.getenv("PLN_GPU_TOKEN", "")).split(",")[0]
         headers = {"Authorization": f"Bearer {token}"} if token else {}
         async with aiohttp.ClientSession() as session:
             async with session.post(
@@ -139,7 +143,12 @@ generation_queue = GenerationQueue(QUEUE_LIMIT)
 async def lifespan(_app: FastAPI):
     global pipe, heartbeat_task, generate_fn, cuda_oom_error
 
-    logger.info("Starting MOSS-Image worker (text_encoder=%s, queue=%d)", TEXT_ENCODER_QUANT, QUEUE_LIMIT)
+    logger.info(
+        "Starting MOSS-Image worker (text_encoder=%s, queue=%d, compile=%s)",
+        TEXT_ENCODER_QUANT,
+        QUEUE_LIMIT,
+        COMPILE_TRANSFORMER,
+    )
     if not BACKEND_TOKEN:
         logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
         raise RuntimeError("PLN_GPU_TOKEN must be configured")
@@ -151,7 +160,12 @@ async def lifespan(_app: FastAPI):
     generate_fn = generate_moss_image
 
     started = time.perf_counter()
-    pipe = load_moss_pipeline(MODEL_CACHE, te_quant=TEXT_ENCODER_QUANT, device="cuda")
+    pipe = load_moss_pipeline(
+        MODEL_CACHE,
+        te_quant=TEXT_ENCODER_QUANT,
+        device="cuda",
+        compile_transformer=COMPILE_TRANSFORMER,
+    )
     # Run one tiny inference so CUDA/Triton kernels compile before serving /health.
     _ = generate_moss_image(
         pipe,
@@ -186,8 +200,8 @@ app = FastAPI(title="MOSS-Image-SFT API", lifespan=lifespan)
 def verify_backend_token(
     x_backend_token: str | None = Header(None, alias="x-backend-token"),
 ) -> bool:
-    expected = BACKEND_TOKEN
-    if not expected or not x_backend_token or not hmac.compare_digest(x_backend_token, expected):
+    expected = [t.strip() for t in (BACKEND_TOKEN or "").split(",")]
+    if not x_backend_token or not any(hmac.compare_digest(x_backend_token, token) for token in expected):
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -261,6 +275,7 @@ async def health():
         "status": "healthy",
         "model": MODEL_ID,
         "text_encoder_quant": TEXT_ENCODER_QUANT,
+        "compile_transformer": COMPILE_TRANSFORMER,
     }
 
 

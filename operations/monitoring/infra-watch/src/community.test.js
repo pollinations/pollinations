@@ -1086,14 +1086,14 @@ test("a card's title says it is community models and whose fault, and its facts 
         ],
     );
     assert.ok(listing.community[0].text.includes("│ HIDDEN  q/m (67%)"));
-    // A mismatch's rows line up under its longest label.
+    // A mismatch shows the two names and the time without a generated diagnosis.
     const mismatch = decision(
-        JSON.stringify({ community: [line(["1"], "Reported.")] }),
+        JSON.stringify({ maintainers: [line(["1"], "Reported.")] }),
         [
             {
                 id: "1",
                 kind: "mismatch",
-                to: "community",
+                to: "maintainers",
                 model: FLASH,
                 declared: "gemini-3-flash-preview",
                 served: "llama-3.1-8b",
@@ -1101,14 +1101,14 @@ test("a card's title says it is community models and whose fault, and its facts 
                 quiet: [],
             },
         ],
-    ).community[0].text;
-    assert.match(mismatch, /COMMUNITY MODEL NAME MISMATCH/);
-    for (const row of [
-        "MODEL     o/flash",
-        "REQUESTED gemini-3-flash-preview",
-        "REPORTED  llama-3.1-8b",
-    ])
-        assert.ok(mismatch.includes(`│ ${row}`), row);
+        60_000,
+    ).maintainers[0];
+    assert.equal(mismatch.title, "Community · Model name mismatch");
+    assert.match(
+        mismatch.text,
+        /Observed <t:60:t>.*o\/flash.*Requested .gemini-3-flash-preview. · Reported .llama-3.1-8b./s,
+    );
+    assert.doesNotMatch(mismatch.text, /Reported\.|Observed at/);
     assert.match(text, /\n```\nCheck gen\.\n\nObserved at <t:\d+:f>$/);
 });
 

@@ -133,6 +133,7 @@ type PullFile = {
 };
 
 type Pull = {
+    changed_files?: number;
     title: string;
     body: string | null;
     base: { ref: string };
@@ -153,18 +154,26 @@ export async function loadPull(
 ): Promise<Context> {
     const base = `/repos/${request.owner}/${request.repo}/pulls/${request.number}`;
     const pull = (await github(fetchImpl, base)) as Pull;
-    const files = (await github(
-        fetchImpl,
-        `${base}/files?per_page=100`,
-    )) as PullFile[];
+    const files: PullFile[] = [];
+    // GitHub returns at most 3,000 files. A short list still counts as a gap.
+    const limit = Math.min(pull.changed_files ?? 100, 3000);
+    for (let page = 1; files.length < limit; page++) {
+        const suffix = page === 1 ? "" : `&page=${page}`;
+        const batch = (await github(
+            fetchImpl,
+            `${base}/files?per_page=100${suffix}`,
+        )) as PullFile[];
+        files.push(...batch);
+        if (batch.length < 100) break;
+    }
     const headRepo = headRepoOf(pull, request);
     const candidates = files
         .filter((f) => f.status !== "removed")
         .sort((a, b) => b.changes - a.changes);
     const contents = new Map<string, string>();
     const skipped: string[] = [];
-    for (const file of candidates) {
-        if (contents.size >= MAX_FULL_FILES) {
+    for (const [index, file] of candidates.entries()) {
+        if (index >= MAX_FULL_FILES) {
             skipped.push(file.filename);
             continue;
         }
@@ -197,10 +206,25 @@ async function loadText(
             .map(encodeURIComponent)
             .join("/")}`,
     );
-    const text = raw.ok ? await raw.text() : "";
-    return !raw.ok || text.length > MAX_LOAD_CHARS || text.includes("\u0000")
-        ? null
-        : text;
+    if (!raw.ok || !raw.body) {
+        await raw.body?.cancel();
+        return null;
+    }
+    // This agent ships as one file. Stop reading as soon as the file cannot fit.
+    const reader = raw.body.pipeThrough(new TextDecoderStream()).getReader();
+    let text = "";
+    for (;;) {
+        const { value, done } = await reader.read();
+        if (done) return text;
+        if (
+            text.length + value.length > MAX_LOAD_CHARS ||
+            value.includes("\u0000")
+        ) {
+            await reader.cancel();
+            return null;
+        }
+        text += value;
+    }
 }
 
 function numbered(lines: string[], from: number, to: number): string {
@@ -306,6 +330,10 @@ export function buildPrompt(request: Request_, context: Context): string {
                 `--- ${f.filename} (${f.status})\n${redact(f.patch ?? "(no textual patch)")}`,
         ),
     ];
+    // Only the diff is required for a verdict. Add optional context in whole blocks.
+    let prompt = parts.join("\n\n");
+    if (prompt.length >= MAX_PROMPT_CHARS) return prompt;
+    const patchOnly = [...skipped];
     for (const [name, text] of contents) {
         const lines = text.split("\n");
         const patch = files.find((f) => f.filename === name)?.patch ?? "";
@@ -320,11 +348,15 @@ export function buildPrompt(request: Request_, context: Context): string {
             ranges.length === 1 && ranges[0][1] === lines.length
                 ? ""
                 : ` (excerpts around the change; ${lines.length} lines in total)`;
-        parts.push(`FILE ${name}${label}:\n${shown}`);
+        const block = `\n\nFILE ${name}${label}:\n${shown}`;
+        if (prompt.length + block.length <= MAX_PROMPT_CHARS) prompt += block;
+        else patchOnly.push(name);
     }
-    if (skipped.length)
-        parts.push(`NOT SHOWN (patch only): ${skipped.join(", ")}`);
-    return parts.join("\n\n").slice(0, MAX_PROMPT_CHARS);
+    if (patchOnly.length) {
+        const note = `\n\nNOT SHOWN (patch only): ${patchOnly.join(", ")}`;
+        if (prompt.length + note.length <= MAX_PROMPT_CHARS) prompt += note;
+    }
+    return prompt;
 }
 
 /** Pull the first JSON object out of the model's text. */
@@ -529,7 +561,13 @@ export async function review(
             usage: {},
         };
     const context = await loadPull(fetchImpl, request);
-    const prompt = buildPrompt(request, context);
+    const fullPrompt = buildPrompt(request, context);
+    const prompt = fullPrompt.slice(0, MAX_PROMPT_CHARS);
+    const incomplete =
+        (context.pull.changed_files ?? context.files.length) !==
+            context.files.length ||
+        context.files.some((f) => !f.patch && f.changes > 0) ||
+        prompt.length < fullPrompt.length;
     const usage: Usage = { input_tokens: 0, output_tokens: 0 };
     const readLog: string[] = [];
     const shown: string[] = [];
@@ -583,11 +621,17 @@ export async function review(
                     ? `no verdict: the model still asked for more code after ${MAX_READ_ROUNDS} reads`
                     : "no verdict: the model gave none"
                 : result.verdict === "ok"
-                  ? "nothing wrong found"
+                  ? incomplete
+                      ? "no verdict: incomplete review"
+                      : "nothing wrong found"
                   : "problems found"
         }`,
         result.summary,
     ];
+    if (incomplete)
+        lines.push(
+            "Only part of this PR was reviewed. Some files, patches or prompt content were unavailable.",
+        );
     if (readLog.length)
         lines.push("", `Read on request: ${readLog.join(", ")}`);
     if (result.findings.length) {
@@ -643,10 +687,7 @@ export async function review(
             `**Edits dropped** (did not match the file): ${rejected.join("; ")}`,
         );
     if (context.skipped.length)
-        lines.push(
-            "",
-            `Reviewed from the patch only: ${context.skipped.join(", ")}`,
-        );
+        lines.push("", `Full files unavailable: ${context.skipped.join(", ")}`);
     lines.push(
         "",
         `Model \`${model}\`, ${usage.input_tokens ?? "?"} in / ${usage.output_tokens ?? "?"} out tokens${cost === null ? "" : `, about $${cost.toFixed(4)}`}.`,

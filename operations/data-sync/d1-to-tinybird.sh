@@ -4,10 +4,7 @@
 #
 # Only the Enter Worker can read D1, so Enter exports the table page by page
 # at /api/admin/trigger-d1-sync. This script collects every page into one
-# NDJSON snapshot (each row stamped with synced_at), replaces the Tinybird
-# datasource with it in one step (mode=replace), then checks that Tinybird
-# holds exactly the exported row count and quarantined nothing. An empty
-# export fails and keeps the existing snapshot.
+# NDJSON snapshot. Readers ignore incomplete uploads using the expected row count.
 #
 # Runs every 4 hours, once per table, via
 # .github/workflows/data-sync-d1-tinybird.yml.
@@ -19,13 +16,12 @@
 #                        d1_session or d1_account
 #   EXPORT_TOKEN         Required — the token whose SHA-256 Enter stores as
 #                        D1_EXPORT_TOKEN_SHA256
-#   TINYBIRD_TOKEN       Required — replaces the datasource
-#   TINYBIRD_READ_TOKEN  Required — runs the row-count check
+#   TINYBIRD_D1_APPEND_TOKEN  Required — APPEND on the five snapshot tables
 #   RUNNER_TEMP          Optional — work folder; a local run uses a new temp folder
 
 set -euo pipefail
 
-TINYBIRD_HOST=https://api.europe-west2.gcp.tinybird.co
+: "${TINYBIRD_D1_APPEND_TOKEN:?Missing Tinybird append token}"
 : "${RUNNER_TEMP:=$(mktemp -d)}"
 
 synced_at=$(date -u "+%Y-%m-%d %H:%M:%S")
@@ -94,49 +90,5 @@ if [ "$total_rows" -eq 0 ]; then
   exit 1
 fi
 
-import_file="$RUNNER_TEMP/$DATASOURCE-import.json"
-http_code=$(curl -sS --max-time 300 -o "$import_file" -w "%{http_code}" \
-  -X POST "$TINYBIRD_HOST/v0/datasources?name=$DATASOURCE&mode=replace&format=ndjson" \
-  -H "Authorization: Bearer $TINYBIRD_TOKEN" \
-  -F "ndjson=@$snapshot;type=application/x-ndjson")
-
-if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
-  echo "::error::$DATASOURCE replacement failed with HTTP $http_code"
-  exit 1
-fi
-if ! jq -e --arg datasource "$DATASOURCE" \
-  '.datasource.name == $datasource' "$import_file" \
-  >/dev/null; then
-  echo "::error::$DATASOURCE replacement returned an invalid response"
-  exit 1
-fi
-
-verification_file="$RUNNER_TEMP/$DATASOURCE-verification.json"
-query="SELECT (SELECT count() FROM $DATASOURCE) AS imported_rows, (SELECT count() FROM ${DATASOURCE}_quarantine) AS quarantine_rows FORMAT JSON"
-http_code=$(curl -sS --max-time 30 -G -o "$verification_file" -w "%{http_code}" \
-  "$TINYBIRD_HOST/v0/sql" \
-  -H "Authorization: Bearer $TINYBIRD_READ_TOKEN" \
-  --data-urlencode "q=$query")
-
-if [ "$http_code" != "200" ]; then
-  echo "::error::$DATASOURCE verification failed with HTTP $http_code"
-  exit 1
-fi
-if ! jq -e \
-  '(.data | type) == "array" and (.data | length) == 1
-   and (.data[0].imported_rows | type == "number")
-   and (.data[0].quarantine_rows | type == "number")' \
-  "$verification_file" \
-  >/dev/null; then
-  echo "::error::$DATASOURCE verification returned an invalid response"
-  exit 1
-fi
-
-imported_rows=$(jq -r '.data[0].imported_rows' "$verification_file")
-quarantine_rows=$(jq -r '.data[0].quarantine_rows' "$verification_file")
-if [ "$imported_rows" -ne "$total_rows" ] || [ "$quarantine_rows" -ne 0 ]; then
-  echo "::error::$DATASOURCE validation failed: expected=$total_rows imported=$imported_rows quarantined=$quarantine_rows"
-  exit 1
-fi
-
-echo "::notice::$DATASOURCE replaced atomically: $total_rows rows across $pages pages"
+node "$(dirname "$0")/append-d1-snapshot.mjs" "$snapshot" "$total_rows"
+echo "::notice::$DATASOURCE appended $total_rows rows across $pages pages"

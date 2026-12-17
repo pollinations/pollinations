@@ -267,6 +267,8 @@ export type ModelDefinition = {
     resolutions?: string[];
     /** Media only: the only `aspectRatio` values accepted. Without a list, every value except 2:1 is accepted. */
     aspectRatios?: readonly AspectRatio[];
+    /** Fixed shapes offered by a permissive adapter. Discovery only, never a request allowlist. */
+    selectableAspectRatios?: readonly AspectRatio[];
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
@@ -277,8 +279,12 @@ export type ModelDefinition = {
     billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
-    maxReferenceImages?: number; // Models with image input: effective accepted reference images
+    maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.
+    frameConflicts?: ModelInfo["frame_conflicts"];
     maxReferenceVideos?: number; // Models with video input: effective accepted reference videos
+    maxReferenceAudios?: number; // Models with audio input: effective accepted reference audio clips
+    audioInputConstraints?: ModelInfo["audio_input_constraints"];
+    transcriptionOptions?: ModelInfo["transcription_options"];
     supportsTransparency?: boolean; // Image-only: `transparent=true` returns a PNG with alpha; other models reject it
     /** Output-token limit enforced on public requests and fallback routes. */
     maxCompletionTokens?: number;
@@ -306,7 +312,7 @@ function convertUsage(
     rateDefinition: CostDefinition,
     model: string,
 ): Usage {
-    const rates = withImageInputRate(rateDefinition);
+    const rates = withImageInputRate(effectiveRates(rateDefinition));
     const convertedUsage = Object.fromEntries(
         Object.entries(usage).map(([usageType, amount]) => {
             if (amount === 0) return [usageType, 0];
@@ -325,6 +331,20 @@ function convertUsage(
         }),
     );
     return convertedUsage as Usage;
+}
+
+// Cached and cache-write tokens without their own rate bill at the text input
+// rate: a provider that publishes no separate rate for them charges them as
+// input. A sheet states a discount, a premium or a real 0 explicitly, and an
+// explicit rate wins. Media tokens get no such default.
+export function effectiveRates(rates: CostDefinition): CostDefinition {
+    const input = rates.promptTextTokens;
+    if (input === undefined) return rates;
+    return {
+        ...rates,
+        promptCachedTokens: rates.promptCachedTokens ?? input,
+        promptCacheWriteTokens: rates.promptCacheWriteTokens ?? input,
+    };
 }
 
 // Image tokens without their own rate bill at the text input rate: the usage
@@ -797,17 +817,18 @@ export function getCostSheetsForModel(svc: ModelDefinition): CostDefinition[] {
 }
 
 /**
- * True when `target` costs no more than `primary` for every usage type. A
- * usage type the primary does not price counts as free, so a target that
- * charges for it is rejected.
+ * True when `target` costs no more than `primary` for every usage type, both
+ * read as billed (`effectiveRates`). A usage type the primary does not price
+ * counts as free, so a target that charges for it is rejected.
  */
 export function isFallbackPricingAllowed(
     primary: PriceDefinition,
     target: PriceDefinition,
 ): boolean {
-    return Object.entries(target).every(
+    const quoted = effectiveRates(primary);
+    return Object.entries(effectiveRates(target)).every(
         ([usageType, price]) =>
-            (price ?? 0) <= (primary[usageType as UsageType] ?? 0),
+            (price ?? 0) <= (quoted[usageType as UsageType] ?? 0),
     );
 }
 

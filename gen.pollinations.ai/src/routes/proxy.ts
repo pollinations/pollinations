@@ -4,6 +4,7 @@ import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import { handleRegisterServer } from "@/image/handler.ts";
+import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import { auth } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
@@ -21,14 +22,21 @@ import {
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
 import { largeChatBody } from "../middleware/large-chat-body.ts";
+import {
+    ingestInputs,
+    raiseInputError,
+} from "../middleware/multipart-inputs.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
+import { MAX_IMAGE_SIZE } from "../userImage.ts";
 import {
     formatOpenAIImageResponse,
     handleImageGeneration,
+    MAX_EDIT_IMAGES,
     mediaRequestPrice,
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
+import { modelListMarkdown } from "./model-list-markdown.ts";
 
 // Wrapper for resolver that enables schema deduplication via $ref
 // Schemas with .meta({ $id: "Name" }) will be extracted to components/schemas
@@ -37,6 +45,7 @@ const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
 
 import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { getPublicOrigin } from "@shared/public-origin.ts";
 import { AUDIO_VOICES } from "@shared/registry/audio.ts";
 import {
     DEFAULT_IMAGE_MODEL,
@@ -100,13 +109,11 @@ import { RealtimeRequestQueryParamsSchema } from "@/schemas/realtime.ts";
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import {
-    apiKeyBudgetReservation,
-    generationAccess,
-} from "@/utils/generation-access.ts";
+import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
@@ -234,7 +241,6 @@ const imageVideoHandlers = factory.createHandlers(
     imageCache,
     every(mediaRequestPrice, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateImageVideo,
 );
 
@@ -245,7 +251,6 @@ const model3dHandlers = factory.createHandlers(
     model3dCache,
     every(model3dRequestCost, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateModel3d,
 );
 
@@ -260,7 +265,6 @@ const chatCompletionHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateChatCompletion,
 );
 
@@ -274,7 +278,6 @@ const decisionHandlers = factory.createHandlers(
     track("generate.text"),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateDecision,
 );
 
@@ -299,7 +302,6 @@ const responsesHandlers = factory.createHandlers(
     every(textBalanceNotice, track("generate.text")),
     textCache,
     every(textRequestCost, generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
     generateCreateResponse,
 );
 
@@ -349,7 +351,28 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            return c.json(catalog.map((entry) => entry.info));
+            const models = catalog.map((entry) => entry.info);
+            // An agent picking a model pays for every byte it reads, and the
+            // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
+            // gets one line per model instead; anything else keeps the JSON.
+            // Both bodies depend on Accept, so caches must key on it.
+            c.header("Vary", "Accept", { append: true });
+            if (
+                acceptsMarkdown(
+                    c.req.header("accept") ?? "",
+                    "application/json",
+                )
+            ) {
+                // The list also depends on the key and the model-filter
+                // headers, and Cloudflare ignores Vary, so nothing may store it.
+                c.header("Cache-Control", "no-store");
+                return c.body(
+                    modelListMarkdown(models, getPublicOrigin(c)),
+                    200,
+                    { "Content-Type": "text/markdown; charset=utf-8" },
+                );
+            }
+            return c.json(models);
         },
     ] as const;
 
@@ -439,6 +462,9 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         ...(entry.info.pricing_adjustments && {
             pricing_adjustments: entry.info.pricing_adjustments,
         }),
+        ...(entry.info.flat_rate !== undefined && {
+            flat_rate: entry.info.flat_rate,
+        }),
         ...(entry.info.is_specialized && { is_specialized: true }),
         top_provider: {
             max_completion_tokens: entry.info.max_completion_tokens ?? null,
@@ -468,6 +494,9 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         voices: entry.info.voices,
         max_reference_images: entry.info.max_reference_images,
         max_reference_videos: entry.info.max_reference_videos,
+        max_reference_audios: entry.info.max_reference_audios,
+        audio_input_constraints: entry.info.audio_input_constraints,
+        transcription_options: entry.info.transcription_options,
         ...(entry.info.health && { health: entry.info.health }),
     };
 }
@@ -590,7 +619,9 @@ export const proxyRoutes = new Hono<Env>()
             const visible = await resolveVisibleModelEntry(c, modelId);
             if (!visible) {
                 throw new HTTPException(404, {
-                    message: `Model '${modelId}' not found`,
+                    message:
+                        getRetiredModelMessage(modelId) ??
+                        `Model '${modelId}' not found`,
                 });
             }
             // Same permission and paid-only semantics as the list endpoint.
@@ -802,7 +833,7 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
-                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",
@@ -946,17 +977,17 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate vector embeddings with an OpenAI-compatible response format.",
                 "",
-                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` supports text and one image. OpenAI and Qwen embedding models are text-only.",
+                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` and `cohere/embed-v5.0-fast` support text and one image per input. OpenAI and Qwen embedding models are text-only.",
                 "",
                 "**Input:** Pass a string, an array of up to 32 strings, or supported multimodal content parts (`text`, `image_url`, `input_audio`, `video_url`) in the `input` field.",
                 "",
                 "**Retrieval roles:** Use `task_type` with Gemini text input; it is converted to the model's recommended prompt instruction. Use `input_type` (`query` or `document`) with Cohere.",
                 "",
-                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere image requests expose one combined usage count, so text accompanying an image is billed at the image-input rate.",
+                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere Embed 5 Fast bills text and image tokens at their respective rates. Cohere Embed 4 bills the combined usage for requests containing an image at the image-input rate.",
                 "",
                 "**Gemini migration:** `google/gemini-embedding-2` uses the GA embedding space. Do not mix preview-era and GA vectors; re-embed stored `google/gemini-embedding-2` data before comparing it with new results.",
                 "",
-                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere supports 256, 512, 1024, or 1536.",
+                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere Embed 4 supports 256, 512, 1024, or 1536. Embed 5 Fast also supports 768 and 2048.",
             ].join("\n"),
             responses: {
                 200: {
@@ -978,7 +1009,7 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateEmbeddingsResponse),
+        generateEmbeddingsResponse,
     )
     .post(
         "/text",
@@ -1007,7 +1038,6 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateTextContent,
     )
     .get(
@@ -1049,7 +1079,6 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateSimpleText,
     )
     .get(
@@ -1265,7 +1294,7 @@ export const proxyRoutes = new Hono<Env>()
         every(prepareGenerationRequest, model3dCache),
         every(model3dRequestCost, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateModel3d),
+        generateModel3d,
     )
     .get(
         "/audio/:text",
@@ -1318,7 +1347,6 @@ export const proxyRoutes = new Hono<Env>()
         speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSimpleAudio,
     )
     .post(
@@ -1346,18 +1374,28 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
+        // Validation errors on this route are not tracked, so Media's refusal
+        // is raised before validation replaces it.
+        every(
+            ingestInputs({
+                fileFields: [],
+                jsonFields: ["image"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            raiseInputError,
+        ),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
         every(prepareOpenAIImageGeneration, formatOpenAIImageResponse),
-        prepareGenerationRequest,
         imageCache,
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, handleImageGeneration),
+        handleImageGeneration,
     )
     .post(
         "/v1/images/edits",
@@ -1386,6 +1424,7 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Edit images using a text prompt and one or more source images.",
                 "Accepts JSON with image URLs or multipart/form-data with file uploads.",
+                "Uploaded files, and base64 data URIs in JSON bodies over 1 MiB, (up to 20 MiB each) are stored at an unlisted media URL for about two days, as described under Media Storage.",
                 "Video models that advertise this endpoint in `/models` use the images as frame inputs. The Pollinations extensions `duration` (seconds) and `audio` (boolean) are forwarded in both JSON and multipart requests; supported values depend on the model.",
                 'Set response_format to "url" for a stored media URL, or "b64_json" for base64 image data (default).',
                 "Community image models forward edits to the registrant's OpenAI-compatible endpoint as multipart form data.",
@@ -1402,20 +1441,31 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
-        // Editing defaults to a cheap model that reads the source image; the
-        // generation default (schnell) is text-only and would drop it.
-        resolveModel("generate.image", {
-            defaultModel: "openai/gpt-image-1-mini",
-        }),
+        every(
+            ingestInputs({
+                fileFields: ["image", "image[]"],
+                jsonFields: ["image", "image_url"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            // Editing defaults to a cheap model that reads the source image; the
+            // generation default (schnell) is text-only and would drop it.
+            resolveModel("generate.image", {
+                defaultModel: "openai/gpt-image-1-mini",
+            }),
+        ),
         track("generate.image"),
-        every(prepareOpenAIImageEdit, formatOpenAIImageResponse),
-        prepareGenerationRequest,
+        // Raised after tracking starts, so a refusal counts for the model.
+        every(
+            raiseInputError,
+            prepareOpenAIImageEdit,
+            formatOpenAIImageResponse,
+        ),
         imageCache,
         every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleImageGeneration,
     );

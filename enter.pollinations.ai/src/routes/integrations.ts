@@ -1,6 +1,6 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { MCP_USER_ID_HEADER } from "@shared/registry/mcp.ts";
+import { MCP_USER_ID_HEADER, mcpUserId } from "@shared/registry/mcp.ts";
 import { type Context, Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
@@ -50,7 +50,8 @@ function composioRequest(
 ) {
     const user = c.var.auth.requireUser();
     const headers = new Headers(init?.headers);
-    headers.set(MCP_USER_ID_HEADER, user.id);
+    // An app's key sees only the accounts connected through that app.
+    headers.set(MCP_USER_ID_HEADER, mcpUserId(user.id, c.var.auth.apiKey));
     if (init?.body) headers.set("Content-Type", "application/json");
     return c.env.COMPOSIO_MCP.fetch(
         new Request(`https://composio.internal${path}`, {

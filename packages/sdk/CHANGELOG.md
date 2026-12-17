@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.63] - 2026-12-17
+
+### Fixed
+
+- `createKey()` forwards the key `description` option to the API.
+
 ## [5.1.0-alpha.57] - 2026-12-15
 
 ### Fixed

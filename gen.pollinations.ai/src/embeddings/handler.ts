@@ -5,6 +5,7 @@ import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
 import {
     callCohereAzureEmbed,
     callCohereAzureImageEmbed,
+    callCohereAzureNativeEmbed,
     extractCohereAzureUsage,
 } from "./cohereAzure.ts";
 import { callCohereBedrockEmbed } from "./cohereBedrock.ts";
@@ -142,6 +143,22 @@ async function generateCohereEmbeddings(
     // ContentPart[] is one aggregate embedding; only string[] is batched.
     const imageInput =
         inputs.length === 1 ? await inputToCohereImage(inputs[0]) : undefined;
+
+    if (responseModel === "cohere/embed-v5.0-fast") {
+        const result = await callCohereAzureNativeEmbed(
+            env,
+            request.model,
+            imageInput ?? inputs.map(inputToText),
+            request.dimensions,
+            request.input_type,
+        );
+        return embeddingsResponse(
+            responseModel,
+            toEmbeddingData(result.vectors, request.encoding_format),
+            result.usage,
+            result.requestId,
+        );
+    }
 
     if (imageInput) {
         const result =

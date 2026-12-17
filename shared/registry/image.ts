@@ -3078,7 +3078,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,

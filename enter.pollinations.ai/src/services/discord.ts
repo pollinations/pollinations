@@ -1,5 +1,7 @@
 const POLLINATIONS_DISCORD_GUILD_ID = "885844321461485618";
 const DISCORD_MEMBERSHIP_CACHE_TTL_SECONDS = 60;
+const DISCORD_FETCH_TIMEOUT_MS = 10_000;
+const DISCORD_USER_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
 
 type DiscordBindings = CloudflareBindings & {
     DISCORD_CLIENT_ID?: string;
@@ -77,16 +79,22 @@ async function fetchMemberRoles(
     config: DiscordConfig,
     discordId: string,
 ): Promise<string[] | null> {
+    if (!DISCORD_USER_ID_RE.test(discordId)) {
+        throw new Error("Invalid Discord user ID");
+    }
     const response = await fetch(
-        `https://discord.com/api/v10/guilds/${POLLINATIONS_DISCORD_GUILD_ID}/members/${discordId}`,
+        `https://discord.com/api/v10/guilds/${POLLINATIONS_DISCORD_GUILD_ID}/members/${encodeURIComponent(discordId)}`,
         {
             headers: {
                 Authorization: `Bot ${config.botToken}`,
             },
+            redirect: "manual",
+            signal: AbortSignal.timeout(DISCORD_FETCH_TIMEOUT_MS),
         },
     );
 
     if (response.status === 429) {
+        await response.body?.cancel();
         throw new Error("Discord membership lookup is rate limited");
     }
 
@@ -102,6 +110,7 @@ async function fetchMemberRoles(
         return null;
     }
     if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`Discord membership check failed: ${response.status}`);
     }
 

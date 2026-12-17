@@ -3,6 +3,8 @@ import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import { requireTinybirdReadToken } from "./tinybird.ts";
 
 type Env = CloudflareBindings & { MEDIA_TINYBIRD_DEPLOYMENT?: string };
+const TINYBIRD_READ_TIMEOUT_MS = 10_000;
+const TINYBIRD_INGEST_TIMEOUT_MS = 15_000;
 
 // The general analytics client logs parameters, which can include a file URL's ID here.
 async function readPipe<T>(
@@ -18,9 +20,13 @@ async function readPipe<T>(
             url.searchParams.set(name, String(value));
     const response = await fetch(url, {
         headers: { Authorization: `Bearer ${requireTinybirdReadToken(env)}` },
+        redirect: "manual",
+        signal: AbortSignal.timeout(TINYBIRD_READ_TIMEOUT_MS),
     });
-    if (!response.ok)
+    if (!response.ok) {
+        await response.body?.cancel();
         throw new Error(`Media library lookup failed (${response.status})`);
+    }
     return (await response.json<{ data: T[] }>()).data;
 }
 
@@ -96,11 +102,15 @@ export class LibraryReceipts extends WorkerEntrypoint<Env> {
                 id,
                 removed_at: removedAt,
             }),
+            redirect: "manual",
+            signal: AbortSignal.timeout(TINYBIRD_INGEST_TIMEOUT_MS),
         });
-        const result =
-            response.status === 200
-                ? await response.json<{ successful_rows: number }>()
-                : undefined;
+        let result: { successful_rows: number } | undefined;
+        if (response.status === 200) {
+            result = await response.json<{ successful_rows: number }>();
+        } else {
+            await response.body?.cancel();
+        }
         if (result?.successful_rows !== 1)
             throw new Error(
                 `Media library removal failed (${response.status})`,

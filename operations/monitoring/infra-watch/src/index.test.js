@@ -78,6 +78,16 @@ async function discord(url, init) {
 
 async function fake(input, init = {}) {
     const url = new URL(input instanceof Request ? input.url : String(input));
+    if (url.pathname === "/v0/events") {
+        world.appends.push({ url, init });
+        return (
+            world.append?.() ??
+            Response.json({
+                successful_rows: init.body.split("\n").length,
+                quarantined_rows: 0,
+            })
+        );
+    }
     if (url.hostname === "discord.test") return discord(url, init);
     if (url.pathname === "/") return new Response("ok");
     // Enter's key check, made with the probe key.
@@ -242,6 +252,7 @@ beforeEach(async () => {
         delay: () => 0,
         seen: () => {},
         writes: [],
+        appends: [],
         posts: 0,
         answers: 0,
     };
@@ -393,6 +404,7 @@ async function incidentClock() {
 
 it("appends five-minute model measurements to the original Discord card through recovery", async () => {
     const stub = watch();
+    await enableLogging(stub);
     const { start, time } = await incidentClock();
     world.rows = BAD;
     world.modelSample = [sample(25, 1), routeSample(40)];
@@ -401,6 +413,7 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(opening.users).toEqual([]);
     expect(opening.text).toContain("25% failed** (25/100)");
     expect(opening.text).toContain("1 account affected");
+    expect(JSON.parse(world.appends[0].init.body).key).toBe("a/model");
 
     world.modelSample = [sample(60, 4), routeSample(75)];
     for (let minute = 1; minute <= 5; minute++) {
@@ -1286,6 +1299,7 @@ it("keeps a sign-up card open while sign-ups can't be read", async () => {
 
 it("posts a sign-up card Discord refused, even after its burst ended", async () => {
     const stub = watch();
+    await enableLogging(stub);
     world.rows = OK;
     world.signups = BURST;
     world.fails = (w) => w.method === "POST";
@@ -1302,6 +1316,8 @@ it("posts a sign-up card Discord refused, even after its burst ended", async () 
         "QUEST SPENDING RESTRICTED: domain farm.com",
     );
     expect(edits("m1").at(-1).text).toContain("31 in last reported burst");
+    expect(JSON.parse(world.appends[0].init.body).key).toBe("");
+    expect(JSON.stringify(world.appends)).not.toContain("farm.com");
     expect((await stored(stub, "state")).unposted).toEqual({});
 });
 
@@ -1536,6 +1552,77 @@ it("opens an Enter card after three failed key checks, never for a refused key, 
     expect(over(edits(card.messageId).at(-1))).toBe(true);
 });
 
+const enableLogging = (stub) =>
+    runInDurableObject(stub, (instance) => {
+        instance.env = {
+            ...instance.env,
+            TINYBIRD_INFRA_WATCH_APPEND_TOKEN: "append-only",
+        };
+    });
+
+it("logs only confirmed card transitions and keeps Discord working when Tinybird refuses an append", async () => {
+    const stub = watch();
+    const { start, time } = await incidentClock();
+    await enableLogging(stub);
+    world.enter = 429;
+    world.receipt = false;
+    await checks(stub, 3);
+    expect(world.appends).toHaveLength(0);
+    world.receipt = true;
+    await checks(stub, 2);
+    const { messageId } = (await stored(stub, "state")).open.enter;
+    world.enter = 503;
+    await checks(stub, 4);
+    world.append = () => new Response("private", { status: 403 });
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    time.mockReturnValue(start + 2 * MINUTE);
+    world.enter = 200;
+    expect((await stub.check()).failed).toBe(0);
+    await settle(stub);
+    expect(over(edits(messageId).at(-1))).toBe(true);
+    expect(error).toHaveBeenCalledWith("Infra Watch incident append failed");
+    const { url, init } = world.appends[0];
+    expect(url.searchParams.get("name")).toBe("infra_watch_event");
+    expect(init.headers.authorization).toBe("Bearer append-only");
+    expect(init.redirect).toBe("manual");
+    const rows = world.appends.map(({ init }) => JSON.parse(init.body));
+    expect(rows.every((r) => r.key === "enter.pollinations.ai")).toBe(true);
+    expect(rows.map((r) => [r.incident_id, r.event, r.severity])).toEqual([
+        [messageId, "opened", "degraded"],
+        [messageId, "severity_changed", "critical"],
+        [messageId, "recovered", "resolved"],
+    ]);
+    expect(rows[2].duration_seconds).toBe(120);
+});
+
+it("batches simultaneous incidents and reports quarantine without retrying", async () => {
+    const stub = watch();
+    await enableLogging(stub);
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    world.append = () =>
+        Response.json({ successful_rows: 1, quarantined_rows: 1 });
+    world.early = [
+        { minute: "2026-12-13 16:20:00", failures: 100, api_error: "private" },
+    ];
+    world.payments = [
+        {
+            kind: "not_credited",
+            id: "private",
+            at: "2026-12-13 16:20:00",
+            amount_cents: 500,
+        },
+    ];
+    await checks(stub, 2);
+    expect(world.appends).toHaveLength(1);
+    const lines = world.appends[0].init.body.split("\n");
+    expect(lines.map((line) => JSON.parse(line).kind).sort()).toEqual([
+        "EARLY_ERRORS",
+        "PAYMENTS_FAILING",
+    ]);
+    expect(lines.join("")).not.toContain("private");
+    expect(error).toHaveBeenCalledWith("Infra Watch incident append failed");
+});
+
 it("reports sustained Enter throttling as degraded and recovers after a successful probe", async () => {
     const stub = watch();
     world.enter = 429;
@@ -1544,6 +1631,7 @@ it("reports sustained Enter throttling as degraded and recovers after a successf
     const [post] = posts(INFRA);
     expect(post.text).toContain("DEGRADED: enter.pollinations.ai");
     expect(post.text).toContain("HTTP 429");
+    expect(world.appends).toHaveLength(0);
     world.enter = 200;
     await stub.check();
     await settle(stub);
@@ -2842,6 +2930,7 @@ async function auditCheck(stub, ids = ciIds.join(",")) {
 
 it("checks only audit logs, pages past CI, and reports new direct D1 access once across restarts", async () => {
     const stub = watch();
+    await enableLogging(stub);
     const oauth = auditEvent("oauth", {
         context: "oauth",
         type: "user",
@@ -2905,6 +2994,14 @@ it("checks only audit logs, pages past CI, and reports new direct D1 access once
         );
     expect(alerts()).toHaveLength(1);
     expect(alerts()[0].text).toContain("4 new");
+    expect(JSON.parse(world.appends[0].init.body)).toEqual({
+        timestamp: expect.any(Number),
+        incident_id: expect.any(String),
+        event: "alert",
+        kind: "D1_ACCESS",
+        severity: "critical",
+        audit_events: 4,
+    });
     expect(alerts()[0].text).toContain("Wrangler · oauth");
     expect(alerts()[0].users).toHaveLength(2);
     expect(JSON.stringify(alerts())).not.toMatch(/private|audit-only|aaaaaaaa/);

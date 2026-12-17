@@ -8,6 +8,10 @@ import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
 import {
+    isPaidBackup,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
+import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
     type MarkupResolution,
@@ -563,6 +567,21 @@ export const track = (eventType: EventType) =>
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
                     billedPrice = deduction.billedPrice;
+                    if (
+                        payerBucket === "tier" &&
+                        isPaidBackup(
+                            finalCandidate.definition,
+                            billingModel.definition,
+                        )
+                    )
+                        // Charged already: a lost count must not undo the bill.
+                        await recordQuestBackupSpend(db, billedPrice).catch(
+                            (error) =>
+                                log.error(
+                                    "Quest backup spend not recorded: {error}",
+                                    { error: String(error) },
+                                ),
+                        );
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
                     const lowBalanceThreshold =

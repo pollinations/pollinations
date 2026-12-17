@@ -285,7 +285,7 @@ function balanceRefusal(
 export function paidFallbackRefusal(c: RefusalContext): PaymentRequiredError {
     const apiKey = c.var.auth?.apiKey;
     const intro =
-        "This model's backup route needs paid credit. It charges your paid balance at the requested model's price.";
+        "This model's backup route needs paid credit: today's Quest limit for backups is used up. It charges your paid balance at the requested model's price.";
     if (apiKey?.questPollenOnly) {
         const url = fixLink(c, "/edit-key", {
             id: apiKey.id,

@@ -4,6 +4,10 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
@@ -13,6 +17,8 @@ import worker from "../src/index.ts";
 afterEach(() => vi.restoreAllMocks());
 
 it("keeps the first caller's key link out of a shared paid backup failure", async () => {
+    // Today's Quest backup budget is spent.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const tinybird = createMockTinybird();
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const request = new Request(input, init);

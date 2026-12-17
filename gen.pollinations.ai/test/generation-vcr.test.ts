@@ -5,6 +5,10 @@ import {
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
 import {
@@ -978,6 +982,8 @@ test("media protocol envelopes report the serving caller alternative", async ({
 test("media Responses and Chat share native generation, cache and one debit", async ({
     mocks,
 }) => {
+    // Today's Quest backup budget is spent, so DeepInfra charges Paid.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     await mocks.enable("tinybird", "deepInfra");
     const { key, userId } = await createTestApiKey({
         // DeepInfra is the only available route in this scenario.
@@ -4089,6 +4095,8 @@ test.for([
 ] as const)(
     "%s tries only Quest-eligible routes before explaining the paid backup",
     async ([model, provider, attempts], { mocks }) => {
+        // Today's Quest backup budget is spent.
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
         await mocks.enable("tinybird", provider);
         mocks[provider].state.failStatus = 503;
         const caller = await createTestApiKey({
@@ -4124,6 +4132,8 @@ test.for([
 ] as const)(
     "%s skips DeepInfra before dispatch",
     async ([, questPollenOnly, packBalance, fix], { mocks }) => {
+        // Today's Quest backup budget is spent.
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
         const existing = await env.KV.list({
             prefix: "image:server:test:flux:",
         });
@@ -4153,9 +4163,10 @@ test.for([
     },
 );
 
-test("flux charges the paid balance on DeepInfra even with Quest credit", async ({
+test("flux charges the paid balance on DeepInfra once the Quest backup budget is spent", async ({
     mocks,
 }) => {
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
     await mocks.enable("tinybird", "deepInfra");

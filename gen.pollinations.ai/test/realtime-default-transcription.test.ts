@@ -3,7 +3,12 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
 import worker from "../src/index.ts";
 
@@ -34,6 +39,9 @@ async function assertDefaultTranscription(
     fallback: boolean,
     questOnly = false,
 ) {
+    // Today's Quest backup budget is spent.
+    if (questOnly)
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const deployment = fallback
         ? "gpt-live-transcribe"
         : "test-gpt-live-transcribe";

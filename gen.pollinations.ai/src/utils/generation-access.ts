@@ -5,6 +5,10 @@ import {
     mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import {
+    isPaidBackup,
+    questBackupBudgetLeft,
+} from "@shared/billing/quest-backup-budget.ts";
 import { moveWalletHoldToPaid } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
@@ -153,29 +157,34 @@ export async function requireAccountFunds(
     return reserveFunds(c, false, price, balances);
 }
 
-/** Keep the requested price, but fund a paid-only backup from paid credit. */
+/**
+ * Keep the requested price. Quest credit funds a paid-only backup until the
+ * day's cap is spent; after that the backup moves the hold to paid credit.
+ */
 export async function requirePaidFallbackAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
     hold: WalletHold | undefined = c.var.walletHold,
 ): Promise<void> {
     if (
-        !candidate.definition?.fallbackOnly ||
-        !candidate.definition.paidOnly ||
-        c.var.model.definition.paidOnly ||
+        !isPaidBackup(candidate.definition, c.var.model?.definition) ||
         hold?.bucket === "pack"
     )
         return;
 
     if (c.var.skippedPaidFallback) throw c.var.skippedPaidFallback;
     const { auth } = c.var;
-    if (hold && !auth.apiKey?.questPollenOnly) {
-        const amount = await moveWalletHoldToPaid(
-            drizzle(c.env.DB),
-            auth.requireUser().id,
-            hold.id,
-            hold.minimum,
-        );
+    if (hold) {
+        const db = drizzle(c.env.DB);
+        if (await questBackupBudgetLeft(db)) return;
+        const amount = auth.apiKey?.questPollenOnly
+            ? undefined
+            : await moveWalletHoldToPaid(
+                  db,
+                  auth.requireUser().id,
+                  hold.id,
+                  hold.minimum,
+              );
         if (amount !== undefined) {
             hold.bucket = "pack";
             hold.amount = amount;

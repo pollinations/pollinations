@@ -57,7 +57,7 @@ const MODELS_HELP =
     "Models the key can use: categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs from `polli models`. A category includes models added later; a model ID allows only that model";
 
 const QUEST_ONLY_HELP =
-    "This key only spends Quest credit. Paid-only models are unavailable. It skips paid-only backups, which would charge your paid balance even if you have Quest credit.";
+    "This key only spends Quest credit. Paid-only models are unavailable. Once their daily Quest limit is reached, it skips paid-only backups, which would charge your paid balance.";
 
 /** Key limits shared by `keys create`, `keys update` and `harness <id> on`. */
 export const addKeyLimitOptions = (command: Command) =>

@@ -13,7 +13,7 @@ import {
 import { reportedInferencePortCost } from "./inferenceport-billing";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { PERPLEXITY_WEB_SEARCH_BILLING } from "./perplexity-billing";
-import { perMillion } from "./price-helpers";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import type { ModelDefinition } from "./registry";
 import { TEXT_FALLBACKS } from "./text-fallbacks";
 import { CHAT_PARAMETERS } from "./text-parameters";
@@ -2043,6 +2043,36 @@ const TEXT_BASE_SERVICES = {
         // 64k for state + questions together; 32k for state + the longest
         // question. https://docs.typesafe.ai/models#context-length
         contextLength: 64000,
+        isSpecialized: true,
+    },
+    "typesafe/jev-1.16": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "TypeSafe",
+        category: "decision",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1, // Billed at cost, no margin.
+        paidOnly: true,
+        cost: {
+            get promptTextTokens() {
+                return jev116InputTokenCost();
+            },
+            completionTextTokens: perMillion(0),
+        },
+        title: "Jev 1.16",
+        description:
+            "Get calibrated confidence for choices, scores, and yes/no answers.",
+        // Its own request shape, so it is offered on the decisions route and
+        // the chat adapter only — /text returns plain content and has nothing
+        // to return here.
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        // Vercel lists 32k for state + questions together.
+        contextLength: 32000,
         isSpecialized: true,
     },
     "baseten/bison-1": {

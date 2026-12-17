@@ -1,11 +1,12 @@
 import { IMAGE_SERVICES, type ImageModelName } from "@shared/registry/image.ts";
 import {
     calculatePrice,
+    calculateUsageBilling,
     getVisibleImageModels,
     type PricingInput,
     type Usage,
 } from "@shared/registry/registry.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { ImageParamsSchema } from "../../src/image/params.ts";
 import { quoteMediaRequest } from "../../src/image/quote.ts";
 
@@ -39,6 +40,31 @@ describe("quoteMediaRequest", () => {
             }),
         ).toBeCloseTo(0.596);
     });
+
+    it.each([
+        ["2026-12-20T12:00:00Z", 0.16],
+        ["2027-01-01T00:00:00Z", 0.32],
+    ] as const)(
+        "keeps the Muse Video quote on Vercel failover at %s",
+        (date, price) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "meta/muse-video-2";
+            try {
+                expect(quote(model, { duration: 4 })).toBe(price);
+                const billing = calculateUsageBilling({
+                    model,
+                    usage: { completionVideoSeconds: 4 },
+                    quotedBy: IMAGE_SERVICES[model],
+                    servedBy: IMAGE_SERVICES["meta/muse-video-2:vercel"],
+                    input: { providerBilling: { units: 0.32, unitCost: 1 } },
+                });
+                expect(billing.cost.totalCost).toBe(0.32);
+                expect(billing.price.totalPrice).toBe(price);
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
 
     it("quotes a flat-rate image at the billed price of one image", () => {
         expect(quote("tongyi-mai/z-image-turbo")).toBe(

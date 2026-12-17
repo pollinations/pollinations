@@ -3070,6 +3070,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000036925,
     },
   },
+  "meta/muse-image-2": {
+    "cost": {
+      "completionImageTokens": 0.01,
+    },
+    "price": {
+      "completionImageTokens": 0.01,
+    },
+  },
+  "meta/muse-image-2:vercel": {
+    "cost": {
+      "completionImageTokens": 0.01,
+    },
+    "price": {
+      "completionImageTokens": 0.01,
+    },
+  },
   "meta/muse-spark-1.2": {
     "cost": {
       "completionTextTokens": 0.00000425,
@@ -3116,6 +3132,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionTextTokens": 0.00000425,
       "promptCachedTokens": 0.00000015,
       "promptTextTokens": 0.00000125,
+    },
+  },
+  "meta/muse-video-2": {
+    "cost": {
+      "completionVideoSeconds": 0.08,
+    },
+    "price": {
+      "completionVideoSeconds": 0.08,
+    },
+  },
+  "meta/muse-video-2:vercel": {
+    "cost": {
+      "completionVideoSeconds": 0.08,
+    },
+    "price": {
+      "completionVideoSeconds": 0.08,
     },
   },
   "meta/muse-wonder-1.0": {
@@ -6500,6 +6532,26 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "price": {
       "completionTextTokens": 0,
       "promptTextTokens": 0.00000004431,
+    },
+  },
+  "typesafe/jev-1.16": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000021,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000021,
+    },
+  },
+  "typesafe/jev-1.16:openrouter:typesafe": {
+    "cost": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000022155,
+    },
+    "price": {
+      "completionTextTokens": 0,
+      "promptTextTokens": 0.000000022155,
     },
   },
   "upstage/solar-mini-4-5": {

@@ -10,7 +10,7 @@ import {
     VERCEL_EXA_SEARCH_BILLING,
 } from "./gemini-billing";
 import type { FallbackMap } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import { CHAT_PARAMETERS } from "./text-parameters";
 
 // Public chat-audio voices also accepted by direct OpenAI; amuch/dan are Azure-only.
@@ -386,6 +386,18 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.042) * 1.055,
                 completionTextTokens: perMillion(0),
             },
+        },
+    },
+    "typesafe/jev-1.16": {
+        "typesafe/jev-1.16:openrouter:typesafe": {
+            provider: "openrouter",
+            cost: {
+                get promptTextTokens() {
+                    return jev116InputTokenCost() * 1.055;
+                },
+                completionTextTokens: 0,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "openai/gpt-5.6-luna": {

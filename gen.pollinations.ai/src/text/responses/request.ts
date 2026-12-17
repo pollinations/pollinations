@@ -1,4 +1,5 @@
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
+import { withoutCacheTtl } from "../requestUtils.js";
 import {
     cleanNullAndUndefined,
     isPlainObject,
@@ -95,5 +96,8 @@ export function buildDirectResponsesRequestBody(
     )
         delete body.context_management;
     if (!body.stream) delete body.stream_options;
-    return cleanNullAndUndefined(body) as Record<string, unknown>;
+    return withoutCacheTtl(cleanNullAndUndefined(body)) as Record<
+        string,
+        unknown
+    >;
 }

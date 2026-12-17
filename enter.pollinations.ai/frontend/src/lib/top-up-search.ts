@@ -12,7 +12,7 @@ const isTrue = (value: unknown) => value === true || value === "true";
 export function checkoutReturnSearch(search: Record<string, unknown>): {
     session_id?: string;
     stripe_canceled?: boolean;
-    checkout_error?: "failed";
+    checkout_error?: "failed" | "rate_limited";
 } {
     return {
         ...(isTrue(search.stripe_success) &&
@@ -22,15 +22,20 @@ export function checkoutReturnSearch(search: Record<string, unknown>): {
             : {}),
         stripe_canceled: isTrue(search.stripe_canceled) || undefined,
         checkout_error:
-            search.checkout_error === "failed" ? "failed" : undefined,
+            search.checkout_error === "failed" ||
+            search.checkout_error === "rate_limited"
+                ? search.checkout_error
+                : undefined,
     };
 }
 
 /** The line a page shows when the buyer is back without a purchase. */
 export function checkoutNotice(search: {
     stripe_canceled?: boolean;
-    checkout_error?: "failed";
+    checkout_error?: "failed" | "rate_limited";
 }): string | undefined {
+    if (search.checkout_error === "rate_limited")
+        return "Too many billing sessions. Try again in a minute.";
     if (search.checkout_error === "failed")
         return "Couldn’t load checkout. Choose an amount to try again.";
     if (search.stripe_canceled)

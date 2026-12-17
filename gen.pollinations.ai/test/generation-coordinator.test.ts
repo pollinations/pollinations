@@ -12,13 +12,15 @@ import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import type {
-    GenerationJobHead,
+    GenerationJob,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
+import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 
-function testJob(key: string, method = "GET"): GenerationJobHead {
+function testJob(key: string, method = "GET"): GenerationJob {
     return {
         cache: { storage: "text", key },
         request: {
@@ -64,20 +66,152 @@ async function runAlarmJob(): Promise<GenerationOutcome> {
     });
 }
 
-// Durable Objects outlive a test within its file, so look only at the
-// coordinators a test created.
-async function newCoordinatorIds(existing: DurableObjectId[]) {
-    const known = new Set(existing.map((id) => id.toString()));
-    return (await listDurableObjectIds(env.GENERATION_COORDINATOR)).filter(
-        (id) => !known.has(id.toString()),
-    );
-}
-
 afterEach(() => {
+    vi.resetAllMocks();
     vi.restoreAllMocks();
 });
 
 describe("GenerationCoordinator", () => {
+    it.each([false, true])(
+        "delivers uncached Gemini OCR to both joined callers (fallback=%s)",
+        async (fallback) => {
+            const model = "google/gemini-3.8-flash";
+            const { key } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue(
+                "test-token",
+            );
+            const tinybird = createMockTinybird();
+            const providers: string[] = [];
+            let release!: () => void;
+            const gate = new Promise<void>((resolve) => {
+                release = resolve;
+            });
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const req = new Request(input, init);
+                    const url = new URL(req.url);
+                    const host = new URL(
+                        req.headers.get("x-portkey-custom-host") ?? req.url,
+                    ).host;
+                    if (host === "portkey.test" || host === "openrouter.ai") {
+                        providers.push(host);
+                        if (fallback && host === "portkey.test")
+                            return Response.json(
+                                { error: { message: "Unavailable" } },
+                                { status: 503 },
+                            );
+                        await gate;
+                        return Response.json({
+                            model,
+                            choices: [
+                                {
+                                    index: 0,
+                                    message: {
+                                        role: "assistant",
+                                        content: null,
+                                    },
+                                    finish_reason: "stop",
+                                },
+                            ],
+                            usage: {
+                                prompt_tokens: 100,
+                                completion_tokens: 20,
+                                total_tokens: 120,
+                            },
+                        });
+                    }
+                    if (url.pathname === "/v0/pipes/public_model_stats.json")
+                        return Response.json({ data: [] });
+                    const handler = tinybird.handlerMap[url.host];
+                    if (handler) return handler(req);
+                    throw new Error(`Unexpected outbound host: ${host}`);
+                },
+            );
+            const body = JSON.stringify({
+                model,
+                messages: [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "text",
+                                text: `Transcribe visible words. Request ${crypto.randomUUID()}`,
+                            },
+                            {
+                                type: "image_url",
+                                image_url: {
+                                    url: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+                                },
+                            },
+                        ],
+                    },
+                ],
+            });
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const submit = () =>
+                SELF.fetch("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body,
+                });
+            const expected = fallback
+                ? ["portkey.test", "openrouter.ai"]
+                : ["portkey.test"];
+            const first = submit();
+            let second: Promise<Response>;
+            try {
+                await vi.waitFor(() => expect(providers).toEqual(expected));
+                const [id] = await newJobCoordinatorIds(existing);
+                const stub = env.GENERATION_COORDINATOR.get(id);
+                second = submit();
+                await vi.waitFor(async () =>
+                    expect(
+                        await runInDurableObject(
+                            stub,
+                            (coordinator) =>
+                                Reflect.get(coordinator, "waiters").size,
+                        ),
+                    ).toBe(2),
+                );
+            } finally {
+                release();
+            }
+            for (const response of await Promise.all([first, second])) {
+                expect(response.status).toBe(200);
+                expect(response.headers.get("cache-control")).toContain(
+                    "no-store",
+                );
+                expect(await response.json()).toMatchObject({
+                    choices: [
+                        { message: { content: "" }, finish_reason: "stop" },
+                    ],
+                });
+            }
+            expect(providers).toEqual(expected);
+            await vi.waitFor(() =>
+                expect(
+                    tinybird.state.events.filter(
+                        (event) => event.isBilledUsage,
+                    ),
+                ).toMatchObject([
+                    {
+                        modelUsed: fallback
+                            ? `${model}:openrouter:vertex-global`
+                            : model,
+                        fallbackUsed: fallback,
+                    },
+                ]),
+            );
+        },
+    );
+
     it.each([false, true])(
         "settles Nano Banana 2.1 once across disconnect, rejoin and R2 replay (fallback=%s)",
         async (fallback) => {
@@ -211,13 +345,13 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existing);
+            const ids = await newJobCoordinatorIds(existing);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
                 stub,
                 (_coordinator, state) =>
-                    state.storage.get<GenerationJobHead>("job"),
+                    state.storage.get<GenerationJob>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
             let disconnected: Error | undefined;
@@ -278,15 +412,19 @@ describe("GenerationCoordinator", () => {
         ["url", "in the alarm"],
         ["b64_json", "in the alarm"],
         ["url", "behind the public origin"],
+        ["url", "with exhausted handoff writes"],
     ] as const)(
-        "completes large Seedream uploads once through the real coordinator (%s, %s)",
+        "executes Seedream uploads once through the real coordinator (%s, %s)",
         async (responseFormat, execution) => {
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
             env.REPLICATE_API_TOKEN = "not-a-secret-workers-test-only";
             const handoffs: ExecutionContext[] = [];
-            if (execution === "behind the public origin") {
+            const retryLog = vi.spyOn(console, "warn");
+            let handoffWriteAttempts = 0;
+            const handoffFails = execution === "with exhausted handoff writes";
+            if (execution !== "in the alarm") {
                 env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
                 onTestFinished(() => {
                     env.GENERATION_EXECUTION_ORIGIN = undefined;
@@ -303,7 +441,7 @@ describe("GenerationCoordinator", () => {
             const providerStarted = new Promise<void>((resolve) => {
                 started = resolve;
             });
-            const output = new Uint8Array(6 * 1024 * 1024);
+            const output = new Uint8Array(handoffFails ? 100 : 6 * 1024 * 1024);
             output.set(
                 Buffer.from(
                     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lPFCAAAAAABJRU5ErkJggg==",
@@ -340,17 +478,48 @@ describe("GenerationCoordinator", () => {
                             headers: { "content-type": "image/png" },
                         });
                     }
+                    // The uploaded images, read back from media.
+                    if (url.host === "media.pollinations.ai") {
+                        return (
+                            (await env.MEDIA.get(url.pathname.slice(1))) ??
+                            new Response(null, { status: 404 })
+                        );
+                    }
                     if (
                         url.host === "gen.pollinations.ai" &&
                         url.pathname.startsWith("/internal/generation/")
                     ) {
                         const context = createExecutionContext();
                         handoffs.push(context);
-                        return worker.fetch(
+                        const bucket = env.TEST_MEDIA_BUCKET;
+                        const put = vi.spyOn(bucket, "put");
+                        const error = new Error(
+                            "put: Service unavailable (10043)",
+                        );
+                        if (handoffFails) put.mockRejectedValue(error);
+                        else put.mockRejectedValueOnce(error);
+                        const media = new MediaUpload(context, {
+                            MEDIA_BUCKET: bucket,
+                            DB: env.DB,
+                            MAX_FILE_SIZE: "104857600",
+                        });
+                        const handoff = await worker.fetch(
                             new Request(input, init),
-                            env,
+                            {
+                                ...env,
+                                MEDIA: media as unknown as typeof env.MEDIA,
+                            },
                             context,
                         );
+                        handoffWriteAttempts = put.mock.calls.length;
+                        const [initial, retry] = put.mock.calls;
+                        expect(retry[0]).toBe(initial[0]);
+                        expect(
+                            retry[1] === initial[1],
+                            "retry reuses the upload body",
+                        ).toBe(true);
+                        expect(retry[2]).toEqual(initial[2]);
+                        return handoff;
                     }
                     if (url.pathname === "/v0/pipes/public_model_stats.json") {
                         return Response.json({ data: [] });
@@ -363,14 +532,17 @@ describe("GenerationCoordinator", () => {
                 },
             );
             const prompt = `large reference coordinator test ${crypto.randomUUID()}`;
-            const request = () => {
+            // The two-file 22 MB case from #14684.
+            const request = (apiKey = key) => {
                 const form = new FormData();
                 form.set("model", "bytedance/seedream-4.0");
                 form.set("prompt", prompt);
                 form.set("safe", "false");
                 form.set("size", "1920x1080");
                 form.set("response_format", responseFormat);
-                for (const size of [9_992_143, 12_285_506]) {
+                for (const size of handoffFails
+                    ? [100]
+                    : [9_992_143, 12_285_506]) {
                     const bytes = new Uint8Array(size);
                     bytes.set(output.subarray(0, 8));
                     form.append(
@@ -383,7 +555,7 @@ describe("GenerationCoordinator", () => {
                     "https://gen.pollinations.ai/v1/images/edits",
                     {
                         method: "POST",
-                        headers: { authorization: `Bearer ${key}` },
+                        headers: { authorization: `Bearer ${apiKey}` },
                         body: form,
                     },
                 );
@@ -405,7 +577,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existingIds);
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -414,12 +586,14 @@ describe("GenerationCoordinator", () => {
                     state.storage.get<{
                         bodyChunks: number;
                         started: boolean;
-                        cache: GenerationJobHead["cache"];
+                        requestId: string;
+                        cache: GenerationJob["cache"];
                     }>("job"),
             );
             if (!stored) throw new Error("Generation job was not persisted");
             expect(stored.started).toBe(true);
-            expect(stored.bodyChunks).toBeGreaterThan(29);
+            // The replay carries the stored images' URLs, not their bytes.
+            expect(stored.bodyChunks).toBe(1);
             let disconnectError: Error | undefined;
             const firstSettled = first.catch((error: Error) => {
                 disconnectError = error;
@@ -447,6 +621,37 @@ describe("GenerationCoordinator", () => {
                 release();
             }
             const response = await second;
+            await Promise.all([
+                firstSettled,
+                waitOnExecutionContext(secondContext),
+                ...handoffs.map(waitOnExecutionContext),
+            ]);
+            const billed = tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            // An output that never reached storage is not charged.
+            expect(billed.map((event) => event.requestId)).toEqual(
+                handoffFails ? [] : [stored.requestId],
+            );
+            if (handoffFails) {
+                expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(
+                    before,
+                );
+                expect(executions).toBe(1);
+                expect(handoffWriteAttempts).toBe(3);
+                expect(response.ok).toBe(false);
+                await response.text();
+                expect(tinybird.state.errorEvents).toContainEqual(
+                    expect.objectContaining({
+                        request_id: stored.requestId,
+                        // Storage now fails inside the tracked request.
+                        route_path: "/v1/images/edits",
+                        message: "put: R2 error (10043)",
+                        status: 500,
+                    }),
+                );
+                return;
+            }
             expect(
                 response.status,
                 response.status === 200 ? "" : await response.text(),
@@ -463,26 +668,41 @@ describe("GenerationCoordinator", () => {
                 expect(result.b64_json?.length).toBe(
                     Math.ceil(output.length / 3) * 4,
                 );
-            await Promise.all([
-                firstSettled,
-                waitOnExecutionContext(secondContext),
-                ...handoffs.map(waitOnExecutionContext),
-            ]);
             expect(handoffs).toHaveLength(
                 execution === "behind the public origin" ? 1 : 0,
             );
+            // Another account uploading the same images gets the cached file.
+            const other = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
             const cacheContext = createExecutionContext();
-            const cached = await worker.fetch(request(), env, cacheContext);
+            const cached = await worker.fetch(
+                request(other.key),
+                env,
+                cacheContext,
+            );
             expect(cached.status).toBe(200);
             expect(cached.headers.get("x-cache")).toBe("HIT");
             await cached.text();
             await waitOnExecutionContext(cacheContext);
-            const billed = tinybird.state.events.filter(
-                (event) => event.isBilledUsage,
-            );
+            expect(
+                tinybird.state.events.filter((event) => event.isBilledUsage),
+            ).toEqual(billed);
             expect(executions).toBe(1);
+            // Replicate's Seedream still receives both images inline.
             expect(requestBytes).toBeGreaterThan(29_700_000);
-            expect(billed).toHaveLength(1);
+            if (execution === "behind the public origin") {
+                expect(handoffWriteAttempts).toBe(2);
+                expect(retryLog).toHaveBeenCalledWith(
+                    "Retrying R2 generation write",
+                    {
+                        requestId: stored.requestId,
+                        binding: "MEDIA_BUCKET",
+                        attempt: 1,
+                        code: "10043",
+                    },
+                );
+            }
             expect(billed[0].totalPrice).toBeGreaterThan(0);
             const after = await getUserBalance(drizzle(env.DB), userId);
             expect(before.packBalance - after.packBalance).toBeCloseTo(
@@ -508,6 +728,86 @@ describe("GenerationCoordinator", () => {
         },
         60_000,
     );
+    // Four concurrent 10 MiB edits crashed staging (#21974): each copy of the
+    // upload sat in the shared isolate several times over.
+    it("runs four concurrent 10 MiB multipart edits", async () => {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        env.REPLICATE_API_TOKEN = "not-a-secret-workers-test-only";
+        const tinybird = createMockTinybird();
+        const png = Buffer.from(
+            "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAFgwJ/lPFCAAAAAABJRU5ErkJggg==",
+            "base64",
+        );
+        let executions = 0;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const url = new URL(
+                    input instanceof Request ? input.url : String(input),
+                );
+                if (url.host === "api.replicate.com") {
+                    executions++;
+                    return Response.json(
+                        {
+                            id: `concurrent-${executions}`,
+                            status: "succeeded",
+                            output: ["https://replicate.delivery/out.png"],
+                        },
+                        { status: 201 },
+                    );
+                }
+                if (url.host === "replicate.delivery")
+                    return new Response(png, {
+                        headers: { "content-type": "image/png" },
+                    });
+                if (url.host === "media.pollinations.ai")
+                    return (
+                        (await env.MEDIA.get(url.pathname.slice(1))) ??
+                        new Response(null, { status: 404 })
+                    );
+                if (url.pathname === "/v0/pipes/public_model_stats.json")
+                    return Response.json({ data: [] });
+                const handler = tinybird.handlerMap[url.host];
+                if (handler) return handler(new Request(input, init));
+                throw new Error(
+                    `Unexpected outbound request: ${url.host}${url.pathname}`,
+                );
+            },
+        );
+        const responses = await Promise.all(
+            [1, 2, 3, 4].map((seed) => {
+                const bytes = new Uint8Array(10 * 1024 * 1024);
+                bytes.set(png);
+                bytes[bytes.length - 1] = seed;
+                const form = new FormData();
+                form.set("model", "bytedance/seedream-4.0");
+                form.set("prompt", `concurrent edit ${crypto.randomUUID()}`);
+                form.set("size", "1024x1024");
+                form.append(
+                    "image",
+                    new Blob([bytes], { type: "image/png" }),
+                    "input.png",
+                );
+                return SELF.fetch(
+                    "https://gen.pollinations.ai/v1/images/edits",
+                    {
+                        method: "POST",
+                        headers: { authorization: `Bearer ${key}` },
+                        body: form,
+                    },
+                );
+            }),
+        );
+        for (const response of responses) {
+            expect(
+                response.status,
+                response.status === 200 ? "" : await response.text(),
+            ).toBe(200);
+            await response.arrayBuffer();
+        }
+        expect(executions).toBe(4);
+    }, 60_000);
     it("isolates a 38 MiB upload once for concurrent identical requests", async () => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
@@ -612,7 +912,7 @@ describe("GenerationCoordinator", () => {
         // where the first response can no longer be read, so poll instead.
         await vi.waitFor(() => expect(executions).toBe(1), { timeout: 30_000 });
         let stub: DurableObjectStub | undefined;
-        for (const id of await newCoordinatorIds(existingIds)) {
+        for (const id of await newJobCoordinatorIds(existingIds)) {
             const candidate = env.GENERATION_COORDINATOR.get(id);
             const stored = await runInDurableObject(
                 candidate,
@@ -900,6 +1200,119 @@ describe("GenerationCoordinator", () => {
             expect(responsive).toBe(true);
         },
     );
+
+    it("frees a coordinator's storage in a later alarm", async () => {
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const sizes = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const deleteAll = vi.spyOn(state.storage, "deleteAll");
+                const empty = state.storage.sql.databaseSize;
+                const result = coordinator.startAndWait(
+                    testJob(`missing-${crypto.randomUUID()}`),
+                );
+                await waitForAlarm(state);
+                const queued = state.storage.sql.databaseSize;
+                await coordinator.alarm();
+                await result;
+                // deleteAll() would hold the caller's response until it
+                // reaches disk, so the response path only schedules it.
+                const answered = {
+                    deleteAllCalls: deleteAll.mock.calls.length,
+                    reclaimAlarm: (await state.storage.getAlarm()) !== null,
+                };
+                await coordinator.alarm();
+                return {
+                    empty,
+                    queued,
+                    answered,
+                    done: state.storage.sql.databaseSize,
+                    alarm: await state.storage.getAlarm(),
+                };
+            },
+        );
+        expect(sizes.answered).toEqual({
+            deleteAllCalls: 0,
+            reclaimAlarm: true,
+        });
+        // Deleting every key keeps SQLite metadata; deleteAll() frees it.
+        expect(sizes.queued).toBeGreaterThan(sizes.empty);
+        expect(sizes.done).toBe(sizes.empty);
+        expect(sizes.alarm).toBeNull();
+    });
+
+    it("keeps expiring an async record after a sync run replaced its alarm", async () => {
+        const now = Date.now() + 60_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(now);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+        const alarm = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                // Started jobs fail closed without calling a provider.
+                const failStarted = async () => {
+                    while (!(await state.storage.get("job"))) {
+                        await new Promise((resolve) => setTimeout(resolve, 0));
+                    }
+                    await state.storage.put("job", {
+                        ...(await state.storage.get<object>("job")),
+                        started: true,
+                    });
+                    await coordinator.alarm();
+                };
+                await coordinator.submit(job);
+                await failStarted();
+                clock.mockReturnValue(now + 1_000);
+                const result = coordinator.startAndWait(job);
+                await failStarted();
+                await result;
+                const expiresAt = await state.storage.getAlarm();
+                await state.storage.deleteAlarm();
+                return expiresAt;
+            },
+        );
+        expect(alarm).toBe(now + 24 * 60 * 60 * 1_000);
+    });
+
+    it("lets a caller rejoin a running job without starting another", async () => {
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
+        const stub = env.GENERATION_COORDINATOR.getByName(
+            `test-${crypto.randomUUID()}`,
+        );
+        const job = testJob(`missing-${crypto.randomUUID()}`);
+
+        const [owner, joined, afterwards] = await runInDurableObject(
+            stub,
+            async (coordinator, state) => {
+                const owner = coordinator.startAndWait(job);
+                await waitForAlarm(state);
+                const joined = coordinator.join(job.cache);
+                const { waiters } = coordinator as unknown as {
+                    waiters: Set<unknown>;
+                };
+                while (waiters.size < 2) {
+                    await new Promise((resolve) => setTimeout(resolve, 0));
+                }
+                await coordinator.alarm();
+                await state.storage.deleteAlarm();
+                return Promise.all([
+                    owner,
+                    joined,
+                    coordinator.join(job.cache),
+                ]);
+            },
+        );
+        expect(joined).toEqual(owner);
+        expect(afterwards).toBeNull();
+        await runInDurableObject(stub, async (_coordinator, state) => {
+            expect(await state.storage.getAlarm()).toBeNull();
+            expect(await state.storage.get("job")).toBeUndefined();
+        });
+    });
 
     it("joins concurrent callers for the same cache identity", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
@@ -1218,13 +1631,13 @@ describe("GenerationCoordinator", () => {
                     if (!stored) throw new Error("Job not persisted");
                     const restored = await Reflect.get(
                         coordinator,
-                        "restore",
-                    ).call(coordinator, stored);
+                        "restoreBody",
+                    ).call(coordinator, stored.bodyChunks);
                     return {
                         bodyChunks: stored.bodyChunks,
                         digest: await crypto.subtle.digest(
                             "SHA-256",
-                            restored.request.body,
+                            await new Response(restored).arrayBuffer(),
                         ),
                     };
                 }),
@@ -1251,6 +1664,37 @@ describe("GenerationCoordinator", () => {
         ).toEqual([]);
     }, 60_000);
 
+    it("fails a missing stored chunk before execution, billing or cache writes", async () => {
+        const { userId } = await createTestApiKey({ user: { packBalance: 1 } });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const outbound = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("Unexpected fetch"));
+        const job = testJob(crypto.randomUUID(), "POST");
+        job.cache.storage = "media";
+        job.auth.user.id = userId;
+        job.request.url = "https://gen.pollinations.ai/v1/images/generations";
+        job.request.headers = [["content-type", "application/json"]];
+        const stub = env.GENERATION_COORDINATOR.getByName(job.cache.key);
+        await runInDurableObject(stub, async (coordinator, state) => {
+            const result = coordinator.startAndWait(
+                job,
+                new Response('{"prompt":"test"}').body ?? undefined,
+            );
+            await waitForAlarm(state);
+            await state.storage.delete("body:0");
+            await coordinator.alarm();
+            await state.storage.deleteAlarm();
+            expect(await result).toMatchObject({
+                status: "failed",
+                error: { httpStatus: 503 },
+            });
+        });
+        expect(outbound).not.toHaveBeenCalled();
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+        expect(await env.MEDIA.has(job.cache.key)).toBe(false);
+    });
+
     it("persists request bodies larger than one storage value", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);
         const stub = env.GENERATION_COORDINATOR.getByName(
@@ -1259,7 +1703,6 @@ describe("GenerationCoordinator", () => {
         const status = await runInDurableObject(
             stub,
             async (coordinator, state) => {
-                await state.storage.put("sentinel", "keep");
                 const result = coordinator.startAndWait(
                     testJob(`large-${crypto.randomUUID()}`, "POST"),
                     new Response("x".repeat(2_100_000)).body ?? undefined,
@@ -1275,18 +1718,11 @@ describe("GenerationCoordinator", () => {
         const remaining = await runInDurableObject(
             stub,
             async (_coordinator, state) => ({
-                sentinel: await state.storage.get("sentinel"),
-                job: await state.storage.get("job"),
-                body: await state.storage.get("body:0"),
+                keys: [...(await state.storage.list()).keys()],
                 alarm: await state.storage.getAlarm(),
             }),
         );
-        expect(remaining).toEqual({
-            sentinel: "keep",
-            job: undefined,
-            body: undefined,
-            alarm: null,
-        });
+        expect(remaining).toEqual({ keys: [], alarm: null });
     });
 
     // Ported from #17353 (tomdacatto).

@@ -3,9 +3,9 @@ import { routePath } from "hono/route";
 
 export function getRoutePath(c: Context): string {
     try {
-        return routePath(c) || c.req.path;
+        return routePath(c) || "unmatched";
     } catch {
-        return c.req.path;
+        return "unmatched";
     }
 }
 

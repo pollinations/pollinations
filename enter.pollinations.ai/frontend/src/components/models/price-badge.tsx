@@ -466,7 +466,12 @@ export const UsagePriceRows: FC<{
             adjustment.unit === "second" &&
             adjustment.quantity === 1 &&
             Number(adjustment.price) < 0.01;
-        const unit = perHour ? "/hr" : `/${formatAdjustmentUnit(adjustment)}`;
+        const free = Number(adjustment.price) === 0;
+        const unit = free
+            ? ""
+            : perHour
+              ? "/hr"
+              : `/${formatAdjustmentUnit(adjustment)}`;
         const unitLabel = adjustment.suffix
             ? `${unit} · ${adjustment.suffix}`
             : unit;
@@ -493,13 +498,17 @@ export const UsagePriceRows: FC<{
                     }
                 />
                 <LedgerPriceValue
-                    value={`$${
-                        formatDisplayPrice(
-                            adjustment.price,
-                            perHour ? "second" : undefined,
-                            perHour,
-                        ).value
-                    }`}
+                    value={
+                        free
+                            ? "Free"
+                            : `$${
+                                  formatDisplayPrice(
+                                      adjustment.price,
+                                      perHour ? "second" : undefined,
+                                      perHour,
+                                  ).value
+                              }`
+                    }
                 />
                 {adjustment.suffix ? (
                     <Tooltip

@@ -6,13 +6,7 @@ import {
     isAcknowledgedLostTransactionEvidence,
     supplierInvoiceLinks,
 } from "./documents";
-import {
-    type MonthFilterValue,
-    matchesMonth,
-    matchesValue,
-    type ValueFilter,
-    WINDOW_START,
-} from "./months";
+import { WINDOW_START } from "./months";
 import {
     canonicalProviderAccountId,
     cloudObservationMonths,
@@ -495,21 +489,6 @@ export function providerCloseRows(
             evidence: dedupeEvidence(providerRows),
         };
     });
-}
-
-export function visibleProviderCloseRows({
-    month,
-    rows,
-    vendor,
-}: {
-    month: MonthFilterValue;
-    rows: ProviderCloseRow[];
-    vendor: ValueFilter;
-}): ProviderCloseRow[] {
-    return rows.filter(
-        (row) =>
-            matchesMonth(row.month, month) && matchesValue(row.vendor, vendor),
-    );
 }
 
 export function providerCloseRank(row: ProviderCloseRow): number {

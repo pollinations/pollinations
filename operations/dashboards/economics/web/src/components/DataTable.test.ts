@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { sortRows } from "./DataTable";
+import { sortRows, withUniqueRowKeys } from "./DataTable";
 
 type Row = {
     id: string;
@@ -72,6 +72,18 @@ describe("sortRows", () => {
             "alpha",
             "blank",
         ]);
+    });
+
+    it("keeps generated keys unique when a base key already carries a suffix", () => {
+        const keys = withUniqueRowKeys(
+            [{ id: "a" }, { id: "a" }, { id: "a#2" }],
+            (row) => row.id,
+        ).map((entry) => entry.key);
+
+        expect(keys.slice(0, 2)).toEqual(["a", "a#2"]);
+        // Every row needs its own key: a caller's base key can already look
+        // like a generated one, and React then reuses the row it collides with.
+        expect(new Set(keys).size).toBe(keys.length);
     });
 
     it("keeps original order for ties", () => {

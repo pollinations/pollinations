@@ -31,9 +31,10 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | Parameter | Effect |
 |-----------|--------|
 | `query` | Case-insensitive search of the name, aliases, title, description and publisher; every word must match |
-| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`) |
+| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
+| `free` | `true`/`1` for zero-price models that accept a Quest balance and have no surcharges. Excludes agents. |
 | `limit` | At most this many models (1-500), in catalog order |
 
 They apply after the access, source and reliability rules above, so `limit`
@@ -56,16 +57,19 @@ LibreChat administrators can set it in the custom endpoint's `headers` map.
 The client can use any returned model ID for generation without forwarding the
 catalog header.
 
-Lists default to `reliability=reliable`: public community proxy models need more than
+Lists default to `reliability=reliable`: public community models and agents need more than
 80% success across the last 50 eligible final requests within seven days.
-Official models, agents, and owner-only private models are unaffected. There is no minimum sample size.
-Models without observations remain listed. Successful fallbacks count as successes
+Once hidden, a model returns only above 85%, so sample noise near 80% does
+not move it in and out of lists.
+Official models and owner-only private models are unaffected. An agent whose base
+model no longer exists is hidden. Models with fewer than 5 recent requests,
+including models without observations, remain listed. Successful fallbacks count as successes
 for the requested model; final 4xx are excluded, while owner requests and
 monitor probes count. A text answer that reports prompt tokens but no output
 tokens counts as a failure. Each entry includes `health` with `status`,
-`success_rate` (null without observations), and `requests` (at most 50 for
-community proxies). Other models keep their 24-hour health window. Health
-refreshes roughly every 60 seconds; unavailable analytics fails open.
+`success_rate` (null without observations), `requests` (at most 50 for
+community models and agents) and `listed`, whether default lists include it. Other models keep their 24-hour health window. Health
+refreshes roughly every 60 seconds and `listed` every 5 minutes; unavailable analytics fails open.
 
 Use `?reliability=all` or `Pollinations-Model-Reliability: all` to see all
 otherwise accessible models. The query takes precedence over the header.
@@ -74,7 +78,7 @@ remain available. Authentication, key permissions, paid access and manual
 hiding still apply. Owners can manage all their models in My listings.
 
 Time-windowed traffic, latency and fallback breakdowns are served separately by
-`/models/status`, described in [Public Stats](https://gen.pollinations.ai/docs#tag/public-stats).
+`/models/status`, described in [Public Stats](https://gen.pollinations.ai/docs/tag/public-stats).
 
 Rich model endpoints include `capabilities` for agentic/model traits:
 `tool_calling`, `reasoning`, `web_search`, and `code_execution`.
@@ -115,18 +119,28 @@ Community models and agents use a canonical `community/owner/model` id and appea
 
 The old `owner/model` IDs remain generation aliases in each model's `aliases` array.
 
-API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime` or `decision`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. A model ID or alias allows only that model and is stored as its canonical ID.
+API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime` or `decision`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. A model ID or alias allows only that model and is stored as its canonical ID. Fallback models configured by a community publisher are skipped unless the key also allows them. Internal provider routes use the public model’s permission.
 
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
 
-For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs#tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs#tag/community-models) under Resources.
+For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs/tag/community-models) under Resources.
 
 ## Pollinations-imposed limits
 
-Pollinations sometimes exposes stricter limits than an upstream provider.
-Discovery responses carry the authoritative fields, so clients do not have to
-infer them from provider docs.
+Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
+require a **positive Quest or paid balance** that the API key can use.
+The filter excludes paid-only models, which require a positive paid balance
+even at zero price. Free requests do not reserve or deduct credit.
+
+All zero-price models, including paid-only models, share two limits per account
+across all API keys. Agents are excluded because they can bill for delegated work.
+
+- **20 requests per minute**. An account can start up to 20 requests at once and regains one slot every 3 seconds.
+- **2,000 requests per rolling 24 hours**. Each admitted request counts for exactly 24 hours. There is no midnight reset.
+
+Individual models can have lower rates. Switching keys or models does not
+reset the shared limits. On `429`, wait for the delay in `Retry-After`.
 
 ## How to read limits from the API
 
@@ -136,10 +150,13 @@ On `GET /models`, `GET /image/models`, `GET /text/models`, and related lists:
 | --- | --- |
 | `max_duration` / `min_duration` / `allowed_durations` | Video length caps in seconds |
 | `resolutions` | Allowed output resolutions when Pollinations restricts them |
-| `per_user_rpm` | Per-user request rate limit (null/omit = no Pollinations RPM cap) |
-| `max_reference_images` | Max images accepted as references / vision inputs |
+| `aspect_ratios` | Selectable shapes. An empty list means the source determines the shape. Omission means unspecified. Some models also accept `adaptive` or map other inputs to a supported shape. |
+| `per_user_rpm` | Maximum requests per minute per account for this model, including the shared ceiling for free models |
+| `video_capabilities` | `start_frame` and `end_frame` each allow one image in the `image` parameter, in that order. |
+| `max_reference_images` | Maximum input images. For video, this limits guidance images in `reference_images` only. Omitted when unspecified. |
+| `frame_conflicts` | With a first or last frame, `all` excludes all reference inputs and `images` excludes only `reference_images`. See [`GET /video/models`](https://gen.pollinations.ai/video/models). |
 
-Generation rejects values outside these ranges. Upstream may advertise wider
-options; the registry wins for Pollinations requests.
+Use the catalog values when building a form. A provider may expose different
+options on its own endpoints.
 
 For current per-model values, read the live [`GET /models`](https://gen.pollinations.ai/models) response instead of a copied table.

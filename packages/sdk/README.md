@@ -7,7 +7,7 @@ Official SDK for [pollinations.ai](https://pollinations.ai) - Generate images, t
 
 > [!WARNING]
 > **The `alpha` release line (`5.1.0-alpha.x`) is unstable and breakage-prone.**
-> It ships the in-progress rebuild (model-catalog helper and provider changes) and its API may change between alpha versions without notice. The stable `latest` line is `5.0.0`. Opt into the alpha only deliberately, and pin an exact version.
+> It ships the in-progress rebuild (model-catalog helper and provider changes) and its API may change between alpha versions without notice. The stable `latest` line is `5.0.x`. Opt into the alpha only deliberately, and pin an exact version.
 
 ## Installation
 
@@ -334,9 +334,13 @@ function Transcribe() {
 
 `usePollinationsChatTransport` returns a transport for the Vercel AI SDK
 `useChat`. It streams `/v1/responses` from the browser with the signed-in
-user's key. Text arrives as text parts, server-run MCP tool calls arrive as tool
-parts with their results, and `message.metadata.usage` holds the usage of the
-reply. Assistant output is kept in `message.metadata.output` and sent back on
+user's key. Text arrives as text parts, server-run tool calls arrive as tool
+parts, with their results when the agent reports them, and
+`message.metadata.usage` holds the usage of the reply. `file` parts with an
+image media type are sent as image input. For other files, upload them first
+and set `url` to a public HTTPS link. The transport rejects local non-image
+files before sending the request. Assistant output is kept in
+`message.metadata.output` and sent back on
 later turns, preserving server tool results. Stream failures become `error`
 chunks. A rejected request makes the send
 fail, which `useChat` reports as an error. Caller-run function tools are not
@@ -365,7 +369,7 @@ function Chat() {
 
 ### Managing API keys
 
-Programmatically create, list, and revoke keys for your account. Useful for BYOP ("bring your own pollen") flows, multi-tenant apps, and automation:
+Programmatically create, list, and revoke keys for your account. Useful for Pollinations Pay integrations, multi-tenant apps, and automation:
 
 ```javascript
 import { listKeys, createKey, revokeKey } from '@pollinations/sdk';
@@ -441,7 +445,7 @@ Defaults are applied by the API; the SDK sends only options you provide.
 | `height` | number | `1024` | Height in pixels |
 | `seed` | number | random | Reproducible results |
 | `safe` | boolean | `false` | Safety filter |
-| `quality` | string | `'medium'` | `'low'`, `'medium'`, `'high'`, `'hd'` |
+| `quality` | string | `'medium'` | `'low'`, `'medium'`, `'high'`, `'hd'`, `'auto'` |
 | `referenceImage` | string | - | URL for image-to-image |
 | `transparent` | boolean | `false` | Transparent background (PNG) |
 | `guidanceScale` | number | - | Prompt strictness (1-20) |
@@ -449,18 +453,21 @@ Defaults are applied by the API; the SDK sends only options you provide.
 
 ## Image Editing
 
+Choose a model that accepts reference images. FLUX.2 Klein 4B supports both single- and multiple-image edits.
+
 ```javascript
 import { editImage } from '@pollinations/sdk';
 
 const result = await editImage('Make the sky purple', {
   image: 'https://example.com/photo.jpg',
-  model: 'black-forest-labs/flux.1-schnell',
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 await result.saveToFile('edited.png');
 
 // Multiple source images
 const result2 = await editImage('Combine these two scenes', {
   image: ['https://example.com/a.jpg', 'https://example.com/b.jpg'],
+  model: 'black-forest-labs/flux.2-klein-4b',
 });
 ```
 
@@ -482,6 +489,10 @@ await img.saveToFile('robot.png');
 For the simpler GET-based endpoint, see `generateImage` above.
 
 ## Text Generation
+
+`generateText()` and `client.text()` wait for the whole response. Use
+`generateTextStream()` or `client.textStream()` to read text as it arrives.
+Setting `stream: true` on the buffered methods does not enable streaming.
 
 ```javascript
 import { generateText, generateTextStream } from '@pollinations/sdk';
@@ -519,10 +530,12 @@ console.log(result.actualModel); // actual model used
 | `presencePenalty` | number | - | Encourage new topics (-2 to 2) |
 | `seed` | number | random | Reproducible results |
 | `json` | boolean | `false` | JSON output mode |
-| `private` | boolean | `false` | Keep generation private |
 | `raw` | boolean | `false` | Return full response |
 
 ## Chat
+
+`chat()` and `client.chat()` wait for the whole response. Use `chatStream()`
+or `client.chatStream()` to iterate over completion chunks.
 
 ```javascript
 import { chat, chatStream } from '@pollinations/sdk';
@@ -539,6 +552,21 @@ for await (const chunk of chatStream([{ role: 'user', content: 'Write a poem' }]
   process.stdout.write(chunk.choices[0]?.delta?.content || '');
 }
 ```
+
+## Responses API
+
+`responses()` returns the final response and `responsesStream()` yields the native Responses events. The last event carries the final response with its `usage`; a failed or interrupted stream throws a `PollinationsError`. Pass `signal` to cancel.
+
+```javascript
+import { responsesStream } from '@pollinations/sdk';
+
+for await (const event of responsesStream({ input: 'Write a haiku' })) {
+  if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+  if (event.type === 'response.completed') console.log(event.response.usage);
+}
+```
+
+The API keeps no state: for a function call, send the conversation back with the `output` items and one `function_call_output` per `call_id`. See the runnable [two-turn example](https://github.com/pollinations/pollinations/blob/main/packages/sdk/examples/responses.mjs).
 
 ## Video Generation
 
@@ -660,8 +688,11 @@ audioEl.play();
 | Option | Type | Default | Description |
 |--------|------|---------|-------------|
 | `voice` | string | `'alloy'` | Voice to use (see voices below) |
-| `model` | string | `'elevenlabs/eleven-v3'` | `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
+| `model` | string | `'openai/tts-1'` | `'openai/tts-1'`, `'elevenlabs/eleven-v3'`, `'elevenlabs/music-v2'` |
 | `duration` | number | - | Duration in seconds (for music models) |
+| `instrumental` | boolean | `false` | Music without vocals (ElevenLabs Music v2 and v2.5) |
+| `instructions` | string | - | Emotion or style, for models that follow one |
+| `responseFormat` | string | - | Output format, such as `'wav'`; depends on the model |
 | `seed` | number | random | Reproducible results |
 
 ### Available Voices
@@ -686,6 +717,67 @@ const audio = new Audio(`data:audio/mpeg;base64,${speech.audio_base64}`);
 When normalized timings are absent or null, `words` is empty; the audio is still returned.
 Other options are `model`, `seed` and `signal`. Use models that advertise
 `/v1/audio/speech/with-timestamps` in `client.models('audio')`.
+
+## Realtime Voice
+
+Talk to `openai/gpt-realtime-2.1` over the OpenAI Realtime WebSocket. The
+helper opens the session and passes the protocol events through, so
+everything the API supports works:
+
+```javascript
+import { connectRealtime, pcm16ToBase64 } from '@pollinations/sdk';
+
+const session = await connectRealtime({
+  apiKey: process.env.POLLINATIONS_API_KEY,
+  session: {
+    type: 'realtime',
+    instructions: 'You are a concise voice assistant.',
+    audio: {
+      input: { format: { type: 'audio/pcm', rate: 24000 } },
+      output: { format: { type: 'audio/pcm', rate: 24000 } },
+    },
+  },
+});
+
+session.on('response.output_audio_transcript.delta', (event) => {
+  process.stdout.write(event.delta);
+});
+
+// 24 kHz mono PCM16, base64 encoded
+session.send({ type: 'input_audio_buffer.append', audio: pcm16ToBase64(samples) });
+```
+
+In React, `useRealtime()` opens the session on the signed-in user's key:
+
+```jsx
+const { status, session, error, connect, close } = useRealtime({
+  onEvent: (event) => console.log(event.type),
+});
+```
+
+A browser cannot set headers on a WebSocket handshake, so the key travels in
+the query string: use a secret key (`sk_`), not an App Key (`pk_`). Without an
+`apiKey`, the key comes from `POLLINATIONS_API_KEY` in the environment.
+`examples/realtime-voice.html` streams the microphone and plays the reply.
+
+Browsers hide the HTTP response to a failed WebSocket upgrade. To diagnose a `REALTIME_CONNECT_FAILED` error, use a server-side WebSocket client that exposes the handshake status and body.
+
+Live transcription runs over the same helper with a transcription model:
+
+```javascript
+const session = await connectRealtime({
+  apiKey: process.env.POLLINATIONS_API_KEY,
+  model: 'openai/gpt-live-transcribe',
+  session: {
+    type: 'transcription',
+    audio: { input: { format: { type: 'audio/pcm', rate: 24000 } } },
+  },
+});
+
+session.on('conversation.item.input_audio_transcription.completed', (event) => {
+  console.log(event.transcript);
+});
+```
 
 ## Vision (Image Input)
 
@@ -767,6 +859,14 @@ const videoModels = await getModels('video'); // also 'audio', 'embeddings'
 console.log(textModels.map(m => m.name));
 ```
 
+Any `model` option also takes a comma-separated list of up to four models of the same category. They are tried in order on retryable upstream failures; each is charged at its own price, and only the model that answers is charged. See [Model lists](https://gen.pollinations.ai/docs#tag/errors) for when the next model is tried.
+
+```javascript
+const text = await generateText('Say hello.', {
+  model: 'openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash',
+});
+```
+
 ### Model status
 
 ```javascript
@@ -782,7 +882,7 @@ to 10080. Both use server defaults when omitted. Pass `signal` to cancel.
 
 ## Media Upload
 
-Uploads use multipart form data, accept up to 100MB of file bytes, and return a
+Uploads use multipart form data, accept up to 400 MiB of file bytes, and return a
 public URL. Adding tags publishes the upload to those public tag galleries.
 
 ```javascript
@@ -814,7 +914,7 @@ try {
 }
 ```
 
-Common error codes: `400` invalid params, `401` missing/invalid key, `402` insufficient balance, `403` permission denied, `500` server error.
+Common HTTP statuses include `400` for invalid parameters, `401` for a missing or invalid key, `402` for budget or balance restrictions, `403` for denied permissions, and `500` for a server error. For `402`, `err.message` gives the recovery steps.
 
 ## Advanced: Client Class
 
@@ -854,6 +954,8 @@ import type {
 | `generateTextStream(prompt, options?)` | Stream text |
 | `chat(messages, options?)` | Chat completion |
 | `chatStream(messages, options?)` | Stream chat |
+| `responses(options)` | Responses API |
+| `responsesStream(options)` | Stream native Responses events |
 | `generateVideo(prompt, options?)` | Generate a video |
 | `videoUrl(prompt, options?)` | Get video URL |
 | `generateAudio(text, options?)` | Text-to-speech / music |

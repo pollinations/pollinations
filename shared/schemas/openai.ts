@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -344,7 +344,7 @@ export const CreateChatCompletionRequestSchema = z
         messages: z.array(ChatCompletionRequestMessageSchema),
         model: z.string().min(1).optional().default(DEFAULT_TEXT_MODEL).meta({
             description:
-                "AI model for text generation. See /v1/models for full list. List up to four comma-separated models of the same category to try in order, including repeated models. This replaces configured fallbacks; the model that serves determines the price and whether the paid balance is required. Single-model requests keep their configured fallbacks and original pricing rules.",
+                "AI model for text generation. See /v1/models for full list. A comma-separated list of up to four models of the same category is tried in order; each is charged at its own price, and only the model that answers is charged.",
         }),
         system: z
             .string()
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
+                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),
@@ -698,6 +698,7 @@ export const CompletionUsageSchema = z
                     .nonnegative()
                     .nullish(),
                 audio_tokens: z.number().int().nonnegative().nullish(),
+                image_tokens: z.number().int().nonnegative().nullish(),
                 reasoning_tokens: z.number().int().nonnegative().nullish(),
                 rejected_prediction_tokens: z
                     .number()
@@ -719,6 +720,7 @@ export const CompletionUsageSchema = z
                     .nullish(),
                 cache_type: z.string().nullish(),
                 image_tokens: z.number().int().nonnegative().nullish(),
+                video_tokens: z.number().int().nonnegative().nullish(),
             })
             .nullish(),
         reasoning_tokens: z.number().int().nonnegative().nullish(),
@@ -819,6 +821,7 @@ export const OpenAIModelSchema = z
         title: z.string(),
         description: z.string().optional(),
         input_modalities: z.array(z.string()).optional(),
+        output_formats: ModelInfoSchema.shape.output_formats,
         output_modalities: z.array(z.string()).optional(),
         required_safety: ModelInfoSchema.shape.required_safety.describe(
             "Safety checks the gateway always applies to text input for this model; callers cannot disable them.",
@@ -829,6 +832,7 @@ export const OpenAIModelSchema = z
             .string()
             .optional()
             .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
+        mcp_servers: ModelInfoSchema.shape.mcp_servers,
         paid_only: z
             .boolean()
             .describe(
@@ -839,8 +843,21 @@ export const OpenAIModelSchema = z
             .optional()
             .describe(AGENT_FIELD_DESCRIPTIONS.pricing),
         pricing_units: ModelInfoSchema.shape.pricing_units,
+        pricing_variants: ModelInfoSchema.shape.pricing_variants.describe(
+            "Conditional pricing that replaces the base `pricing` rates when the variant applies — e.g. higher rates above a context threshold. Each variant names the condition and its own rates; `pricing_dimensions` says when each applies and `pricing_default_label` says what the base `pricing` covers. Omitted for models with a single price.",
+        ),
+        pricing_default_label:
+            ModelInfoSchema.shape.pricing_default_label.describe(
+                "What the base `pricing` rates cover, e.g. the context range they apply to. Present only when `pricing_variants` exists.",
+            ),
+        pricing_dimensions: ModelInfoSchema.shape.pricing_dimensions.describe(
+            "Request facts that select a pricing variant, e.g. prompt context size. Each dimension maps variant names to display values; the empty key is base pricing. Omitted for models with a single price.",
+        ),
         pricing_adjustments: ModelInfoSchema.shape.pricing_adjustments.describe(
             "Per-use surcharges on top of the token price, such as Gemini search queries or cache storage; omitted for models with no surcharges.",
+        ),
+        is_specialized: ModelInfoSchema.shape.is_specialized.describe(
+            "True when the model is a specialist (decision, guard, or other narrow-purpose model) rather than a general-purpose model. Omitted when the model is not marked specialized.",
         ),
         top_provider: z.object({
             max_completion_tokens: ModelInfoSchema.shape.max_completion_tokens
@@ -859,6 +876,9 @@ export const OpenAIModelSchema = z
             ),
         tools: z.boolean().optional(),
         reasoning: z.boolean().optional(),
+        alpha: ModelInfoSchema.shape.alpha.describe(
+            "True for experimental models with potential instability; omitted for stable models.",
+        ),
         supports_streaming: z
             .boolean()
             .optional()
@@ -881,18 +901,26 @@ export const OpenAIModelSchema = z
         allowed_durations: ModelInfoSchema.shape.allowed_durations.describe(
             "Exact `duration` values in seconds when the model accepts a fixed set instead of a range.",
         ),
+        flat_rate: ModelInfoSchema.shape.flat_rate.describe(
+            "True when `pricing` rates are charged per generation, false when they are metered per usage unit. A `pricing_units` entry overrides the unit for its field. Omitted when undeclared, as on text models.",
+        ),
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),
+        aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
+        sizes: ModelInfoSchema.shape.sizes,
         per_user_rpm: z.number().positive().nullable().optional(),
-        max_reference_images:
-            ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts. Omitted when the model declares none.",
-            ),
+        max_reference_images: ModelInfoSchema.shape.max_reference_images,
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(
                 "Most reference or input videos one request accepts. Omitted when the model declares none.",
             ),
+        max_reference_audios:
+            ModelInfoSchema.shape.max_reference_audios.describe(
+                "Most reference or input audio clips one request accepts. Omitted when the model declares none.",
+            ),
+        audio_input_constraints: ModelInfoSchema.shape.audio_input_constraints,
+        transcription_options: ModelInfoSchema.shape.transcription_options,
         health: ModelHealthSchema.optional(),
         voices: ModelInfoSchema.shape.voices.describe(
             "Preset voice names for the `voice` parameter. Omitted when the model lists none.",
@@ -992,7 +1020,7 @@ const imageResolutionField = z
     });
 const imageOutputFormatField = z.enum(["png", "webp", "gif"]).optional().meta({
     description:
-        "GPT Image 2.6 Flare output format (default png). GIF requires frame_count and frame_duration_ms.",
+        "GIF generation is supported by GPT Image 2.6 Flare and Sunburst and requires frame_count and frame_duration_ms. WebP is supported by Flare.",
 });
 const imageFrameCountField = z.number().int().min(2).max(16).optional();
 const imageFrameDurationField = z.number().int().min(20).max(2000).optional();
@@ -1022,7 +1050,7 @@ export const CreateImageRequestSchema = z
             .optional()
             .meta({
                 description:
-                    "Optional aspect ratio for GPT Image 2.6 Flare; used when size is omitted/default.",
+                    "Optional aspect ratio when size is omitted or defaulted. Supported by GPT Image 2.6 Flare and by Sunburst for GIF generation.",
             }),
         quality: imageQualityField,
         output_format: imageOutputFormatField,
@@ -1060,7 +1088,7 @@ const ImageDataSchema = z.object({
     b64_json: z.string().optional(),
     media_type: z.string().optional().meta({
         description:
-            "MIME type, included for URL responses and non-raster output",
+            "MIME type of the returned media, included in both URL and base64 responses.",
     }),
     revised_prompt: z.string().optional(),
 });

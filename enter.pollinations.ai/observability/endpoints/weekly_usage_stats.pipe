@@ -35,7 +35,7 @@ SQL >
         sum(token_count_prompt_text) AS prompt_tokens,
         sum(token_count_completion_text) AS completion_tokens,
         sum(token_count_prompt_text + token_count_completion_text) AS total_tokens,
-        sum(total_price) AS revenue_usd,
+        sum(billed_pollen) AS revenue_usd,
         sumIf(billed_pollen, spend_category = 'text') AS pollen_text,
         sumIf(billed_pollen, spend_category = 'image') AS pollen_image,
         sumIf(billed_pollen, spend_category = 'video') AS pollen_video,
@@ -71,7 +71,7 @@ SQL >
             total_cost
         )) AS cost_usd,
         uniq(user_id) AS active_users,
-        -- See weekly_active_users: 402 is an out-of-Pollen rejection, counted
+        -- See weekly_active_users: 402 is an out-of-credit rejection, counted
         -- as a user and a request today but never served.
         uniq(if(response_status != 402, user_id, null)) AS served_users,
         countIf(response_status != 402) AS served_requests,

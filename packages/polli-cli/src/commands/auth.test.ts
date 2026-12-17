@@ -1,17 +1,30 @@
+import open from "open";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { saveCredentials, setKeyOverride } from "../lib/config.js";
+import {
+    clearCredentials,
+    saveCredentials,
+    setKeyOverride,
+} from "../lib/config.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { authCommand, loginWithDeviceFlow, showAuthStatus } from "./auth.js";
 
 vi.mock("../lib/config.js", async (importOriginal) => {
     const actual = await importOriginal<typeof import("../lib/config.js")>();
-    return { ...actual, saveCredentials: vi.fn() };
+    return {
+        ...actual,
+        clearCredentials: vi.fn(),
+        saveCredentials: vi.fn(),
+    };
 });
+
+vi.mock("open", () => ({ default: vi.fn() }));
 
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     vi.useRealTimers();
+    vi.mocked(clearCredentials).mockClear();
     vi.mocked(saveCredentials).mockClear();
     setKeyOverride(undefined);
     setOutputMode("human");
@@ -68,6 +81,41 @@ describe("device login output", () => {
         },
     );
 
+    it("backs off for every subsequent poll after slow_down", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        const polls: number[] = [];
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({
+                    verification_uri_complete: "https://example.test/authorize",
+                    user_code: "DEMO1234",
+                    device_code: "private-device-code",
+                    interval: 10,
+                    expires_in: 60,
+                });
+            }
+            polls.push(Date.now() - start);
+            return Response.json(
+                {
+                    error: [
+                        "slow_down",
+                        "authorization_pending",
+                        "access_denied",
+                    ][polls.length - 1],
+                },
+                { status: 400 },
+            );
+        });
+        const login = expect(
+            loginWithDeviceFlow({ browser: false }),
+        ).rejects.toThrow(ExitSignal);
+        await vi.runAllTimersAsync();
+        await login;
+        expect(polls).toEqual([10_000, 25_000, 40_000]);
+    });
+
     it.each(["command", "helper"] as const)(
         "keeps %s JSON output separate from credentials",
         async (caller) => {
@@ -120,6 +168,40 @@ describe("device login output", () => {
 });
 
 describe("auth status", () => {
+    it("reports unknown authentication and fails when neither check is available", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal("fetch", async () => Response.json({}, { status: 503 }));
+
+        await expect(showAuthStatus()).rejects.toEqual(new ExitSignal(1));
+        expect(JSON.parse(String(stdout.mock.calls[0][0]))).toMatchObject({
+            authenticated: null,
+            status: "Could not verify API key. Retry later.",
+        });
+    });
+
+    it("still verifies authentication when only the balance check succeeds", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal("fetch", async (url: string) =>
+            url.endsWith("/account/balance")
+                ? Response.json({ balance: 1, accountBalance: { total: 1 } })
+                : Response.json({}, { status: 503 }),
+        );
+
+        await showAuthStatus();
+        expect(JSON.parse(String(stdout.mock.calls[0][0]))).toMatchObject({
+            authenticated: true,
+            pollen: 1,
+        });
+    });
+
     it("shows the wallet as pollen and the key budget separately", async () => {
         setKeyOverride("sk_test");
         setOutputMode("json");
@@ -167,6 +249,8 @@ describe("auth status", () => {
         const printed = stdout.mock.calls
             .map((call) => String(call[0]))
             .join("");
+        expect(printed).toContain("environment: production");
+        expect(printed).toContain("host: gen.pollinations.ai");
         expect(printed).toContain("balance: $2.50");
         expect(printed).toContain("key_budget: $4.47");
         expect(printed).not.toContain("pollen");
@@ -247,6 +331,45 @@ describe("auth login with a key", () => {
     });
 });
 
+describe("auth logout", () => {
+    const stdoutText = (write: { mock: { calls: unknown[][] } }) =>
+        write.mock.calls.map(([text]) => String(text)).join("");
+
+    it("emits a JSON result after clearing stored credentials", async () => {
+        setOutputMode("json");
+        vi.stubEnv("POLLINATIONS_API_KEY", "");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await authCommand.parseAsync(["logout"], { from: "user" });
+
+        expect(clearCredentials).toHaveBeenCalledOnce();
+        expect(JSON.parse(stdoutText(stdout))).toEqual({
+            authenticated: false,
+            cleared: true,
+        });
+    });
+
+    it("reports a remaining environment key as still authenticated", async () => {
+        setOutputMode("json");
+        vi.stubEnv("POLLINATIONS_API_KEY", "sk_env_test");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+        await authCommand.parseAsync(["logout"], { from: "user" });
+
+        expect(clearCredentials).toHaveBeenCalledOnce();
+        expect(JSON.parse(stdoutText(stdout))).toEqual({
+            authenticated: true,
+            cleared: true,
+        });
+    });
+});
+
 it("reports a revoked stored key as unauthenticated", async () => {
     setKeyOverride("sk_revoked");
     setOutputMode("json");
@@ -256,9 +379,193 @@ it("reports a revoked stored key as unauthenticated", async () => {
     const stdout = vi
         .spyOn(process.stdout, "write")
         .mockImplementation(() => true);
-    await showAuthStatus();
+    // Scripts can check `polli auth status` with its exit code alone.
+    await expect(showAuthStatus()).rejects.toEqual(new ExitSignal(1));
     expect(
         JSON.parse(stdout.mock.calls.map(([text]) => String(text)).join("")),
     ).toMatchObject({ authenticated: false });
     expect(saveCredentials).not.toHaveBeenCalled();
+});
+
+describe("device polling network failures", () => {
+    const deviceCode = {
+        device_code: "private-test-code",
+        user_code: "DEMO1234",
+        verification_uri_complete: "https://example.test/authorize",
+        interval: 5,
+        expires_in: 60,
+    };
+
+    it("backs off after a connection failure and resumes polling", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        const polls: number[] = [];
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json(deviceCode);
+            }
+            if (!target.endsWith("/api/device/token")) {
+                return Response.json({ githubUsername: "local-test" });
+            }
+            polls.push(Date.now() - start);
+            if (polls.length === 1) throw new TypeError("fetch failed");
+            if (polls.length === 2) {
+                return Response.json(
+                    { error: "authorization_pending" },
+                    { status: 400 },
+                );
+            }
+            return Response.json({ access_token: "sk_local_test" });
+        });
+        const result = loginWithDeviceFlow({ browser: false }).then(
+            (key) => ({ key }),
+            (error) => ({ error: String(error) }),
+        );
+        await vi.runAllTimersAsync();
+        expect(await result).toEqual({ key: "sk_local_test" });
+        expect(polls).toEqual([5_000, 15_000, 25_000]);
+        expect(saveCredentials).toHaveBeenCalledExactlyOnceWith({
+            apiKey: "sk_local_test",
+        });
+    });
+
+    it("aborts a stalled token request at the device expiry", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        let abortedAt: number | undefined;
+        vi.stubGlobal("fetch", async (target: string, init?: RequestInit) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({ ...deviceCode, expires_in: 10 });
+            }
+            return new Promise<Response>((resolve, reject) => {
+                const timer = setTimeout(() => {
+                    resolve(
+                        Response.json(
+                            { error: "access_denied" },
+                            { status: 400 },
+                        ),
+                    );
+                }, 30_000);
+                init?.signal?.addEventListener(
+                    "abort",
+                    () => {
+                        clearTimeout(timer);
+                        abortedAt = Date.now() - start;
+                        reject(init.signal?.reason);
+                    },
+                    { once: true },
+                );
+            });
+        });
+        const result = loginWithDeviceFlow({ browser: false }).then(
+            () => null,
+            (error) => error,
+        );
+        await vi.runAllTimersAsync();
+        expect(await result).toEqual(new ExitSignal(1));
+        expect(abortedAt).toBe(10_000);
+        expect(Date.now() - start).toBe(10_000);
+        expect(saveCredentials).not.toHaveBeenCalled();
+    });
+
+    it("does not retry a terminal OAuth denial", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        let polls = 0;
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json(deviceCode);
+            }
+            polls++;
+            return Response.json({ error: "invalid_grant" }, { status: 400 });
+        });
+        const result = expect(
+            loginWithDeviceFlow({ browser: false }),
+        ).rejects.toEqual(new ExitSignal(1));
+        await vi.runAllTimersAsync();
+        await result;
+        expect(polls).toBe(1);
+        expect(saveCredentials).not.toHaveBeenCalled();
+    });
+    it("retries a timed-out poll with exponential backoff", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        const start = Date.now();
+        const polls: number[] = [];
+        vi.stubGlobal("fetch", async (target: string, init?: RequestInit) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({ ...deviceCode, expires_in: 120 });
+            }
+            if (!target.endsWith("/api/device/token")) {
+                return Response.json({ githubUsername: "local-test" });
+            }
+            polls.push(Date.now() - start);
+            if (polls.length === 1) {
+                return new Promise<Response>((_, reject) => {
+                    init?.signal?.addEventListener(
+                        "abort",
+                        () => reject(init.signal?.reason),
+                        { once: true },
+                    );
+                });
+            }
+            if (polls.length === 2) throw new TypeError("fetch failed");
+            return Response.json({ access_token: "sk_local_test" });
+        });
+        const result = loginWithDeviceFlow({ browser: false });
+        await vi.runAllTimersAsync();
+        expect(await result).toBe("sk_local_test");
+        expect(polls).toEqual([5_000, 30_000, 50_000]);
+        expect(saveCredentials).toHaveBeenCalledExactlyOnceWith({
+            apiKey: "sk_local_test",
+        });
+        expect(vi.getTimerCount()).toBe(0);
+    });
+
+    it("does not restart the code lifetime after opening the browser", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        vi.mocked(open).mockImplementationOnce(async () => {
+            await new Promise((resolve) => setTimeout(resolve, 12_000));
+            return {} as Awaited<ReturnType<typeof open>>;
+        });
+        let polls = 0;
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json({ ...deviceCode, expires_in: 10 });
+            }
+            polls++;
+            return Response.json({ error: "access_denied" }, { status: 400 });
+        });
+        const result = expect(loginWithDeviceFlow()).rejects.toEqual(
+            new ExitSignal(1),
+        );
+        await vi.runAllTimersAsync();
+        await result;
+        expect(polls).toBe(0);
+        expect(saveCredentials).not.toHaveBeenCalled();
+    });
+
+    it("does not retry malformed JSON as a network timeout", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        let polls = 0;
+        vi.stubGlobal("fetch", async (target: string) => {
+            if (target.endsWith("/api/device/code")) {
+                return Response.json(deviceCode);
+            }
+            polls++;
+            return new Response("{", { status: 200 });
+        });
+        const result = expect(
+            loginWithDeviceFlow({ browser: false }),
+        ).rejects.toBeInstanceOf(SyntaxError);
+        await vi.runAllTimersAsync();
+        await result;
+        expect(polls).toBe(1);
+        expect(saveCredentials).not.toHaveBeenCalled();
+        expect(vi.getTimerCount()).toBe(0);
+    });
 });

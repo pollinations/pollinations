@@ -3,6 +3,7 @@ import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { apikey as apiKeyTable, user as userTable } from "../db/better-auth.ts";
 import type { BalanceBucket, UserBalance } from "./bucket-selection.ts";
 import { POLLEN_BILLING_PRECISION } from "./precision.ts";
+import { heldFromKey } from "./wallet-holds.ts";
 
 export type Bucket = BalanceBucket;
 
@@ -12,7 +13,7 @@ const BUCKET_COLUMNS = {
 } as const satisfies Record<Bucket, unknown>;
 
 /**
- * Atomically deducts pollen from user balance.
+ * Atomically deducts the charge from the user's balance.
  *
  * This is the authoritative deduction ladder — the one place a positive charge
  * picks a bucket and money actually moves, read top-to-bottom as the `decision`
@@ -20,16 +21,16 @@ const BUCKET_COLUMNS = {
  * of whether an estimate is affordable, while `createBalanceCheckResult` only
  * labels a meter for reporting. Neither is an authoritative write-path rule.
  *
- *   1. paid-only  → `pack` only (never Quest Pollen)
- *   2. quest-only → `tier` only, for keys that never spend paid Pollen
+ *   1. paid-only  → `pack` only (never Quest balance)
+ *   2. quest-only → `tier` only, for keys that never spend paid balance
  *   3. restricted → `pack`, including debt for requests already admitted
- *   4. tier       → Quest Pollen when it covers the full amount (`>=`)
- *   5. pack       → any positive paid balance when Quest Pollen can't cover
- *   6. tier       → fall back to Quest Pollen when pack is non-positive
+ *   4. tier       → Quest balance when it covers the full amount (`>=`)
+ *   5. pack       → any positive paid balance when Quest balance can't cover
+ *   6. tier       → fall back to Quest balance when pack is non-positive
  *
- * The final `tier` fall-through is load-bearing: when Quest Pollen cannot cover
- * the charge and paid balance is non-positive, the charge accrues Quest-Pollen
- * debt instead of reducing paid balance further. Non-positive amounts return
+ * The final `tier` fall-through is load-bearing: when Quest balance cannot cover
+ * the charge and paid balance is non-positive, the charge adds debt to the
+ * Quest balance instead of reducing paid balance further. Non-positive amounts return
  * without selecting a bucket or writing.
  * Restrictions reject new Quest-only requests at preflight. Those already in
  * flight still settle in their permitted bucket; completed work is never free.
@@ -112,7 +113,10 @@ export async function atomicDeductUserBalance(
     };
 }
 
-/** Reserve an estimated charge from a finite API-key budget. */
+/**
+ * Takes `amount` from a finite API-key budget for good, such as a budget a
+ * key grants to a key it creates, leaving what running requests set aside.
+ */
 export async function atomicReserveApiKeyBalance(
     db: DrizzleD1Database,
     apiKeyId: string,
@@ -125,7 +129,7 @@ export async function atomicReserveApiKeyBalance(
 			SET pollen_balance = ROUND(pollen_balance - ${amount}, ${POLLEN_BILLING_PRECISION})
 			WHERE id = ${apiKeyId}
 			AND pollen_balance IS NOT NULL
-			AND pollen_balance >= ${amount}
+			AND ROUND(pollen_balance - ${heldFromKey(apiKeyId)}, ${POLLEN_BILLING_PRECISION}) >= ${amount}
 		`);
 
     const ok = (result.meta.changes ?? 0) > 0;

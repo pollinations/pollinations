@@ -2,8 +2,7 @@ import { useColorMode } from "@pollinations/ui";
 
 /**
  * The website's illustrations live in public/art/ as
- * <page>-<slot>-<day|night>.webp plus a -1024 copy. New ones are drawn by
- * art/generate.mjs and copied in by hand.
+ * <page>-<slot>-<day|night>.webp plus a -1024 copy.
  */
 
 export type ArtPage = "home" | "play" | "apps" | "community";

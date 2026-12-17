@@ -1,6 +1,6 @@
 ---
 name: quest-solution-review
-description: Compare competing pull requests for a Pollinations community quest and select the smallest correct solution. Use when reviewing multiple implementations linked to a POLLEN-QUEST issue.
+description: Compare competing pull requests for a Pollinations community quest and select the smallest correct solution. Use when reviewing multiple implementations linked to a community quest.
 ---
 
 # Quest Solution Review
@@ -68,7 +68,8 @@ Give a concise comparison containing:
 
 Do not comment, close, edit, or merge contributor PRs unless the user asks. If a
 maintainer follow-up is authorized, keep it minimal and preserve contributor
-attribution. A small bonus for an alternative is exceptional: use it only when
-the alternative was independently strong, materially influenced the shipped
-solution, or contributed valuable testing and thoughtful iteration. State the
-actual reason; do not invent inspiration that did not occur.
+attribution. When you pick a winner, check what the other entries bring and
+fold their best parts (a feature, a test, a fix) into it with `Co-authored-by`
+credit. Reward each author whose work lands, not only the winner; the trailer
+alone pays nothing, so record each extra reward as its own quest grant. State
+the actual reason; do not invent inspiration that did not occur.

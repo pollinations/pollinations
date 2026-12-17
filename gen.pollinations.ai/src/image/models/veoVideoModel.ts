@@ -11,6 +11,7 @@ import {
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
 import type { TrackingData } from "../utils/trackingHeaders.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 // Logger
 const logOps = debug("pollinations:veo:ops");
@@ -30,7 +31,7 @@ async function processImageForVeo(
     } catch (error) {
         const errorMessage =
             error instanceof Error ? error.message : String(error);
-        logError(`Error processing ${label}:`, errorMessage);
+        logError(`Error processing ${label}`);
         throw UpstreamError.fromProvider(400, {
             message: `Failed to process ${label}: ${errorMessage}`,
         });
@@ -61,6 +62,14 @@ export interface VideoGenerationResult {
     durationSeconds: number;
     trackingData: TrackingData & { actualModel: string };
 }
+
+export type StreamedVideoGenerationResult = Omit<
+    VideoGenerationResult,
+    "buffer"
+> & {
+    stream: ReadableStream<Uint8Array>;
+    length?: number;
+};
 
 interface VeoOperationResponse {
     name?: string;
@@ -98,8 +107,6 @@ const generateVeoVideo = async (
             message: "GOOGLE_PROJECT_ID environment variable is required",
         });
     }
-
-    logOps("Calling Veo API with prompt:", prompt);
 
     // Get access token
     const accessToken = await googleCloudAuth.getAccessToken();
@@ -145,14 +152,12 @@ const generateVeoVideo = async (
         const imageUrl = Array.isArray(safeParams.image)
             ? safeParams.image[0]
             : safeParams.image;
-        logOps("Adding first frame image for I2V:", imageUrl);
         instance.image = await processImageForVeo(imageUrl, "first frame");
     }
 
     // Add lastFrame for video interpolation (image[1] = last frame)
     if (hasLastFrame) {
         const lastFrameUrl = safeParams.image[1];
-        logOps("Adding last frame image for interpolation:", lastFrameUrl);
         instance.lastFrame = await processImageForVeo(
             lastFrameUrl,
             "last frame",
@@ -173,25 +178,9 @@ const generateVeoVideo = async (
         },
     };
 
-    // Log request (hide base64)
-    const logSafeRequest = {
-        ...requestBody,
-        instances: requestBody.instances.map((inst) => ({
-            ...inst,
-            image: inst.image
-                ? { ...inst.image, bytesBase64Encoded: "[BASE64]" }
-                : undefined,
-            lastFrame: inst.lastFrame
-                ? { ...inst.lastFrame, bytesBase64Encoded: "[BASE64]" }
-                : undefined,
-        })),
-    };
-    logOps("Veo API request body:", JSON.stringify(logSafeRequest, null, 2));
-
     // Step 1: Start video generation with predictLongRunning
 
     const generateEndpoint = `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers/google/models/${MODEL_ID}:predictLongRunning`;
-    logOps("Generate endpoint:", generateEndpoint);
 
     const generateResponse = await fetchUpstream(generateEndpoint, {
         method: "POST",
@@ -204,7 +193,6 @@ const generateVeoVideo = async (
     });
 
     const generateData: VeoOperationResponse = await generateResponse.json();
-    logOps("Generate response:", JSON.stringify(generateData, null, 2));
 
     if (!generateData.name) {
         throw UpstreamError.fromProvider(500, {
@@ -248,7 +236,7 @@ export const callVeoAPI = (
 export async function callVeoReplicateAPI(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const generateAudio = params.audio === true;
     try {
         const { output, videoOutputDurationSeconds } =
@@ -274,8 +262,7 @@ export async function callVeoReplicateAPI(
         const durationSeconds =
             videoOutputDurationSeconds ?? params.duration ?? 4;
         return {
-            buffer: Buffer.from(await response.arrayBuffer()),
-            mimeType: "video/mp4",
+            ...videoBody(response),
             durationSeconds,
             trackingData: {
                 actualModel: params.model,
@@ -309,7 +296,6 @@ async function pollVeoOperation(
     const model = modelMatch ? modelMatch[1] : MODEL_ID;
 
     const pollUrl = `https://${LOCATION}-aiplatform.googleapis.com/v1/projects/${PROJECT_ID}/locations/${LOCATION}/publishers/google/models/${model}:fetchPredictOperation`;
-    logOps("Poll URL:", pollUrl);
 
     const maxAttempts = 90; // 3 minutes max
     let delayMs = 2000;
@@ -329,8 +315,8 @@ async function pollVeoOperation(
         });
 
         if (!pollResponse.ok) {
-            const errorText = await pollResponse.text();
-            logError("Poll error:", pollResponse.status, errorText);
+            await pollResponse.body?.cancel().catch(() => undefined);
+            logError("Poll error:", pollResponse.status);
             // Continue polling on non-fatal errors
             await sleep(delayMs);
             delayMs = Math.min(delayMs * 1.2, 30000); // Exponential backoff, cap at 30s
@@ -338,13 +324,11 @@ async function pollVeoOperation(
         }
 
         const pollData: VeoOperationResponse = await pollResponse.json();
-        logOps("Poll response done:", pollData.done);
+        logOps("Poll response done:", pollData.done === true);
 
         if (pollData.done) {
             // Check for error
             if (pollData.error) {
-                logError("Veo operation error:", pollData.error);
-
                 // Vertex AI uses gRPC status codes for errors:
                 // - 3 = INVALID_ARGUMENT (bad input/prompt)
                 // - 9 = FAILED_PRECONDITION (content policy violation)

@@ -7,11 +7,105 @@ export const DEFAULT_3D_MODEL = "microsoft/trellis-2" as const;
 
 export type Model3dName = keyof typeof MODEL3D_SERVICES;
 
+const sandflow = {
+    provider: "sandflow",
+    publisher: "Sandflow",
+    category: "3d",
+    addedDate: new Date("2026-12-15").getTime(),
+    priceMultiplier: 1,
+    inputModalities: ["text", "image"],
+    outputModalities: ["3d"],
+} satisfies Partial<ModelDefinition>;
+const freeSandflow = {
+    ...sandflow,
+    perUserRpm: 1,
+    aliases: [],
+    paidOnly: false,
+    flatRate: true,
+    maxReferenceImages: 1,
+    cost: { completionImageTokens: 0 },
+} satisfies Partial<ModelDefinition>;
+const paidSandflow = {
+    ...sandflow,
+    perUserRpm: 2,
+    aliases: [],
+    paidOnly: true,
+    flatRate: false,
+    maxReferenceImages: 4,
+    cost: {},
+    billing: {
+        resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+    },
+} satisfies Partial<ModelDefinition>;
+
 // completionImageTokens is reused here as a flat per-generation charge (not
 // literal tokens) — same convention as image models — to avoid introducing a
 // new UsageType, which would require new fields in
 // shared/schemas/generation-event.ts and a Tinybird schema change.
 const MODEL3D_BASE_SERVICES = {
+    "sandflow/dust-v1-9b": {
+        ...freeSandflow,
+        title: "Dust 9B",
+        description:
+            "Build a procedural mesh from text or one reference image.",
+    },
+    "sandflow/sand3d-instant-v1": {
+        ...freeSandflow,
+        title: "Sand3D Instant",
+        description: "Create a GLB from text or one image at free effort.",
+    },
+    "sandflow/sand3d-instant-v1:paid": {
+        ...paidSandflow,
+        title: "Sand3D Instant (Paid)",
+        description:
+            "Guide a mesh with text and up to four images. Cost varies with usage.",
+    },
+    "sandflow/sand3d-object-v1": {
+        ...paidSandflow,
+        title: "Sand3D Object",
+        description:
+            "Iteratively refine a 3D object from text or reference images. Cost varies with usage.",
+    },
+    "stability-ai/triposr": {
+        aliases: [],
+        publisher: "Stability AI",
+        provider: "inferenceport",
+        category: "3d",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.07 per
+            // completed generation.
+            completionImageTokens: 0.07,
+        },
+        title: "TripoSR",
+        description:
+            "Reconstruct a GLB mesh with vertex colors from one image.",
+        inputModalities: ["image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 1,
+    },
+    "meshy/meshy-7.5": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Meshy",
+        category: "3d",
+        addedDate: new Date("2026-12-16").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        alpha: true,
+        flatRate: true,
+        cost: {
+            // fal reports usage in $0.80 units for the text-to-3D endpoint.
+            completionImageTokens: 0.8,
+        },
+        title: "Meshy 7.5",
+        description: "Generate an untextured GLB mesh from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["3d"],
+    },
     "tripo3d/p2": {
         aliases: [],
         provider: "fal",
@@ -25,7 +119,7 @@ const MODEL3D_BASE_SERVICES = {
         cost: { completionImageTokens: 1.1 },
         title: "Tripo P2",
         description:
-            "Text-to-3D GLB meshes with a 10,000-face target and PBR textures",
+            "Describe an object to create a 3D mesh with materials that catch and reflect light.",
         inputModalities: ["text"],
         outputModalities: ["3d"],
     },
@@ -77,7 +171,8 @@ const MODEL3D_BASE_SERVICES = {
             ],
         ),
         title: "Trellis 2",
-        description: "Image-to-3D generation with selectable output detail",
+        description:
+            "Turn one image into a 3D model and choose how much detail to keep.",
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,
@@ -97,7 +192,28 @@ const MODEL3D_BASE_SERVICES = {
             completionImageTokens: 0.07,
         },
         title: "Asset Harvester",
-        description: "Image-to-3D Gaussian Splat (PLY)",
+        description:
+            "Turn one image into a 3D Gaussian splat, a scene made of soft, overlapping points.",
+        inputModalities: ["image"],
+        outputModalities: ["3d"],
+        maxReferenceImages: 1,
+    },
+    "stability-ai/sf3d": {
+        aliases: [],
+        publisher: "Stability AI",
+        provider: "inferenceport",
+        category: "3d",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        flatRate: true,
+        cost: {
+            // InferencePort /v1/models list price (2026-11-01): $0.07 per
+            // completed generation.
+            completionImageTokens: 0.07,
+        },
+        title: "Stable Fast 3D",
+        description: "Turn one image into a textured 3D mesh in GLB format.",
         inputModalities: ["image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,
@@ -116,7 +232,8 @@ const MODEL3D_BASE_SERVICES = {
             completionImageTokens: 0.1, // per generation
         },
         title: "Rodin Gen-2.5",
-        description: "Textured 3D models from an image or a text prompt",
+        description:
+            "Create a textured 3D object from a written description or a reference image.",
         inputModalities: ["text", "image"],
         outputModalities: ["3d"],
         maxReferenceImages: 1,

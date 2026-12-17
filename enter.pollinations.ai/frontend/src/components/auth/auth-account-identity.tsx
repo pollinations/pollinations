@@ -11,18 +11,20 @@ export function AuthAccountIdentity({
     user,
     balance,
     topUpHref,
+    accountHref = "/pollen",
 }: {
     user: Pick<User, "name" | "email" | "image" | "githubUsername">;
     balance?: AccountBalance;
     /** Omit on the top-up page itself. */
     topUpHref?: string;
+    accountHref?: string;
 }) {
     const outage = useOutage([BALANCE_PATH]);
     return (
         <AccountIdentity
             name={user.name || user.githubUsername || user.email}
             avatarUrl={user.image}
-            dashboardHref="/pollen"
+            dashboardHref={accountHref}
             className="polli:bg-transparent"
             secondaryContent={
                 balance ? (

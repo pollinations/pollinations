@@ -17,7 +17,7 @@ RUN npm run build:staging --workspace pollinations-enter \
     && npm run build:staging --workspace pollinations-gen
 
 # Smoke-test the offline suites so a broken image shows in the build log.
-RUN (npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.test.ts \
+RUN (npm test --workspace pollinations-enter -- test/oauth-code.test.ts test/account-key.test.ts test/balance-check.unit.test.ts \
     && npm test --workspace pollinations-gen -- test/billing-deduction.test.ts test/generation-deduplication.test.ts test/media-cache.test.ts \
     && npm test --workspace media.pollinations.ai) \
     || echo "WARNING: offline tests failed"

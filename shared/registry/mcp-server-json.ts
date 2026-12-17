@@ -27,7 +27,7 @@ export function buildServerEntry(
         title: server.name,
         description: DESCRIPTION_OVERRIDES[server.id] ?? server.description,
         version,
-        websiteUrl: `${origin}/docs#tag/mcp-servers`,
+        websiteUrl: `${origin}/docs/tag/mcp-servers`,
         repository: {
             url: "https://github.com/pollinations/pollinations",
             source: "github" as const,

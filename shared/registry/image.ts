@@ -4,8 +4,73 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import { perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
+const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
+function flux31OpenRouterCost(listPrice: number) {
+    return {
+        get completionImageTokens() {
+            return (
+                listPrice *
+                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
+                1.055
+            );
+        },
+    };
+}
+
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
+export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
+export const HOTSHOT_XL_SIDE_LENGTH = 512;
+// https://replicate.com/pricing (shared Nvidia L40S)
+export const HOTSHOT_XL_GPU_SECOND_COST = 0.000975;
 const FLUX3_LAUNCH_DISCOUNT_END = Date.parse("2026-10-08T15:00:00Z");
+
+// The same shapes can be strict (aspectRatios) or selectable without
+// restricting requests (selectableAspectRatios). Keep adapter snapping order intact.
+const VIDEO_ORIENTATIONS = ["16:9", "9:16"] as const;
+const VIDEO_BASIC = [...VIDEO_ORIENTATIONS, "1:1"] as const;
+const VIDEO_STANDARD = [...VIDEO_BASIC, "4:3", "3:4"] as const;
+const VIDEO_ULTRAWIDE = [...VIDEO_STANDARD, "21:9"] as const;
+export const LTX_ASPECT_RATIOS = VIDEO_ORIENTATIONS;
+export const MINIMAX_H3_MAX_ASPECT_RATIOS = [
+    "21:9",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+] as const;
+export const FLUX31_VIDEO_ASPECT_RATIOS = [
+    "21:9",
+    "2:1",
+    "16:9",
+    "4:3",
+    "1:1",
+    "3:4",
+    "9:16",
+    "9:21",
+] as const;
+// Text-to-video's aspect_ratio enum; image-to-video has no such field and
+// instead follows the supplied start image.
+export const KLING_ASPECT_RATIOS = VIDEO_BASIC;
+export const KLING_FLASH_ASPECT_RATIOS = VIDEO_ULTRAWIDE;
+
+// The fal adapter maps each ratio to a fal size preset; adaptive snaps width/height.
+const RECRAFT_FAL_ASPECT_RATIOS = [
+    "1:1",
+    "4:3",
+    "3:4",
+    "16:9",
+    "9:16",
+    "adaptive",
+] as const;
+
+// GPT Image 2.6 returns a short GIF for text-only prompts with output_format=gif.
+const GPT_IMAGE_26_GIF: NonNullable<ModelDefinition["outputFormats"]>[string] =
+    {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
 
 // The fal fallback reports its complete USD charge, without token counts.
 const GPT_IMAGE_26_BILLING: BillingRules = {
@@ -30,7 +95,161 @@ const GPT_IMAGE_26_BILLING: BillingRules = {
 
 export type ImageModelName = keyof typeof IMAGE_SERVICES;
 
+const MINIMAX_H3_IMAGE = {
+    provider: "fal",
+    publisher: "MiniMax",
+    category: "image",
+    addedDate: new Date("2026-11-18").getTime(),
+    priceMultiplier: 1,
+    paidOnly: true,
+    // Resolution changes the token count. Each route keeps its own base rates.
+    ...defineCostVariants(
+        { "2k": {}, "4k": {} },
+        matchResolution("2k", "4k"),
+        {
+            "2k": {
+                label: "2K",
+                description: "2K output at the base token rates.",
+            },
+            "4k": {
+                label: "4K",
+                description: "4K output at the base token rates.",
+            },
+        },
+        "1K",
+        [
+            {
+                key: "resolution",
+                label: "Resolution",
+                values: { "": "1K", "2k": "2K", "4k": "4K" },
+            },
+        ],
+    ),
+    // Both adapters report the base USD charge before gateway fees.
+    billing: {
+        resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+    },
+    resolutions: ["1k", "2k", "4k"],
+    inputModalities: ["text", "image"],
+    outputModalities: ["image"],
+    maxReferenceImages: 16,
+} as const satisfies Partial<ModelDefinition>;
+
+function heygenAvatar6(title: string, baseRate: number, rate2k: number) {
+    return {
+        aliases: [],
+        provider: "fal",
+        publisher: "HeyGen",
+        category: "video",
+        selectableAspectRatios: [],
+        addedDate: new Date("2026-11-20").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: baseRate },
+        ...defineCostVariants(
+            { "2k": { completionVideoSeconds: rate2k } },
+            matchResolution("2k"),
+            { "2k": { label: "2K", description: "Applies at 2K resolution." } },
+            "1080p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1080p", "2k": "2K" },
+                },
+            ],
+        ),
+        resolutions: ["1080p", "2k"],
+        title,
+        description:
+            "Animate a photo or an illustrated character reference video with a speech audio track.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        frameConflicts: "images",
+        maxReferenceImages: 1,
+        maxReferenceVideos: 1,
+        // params.ts requires exactly one audio clip plus a photo or video.
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
+    } as const satisfies ModelDefinition;
+}
+
 const IMAGE_BASE_SERVICES = {
+    [HOTSHOT_XL_MODEL]: {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Hotshot",
+        category: "image",
+        addedDate: new Date("2026-11-19").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        flatRate: false,
+        cost: {},
+        billing: {
+            adjustments: [
+                {
+                    id: "replicate.hotshot_xl.gpu_seconds.v1",
+                    description: "Replicate GPU processing time",
+                    kind: "image",
+                    unit: "GPU second",
+                    unitCost: HOTSHOT_XL_GPU_SECOND_COST,
+                    publicPricing: {
+                        label: "GPU processing time",
+                        quantity: 1,
+                        unit: "GPU second",
+                    },
+                    countUnits: (_output, input) =>
+                        input?.providerBilling?.units ?? 0,
+                },
+            ],
+        },
+        outputFormats: { gif: { mode: "native", input_modalities: ["text"] } },
+        sizes: [`${HOTSHOT_XL_SIDE_LENGTH}x${HOTSHOT_XL_SIDE_LENGTH}`],
+        title: "Hotshot-XL",
+        description:
+            "Generate a short 512×512 animated GIF from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+    },
+    "stability-ai/stable-diffusion-3.5-large": {
+        aliases: ["sd3.5-large"],
+        provider: "aws",
+        publisher: "Stability AI",
+        category: "image",
+        addedDate: new Date("2026-11-19").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: { completionImageTokens: 0.08 },
+        title: "Stable Diffusion 3.5 Large",
+        description:
+            "Create an image from a description, or give an existing picture a new style.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 1,
+    },
+    "stability-ai/stable-image-core": {
+        aliases: ["stable-image-core"],
+        provider: "aws",
+        publisher: "Stability AI",
+        category: "image",
+        addedDate: new Date("2026-11-19").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: { completionImageTokens: 0.04 },
+        title: "Stable Image Core",
+        description:
+            "Turn a description into an image of about two megapixels.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+        maxReferenceImages: 0,
+    },
     "krea/krea-2-medium": {
         aliases: ["krea-2", "krea"],
         provider: "fal",
@@ -44,15 +263,18 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Krea 2 Medium",
         description:
-            "Style-rich generation with strong prompt adherence and clean typography",
+            "Create illustrations in a style you describe, with clear lettering for titles and posters.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
     "lykon/dreamshaper-8-lcm": {
-        // Kept for the legacy image proxy worker, which calls it as "sana", and
-        // for existing callers: hidden from the catalog, still served.
+        // Classic API (image.pollinations.ai) only: it calls this model as
+        // "sana". Reserved for its key's account so other callers cannot skip
+        // the Classic per-IP free limit and fill the same GPU pool.
         aliases: ["sana", "dreamshaper"],
         hidden: true,
+        // polli@pollinations.ai, which owns the Classic API's key
+        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
         provider: "vast",
         publisher: "Lykon",
         category: "image",
@@ -65,7 +287,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "DreamShaper 8 LCM",
         description:
-            "Near-instant images at rock-bottom cost; simpler detail than premium models",
+            "Sketch out a visual idea quickly before spending time on finer details.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -82,7 +304,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "FLUX.1 Kontext Pro",
         description:
-            "Edits an existing image from instructions: swap, restyle or refine",
+            "Edit a picture in plain language to replace an object, change its style, or refine a detail.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 1, // Azure FLUX.1 Kontext edit route forwards one input image.
@@ -100,7 +322,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "FLUX 1.1 Pro",
         description:
-            "Fast text-to-image generation with precise dimensions and reproducible seeds",
+            "Generate images at the dimensions you choose. Reuse a seed to repeat a result.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -141,7 +363,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "FLUX.2 Pro",
         description:
-            "High-fidelity generation and multi-reference editing with strong prompt adherence",
+            "Build a detailed image from a description and up to eight reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 8, // Azure FLUX.2 Pro route limit.
@@ -200,7 +422,55 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["1k", "2k"],
         title: "FLUX.3 Image",
         description:
-            "Flagship text-to-image and multi-reference editing at 1K or 2K with up to ten references",
+            "Create or edit a 1K or 2K image using up to ten reference pictures.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+    },
+    "black-forest-labs/flux-3-1-image": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Black Forest Labs",
+        category: "image",
+        addedDate: new Date("2026-12-03").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: flux31OpenRouterCost(0.015),
+        ...defineCostVariants(
+            {
+                "2k": flux31OpenRouterCost(0.04),
+                "4k": flux31OpenRouterCost(0.11),
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "1K",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        title: "FLUX.3.1 Image",
+        description:
+            "Create or edit a 1K, 2K, or 4K image using up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -224,7 +494,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "FLUX.3 Image Klein",
         description:
-            "Distilled text-to-image and multi-reference editing up to 4K with up to ten references",
+            "Create an image up to 4K or guide an edit with up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -250,7 +520,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "FLUX.2 Flex",
         description:
-            "Typography-focused generation and multi-reference editing with adjustable prompt guidance",
+            "Create designs with readable lettering, or adjust how closely an edit follows your instructions.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -292,7 +562,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "FLUX.2 Max",
         description:
-            "Flagship-tier generation and multi-reference editing with the highest consistency and prompt adherence in the FLUX.2 line",
+            "Combine details from several reference pictures while keeping subjects consistent in the finished image.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 8, // Replicate and OpenRouter both cap the API at 8 reference images.
@@ -315,7 +585,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "MAI Image 2.6 Flash",
         description:
-            "Photorealistic generation and editing with up to five references and accurate text rendering",
+            "Create or edit realistic pictures with readable text, such as a label on a product.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
@@ -338,7 +608,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "MAI Image 2.6",
         description:
-            "Detailed photorealistic generation and editing with up to five references and strong instruction following",
+            "Build a realistic scene from detailed instructions and up to five reference images.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
@@ -360,7 +630,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "MAI Image 2.7",
         description:
-            "Precise, controllable generation and editing with up to five references",
+            "Describe precise changes to an image and guide the edit with up to five reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
@@ -382,7 +652,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "MAI Image 2.7 Flash",
         description:
-            "Faster, lower-cost generation and editing with up to five references",
+            "Quickly try changes to an image using a description and up to five reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
@@ -406,7 +676,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Nano Banana",
         description:
-            "Quick image generation and editing that follows instructions well",
+            "Create an image or quickly revise one by describing what to change.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 3, // Pollinations cap for Gemini 2.5 Flash Image route.
@@ -429,7 +699,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Nano Banana 2",
         description:
-            "Sharper detail and better text rendering in generated and edited images",
+            "Create or edit images with sharp details and legible lettering.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations cap for Gemini 3.1 Flash Image route.
@@ -452,10 +722,32 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Nano Banana 2 Lite",
         description:
-            "Speedy, affordable image generation and editing for everyday use",
+            "Quickly draft an image or try several small edits to a picture.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations cap for Gemini 3.1 Flash-Lite Image route.
+    },
+    "google/gemini-nano-banana-3": {
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "image",
+        addedDate: new Date("2026-12-08").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Gemini API standard SKUs, Cloud Billing service AEFD-7695-64FA.
+            promptTextTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.15),
+            completionTextTokens: perMillion(7.5),
+            completionImageTokens: perMillion(30),
+        },
+        title: "Nano Banana 3",
+        description: "Generate and edit images at up to 4K resolution",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 14, // Gemini Nano Banana family provider limit.
     },
     "google/gemini-nano-banana-2.1": {
         aliases: [],
@@ -475,7 +767,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Nano Banana 2.1",
         description:
-            "Balanced image generation and editing with output up to 2K",
+            "Create or edit an image up to 2K using a description and reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Gemini Nano Banana 2.1 provider limit.
@@ -499,8 +791,7 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(120), // per 1M tokens, 1120 tokens per 1K image
         },
         title: "Nano Banana Pro",
-        description:
-            "Studio-quality images up to 4K, with reasoning for tricky prompts",
+        description: "Turn a complex brief into a detailed image up to 4K.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Gemini 3 Pro Image provider limit.
@@ -519,10 +810,56 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Seedream 5.0 Lite",
         description:
-            "Image generation that can search the web and reason about your prompt",
+            "Create or edit 2K and 3K images with built-in visual reasoning for detailed instructions and reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations route cap from Replicate schema.
+    },
+    "bytedance-seed/seedream-5-5": {
+        aliases: ["seedream-5.5", "bytedance/seedream-5.5"],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "image",
+        addedDate: new Date("2026-11-17").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+        },
+        cost: {
+            promptImageTokens: 0.008,
+            completionImageTokens: 0.02,
+        },
+        ...defineCostVariants(
+            {
+                "2k": {
+                    promptImageTokens: 0.008,
+                    completionImageTokens: 0.035,
+                },
+            },
+            matchResolution("2k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description: "High-resolution output.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1K", "2k": "2K" },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k"],
+        title: "Seedream 5.5",
+        description:
+            "ByteDance image generation and editing with up to ten references",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
     },
     "bytedance/seedream-5.0-flash": {
         aliases: [],
@@ -564,7 +901,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["1k", "2k"],
         title: "Seedream 5.0 Flash",
         description:
-            "Image generation and editing at 1K or 2K with up to ten references",
+            "Create a 1K or 2K image from a description and up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -581,7 +918,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.035, // per 2K image; settle from gateway receipt
         },
         title: "Seedream 5.0 Pro",
-        description: "Premium multimodal image generation and editing",
+        description:
+            "Combine details from up to ten reference pictures to create or edit a 2K image.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -598,7 +936,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.03, // per image
         },
         title: "Seedream 4.0",
-        description: "Photorealistic images with strong prompt adherence",
+        description:
+            "Turn a description into a realistic scene or use reference pictures to guide an edit.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10, // Pollinations route cap from Replicate schema.
@@ -614,8 +953,10 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.04 * 1.055, // per image
         },
+        aspectRatios: ["1:1", "4:3", "3:4", "16:9", "9:16", "21:9", "adaptive"],
         title: "Seedream 4.5",
-        description: "Premium photorealism for lifelike scenes and portraits",
+        description:
+            "Create lifelike scenes and portraits with up to fourteen reference pictures to guide the details.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 14, // Pollinations route cap from OpenRouter schema.
@@ -638,9 +979,29 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.03, // flat per image — ideogram-ai/ideogram-v4-turbo
         },
         title: "Ideogram 4.0 Turbo",
-        description: "Fast images with crisp, accurate text and typography",
+        description:
+            "Quickly turn a headline or slogan into an image with crisp lettering.",
         inputModalities: ["text"],
         outputModalities: ["image"],
+    },
+    "ideogram-ai/ideogram-vector-1": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Ideogram",
+        category: "image",
+        addedDate: Date.parse("2026-11-19"),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionImageTokens: 0.01 }, // fal reports integer cents as billable units.
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
+        title: "Ideogram Vector 1",
+        description:
+            "Create editable SVG artwork from a prompt and up to five reference images.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 5,
     },
     "ideogram-ai/ideogram-v4-balanced": {
         aliases: ["ideogram-v4-balanced"],
@@ -654,7 +1015,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.06, // flat per image — ideogram-ai/ideogram-v4-balanced
         },
         title: "Ideogram 4.0 Balanced",
-        description: "Balanced speed and quality with accurate text rendering",
+        description:
+            "Create posters and other designs that balance readable lettering with image detail.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -671,7 +1033,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Ideogram 4.0 Quality",
         description:
-            "Highest-fidelity images with spot-on typography; slower to generate",
+            "Create detailed artwork with carefully rendered lettering for a finished design.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -692,7 +1054,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(8), // per 1M tokens
         },
         title: "GPT Image 1 Mini",
-        description: "Affordable image creation and editing for everyday use",
+        description:
+            "Draft images or try everyday edits, such as changing the background of a picture.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16, // GPT Image edit endpoint accepts up to 16 input images.
@@ -718,7 +1081,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "GPT Image 1.5",
         description:
-            "High-fidelity image generation and editing with fine detail",
+            "Create a detailed image or describe a small change to make in an existing picture.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16, // GPT Image edit endpoint accepts up to 16 input images.
@@ -742,7 +1105,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "GPT Image 2",
         description:
-            "Premium high-resolution images with excellent prompt following",
+            "Turn detailed instructions into a high-resolution image or use them to edit a picture.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16, // GPT Image edit endpoint accepts up to 16 input images.
@@ -766,7 +1129,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "GPT Image 2.5 Flare",
         description:
-            "Fast image generation and precise editing with reference images",
+            "Quickly draft images and use reference pictures to guide targeted changes.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16,
@@ -791,7 +1154,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "GPT Image 2.5 Sunburst",
         description:
-            "Detailed image generation with precise control over reference-image edits",
+            "Build a detailed scene or use a reference picture to guide a precise edit.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16,
@@ -814,9 +1177,14 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(30),
         },
         billing: GPT_IMAGE_26_BILLING,
+        outputFormats: {
+            png: { mode: "default", input_modalities: ["text", "image"] },
+            webp: { mode: "selectable", input_modalities: ["text", "image"] },
+            gif: GPT_IMAGE_26_GIF,
+        },
         title: "GPT Image 2.6 Flare",
         description:
-            "Fast image generation and editing with consistent reference details",
+            "Quickly generate or edit an image while keeping details from your reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16,
@@ -838,9 +1206,13 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: perMillion(30),
         },
         billing: GPT_IMAGE_26_BILLING,
+        outputFormats: {
+            jpeg: { mode: "default", input_modalities: ["text", "image"] },
+            gif: GPT_IMAGE_26_GIF,
+        },
         title: "GPT Image 2.6 Sunburst",
         description:
-            "Detailed compositions and precise editing that preserves reference details",
+            "Arrange a detailed scene and refine individual elements while preserving details from your references.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 16,
@@ -859,7 +1231,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.002, // per image
         },
         title: "FLUX.1 Schnell",
-        description: "Fast, high-quality images at a tiny cost",
+        description:
+            "Turn text into quick image drafts to explore several ideas.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -877,7 +1250,25 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Z-Image Turbo",
         description:
-            "Instant, budget-friendly images with crisp upscaled output",
+            "Quickly generate a sharp image from a description using built-in upscaling.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+    },
+    "openmoss/moss-image": {
+        aliases: [],
+        provider: "vast",
+        publisher: "OpenMOSS",
+        category: "image",
+        addedDate: new Date("2026-12-10").getTime(),
+        priceMultiplier: 1,
+        paidOnly: false,
+        perUserRpm: 60,
+        cost: {
+            completionImageTokens: 0.004, // per image
+        },
+        title: "MOSS Image",
+        description:
+            "Generate detailed native-resolution images with strong text rendering from a text prompt.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -894,6 +1285,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "google",
         publisher: "Google",
         category: "video",
+        selectableAspectRatios: VIDEO_ORIENTATIONS,
         addedDate: new Date("2025-11-27").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
@@ -931,43 +1323,15 @@ const IMAGE_BASE_SERVICES = {
         // Omitted size/audio used to give portrait video with billed audio.
         cacheVersion: "2026-09-30-landscape-audio-opt-in",
         title: "Veo 3.1 Fast",
-        description: "Fast video with optional audio at 720p or 1080p",
+        description:
+            "Create a short video from text or opening and closing images, with optional sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         maxDuration: 8,
         defaultDuration: 4,
         allowedDurations: [4, 6, 8],
-    },
-    "google/gemini-omni-1.1-flash": {
-        aliases: [],
-        provider: "google",
-        publisher: "Google",
-        category: "video",
-        addedDate: new Date("2026-08-28").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        // Vertex AI pricing verified 2026-08-28:
-        // https://cloud.google.com/vertex-ai/generative-ai/pricing
-        cost: {
-            promptTextTokens: perMillion(1.5),
-            promptImageTokens: perMillion(1.5),
-            completionTextTokens: perMillion(9),
-            completionVideoTokens: perMillion(17.5),
-        },
-        resolutions: ["720p", "360p", "1080p", "4k"],
-        title: "Gemini Omni 1.1 Flash",
-        description:
-            "Cinematic video from text or keyframes with synchronized audio at up to 4K",
-        inputModalities: ["text", "image"],
-        outputModalities: ["video"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
-        minDuration: 3,
-        maxDuration: 10,
-        defaultDuration: 5,
     },
     "google/gemini-omni-1.2-flash": {
         aliases: [],
@@ -988,13 +1352,13 @@ const IMAGE_BASE_SERVICES = {
             completionVideoTokens: perMillion(12),
         },
         resolutions: ["720p", "360p", "1080p", "4k"],
+        aspectRatios: VIDEO_ORIENTATIONS,
         title: "Gemini Omni 1.2 Flash",
         description:
-            "Cinematic video from text or keyframes with synchronized audio at up to 4K",
+            "Create up to 15 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1004,6 +1368,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2025-12-04").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1051,11 +1416,11 @@ const IMAGE_BASE_SERVICES = {
         ),
         resolutions: ["720p", "480p", "1080p"],
         title: "Seedance 1.0 Pro Fast",
-        description: "Video from text or a start image at 480p, 720p, or 1080p",
+        description:
+            "Animate a starting image or describe a short video up to 1080p.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 2,
         maxDuration: 10,
         defaultDuration: 5,
@@ -1065,6 +1430,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-05-07").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1109,7 +1475,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p"],
         title: "Seedance 2.0",
         description:
-            "720p video with natively synced sound, from text, images, or references",
+            "Create 720p video with synchronized sound. With a reference video, leave the aspect ratio, dimensions and duration unset to let the model choose the length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1120,7 +1486,15 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "images",
+        maxReferenceImages: 9,
+        maxReferenceVideos: 3,
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1130,6 +1504,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1166,11 +1541,10 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "480p"],
         title: "Seedance 2.0 Mini",
         description:
-            "Lower-cost 4–10 second video with synchronized sound and first/last-frame control at 480p or 720p",
+            "Choose opening and closing images for a clip up to ten seconds long with synchronized sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
@@ -1181,6 +1555,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1191,11 +1566,10 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p"],
         title: "Seedance 2.0 Fast",
         description:
-            "Short 4–5 second video with synchronized sound and first/last-frame control at 480p",
+            "Animate opening and closing images into a four- or five-second clip with synchronized sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
@@ -1206,6 +1580,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "alibaba",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_ORIENTATIONS,
         addedDate: new Date("2026-01-21").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1217,11 +1592,10 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p"],
         title: "Wan 2.6",
         description:
-            "Video with sound from text or an image (720p, 5/10/15s clips)",
+            "Turn a description or starting image into a 720p video with sound lasting five, ten, or fifteen seconds.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1232,6 +1606,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_BASIC,
         addedDate: new Date("2026-03-23").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1246,11 +1621,10 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p"],
         title: "Wan 2.2",
         description:
-            "Generates low-cost, 5-second silent clips at 480p for drafts",
+            "Draft a five-second silent clip using text or images for the opening and closing frames.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame", "end_frame"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -1267,6 +1641,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-05-26").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1327,7 +1702,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "1080p"],
         title: "Wan 2.7",
         description:
-            "Keyframe-controlled video with sound at 720p or 1080p; also accepts reference images and videos",
+            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1337,7 +1712,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_images",
             "reference_videos",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "all",
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1347,6 +1722,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "alibaba",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-08-25").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1395,7 +1771,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "Wan 3.0",
         description:
-            "2-15 second video from text, start/end frames, or reference media with optional audio at 480p, 720p, or 1080p",
+            "Guide a clip with images, video, or audio references and choose whether to include sound.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1406,9 +1782,152 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "all",
+        maxReferenceAudios: 5,
+        // Alibaba: 1-15 s per clip, 15 s total (fal fallback: 5 clips, 15 s total).
+        audioInputConstraints: {
+            min_seconds: 1,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 2,
         maxDuration: 15,
+        defaultDuration: 5,
+    },
+    "alibaba/happywan": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Alibaba",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-08").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Replicate reports billed seconds at the output resolution, including
+        // reference video. Audio is included.
+        cost: {
+            completionVideoSeconds: 0.05, // per sec at 480p
+        },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoSeconds: 0.1,
+                },
+                "1080p": {
+                    completionVideoSeconds: 0.2,
+                },
+            },
+            matchResolution("720p", "1080p"),
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "1080p": "1080p",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p", "1080p"],
+        title: "HappyWan",
+        description:
+            "Make sound-synced clips up to 15 seconds from text, frames, or references.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        frameConflicts: "all",
+        minDuration: 2,
+        maxDuration: 15,
+        defaultDuration: 5,
+    },
+    "alibaba/happywan-prime": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Alibaba",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-08").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Replicate reports billed seconds including reference video weighted at
+        // 60% of the output rate.
+        cost: {
+            completionVideoSeconds: 0.068, // per sec at 480p
+        },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoSeconds: 0.14,
+                },
+                "1080p": {
+                    completionVideoSeconds: 0.28,
+                },
+            },
+            matchResolution("720p", "1080p"),
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "1080p": "1080p",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p", "1080p"],
+        title: "HappyWan Prime",
+        description:
+            "Faster sound-synced clips up to 30 seconds from text, frames, or references.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        frameConflicts: "all",
+        minDuration: 2,
+        maxDuration: 30,
         defaultDuration: 5,
     },
     "alibaba/wan-2.7-image": {
@@ -1425,7 +1944,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Wan 2.7 Image",
         description:
-            "Text-to-image and instruction-based editing up to 2K resolution",
+            "Create an image up to 2K or edit an existing picture by describing the change.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 9, // Pollinations route cap.
@@ -1445,7 +1964,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Wan 2.7 Image Pro",
         description:
-            "Detailed 4K image generation and editing with a thinking mode",
+            "Create or edit a detailed 4K image from a description and reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 9, // Pollinations route cap.
@@ -1497,7 +2016,7 @@ const IMAGE_BASE_SERVICES = {
         ),
         title: "Qwen Image",
         description:
-            "Versatile image creation and editing, strong at text inside images",
+            "Create or edit images with readable words on signs, labels, and other objects.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 3, // Replicate qwen-image-edit-plus works best with 1 to 3.
@@ -1550,7 +2069,7 @@ const IMAGE_BASE_SERVICES = {
         ),
         title: "Qwen Image 2.1",
         description:
-            "Generates and edits images from prompts and up to ten references, with accurate text rendering",
+            "Create or edit a design with readable lettering and up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -1570,7 +2089,7 @@ const IMAGE_BASE_SERVICES = {
         },
         title: "Qwen Image 2.1 Turbo",
         description:
-            "Low-cost generation and editing with up to 10 reference images",
+            "Quickly try image variations using a description and up to ten reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -1589,7 +2108,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.04, // per image
         },
         title: "Qwen Image 2.1 Pro",
-        description: "Generation and editing with up to 10 reference images",
+        description:
+            "Create a new scene or guide an edit by combining up to ten reference images.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10,
@@ -1637,7 +2157,7 @@ const IMAGE_BASE_SERVICES = {
         ),
         title: "Qwen Image 3",
         description:
-            "Creates and edits detailed images with crisp multilingual text and complex layouts",
+            "Create or edit intricate layouts with crisp text in multiple languages.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 3,
@@ -1655,37 +2175,11 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.02, // per image
         },
         title: "Grok Imagine",
-        description: "Photorealistic image generation and quick edits",
+        description:
+            "Create realistic images or quickly edit a photo by describing the change.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // xAI image edits accept up to 5 `images`.
-    },
-    "x-ai/grok-imagine-image-quality": {
-        aliases: [
-            "grok-aurora",
-            "aurora",
-            "grok-imagine-image-quality",
-            "grok-imagine-image-pro",
-            "grok-imagine-pro",
-        ],
-        provider: "openrouter",
-        publisher: "xAI",
-        category: "image",
-        addedDate: new Date("2026-03-23").getTime(),
-        // xAI retires the slug and redirects it to grok-imagine-image-2.0.
-        // Provider retires this route on 2026-11-02.
-        priceMultiplier: 1,
-        paidOnly: true,
-        cost: {
-            promptImageTokens: 0.01 * 1.055, // per input image on edits
-            completionImageTokens: 0.05 * 1.055, // per 1K image
-        },
-        title: "Grok Imagine Pro",
-        description:
-            "Higher-fidelity photorealistic images for polished results",
-        inputModalities: ["text", "image"],
-        outputModalities: ["image"],
-        maxReferenceImages: 3, // OpenRouter input_references limit.
     },
     "x-ai/grok-imagine-image-2.0": {
         aliases: ["grok-imagine-image-2.0"],
@@ -1762,10 +2256,29 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["1k", "2k"],
         title: "Grok Imagine Image 2.0",
         description:
-            "Creates and edits high-detail images at 1K or 2K with up to three references",
+            "Create or edit a detailed 1K or 2K image with up to three reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 3,
+    },
+    "recraft/recraft-v4.1-pro-vector": {
+        aliases: ["recraft-v4.1-pro-vector"],
+        provider: "fal",
+        publisher: "Recraft",
+        category: "image",
+        addedDate: Date.parse("2026-11-20"),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Native, editable SVG; fal bills $0.30 per output vector.
+        cost: { completionImageTokens: 0.3 },
+        outputFormats: { svg: { mode: "native", input_modalities: ["text"] } },
+        aspectRatios: RECRAFT_FAL_ASPECT_RATIOS,
+        title: "Recraft V4.1 Pro Vector",
+        description:
+            "Create detailed, high-resolution, editable SVG illustrations from a text prompt.",
+        inputModalities: ["text"],
+        outputModalities: ["image"],
+        maxReferenceImages: 0,
     },
     "recraft/recraft-v4.1-vector": {
         aliases: [
@@ -1783,12 +2296,37 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.08 * 1.055, // fixed per output SVG
         },
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
         title: "Recraft V4.1 Vector",
         description:
-            "Editable SVG generation and reference-guided vector design",
+            "Turn text or a reference picture into an editable SVG that stays sharp at any size.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 1,
+    },
+    "quiverai/arrow-2": {
+        aliases: [],
+        provider: "quiverai",
+        publisher: "QuiverAI",
+        category: "image",
+        addedDate: Date.parse("2026-11-19"),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: {
+            promptTextTokens: perMillion(4),
+            completionTextTokens: perMillion(20),
+        },
+        outputFormats: {
+            svg: { mode: "native", input_modalities: ["text", "image"] },
+        },
+        title: "Arrow 2",
+        description:
+            "Generate editable SVG illustrations, icons, and diagrams from text and reference images.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 14,
     },
     "recraft/recraft-v4.1-flash": {
         aliases: [],
@@ -1803,8 +2341,10 @@ const IMAGE_BASE_SERVICES = {
             // billable unit per image (probe, 2026-10-24).
             completionImageTokens: 0.007,
         },
+        aspectRatios: RECRAFT_FAL_ASPECT_RATIOS,
         title: "Recraft V4.1 Flash",
-        description: "Fast, low-cost raster image generation from text",
+        description:
+            "Turn a written brief into a quick illustration for a design draft.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -1813,6 +2353,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-03-23").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1822,11 +2363,11 @@ const IMAGE_BASE_SERVICES = {
         },
         resolutions: ["720p"],
         title: "Grok Video Pro",
-        description: "Short videos from text or an image (720p, 1-15s)",
+        description:
+            "Turn a prompt or starting image into a 720p video up to fifteen seconds long.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1836,6 +2377,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "xai",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-08-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1882,11 +2424,10 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "480p", "1080p"],
         title: "Grok Imagine Video 1.5",
         description:
-            "Video from text or a start image with synchronized audio at 480p, 720p, or 1080p",
+            "Animate an opening image or describe a scene to create video with synchronized sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
@@ -1896,6 +2437,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "xai",
         publisher: "xAI",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-10-06").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -1942,13 +2484,105 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "480p", "1080p"],
         title: "Grok Imagine Video 1.5 Lite",
         description:
-            "Faster, lower-cost video from text or a start image at 480p, 720p, or 1080p",
+            "Quickly draft a video up to 1080p from text or a starting image.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 15,
+        defaultDuration: 5,
+    },
+    "bytedance/seedance-2.5-flash": {
+        aliases: ["seedance-2.5-flash"],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-11-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+        },
+        cost: { completionVideoTokens: perMillion(7) },
+        ...defineCostVariants(
+            {
+                "720p": {
+                    completionVideoTokens: perMillion(7),
+                },
+                video_in_480p: {
+                    completionVideoTokens: perMillion(4.3),
+                },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(4.3),
+                },
+            },
+            ({ input }) => {
+                if (!input?.hasReferenceVideo) {
+                    return input?.resolution === "720p" ? "720p" : undefined;
+                }
+                return input.resolution === "720p"
+                    ? "video_in_720p"
+                    : "video_in_480p";
+            },
+            {
+                "720p": {
+                    label: "720p",
+                    description:
+                        "Applies when the requested video resolution is 720p.",
+                },
+                video_in_480p: {
+                    label: "480p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 480p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "720p": "720p",
+                        "video_in_480p": "480p",
+                        "video_in_720p": "720p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "720p": "No",
+                        "video_in_480p": "Yes",
+                        "video_in_720p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["480p", "720p"],
+        title: "Seedance 2.5 Flash",
+        description:
+            "Fast video generation from text, keyframes, and multimodal references with optional audio",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        frameConflicts: "all",
+        minDuration: 4,
+        maxDuration: 30,
         defaultDuration: 5,
     },
     "bytedance/seedance-2.5": {
@@ -1956,6 +2590,7 @@ const IMAGE_BASE_SERVICES = {
         provider: "replicate",
         publisher: "ByteDance",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-08-09").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2026,7 +2661,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p"],
         title: "Seedance 2.5",
         description:
-            "Four-second video with synchronized audio and reference media at 480p or 720p; reference-video edits pick their own length",
+            "Create a four-second clip with synchronized sound. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2037,16 +2672,26 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
+        frameConflicts: "all",
+        maxReferenceImages: 30,
+        maxReferenceVideos: 10,
+        maxReferenceAudios: 10,
+        // Replicate: total 30 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 30,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         maxDuration: 4,
         defaultDuration: 4,
+        billedSecondsFollowReference: true,
     },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],
         provider: "openrouter",
         publisher: "Alibaba",
         category: "video",
+        selectableAspectRatios: [...VIDEO_ULTRAWIDE, "9:21"],
         addedDate: new Date("2026-07-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2055,14 +2700,16 @@ const IMAGE_BASE_SERVICES = {
         },
         resolutions: ["720p"],
         title: "HappyHorse 1.1",
-        description: "Text and first-frame video generation at 720p",
+        description:
+            "Turn a description or opening image into a 720p clip up to fifteen seconds long.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1,
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
+        // OpenRouter bills at least 5 seconds per clip.
+        minBilledSeconds: 5,
     },
     "kwaivgi/kling-v3.0-std": {
         aliases: [],
@@ -2081,17 +2728,150 @@ const IMAGE_BASE_SERVICES = {
             completionVideoSeconds: 0.084, // per sec at 720p
             completionAudioSeconds: 0.042, // per sec when audio is enabled
         },
+        aspectRatios: KLING_ASPECT_RATIOS,
         resolutions: ["720p"],
         title: "Kling 3.0 Standard",
         description:
-            "Cinematic video with optional synchronized audio from text or start and end frames at 720p",
+            "Guide a 720p clip with opening and closing images and add synchronized sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
+    },
+    "kwaivgi/kling-v3.0-pro": {
+        aliases: [],
+        provider: "azure",
+        publisher: "Kuaishou",
+        category: "video",
+        addedDate: new Date("2026-11-13").getTime(),
+        // Azure costs 10% more than fal. Keep the existing public quote.
+        priceMultiplier: 1 / 1.1,
+        paidOnly: true,
+        cost: {
+            completionVideoSeconds: 0.1232,
+            completionAudioSeconds: 0.0616,
+        },
+        aspectRatios: KLING_ASPECT_RATIOS,
+        resolutions: ["1080p"],
+        title: "Kling 3.0 Pro",
+        description:
+            "1080p video from text or start and end frames with optional synchronized audio",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        minDuration: 3,
+        maxDuration: 15,
+        defaultDuration: 5,
+    },
+    "kwaivgi/kling-v4.0-flash": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Kuaishou",
+        category: "video",
+        addedDate: new Date("2026-11-21").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal.ai kling-video/v4/flash published rate (2026-11-21).
+        // Flat $0.094/s at 720p; native audio is included in base rate.
+        cost: {
+            completionVideoSeconds: 0.094,
+        },
+        aspectRatios: KLING_FLASH_ASPECT_RATIOS,
+        resolutions: ["720p"],
+        title: "Kling 4.0 Flash",
+        description:
+            "Fast 720p video from text or a starting image with synchronized native audio.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "audio_output"],
+        minDuration: 3,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
+    "lightricks/ltx-2.5-fast": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Lightricks",
+        category: "video",
+        addedDate: new Date("2026-11-13").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.03 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.06 },
+                "2k": { completionVideoSeconds: 0.12 },
+                "4k": { completionVideoSeconds: 0.24 },
+            },
+            matchResolution("1080p", "2k", "4k"),
+            {
+                "1080p": { label: "1080p", description: "Output at 1080p." },
+                "2k": { label: "2k", description: "Output at 2k." },
+                "4k": { label: "4k", description: "Output at 4k." },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "2k": "2k",
+                        "4k": "4k",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p", "2k", "4k"],
+        aspectRatios: LTX_ASPECT_RATIOS,
+        title: "LTX 2.5 Fast",
+        description:
+            "Fast video up to 4K with synchronized audio and optional start and end frames",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        minDuration: 6,
+        maxDuration: 20,
+        defaultDuration: 6,
+        allowedDurations: [6, 8, 10, 12, 14, 16, 18, 20],
+    },
+    "lightricks/ltx-2.5-pro": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Lightricks",
+        category: "video",
+        addedDate: new Date("2026-11-13").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.12 },
+        ...defineCostVariants(
+            { "1080p": { completionVideoSeconds: 0.17 } },
+            matchResolution("1080p"),
+            { "1080p": { label: "1080p", description: "Output at 1080p." } },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "720p", "1080p": "1080p" },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        aspectRatios: LTX_ASPECT_RATIOS,
+        title: "LTX 2.5 Pro",
+        description:
+            "High-fidelity video at 720p or 1080p with synchronized audio and optional start and end frames",
+        inputModalities: ["text", "image"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        minDuration: 6,
+        maxDuration: 10,
+        defaultDuration: 6,
+        allowedDurations: [6, 8, 10],
     },
     "black-forest-labs/flux-3-max": {
         aliases: [],
@@ -2101,13 +2881,11 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-10-20").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal.ai FLUX 3 Max promotional per-second rates (2026-10-20), 75% off
-        // through 2026-11-07. List after the promotion: $0.17/s at 720p and
-        // $0.29/s at 1080p (follow-up PR). fal's page lists no separate audio rate.
-        cost: { completionVideoSeconds: 0.0425 },
+        // fal list rates per output second, effective 2026-12-08 UTC.
+        cost: { completionVideoSeconds: 0.17 },
         ...defineCostVariants(
             {
-                "1080p": { completionVideoSeconds: 0.0725 },
+                "1080p": { completionVideoSeconds: 0.29 },
             },
             matchResolution("1080p"),
             {
@@ -2127,22 +2905,115 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["720p", "1080p"],
+        // The fal adapter also snaps width/height to 2:1, but callers cannot request it.
+        aspectRatios: ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"],
         title: "FLUX 3 Max",
         description:
-            "Fast video from text or start and end frames with optional synchronized audio at 720p or 1080p",
+            "Create a video up to twenty seconds long with optional sound and control over its opening and closing images.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2, // Video keyframe slots: start + end.
         minDuration: 5,
         maxDuration: 20,
         defaultDuration: 5,
     },
+    "black-forest-labs/flux-3.1-video": {
+        aliases: [],
+        provider: "fal",
+        publisher: "Black Forest Labs",
+        category: "video",
+        addedDate: new Date("2026-12-09").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal launch rates per output second (2026-12-09, end date not
+        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
+        // units per second. List is double. Charges use fal's reported units
+        // at its live unit price, so update these quotes when fal's changes.
+        cost: { completionVideoSeconds: 0.06 },
+        ...defineCostVariants(
+            {
+                "1080p": { completionVideoSeconds: 0.11 },
+                reference: { completionVideoSeconds: 0.065 },
+                "1080p_reference": { completionVideoSeconds: 0.1192 },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferences)
+                    return hd ? "1080p_reference" : "reference";
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                reference: {
+                    label: "720p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 720p.",
+                },
+                "1080p_reference": {
+                    label: "1080p with references",
+                    description:
+                        "Applies when the request includes reference images, videos or audio at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "720p",
+                        "1080p": "1080p",
+                        reference: "720p",
+                        "1080p_reference": "1080p",
+                    },
+                },
+                {
+                    key: "references",
+                    label: "References",
+                    values: {
+                        "": "None",
+                        "1080p": "None",
+                        reference: "Included",
+                        "1080p_reference": "Included",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        aspectRatios: FLUX31_VIDEO_ASPECT_RATIOS,
+        title: "FLUX 3.1 Video",
+        description:
+            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        frameConflicts: "all",
+        minDuration: 5,
+        maxDuration: 20,
+        defaultDuration: 5,
+    },
+    "heygen/heygen-avatar-6": heygenAvatar6("HeyGen Avatar 6", 0.1, 0.145),
+    "heygen/heygen-avatar-6-turbo": heygenAvatar6(
+        "HeyGen Avatar 6 Turbo",
+        0.05,
+        0.0875,
+    ),
     "heygen/heygen-video-1": {
         aliases: [],
         provider: "fal",
         publisher: "HeyGen",
         category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2180,14 +3051,37 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "768p"],
         title: "HeyGen Video 1",
         description:
-            "Text and first-frame video with synchronized dialogue, ambience and effects at 480p or 768p",
+            "Create a video from text or an opening image, complete with dialogue, background sounds, and effects.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
+    },
+    "minimax/minimax-h3-image": {
+        ...MINIMAX_H3_IMAGE,
+        aliases: ["minimax-h3-image"],
+        title: "MiniMax H3 Image",
+        description:
+            "Generate images up to 4K and combine up to 16 references in a single edit",
+        cost: {
+            promptTextTokens: perMillion(2.3),
+            promptImageTokens: perMillion(1.5),
+            completionImageTokens: perMillion(3.8),
+        },
+    },
+    "minimax/minimax-h3-image-highspeed": {
+        ...MINIMAX_H3_IMAGE,
+        aliases: ["minimax-h3-image-highspeed"],
+        title: "MiniMax H3 Image Highspeed",
+        description:
+            "Generate images quickly at up to 4K and combine up to 16 references in a single edit",
+        cost: {
+            promptTextTokens: perMillion(2.3),
+            promptImageTokens: perMillion(3),
+            completionImageTokens: perMillion(7.6),
+        },
     },
     "minimax/minimax-h3": {
         aliases: ["minimax-h3"],
@@ -2232,9 +3126,10 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         resolutions: ["480p", "768p", "2k"],
+        aspectRatios: ["16:9"],
         title: "MiniMax H3",
         description:
-            "Five-second text-to-video clips with synchronized stereo audio at 480p, 768p, or 2K",
+            "Turn a description into a five-second clip with synchronized stereo sound.",
         inputModalities: ["text"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["audio_output"],
@@ -2304,9 +3199,10 @@ const IMAGE_BASE_SERVICES = {
             ],
         },
         resolutions: ["480p", "768p", "1080p"],
+        aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max",
         description:
-            "High-quality 5–15 second video from text, start/end frames, or reference media with synchronized audio at 480p, 768p, or 1080p",
+            "Guide a video with images, clips, or audio references to create a scene with synchronized sound.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2317,7 +3213,14 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
-        maxReferenceImages: 2,
+        frameConflicts: "all",
+        maxReferenceAudios: 3,
+        // fal reference-to-video: 2-15 s per clip, 15 s total.
+        audioInputConstraints: {
+            min_seconds: 2,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2385,13 +3288,13 @@ const IMAGE_BASE_SERVICES = {
             ],
         },
         resolutions: ["480p", "768p", "1080p"],
+        aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max Turbo",
         description:
-            "Fast 5–15 second video with synchronized audio and first/last-frame control at 480p, 768p, or 1080p",
+            "Quickly turn opening and closing images into a clip up to fifteen seconds long with synchronized sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "end_frame", "audio_output"],
-        maxReferenceImages: 2,
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,
@@ -2410,7 +3313,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.005,
         },
         title: "FLUX.2 Klein 4B",
-        description: "Fast image generation and editing up to 2.4 megapixels",
+        description:
+            "Quickly generate or edit an image up to 2.4 megapixels using reference pictures.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 10, // Pollinations self-hosted route cap.
@@ -2427,7 +3331,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.005, // per image
         },
         title: "P-Image",
-        description: "Cheap, speedy text-to-image for rapid iteration",
+        description:
+            "Try out visual ideas quickly by turning short descriptions into image drafts.",
         inputModalities: ["text"],
         outputModalities: ["image"],
     },
@@ -2443,7 +3348,8 @@ const IMAGE_BASE_SERVICES = {
             completionImageTokens: 0.01, // per image
         },
         title: "P-Image-Edit",
-        description: "Fast instruction-based photo editing",
+        description:
+            "Provide at least one source image and describe what to change, such as the background or colors.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Pollinations route cap.
@@ -2460,14 +3366,15 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionImageTokens: 0.02, // per image
         },
+        sizes: ["1024x1024"],
         title: "Lightning Image Turbo",
         description:
-            "Image generation with up to two reference images for visual guidance",
+            "Use up to two reference pictures to guide the image you describe.",
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 2,
     },
-    // Pruna p-video is one Replicate model priced per second by resolution:
+    // Both P-Video providers bill standard output seconds by resolution:
     // 720p $0.02/s and 1080p $0.04/s in standard mode.
     "prunaai/p-video": {
         aliases: [
@@ -2477,14 +3384,15 @@ const IMAGE_BASE_SERVICES = {
             "pruna-video-1080p",
             "p-video",
         ],
-        provider: "replicate",
+        provider: "deepinfra",
         publisher: "Pruna",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-03-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
-            completionVideoSeconds: 0.02, // Replicate 720p per sec
+            completionVideoSeconds: 0.02, // 720p per second
         },
         ...defineCostVariants(
             {
@@ -2514,20 +3422,156 @@ const IMAGE_BASE_SERVICES = {
         ),
         resolutions: ["720p", "1080p"],
         title: "P-Video",
-        description: "Affordable video from text or an image at 720p or 1080p",
+        description:
+            "Turn a description or opening image into a short 720p or 1080p video.",
         inputModalities: ["text", "image"],
         outputModalities: ["video"],
         videoCapabilities: ["start_frame"],
-        maxReferenceImages: 1, // Video keyframe slots: start only.
         minDuration: 1,
         maxDuration: 10,
         defaultDuration: 5,
+    },
+    "prunaai/p-video-2-pro-replace": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.1 },
+        ...defineCostVariants(
+            {
+                "480p": { completionVideoSeconds: 0.05 },
+                "1080p": { completionVideoSeconds: 0.12 },
+                "2k": { completionVideoSeconds: 0.14 },
+                "4k": { completionVideoSeconds: 0.18 },
+            },
+            matchResolution("480p", "1080p", "2k", "4k"),
+            {
+                "480p": { label: "480p", description: "480p output." },
+                "1080p": { label: "1080p", description: "1080p output." },
+                "2k": { label: "2K", description: "2K output." },
+                "4k": { label: "4K", description: "4K output." },
+            },
+            "768p",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: {
+                        "": "768p",
+                        "480p": "480p",
+                        "1080p": "1080p",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        aspectRatios: [],
+        resolutions: ["768p", "480p", "1080p", "2k", "4k"],
+        title: "P-Video-2-Pro-Replace",
+        description:
+            "Use photos to replace up to two people in a clip of 10 seconds or less. The result keeps the original length, scene, motion and soundtrack.",
+        inputModalities: ["text", "image", "video"],
+        outputModalities: ["video"],
+        videoCapabilities: [
+            "reference_images",
+            "reference_videos",
+            "audio_output",
+        ],
+        maxReferenceImages: 2,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        maxDuration: 10,
+        billedSecondsFollowReference: true,
+    },
+    "prunaai/p-video-2-pro-lipsync": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.025 },
+        aspectRatios: [],
+        resolutions: ["source"],
+        title: "P-Video-2-Pro-Lipsync",
+        description:
+            "Dub a video with new speech while preserving the original framing and background. The clip ends at 60 seconds or when either input ends, whichever comes first.",
+        inputModalities: ["video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_videos",
+            "reference_audios",
+            "audio_output",
+        ],
+        maxReferenceVideos: 1,
+        maxReferenceAudios: 1,
+        audioInputConstraints: { requires_reference_visual: true },
+        minDuration: 1,
+        maxDuration: 60,
+        defaultDuration: 5, // Estimate only. The shorter input sets the output length.
+        billedSecondsFollowReference: true,
+    },
+    "prunaai/p-video-upscale": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-04").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.007 },
+        ...defineCostVariants(
+            {
+                "720p": { completionVideoSeconds: 0.0035 },
+                "2k": { completionVideoSeconds: 0.014 },
+                "4k": { completionVideoSeconds: 0.028 },
+            },
+            matchResolution("720p", "2k", "4k"),
+            {
+                "720p": { label: "720p", description: "Billed at 720p." },
+                "2k": { label: "2K", description: "Billed at 2K." },
+                "4k": { label: "4K", description: "Billed at 4K." },
+            },
+            "1080p",
+            [
+                {
+                    key: "resolution",
+                    label: "Returned resolution",
+                    values: {
+                        "": "1080p",
+                        "720p": "720p",
+                        "2k": "2K",
+                        "4k": "4K",
+                    },
+                },
+            ],
+        ),
+        aspectRatios: [],
+        resolutions: ["1080p", "720p", "2k", "4k"],
+        title: "P-Video Upscale Turbo",
+        description:
+            "Upscale a clip to 4K while preserving its length, aspect ratio and audio. Optionally increase the frame rate to 60 fps.",
+        inputModalities: ["video"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: ["reference_videos", "audio_output"],
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        maxDuration: 100,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        billedSecondsFollowReference: true,
     },
     "kandinskylab/kandinsky-6.0-lite": {
         aliases: [],
         provider: "fal",
         publisher: "Kandinsky Lab",
         category: "video",
+        selectableAspectRatios: VIDEO_STANDARD,
         addedDate: new Date("2026-10-11").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
@@ -2562,11 +3606,10 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p"],
         title: "Kandinsky 6.0 Lite",
         description:
-            "Fast 5-second video from text or start image with synchronized audio at 480p",
+            "Animate an opening image or describe a scene for a five-second clip with synchronized sound.",
         inputModalities: ["text", "image"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["start_frame", "audio_output"],
-        maxReferenceImages: 1,
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -2576,17 +3619,19 @@ const IMAGE_BASE_SERVICES = {
         provider: "fal",
         publisher: "Mirelo AI",
         category: "video",
+        selectableAspectRatios: [],
         addedDate: new Date("2026-10-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal's price per returned second: $0.010 during Mirelo's launch
-        // promo, $0.015 from 2026-12-14. Charges use fal's reported seconds at
+        // fal's price per returned second from 2026-12-14, after Mirelo's
+        // launch promo ($0.010) ended. Charges use fal's reported seconds at
         // its live endpoint price.
-        cost: { completionVideoSeconds: 0.01 },
+        cost: { completionVideoSeconds: 0.015 },
         // The output keeps the source video's dimensions.
         resolutions: ["source"],
         title: "Mirelo SFX 2.0",
-        description: "Adds synchronized sound effects to an existing video",
+        description:
+            "Add sound effects to an existing video that match the action on screen.",
         inputModalities: ["text", "video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: ["reference_videos", "audio_output"],
@@ -2595,6 +3640,7 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 1,
         maxDuration: 120,
         defaultDuration: 120,
+        billedSecondsFollowReference: true,
     },
 } as const satisfies Record<string, ModelDefinition>;
 

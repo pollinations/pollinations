@@ -9,6 +9,12 @@ import {
  * comma-separated format (`permissions=usage,keys`).
  */
 export function parseScopeList(val: unknown): string[] | null {
+    // The router JSON-encodes arrays in search params, so a scope list passed
+    // to navigate() (as /device does) comes back as an array.
+    if (Array.isArray(val))
+        return parseScopeList(
+            val.filter((item) => typeof item === "string").join(" "),
+        );
     if (typeof val !== "string" || !val) return null;
     const items = val
         .split(/[\s,]+/)
@@ -81,6 +87,8 @@ export const CONSENT_PERMISSIONS = [
     "machines",
 ] as const;
 
+export type ConsentPermission = (typeof CONSENT_PERMISSIONS)[number];
+
 export const OAUTH_SCOPES = ["generate", ...CONSENT_PERMISSIONS] as const;
 
 /** Generation is inherent to API keys; account scopes remain opt-in. */
@@ -97,15 +105,13 @@ export function getGrantedOAuthScope(
 
 export function sanitizeAuthorizeAccountPermissions(
     permissions: string[] | null | undefined,
-): string[] | null {
+): ConsentPermission[] | null {
     if (!permissions?.length) return null;
 
     const filtered = Array.from(
         new Set(
-            permissions.filter((permission) =>
-                CONSENT_PERMISSIONS.includes(
-                    permission as (typeof CONSENT_PERMISSIONS)[number],
-                ),
+            permissions.filter((permission): permission is ConsentPermission =>
+                CONSENT_PERMISSIONS.includes(permission as ConsentPermission),
             ),
         ),
     );
@@ -122,7 +128,7 @@ const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = ["keys", "machines"];
 /** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(
     permissions: string[] | null | undefined,
-): string[] | null {
+): ConsentPermission[] | null {
     const preselected = sanitizeAuthorizeAccountPermissions(
         permissions,
     )?.filter(
@@ -146,7 +152,7 @@ export function getConsentPermissionChoices(
     requested: ReadonlySet<string>,
     isDeviceFlow: boolean,
     redirectUrl: URL | null,
-): string[] {
+): ConsentPermission[] {
     const offersKeys = isDeviceFlow || isLoopbackRedirect(redirectUrl);
     return CONSENT_PERMISSIONS.filter(
         (permission) =>

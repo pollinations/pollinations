@@ -1252,6 +1252,11 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "typesafe/jev-1.16",
+        config: portkeyConfig["jev-1.16"],
+        useSystemOneApi: true,
+    },
+    {
         name: "baseten/bison-1",
         config: portkeyConfig["baseten/bison-1"],
         useSystemOneApi: true,

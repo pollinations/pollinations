@@ -2041,6 +2041,37 @@ const TEXT_BASE_SERVICES = {
         contextLength: 64000,
         isSpecialized: true,
     },
+    "typesafe/jev-1.16": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "TypeSafe",
+        category: "decision",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1, // Billed at cost, no margin.
+        paidOnly: true,
+        cost: {
+            // Vercel TypeSafe route (2026-12-17), with no gateway surcharge.
+            // Launch rate: 50% off the $0.042 list price; the end date is
+            // not published.
+            promptTextTokens: perMillion(0.021),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Jev 1.16",
+        description:
+            "Get calibrated confidence for choices, scores, and yes/no answers.",
+        // Its own request shape, so it is offered on the decisions route and
+        // the chat adapter only — /text returns plain content and has nothing
+        // to return here.
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        // Vercel lists 32k for state + questions together.
+        contextLength: 32000,
+        isSpecialized: true,
+    },
     "baseten/bison-1": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],

@@ -182,6 +182,20 @@ export async function ensureUpstreamOk(
     });
 }
 
+/** FastAPI bodies: `{"detail": "..."}` or `{"detail": [{"loc": [...], "msg": "..."}]}`. */
+function detailMessage(detail: unknown): string | undefined {
+    if (typeof detail === "string") return detail;
+    if (!Array.isArray(detail)) return undefined;
+    const messages = detail.flatMap((item) => {
+        if (typeof item?.msg !== "string") return [];
+        const field = Array.isArray(item.loc)
+            ? item.loc.filter((part: unknown) => part !== "body").join(".")
+            : "";
+        return [field ? `${field}: ${item.msg}` : item.msg];
+    });
+    return messages.join("; ") || undefined;
+}
+
 function extractUpstreamMessage(body: string): string {
     try {
         const parsed = JSON.parse(body);
@@ -189,7 +203,8 @@ function extractUpstreamMessage(body: string): string {
             parsed?.details?.error?.message ||
             parsed?.error?.message ||
             parsed?.message ||
-            (typeof parsed?.error === "string" ? parsed.error : null);
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            detailMessage(parsed?.detail);
         if (typeof extracted === "string" && extracted) return extracted;
     } catch {
         // Not JSON — fall through to raw body

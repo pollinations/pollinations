@@ -70,8 +70,10 @@ tunnel while the host and Cloudflare are both reachable.
 4. In the isolated Gen environment set the JSON variable
    `DREAMSHAPER_BACKUP_ROUTES` to the exact origin pair, for example
    `{"https://tunnel.example.invalid":"https://backup.example.invalid"}`.
-   Remove the pair or set the map to `{}` to return to tunnel-only routing,
-   even for cached registrations. No shared environment enables it by default.
+   Remove the pair or set the map to `{}` and redeploy Gen to return to
+   tunnel-only routing, even for cached registrations. In production the
+   change takes effect when the GitHub Actions deployment goes live.
+   No shared environment enables it by default.
 
 One reporter polls cloudflared's local /ready endpoint every second. Two
 failures or three successes publish a change without waiting for renewal.
@@ -79,8 +81,10 @@ While the update propagates, Gen can replay a 530, a [Cloudflare-marked
 502](https://developers.cloudflare.com/support/troubleshooting/http-status-codes/cloudflare-error-headers/)
 or a network failure once via the backup. A broken response can repeat GPU
 work inside one generation job. A silent connection may stall until timeout.
-429 and 503 never trigger this replay. The existing pool can still send a
-full tunnel worker's 503 to a different GPU.
+429 and 503 never trigger a replay on the same GPU. A queue-full 503,
+Cloudflare 1033 or network failure during fetch on either route can move
+the request to another GPU. Each GPU is selected at most once. Two GPUs
+with backups allow up to four HTTP attempts. A 429 stops pool retries.
 
 Before rollout, test three clean stops and three silent drops of the isolated
 TCP and UDP port 7844 relay at 120 requests/min. Keep the backup reachable.

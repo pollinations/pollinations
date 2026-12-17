@@ -219,9 +219,9 @@ async function tryTunnel(url: string, options: ReplayableRequestInit) {
 
 /**
  * Opted-in DreamShaper workers get one same-GPU backup on tunnel failure.
- * Otherwise the pool retries distinct workers only when the
- * request was not accepted (HTTP 503, Cloudflare 1033, or a known network
- * failure). The body is restricted to a string so every retry can resend it.
+ * Either route can pass a 503, Cloudflare 1033 or a known network failure
+ * to the next GPU. Remove each GPU before trying either route to prevent
+ * loops. The body is restricted to a string so every retry can resend it.
  * The caller validates the full image before recording the selected server's
  * latency; headers alone do not establish successful delivery.
  *
@@ -261,12 +261,16 @@ export const fetchFromWeightedServer = async (
                     server.tunnelHealthy === false
                         ? undefined
                         : await tryTunnel(serverUrl, init);
-                if (!primary) routeUrl = backup;
-                console.info("[sana] GPU route", {
-                    gpu: new URL(serverUrl).hostname,
-                    route: primary ? "tunnel" : "direct",
-                });
-                response = primary ?? (await fetch(`${backup}/generate`, init));
+                if (primary) {
+                    response = primary;
+                } else {
+                    routeUrl = backup;
+                    console.info("[sana] GPU route", {
+                        gpu: new URL(serverUrl).hostname,
+                        route: "direct",
+                    });
+                    response = await fetch(`${backup}/generate`, init);
+                }
             } else {
                 response = await fetch(`${serverUrl}/generate`, options);
             }
@@ -274,7 +278,7 @@ export const fetchFromWeightedServer = async (
             if (!isNetworkFailure(error)) {
                 throw error;
             }
-            if (routeUrl !== serverUrl || remainingServers.length === 0) {
+            if (remainingServers.length === 0) {
                 throw new UpstreamError(502, {
                     message: "Image backend request failed",
                     requestUrl: new URL(`${routeUrl}/generate`),
@@ -312,7 +316,6 @@ export const fetchFromWeightedServer = async (
                 ? `530 host=${error.requestUrl?.hostname} cloudflare=${code ?? "unknown"}`
                 : response.status;
         if (
-            routeUrl !== serverUrl ||
             (response.status !== 503 && !tunnelDisconnected) ||
             remainingServers.length === 0
         ) {

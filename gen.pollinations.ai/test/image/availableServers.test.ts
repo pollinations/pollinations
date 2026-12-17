@@ -373,6 +373,9 @@ describe("DreamShaper backup route", () => {
             .mockImplementation(async () => new Response("image"));
         await registerServer(url, "sana", { directUrl, tunnelHealthy: false });
         expect(await getRegisteredServers("sana")).toHaveLength(1);
+        const routeLog = vi
+            .spyOn(console, "info")
+            .mockImplementation(() => undefined);
         const selected = await fetchFromWeightedServer("sana", options);
         expect(selected.serverUrl).toBe(url);
         setServerRegistryBinding(kv, "test");
@@ -380,6 +383,10 @@ describe("DreamShaper backup route", () => {
         setServerRegistryBinding(kv, "test", { [url]: directUrl });
         await registerServer(url, "sana", { directUrl, tunnelHealthy: true });
         await fetchFromWeightedServer("sana", options);
+        expect(routeLog).toHaveBeenCalledExactlyOnceWith("[sana] GPU route", {
+            gpu: "tunnel.test",
+            route: "direct",
+        });
         expect(fetchMock.mock.calls.map(([target]) => target)).toEqual([
             `${directUrl}/generate`,
             `${url}/generate`,
@@ -478,16 +485,78 @@ describe("DreamShaper backup route", () => {
         expect(request).toHaveBeenCalledTimes(2);
     });
 
-    it("stops on backup failure even when another GPU is registered", async () => {
+    it.each([503, "1033", "network"] as const)(
+        "moves to the next GPU after a backup %s during an outage",
+        async (failure) => {
+            const sibling = "https://sibling.test";
+            await registerServer(url, "sana", {
+                directUrl,
+                tunnelHealthy: false,
+            });
+            await registerServer(sibling, "sana");
+            vi.spyOn(Math, "random").mockReturnValue(0);
+            const request = vi.spyOn(globalThis, "fetch");
+            if (failure === "network") {
+                request.mockRejectedValueOnce(new TypeError("fetch failed"));
+            } else {
+                request.mockResolvedValueOnce(
+                    failure === 503
+                        ? new Response("Queue full", { status: 503 })
+                        : new Response("error code: 1033", { status: 530 }),
+                );
+            }
+            request.mockResolvedValueOnce(new Response("image"));
+            const selected = await fetchFromWeightedServer("sana", options);
+            expect(selected.serverUrl).toBe(sibling);
+            expect(request.mock.calls).toEqual([
+                [`${directUrl}/generate`, { ...options, redirect: "manual" }],
+                [`${sibling}/generate`, options],
+            ]);
+        },
+    );
+
+    it("visits each GPU once and stops at the last backup", async () => {
+        const sibling = "https://sibling.test";
+        const siblingBackup = "https://sibling-backup.test";
+        setServerRegistryBinding(kv, "test", {
+            [url]: directUrl,
+            [sibling]: siblingBackup,
+        });
+        await registerServer(sibling, "sana", {
+            directUrl: siblingBackup,
+            tunnelHealthy: true,
+        });
+        vi.spyOn(Math, "random").mockReturnValue(0);
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response("offline", { status: 530 }))
+            .mockRejectedValueOnce(new TypeError("fetch failed"))
+            .mockResolvedValueOnce(new Response("offline", { status: 530 }))
+            .mockResolvedValueOnce(new Response("Queue full", { status: 503 }));
+        await expect(
+            fetchFromWeightedServer("sana", options),
+        ).rejects.toMatchObject({
+            upstreamStatus: 503,
+            requestUrl: new URL(`${siblingBackup}/generate`),
+        });
+        expect(request.mock.calls.map(([target]) => target)).toEqual(
+            [url, directUrl, sibling, siblingBackup].map(
+                (origin) => `${origin}/generate`,
+            ),
+        );
+    });
+
+    it("does not leave the GPU for a backup 429", async () => {
         await registerServer("https://sibling.test", "sana");
         vi.spyOn(Math, "random").mockReturnValue(0);
         const request = vi
             .spyOn(globalThis, "fetch")
             .mockResolvedValueOnce(new Response("offline", { status: 530 }))
-            .mockRejectedValueOnce(new TypeError("fetch failed"));
+            .mockResolvedValueOnce(new Response("limit", { status: 429 }));
         await expect(
             fetchFromWeightedServer("sana", options),
         ).rejects.toMatchObject({
+            upstreamStatus: 429,
             requestUrl: new URL(`${directUrl}/generate`),
         });
         expect(request).toHaveBeenCalledTimes(2);

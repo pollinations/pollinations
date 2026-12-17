@@ -1160,18 +1160,19 @@ const TEXT_BASE_SERVICES = {
         publisher: "Mistral",
         category: "text",
         addedDate: new Date("2026-12-17").getTime(),
-        paidOnly: false,
+        paidOnly: true,
         priceMultiplier: 1,
         perUserRpm: 60,
         cost: {
             // OpenRouter's Mistral endpoint at its 50% launch discount
-            // (2026-12-17), plus the 5.5% credit fee. Raise to the list rate
-            // when the discount ends.
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
             promptTextTokens: perMillion(0.105) * 1.055,
             promptCachedTokens: perMillion(0.0125) * 1.055,
             promptImageTokens: perMillion(0.105) * 1.055,
             completionTextTokens: perMillion(0.3) * 1.055,
         },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Mistral 5 Flash",
         description:
             "Work through harder reasoning, tool use and image analysis over a million-token context.",

@@ -2287,6 +2287,7 @@ export class Pollinations {
             params.set("before_event_id", options.before_event_id);
         if (options.granularity) params.set("granularity", options.granularity);
         if (options.period) params.set("period", options.period);
+        if (options.timezone) params.set("timezone", options.timezone);
 
         const qs = params.toString();
         const url = `${this.baseUrl}/account/usage${qs ? `?${qs}` : ""}`;
@@ -2319,6 +2320,7 @@ export class Pollinations {
         if (options.days) params.set("days", String(options.days));
         if (options.granularity) params.set("granularity", options.granularity);
         if (options.period) params.set("period", options.period);
+        if (options.timezone) params.set("timezone", options.timezone);
         if (options.api_key_ids && options.api_key_ids.length > 0)
             params.set("api_key_ids", options.api_key_ids.join(","));
 
@@ -2363,6 +2365,7 @@ export class Pollinations {
             params.set("before_event_id", options.before_event_id);
         if (options.granularity) params.set("granularity", options.granularity);
         if (options.period) params.set("period", options.period);
+        if (options.timezone) params.set("timezone", options.timezone);
 
         const qs = params.toString();
         const url = `${this.baseUrl}/account/key/usage${qs ? `?${qs}` : ""}`;
@@ -2387,6 +2390,7 @@ export class Pollinations {
             params.set("days", String(options.days));
         if (options.granularity) params.set("granularity", options.granularity);
         if (options.period) params.set("period", options.period);
+        if (options.timezone) params.set("timezone", options.timezone);
 
         const qs = params.toString();
         const url = `${this.baseUrl}/account/earnings${qs ? `?${qs}` : ""}`;

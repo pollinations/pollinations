@@ -1,4 +1,8 @@
-import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
 import debug from "debug";
@@ -8,7 +12,7 @@ import {
     recordLatency,
     type ServerType,
 } from "./availableServers.ts";
-import { getImageEnv } from "./env.ts";
+import { getGpuTokens, getImageEnv } from "./env.ts";
 import { callAlibabaImage } from "./models/alibabaImageModel.ts";
 import {
     callAzureFlux2,
@@ -85,7 +89,6 @@ import {
 } from "./utils/azureContentSafety.ts";
 import { falBillableUnits } from "./utils/falBillableUnits.ts";
 import { fetchUpstream } from "./utils/fetchUpstream.ts";
-import { logGptImageError } from "./utils/gptImageLogger.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -204,8 +207,8 @@ async function resizeInputImageForGptImage(
 ): Promise<Buffer> {
     try {
         return await resizeForGptImage(buffer, maxDimension);
-    } catch (error) {
-        logError("Failed to resize input image, using original:", error);
+    } catch {
+        logError("Failed to resize input image, using original");
         return buffer;
     }
 }
@@ -223,7 +226,6 @@ export const callSelfHostedServer = async (
     poolType: ServerType = "zimage",
 ): Promise<ImageGenerationResult> => {
     try {
-        logOps("safeParams", safeParams);
         // Always use max steps (4) - every request is an authenticated gateway request
         const steps = 4;
         logOps("calculated_steps", steps);
@@ -238,22 +240,13 @@ export const callSelfHostedServer = async (
             steps: steps,
         };
 
-        logOps(
-            "calling prompt",
-            body.prompts,
-            "width",
-            body.width,
-            "height",
-            body.height,
-        );
-
         const { response, serverUrl, startedAt } =
             await fetchFromWeightedServer(poolType, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...(getImageEnv("PLN_GPU_TOKEN") && {
-                        "x-backend-token": getImageEnv("PLN_GPU_TOKEN"),
+                    ...(getGpuTokens()[0] && {
+                        "x-backend-token": getGpuTokens()[0],
                     }),
                 },
                 body: JSON.stringify(body),
@@ -306,7 +299,7 @@ export const callSelfHostedServer = async (
             });
         }
     } catch (e) {
-        logError("Error in callSelfHostedServer:", e);
+        logError("Error in callSelfHostedServer");
         throw e;
     }
 };
@@ -601,7 +594,6 @@ async function callFalGPTImage(
 const callGPTImageWithEndpoint = async (
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
     config: GPTImageConfig = GPTIMAGE_CONFIGS["openai/gpt-image-1-mini"][0],
 ): Promise<ImageGenerationResult> => {
     const apiKey = getImageEnv(config.apiKeyEnv);
@@ -722,8 +714,6 @@ const callGPTImageWithEndpoint = async (
         );
     }
 
-    logCloudflare("Calling GPT Image API with params:", requestBody);
-
     let response = null;
 
     if (isEditMode) {
@@ -752,10 +742,6 @@ const callGPTImageWithEndpoint = async (
             for (let i = 0; i < imageUrls.length; i++) {
                 const imageUrl = imageUrls[i];
                 try {
-                    logCloudflare(
-                        `Fetching image ${i + 1}/${imageUrls.length} from URL: ${imageUrl}`,
-                    );
-
                     const { buffer: originalBuffer, mimeType } =
                         await downloadUserImage(imageUrl);
 
@@ -779,16 +765,9 @@ const callGPTImageWithEndpoint = async (
                     const imageSafetyResult = await analyzeImageSafety(buffer);
 
                     if (!imageSafetyResult.safe) {
-                        const errorMessage = `Input image ${i + 1} contains unsafe content: ${imageSafetyResult.formattedViolations}`;
-                        const error = new Error(errorMessage);
-                        await logGptImageError(
-                            prompt,
-                            safeParams,
-                            userInfo,
-                            error,
-                            imageSafetyResult,
+                        throw new Error(
+                            `Input image ${i + 1} contains unsafe content: ${imageSafetyResult.formattedViolations}`,
                         );
-                        throw error;
                     }
 
                     // Use the image[] array notation as required by Azure OpenAI API
@@ -801,7 +780,7 @@ const callGPTImageWithEndpoint = async (
                 } catch (error) {
                     // Preserve UpstreamError status (e.g. 400 from downloadUserImage);
                     // wrap other errors as generic processing failures.
-                    logError(`Error processing image ${i + 1}:`, error.message);
+                    logError(`Error processing image ${i + 1}`);
                     if (error instanceof UpstreamError) throw error;
                     throw new Error(
                         `Failed to process image: ${error.message}`,
@@ -809,7 +788,7 @@ const callGPTImageWithEndpoint = async (
                 }
             }
         } catch (error) {
-            logError("Error processing image for editing:", error);
+            logError("Error processing image for editing");
             if (error instanceof UpstreamError) throw error;
             throw new Error(`Failed to process image: ${error.message}`);
         }
@@ -835,9 +814,6 @@ const callGPTImageWithEndpoint = async (
         if (requestBody.background) {
             formData.append("background", requestBody.background);
         }
-
-        // Log the endpoint and headers for debugging
-        logCloudflare(`Sending edit request to endpoint: ${endpoint}`);
 
         // Single attempt - no retry logic
         response = await fetch(endpoint, {
@@ -884,7 +860,6 @@ const callGPTImageWithEndpoint = async (
         config.modelName === "gpt-image-1.5",
     );
 
-    logCloudflare("GPT Image full usage:", data.usage);
     logCloudflare(
         `GPT Image billable usage: promptText=${usage.promptTextTokens}, promptCached=${usage.promptCachedTokens}, promptImage=${usage.promptImageTokens}, completionText=${usage.completionTextTokens}, completionImage=${usage.completionImageTokens}`,
     );
@@ -899,6 +874,7 @@ const callGPTImageWithEndpoint = async (
         trackingData: {
             actualModel: safeParams.model,
             usage,
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 };
@@ -906,7 +882,7 @@ const callGPTImageWithEndpoint = async (
 export const callGPTImage = async (
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
     model: string = "openai/gpt-image-1-mini",
 ): Promise<ImageGenerationResult> => {
     // Any Azure-side failure, timeouts and 5xx included, moves on to the next
@@ -915,16 +891,10 @@ export const callGPTImage = async (
     const configs = gptImageConfigsInTurn(model);
     for (const [index, config] of configs.entries()) {
         try {
-            return await callGPTImageWithEndpoint(
-                prompt,
-                safeParams,
-                userInfo,
-                config,
-            );
+            return await callGPTImageWithEndpoint(prompt, safeParams, config);
         } catch (error) {
             logError(
-                `Error calling ${config.provider} GPT Image API (${config.modelName}, ${config.region}):`,
-                error,
+                `Error calling ${config.provider} GPT Image API (${config.modelName}, ${config.region})`,
             );
             if (
                 index === configs.length - 1 ||
@@ -936,15 +906,6 @@ export const callGPTImage = async (
     }
     throw new Error(`No GPT Image endpoint configured for ${model}`);
 };
-
-/**
- * Formats user auth info for logging.
- */
-function formatAuthInfo(userInfo: AuthResult): string {
-    return userInfo
-        ? `tokenAuth=${userInfo.tokenAuth}, userId=${userInfo.userId || "none"}`
-        : "No userInfo provided";
-}
 
 const generateImage = async (
     prompt: string,
@@ -974,14 +935,8 @@ const generateImage = async (
         case "openai/gpt-image-2:openai":
         case "openai/gpt-image-2.5-flare:openai":
         case "openai/gpt-image-2.5-sunburst:openai": {
-            const [gptConfig] = GPTIMAGE_CONFIGS[safeParams.model];
-            logError(
-                `GPT Image (${gptConfig.modelName}) authentication check:`,
-                formatAuthInfo(userInfo),
-            );
-
             try {
-                await requireSafePrompt(prompt, safeParams, userInfo);
+                await requireSafePrompt(prompt);
                 return await callGPTImage(
                     prompt,
                     safeParams,
@@ -989,11 +944,7 @@ const generateImage = async (
                     safeParams.model,
                 );
             } catch (error) {
-                logError(
-                    `GPT Image generation or safety check failed:`,
-                    error.message,
-                );
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError(`GPT Image generation or safety check failed`);
                 throw error;
             }
         }
@@ -1005,14 +956,9 @@ const generateImage = async (
         case "google/gemini-3.1-flash-image":
         case "google/gemini-3.1-flash-lite-image":
         case "google/gemini-3-pro-image": {
-            logError(
-                "Nano Banana authentication check:",
-                formatAuthInfo(userInfo),
-            );
-
             try {
                 if (safeParams.safe) {
-                    await requireSafePrompt(prompt, safeParams, userInfo);
+                    await requireSafePrompt(prompt);
                 }
 
                 if (safeParams.model === "google/gemini-nano-banana-3") {
@@ -1025,10 +971,8 @@ const generateImage = async (
                     : await callVertexAIGeminiImageAPI(prompt, safeParams);
             } catch (error) {
                 logError(
-                    "Vertex Gemini image generation or safety check failed:",
-                    error.message,
+                    "Vertex Gemini image generation or safety check failed",
                 );
-                await logGptImageError(prompt, safeParams, userInfo, error);
                 throw error;
             }
         }
@@ -1037,23 +981,16 @@ const generateImage = async (
         case "google/gemini-3.1-flash-image:openrouter:vertex-global":
         case "google/gemini-3.1-flash-lite-image:openrouter:vertex-global":
         case "google/gemini-3-pro-image:openrouter:ai-studio-global": {
-            logError(
-                "Nano Banana authentication check:",
-                formatAuthInfo(userInfo),
-            );
-
             try {
                 if (safeParams.safe) {
-                    await requireSafePrompt(prompt, safeParams, userInfo);
+                    await requireSafePrompt(prompt);
                 }
 
                 return await callOpenRouterGeminiImageAPI(prompt, safeParams);
             } catch (error) {
                 logError(
-                    "OpenRouter Gemini image generation or safety check failed:",
-                    error.message,
+                    "OpenRouter Gemini image generation or safety check failed",
                 );
-                await logGptImageError(prompt, safeParams, userInfo, error);
                 throw error;
             }
         }
@@ -1062,11 +999,7 @@ const generateImage = async (
             try {
                 return await callAzureFluxKontext(prompt, safeParams, userInfo);
             } catch (error) {
-                logError(
-                    "Azure Flux Kontext generation failed:",
-                    error.message,
-                );
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError("Azure Flux Kontext generation failed");
                 throw error;
             }
         }
@@ -1076,11 +1009,7 @@ const generateImage = async (
             try {
                 return await callAzureFlux11Pro(prompt, safeParams, userInfo);
             } catch (error) {
-                logError(
-                    "Azure FLUX 1.1 Pro generation failed:",
-                    error.message,
-                );
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError("Azure FLUX 1.1 Pro generation failed");
                 throw error;
             }
         }
@@ -1090,8 +1019,7 @@ const generateImage = async (
             try {
                 return await callAzureFlux2(prompt, safeParams, userInfo);
             } catch (error) {
-                logError("Azure FLUX.2 generation failed:", error.message);
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError("Azure FLUX.2 generation failed");
                 throw error;
             }
         }
@@ -1125,8 +1053,7 @@ const generateImage = async (
             try {
                 return await callAzureMaiImage(prompt, safeParams, userInfo);
             } catch (error) {
-                logError("Azure MAI image generation failed:", error.message);
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError("Azure MAI image generation failed");
                 throw error;
             }
         }
@@ -1139,11 +1066,7 @@ const generateImage = async (
                     userInfo,
                 );
             } catch (error) {
-                logError(
-                    "OpenRouter MAI image generation failed:",
-                    error.message,
-                );
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError("OpenRouter MAI image generation failed");
                 throw error;
             }
         }
@@ -1156,11 +1079,7 @@ const generateImage = async (
                     userInfo,
                 );
             } catch (error) {
-                logError(
-                    "InferencePort image generation failed:",
-                    error.message,
-                );
-                await logGptImageError(prompt, safeParams, userInfo, error);
+                logError("InferencePort image generation failed");
                 throw error;
             }
         }
@@ -1334,8 +1253,6 @@ const generateImage = async (
     }
 };
 
-// GPT Image logging functions have been moved to utils/gptImageLogger.js
-
 // Output images can end up public (shared links, app galleries), so their EXIF
 // leaves out the caller's input media URLs.
 export const prepareMetadata = (
@@ -1378,7 +1295,6 @@ const processImageBuffer = async (
  * @param {string} prompt - The prompt for image generation.
  * @param {Object} safeParams - Parameters for image generation.
  * @param {string} originalPrompt - The original prompt before any transformations.
- * @param {Object} userInfo - User authentication info for safety logging.
  * @returns {Promise<ImageGenerationResult>}
  */
 export async function createAndReturnImageCached(
@@ -1445,7 +1361,7 @@ export async function createAndReturnImageCached(
             trackingData: result.trackingData,
         };
     } catch (error) {
-        logError("Error in createAndReturnImageCached:", error);
+        logError("Error in createAndReturnImageCached");
         throw error;
     }
 }

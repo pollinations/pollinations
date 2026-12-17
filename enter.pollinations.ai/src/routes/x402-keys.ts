@@ -240,10 +240,8 @@ export const x402KeysRoutes = new Hono<Env>()
                     holdingUserId,
                     issued.id,
                 );
-            } catch (error) {
-                c.get("log").error("x402 key credit failed: {error}", {
-                    error,
-                });
+            } catch {
+                c.get("log").error("x402 key credit failed");
                 // The paid handler already set c.res, so a returned response
                 // would be ignored and the unfunded key sent with a 200.
                 c.res = c.json(

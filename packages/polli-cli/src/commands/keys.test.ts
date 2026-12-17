@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setKeyOverride } from "../lib/config.js";
-import { setOutputMode } from "../lib/output.js";
+import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { keysCommand } from "./keys.js";
 
 afterEach(() => {
@@ -23,7 +23,8 @@ const cases = [
         },
         text: "models:3 account:profile",
     },
-    { permissions: { models: [], account: [] }, text: "-" },
+    { permissions: { models: [], account: [] }, text: "models:none" },
+    { permissions: { account: [] }, text: "-" },
     { permissions: null, text: null },
 ];
 
@@ -232,6 +233,35 @@ describe("keys revoke", () => {
 });
 
 describe("keys update", () => {
+    it("prints the updated budget, expiry and quest-only flag as JSON", async () => {
+        const { fetch, stdout } = prepare(null);
+        setOutputMode("json");
+        fetch.mockResolvedValue(
+            Response.json({
+                id: "key-1",
+                name: "bot",
+                expiresAt: "2027-01-01T00:00:00.000Z",
+                permissions: null,
+                pollenBalance: 0,
+                questPollenOnly: true,
+            }),
+        );
+
+        await keysCommand.parseAsync(["update", "key-1", "--budget", "0"], {
+            from: "user",
+        });
+
+        expect(
+            JSON.parse(
+                stdout.mock.calls.map(([chunk]) => String(chunk)).join(""),
+            ),
+        ).toMatchObject({
+            expires: "2027-01-01T00:00:00.000Z",
+            budget: 0,
+            quest_pollen_only: true,
+        });
+    });
+
     it("sends only the model list", async () => {
         const { fetch, stdout } = prepare({ models: ["text", "flux"] });
         await keysCommand.parseAsync(
@@ -251,30 +281,80 @@ describe("keys update", () => {
         expect(output).toContain("permissions: models:text|flux");
     });
 
-    it("clears the model restriction with --all-models", async () => {
+    it.each([
+        [
+            ["--name", "bot", "--description", "nightly"],
+            { name: "bot", description: "nightly" },
+        ],
+        [["--all-models"], { allowedModels: null }],
+        [["--no-models"], { allowedModels: [] }],
+        [["--budget", "5"], { pollenBudget: 5 }],
+        [["--no-budget"], { pollenBudget: null }],
+        [["--no-expiry"], { expiresAt: null }],
+        [
+            ["--permissions", "profile", "usage"],
+            { accountPermissions: ["profile", "usage"] },
+        ],
+        [["--no-permissions"], { accountPermissions: null }],
+        [["--quest-pollen-only"], { questPollenOnly: true }],
+        [["--no-quest-pollen-only"], { questPollenOnly: false }],
+        [
+            ["--budget", "0", "--description", ""],
+            { pollenBudget: 0, description: "" },
+        ],
+    ])("sends only the changed fields for %j", async (args, body) => {
         const { fetch } = prepare(null);
-        await keysCommand.parseAsync(["update", "key-1", "--all-models"], {
+        await keysCommand.parseAsync(["update", "key-1", ...args], {
             from: "user",
         });
 
         const [, init] = fetch.mock.calls[0];
-        expect(init.method).toBe("PATCH");
+        expect(JSON.parse(String(init.body))).toEqual(body);
+    });
+
+    it("turns --expires-in into an expiry date", async () => {
+        const { fetch } = prepare(null);
+        vi.spyOn(Date, "now").mockReturnValue(1500);
+        await keysCommand.parseAsync(
+            ["update", "key-1", "--expires-in", "3600", "--budget", "5"],
+            { from: "user" },
+        );
+
+        const [, init] = fetch.mock.calls[0];
         expect(JSON.parse(String(init.body))).toEqual({
-            allowedModels: null,
+            pollenBudget: 5,
+            expiresAt: "1970-01-01T01:00:01.000Z",
         });
     });
 
     it.each([
-        ["without a model option", ["update", "key-1"]],
+        ["without an option", ["update", "key-1"]],
         [
             "with both model options",
             ["update", "key-1", "--models", "text", "--all-models"],
         ],
-    ])("requires exactly one model option %s", async (_label, args) => {
+        [
+            "with --no-models and --all-models",
+            ["update", "key-1", "--no-models", "--all-models"],
+        ],
+        [
+            "with both expiry options",
+            ["update", "key-1", "--expires-in", "60", "--no-expiry"],
+        ],
+        ["with an invalid budget", ["update", "key-1", "--budget", "-1"]],
+        [
+            "with an expiry past year 9999",
+            ["update", "key-1", "--expires-in", "300000000000"],
+        ],
+        [
+            "with an expiry past the date range",
+            ["update", "key-1", "--expires-in", "9000000000000"],
+        ],
+    ])("rejects an update %s", async (_label, args) => {
         const { fetch } = prepare(null);
         await expect(
             keysCommand.parseAsync(args, { from: "user" }),
-        ).rejects.toThrow();
+        ).rejects.toThrow(ExitSignal);
         expect(fetch).not.toHaveBeenCalled();
     });
 });

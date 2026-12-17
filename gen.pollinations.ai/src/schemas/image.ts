@@ -90,7 +90,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         )
         .meta({
             description:
-                "Reference image URL(s) for image editing or video generation. Separate multiple URLs with `|` or `,`. **Image models:** Used for editing or style reference. **Video models:** `image[0]` is the starting frame; `image[1]` is the optional ending frame. See `video_capabilities` and `max_reference_images` on `/image/models` or `/models` for per-model support.",
+                "Reference image URL(s) for image editing or video generation. Separate multiple URLs with `|` or `,`. **Image models:** Used for editing or style reference. **Video models:** `image[0]` is the starting frame; `image[1]` is the optional ending frame. Check `start_frame` and `end_frame` in `video_capabilities` on `/video/models`. Each accepts one image.",
         }),
     reference_images: z
         .string()
@@ -103,7 +103,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .optional()
         .meta({
             description:
-                "Video models only: public HTTP(S) image URLs for visual guidance, separate from first/last-frame controls. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities` on `/image/models` or `/models` for per-model support.",
+                "Video models only: public HTTP(S) image URLs for visual guidance, separate from first/last-frame controls. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_images` and `frame_conflicts` on `/video/models`.",
         }),
     reference_videos: z
         .string()
@@ -116,7 +116,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .optional()
         .meta({
             description:
-                "Video models only: public HTTP(S) video URLs for motion or style guidance. For Seedance motion transfer, send one continuous shot without scene cuts and start the prompt with the motion instruction, naming the clip `@Video1` (2.5) or `[Video1]` (2.0), for example `Transfer the exact movement and timing from @Video1: ...`. For `prunaai/p-video-upscale`, supply one source video. The returned resolution sets the billed rate, including if the source is larger than the requested resolution. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities` on `/image/models` or `/models` for per-model support.",
+                "Video models only: public HTTP(S) video URLs for motion or style guidance. For Seedance motion transfer, send one continuous shot without scene cuts and start the prompt with the motion instruction, naming the clip `@Video1` (2.5) or `[Video1]` (2.0), for example `Transfer the exact movement and timing from @Video1: ...`. For `prunaai/p-video-upscale`, supply one source video. The returned resolution sets the billed rate, including if the source is larger than the requested resolution. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_videos` and `frame_conflicts` on `/video/models`.",
         }),
     reference_audios: z
         .string()
@@ -129,7 +129,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .optional()
         .meta({
             description:
-                "Video models only: public HTTP(S) audio URLs for audio-driven generation. For `prunaai/p-video-2-pro-lipsync`, supply one source video and one replacement audio URL on `/video/lip-sync`. The output follows the shorter input up to 60 seconds. Omit duration, resolution, and aspect ratio. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities` on `/image/models` or `/models` for per-model support.",
+                "Video models only: public HTTP(S) audio URLs for audio-driven generation. For `prunaai/p-video-2-pro-lipsync`, supply one source video and one replacement audio URL on `/video/lip-sync`. The output follows the shorter input up to 60 seconds. Omit duration, resolution, and aspect ratio. Separate multiple URLs with `|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_audios` and `frame_conflicts` on `/video/models`.",
         }),
     transparent: BooleanQueryParamSchema.optional().default(false).meta({
         description:

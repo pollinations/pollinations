@@ -67,6 +67,8 @@ export const wikipediaTools = [
             );
             if (data.error) throw new Error(data.error.info);
             const page = data.query.pages[0];
+            if (page.invalid)
+                throw new Error(`Invalid Wikipedia page title: ${title}`);
             if (page.missing)
                 throw new Error(`Wikipedia page not found: ${title}`);
             const extract = page.extract ?? "";

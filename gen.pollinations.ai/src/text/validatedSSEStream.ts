@@ -3,6 +3,10 @@ type StreamValidator = {
     finish(): void;
 };
 
+// One event may not grow past this before its separator arrives, so a stream
+// without separators cannot fill the Worker's memory.
+const MAX_EVENT_CHARS = 4 * 1024 * 1024;
+
 /** Validate whole SSE events before forwarding them, never half a JSON value. */
 export function validatedSSEStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
@@ -30,6 +34,9 @@ export function validatedSSEStream(
                             search,
                         );
                         if (!boundary) {
+                            if (pending.length > MAX_EVENT_CHARS) {
+                                throw new Error("SSE event is too large");
+                            }
                             // A separator is at most four code units. Rescan
                             // only the tail that could cross the next chunk.
                             // Avoid extra tail allocations for ordinary short events.

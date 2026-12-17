@@ -70,7 +70,7 @@ export async function createAndReturnVideo(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
-    logOps("Starting video generation:", { prompt, model: safeParams.model });
+    logOps("Starting video generation", safeParams.model);
 
     let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {
@@ -161,7 +161,7 @@ export async function createAndReturnVideo(
         case "kwaivgi/kling-v3.0-std":
         case "kwaivgi/kling-v3.0-pro":
         case "kwaivgi/kling-v4.0-flash":
-        case "kwaivgi/kling-v3.0-pro:azure":
+        case "kwaivgi/kling-v3.0-pro:fal":
             result = await callKlingVideoAPI(
                 prompt,
                 safeParams,

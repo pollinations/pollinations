@@ -976,8 +976,7 @@ type CommunityEndpointRuntimeBase = {
     visibility: CommunityEndpointVisibility;
     requiredSafetyFeatures?: SafetyFeature[];
     paidOnly: boolean;
-    // Exact gateway-side cap per Pollinations user. Null delegates capacity
-    // limits to the upstream, whose 429 then remains a model failure.
+    // Publisher's per-user cap. The shared free-model limit applies separately.
     perUserRpm: number | null;
     // Model ids tried in order when this endpoint's upstream fails.
     // A target's own list is never followed: the owner declares the full order.

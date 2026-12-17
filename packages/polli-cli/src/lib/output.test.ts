@@ -1,8 +1,8 @@
 import { stripVTControlCharacters } from "node:util";
 import chalk from "chalk";
 import { Command } from "commander";
-import { afterEach, describe, expect, it } from "vitest";
-import { configureHelp, formatDollars } from "./output.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { configureHelp, formatDollars, printTable } from "./output.js";
 
 const originalLevel = chalk.level;
 afterEach(() => {
@@ -55,4 +55,27 @@ describe("formatDollars", () => {
     ])("formats %d as %s", (amount, text) => {
         expect(formatDollars(amount)).toBe(text);
     });
+});
+
+it("does not split a Unicode character when truncating a terminal table", () => {
+    const columns = Object.getOwnPropertyDescriptor(process.stdout, "columns");
+    Object.defineProperty(process.stdout, "columns", {
+        configurable: true,
+        value: 7,
+    });
+    const lines: string[] = [];
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation((line) => {
+            lines.push(String(line));
+            return true;
+        });
+    try {
+        printTable([{ a: "x", name: "ab🧪cd" }]);
+        expect(stripVTControlCharacters(lines[1])).toBe("x  ab…\n");
+    } finally {
+        write.mockRestore();
+        if (columns) Object.defineProperty(process.stdout, "columns", columns);
+        else Reflect.deleteProperty(process.stdout, "columns");
+    }
 });

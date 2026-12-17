@@ -23,6 +23,8 @@ When reporting balances or charges, use **credits**, **paid credit** and **quest
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
 
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
+
 For agent-assisted login, use `polli --json auth login --no-browser`. Read stderr while the command runs and show the user the verification URL and user code so they can review access. On approval, stdout contains one JSON result: `{"authenticated":true}`. Tokens are stored locally and never included in that result.
 
 ## Quick reference
@@ -41,6 +43,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Generate video | `polli gen video "<prompt>" --output out.mp4` |
 | Generate a 3D model | `polli gen 3d "<prompt>" --output out.glb` (or `--image <url>` for image-only models) |
 | Embed text | `polli gen embeddings "<text>" ["<text2>" ...]` (one vector per line; also reads stdin) |
+| Typed decision | `polli gen decide request.json --json` (`{"state": ..., "questions": {"team": {"type": "choice", "instructions": "...", "criteria": {"billing": null, "support": null}}}}`; types `choice`, `score`, `noul`; also reads stdin) |
 | Change a voice | `polli gen audio-voice-change talk.mp3 --voice nova` |
 | Isolate speech | `polli gen audio-isolate interview.mp4` (strips music/noise) |
 | Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
@@ -72,7 +75,7 @@ One-time: `polli auth login` (device-flow; creates a key with `profile`, `usage`
 `printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token`. Verify
 with `polli auth status` (or `polli whoami`).
 Override the stored key for a single command with `--key <key>`, or set `POLLINATIONS_API_KEY` in the environment.
-Prefix any command with `POLLINATIONS_ENV=staging` to use staging; it keeps its own login, so run `POLLINATIONS_ENV=staging polli auth login` once. An exported `POLLINATIONS_API_KEY` wins over both logins.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 ## Recipes
 
@@ -152,6 +155,8 @@ polli gen video "a spacecraft landing on mars" --model veo --duration 8 --audio 
 polli gen video "a spacecraft landing on mars" --model alibaba/wan-2.2-fast --duration 5 --output mars.mp4
 ```
 Cheapest path: `--model alibaba/wan-2.2-fast` at ~$0.01/sec, **fixed 5-second output** (any `--duration` value is ignored — you always pay for and receive 5 sec). For image-to-video, pass `--image <url>` with a **public HTTPS URL** (local file paths and 404/rate-limited hosts will fail with a server error).
+
+For video models that support guidance media, pass public URLs with `--reference-images`, `--reference-videos`, or `--reference-audios`. These are separate from the start/end frames sent with `--image`. `--estimate` does not support guidance inputs.
 
 **Flag support varies per model and is not enforced client-side.** `--duration`, `--aspect-ratio`, and `--audio` are forwarded to the server but may be silently ignored — verified on `wan-fast` where duration is locked to 5s, `--aspect-ratio 9:16` still returns 16:9, and `--audio` produces no audio track. Always inspect the output (`file`, `ffprobe`) before trusting a flag worked. Check `polli models --type video --json` for per-model capabilities.
 
@@ -281,10 +286,12 @@ polli keys create --name "my-app" --type publishable --redirect-uri https://app.
 polli keys create --name "server" --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these two models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # every text model plus FLUX.1 Schnell
 polli keys update <id> --all-models  # remove the model restriction
+polli keys update <id> --budget 5 --expires-in 86400  # set remaining budget ($) and a new expiry
+polli keys update <id> --no-budget --no-expiry  # unlimited budget, never expires (needs a caller key without budget or expiry)
 polli keys revoke <id>                                             # id comes from `keys list --verbose`
 ```
 `--models` takes categories (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) and model IDs from `polli models`. A category includes models added later; a model ID allows only that model.
-`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key.
+`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key. `keys update` changes only the options you pass: `--name`, `--description`, `--budget`/`--no-budget`, `--expires-in`/`--no-expiry`, `--models`/`--all-models`/`--no-models` (no models, like turning off Generate in the dashboard), `--permissions`/`--no-permissions` (replaces the list) and `--quest-pollen-only`/`--no-quest-pollen-only`. A key cannot update itself. An expiring caller key can't remove or extend past its own expiry (403), so `--no-expiry` from an expiring `polli auth login` key fails. A budgeted caller key pays for budget it adds from its own, and extending a key's expiry takes that key's whole budget again.
 
 ### Connect a coding harness
 Polli defaults to `openai/gpt-6-sol`; `--model <id>` overrides it. Bloom is key-only and keeps its own model selection.

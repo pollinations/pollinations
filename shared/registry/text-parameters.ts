@@ -104,14 +104,6 @@ export const CHAT_PARAMETERS = {
     bedrockClaudeNoSampling: [...CHAT, ...TOOLS, "reasoning_effort", "stop"],
     // Fable 5.1 and Opus 5.5 reject forced tool choice.
     bedrockClaudeNoForcedTools: [...CHAT, "reasoning_effort", "tools", "stop"],
-    openRouterHaiku: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "stop",
-    ],
     openRouterOpus: [
         ...TOOL_CHAT,
         ...OPENROUTER_REASONING,
@@ -507,6 +499,26 @@ export const CHAT_PARAMETERS = {
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
+    // OpenRouter Cloudflare endpoint for DeepSeek V4.1 Flash 1214 (2026-12-14).
+    openRouterDeepseekV41Flash1214: [
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        ...PENALTIES,
+        "repetition_penalty",
+        "stop",
+        "seed",
+        "logit_bias",
+        "response_format",
+        "structured_outputs",
+        ...LOGPROBS,
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+    ],
     // OpenRouter's Ling 3.2 Flash list (2026-11-27): no repetition_penalty or
     // reasoning_effort, unlike Ling 3.1.
     openRouterLing32: [
@@ -609,17 +621,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
-    alibabaQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
-        "stop",
-    ],
     step35: [
         ...CHAT,
         ...SAMPLING,

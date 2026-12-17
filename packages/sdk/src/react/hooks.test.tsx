@@ -810,6 +810,36 @@ describe("useRealtime", () => {
 describe("generation caller cancellation", () => {
     afterEach(() => vi.restoreAllMocks());
 
+    it("reruns a cancelled request with a fresh signal and the same options", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(abortableFetch)
+            .mockResolvedValueOnce(chatResponse("retried"));
+        const { gen, unmount } = await mountTextGeneration(authValue());
+        const caller = new AbortController();
+        let pending!: Promise<void>;
+
+        await act(async () => {
+            pending = gen().run("try again", {
+                model: "openai",
+                signal: caller.signal,
+            });
+        });
+        await act(async () => {
+            caller.abort();
+            await pending;
+            await gen().rerun();
+        });
+
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+        expect(fetchMock.mock.calls[1]?.[1]?.body).toBe(
+            fetchMock.mock.calls[0]?.[1]?.body,
+        );
+        expect(gen().data).toBe("retried");
+        expect(gen().error).toBeNull();
+        await unmount();
+    });
+
     it("does not dispatch when the caller signal is already aborted", async () => {
         const fetchMock = vi
             .spyOn(globalThis, "fetch")

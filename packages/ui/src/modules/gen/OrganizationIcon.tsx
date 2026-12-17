@@ -47,6 +47,7 @@ import logoMirelo from "../../brand/organizations/mirelo.svg";
 import logoMistral from "../../brand/organizations/mistral.svg";
 import logoModal from "../../brand/organizations/modal.svg";
 import logoMoonshot from "../../brand/organizations/moonshot.svg";
+import logoNaceAi from "../../brand/organizations/nace-ai.svg";
 import logoNebius from "../../brand/organizations/nebius.svg";
 import logoNexAgi from "../../brand/organizations/nex-agi.svg";
 import logoNvidia from "../../brand/organizations/nvidia.svg";
@@ -64,6 +65,7 @@ import logoRecraft from "../../brand/organizations/recraft.svg";
 import logoReflection from "../../brand/organizations/reflection.svg";
 import logoRespan from "../../brand/organizations/respan.svg";
 import logoRunpod from "../../brand/organizations/runpod.svg";
+import logoSandflow from "../../brand/organizations/sandflow.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
 import logoSesame from "../../brand/organizations/sesame.svg";
 import logoSonilo from "../../brand/organizations/sonilo.svg";
@@ -135,6 +137,7 @@ const logos: Record<string, string> = {
     "Mistral": logoMistral,
     "Modal": logoModal,
     "Moonshot AI": logoMoonshot,
+    "Nace.AI": logoNaceAi,
     "Nebius": logoNebius,
     "Nex AGI": logoNexAgi,
     "NVIDIA": logoNvidia,
@@ -152,6 +155,7 @@ const logos: Record<string, string> = {
     "Reflection": logoReflection,
     "Respan": logoRespan,
     "RunPod": logoRunpod,
+    "Sandflow": logoSandflow,
     "Scaleway": logoScaleway,
     "Sesame": logoSesame,
     "Sonilo": logoSonilo,

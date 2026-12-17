@@ -4,7 +4,8 @@ DESCRIPTION >
     Model incident card counts for a fixed UTC interval [window_from, window_until).
     Count final 5xx responses against accounts and requests and all 5xx attempts
     against their route. Exclude 4xx from health denominators, as the model alert does.
-    Return only counts; incident-wide account impact is deduplicated across windows.
+    Each public route includes its last 5xx status and a fixed diagnostic when known.
+    Never return arbitrary provider text or request data. Account impact is deduplicated across windows.
 
 NODE infra_watch_model_sample_node
 SQL >
@@ -19,7 +20,8 @@ SQL >
         countIf(account_requests > 0) AS callers,
         countIf(account_failures > 0) AS failing_callers,
         countIf(incident_failures > 0) AS overall_affected,
-        0 AS excluded
+        0 AS excluded,
+        '' AS last_error
     FROM (
         SELECT
             user_id,
@@ -46,7 +48,30 @@ SQL >
         0 AS callers,
         0 AS failing_callers,
         0 AS overall_affected,
-        countIf(response_status >= 400 AND response_status < 500) AS excluded
+        countIf(response_status >= 400 AND response_status < 500) AS excluded,
+        -- Keep status and diagnostic from the same attempt. Some messages contain
+        -- stream JSON or user input, so only fixed values may leave this pipe.
+        argMaxIf(
+            concat('HTTP ', toString(response_status),
+                if(error_response_code IN (
+                    'INTERNAL_ERROR', 'BAD_GATEWAY', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT',
+                    'usage_missing', 'usage_invalid', 'usage_zero', 'upstream_stream_error',
+                    'content_policy_violation', 'rate_limit_exceeded', 'provider_rate_limit'
+                ), concat(' ', error_response_code), ''),
+                if(upstream_status BETWEEN 400 AND 599 AND upstream_status != response_status,
+                    concat(' · upstream ', toString(upstream_status)), ''),
+                if(error_message IN (
+                    'rate_limited', 'quota_or_billing', 'content_filtered', 'provider_account_blocked', 'authentication',
+                    'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'D1_ERROR', 'D1_ERROR: reset', 'D1_ERROR: overloaded',
+                    'D1_ERROR: resource_limit', 'D1_ERROR: network',
+                    'put: R2 error (10001)', 'put: R2 error (10043)',
+                    'Generation coordination is unavailable', 'Generation cache is temporarily unavailable',
+                    'The upstream service did not respond in time.'
+                ), concat(' · ', error_message), '')
+            ),
+            start_time, response_status >= 500 AND NOT private_route
+        ) AS last_error
     FROM generation_event_v2
     WHERE start_time >= toDateTime({{UInt32(window_from, required=True)}})
       AND start_time < toDateTime({{UInt32(window_until, required=True)}})

@@ -82,3 +82,35 @@ it("filters stats by the searchable catalog and model category", async () => {
         ),
     );
 });
+
+it("labels video model health rows as video, not their image event type", async () => {
+    vi.stubGlobal(
+        "fetch",
+        vi.fn(async (url: string) =>
+            String(url).includes("/models/status")
+                ? Response.json({
+                      data: [
+                          {
+                              model: "example-video-model",
+                              event_type: "generate.image",
+                              total_requests: 10,
+                              is_rollup: 1,
+                          },
+                      ],
+                  })
+                : Response.json([
+                      { name: "example-video-model", category: "video" },
+                  ]),
+        ),
+    );
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("human");
+    await modelsCommand.parseAsync(["--stats", "--type", "video"], {
+        from: "user",
+    });
+    expect(write.mock.calls.flat().join("")).toMatch(
+        /example-video-model\s+video\s+10/,
+    );
+});

@@ -142,7 +142,7 @@ export const earthquakeTools = [
             id: z
                 .string()
                 .regex(
-                    /^[a-z]{2}[a-z0-9]{6,30}$/,
+                    /^[a-z]{2}[a-z0-9_]{6,30}$/,
                     "Use a USGS event id such as us6000tytg.",
                 ),
         }),

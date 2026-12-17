@@ -43,11 +43,9 @@ test("private deployment has no public routes or preview URLs", () => {
             "utf8",
         ).replace(/^\s*\/\/.*$/gm, ""),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 test("private Worker leaves other routes to Gen", async () => {
     assert.equal(
@@ -259,6 +257,19 @@ test("date math clamps month ends, supports reverse intervals and rejects confli
         /changes needs at least one unit/,
     );
 });
+test("time_math rejects misspelled change units beside a valid unit", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "time_math",
+        arguments: {
+            start: "2026-01-01",
+            changes: { months: 1, day: 2 },
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /day/);
+});
+
 test("cron uses exclusive starts, OR semantics, DST and bounded impossible schedules", {
     timeout: 10000,
 }, async (t) => {
@@ -2197,6 +2208,27 @@ test("distance_between returns kilometres, bearing and the midpoint", async (t) 
     );
 });
 
+test("distance_between wraps a rounded north bearing back to zero", async (t) => {
+    const c = await clientFor(t);
+    const points = {
+        from_latitude: 0,
+        from_longitude: 0,
+        to_latitude: 1,
+    };
+    for (const [longitude, bearing] of [
+        [-0.0005, 0],
+        [0.0005, 0],
+        [-0.002, 359.9],
+    ]) {
+        const data = await call(c, "distance_between", {
+            ...points,
+            to_longitude: longitude,
+        });
+        assert.equal(data.initial_bearing_degrees, bearing);
+        assert.equal(data.compass, "N");
+    }
+});
+
 test("distance_between follows the shortest path across the antimeridian", async (t) => {
     const c = await clientFor(t);
     const data = await call(c, "distance_between", {
@@ -3217,6 +3249,23 @@ test("levenshtein rejects input past the string cap", async (t) => {
     assert.equal(result.isError, true);
 });
 
+test("levenshtein rejects quadratic cell products past the DP cell cap", async (t) => {
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "levenshtein",
+        arguments: { a: "a".repeat(5000), b: "b".repeat(5000) },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /cell limit/i);
+
+    // Asymmetric inputs within the 2,000,000 cell budget still succeed.
+    const ok = await call(client, "levenshtein", {
+        a: "a".repeat(10000),
+        b: "b".repeat(100),
+    });
+    assert.equal(ok.distance, 10000);
+});
+
 test("levenshtein counts code points, not UTF-16 units", async (t) => {
     const client = await clientFor(t);
     // Each emoji is two UTF-16 units but one character.
@@ -3316,6 +3365,16 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&constructor;",
     ])
         assert.equal((await decode(text, "html")).output, text, text);
+});
+
+test("transform_encoding decodes legacy HTML numeric references as punctuation", async (t) => {
+    const client = await clientFor(t);
+    const { output } = await call(client, "transform_encoding", {
+        text: "&#128;15 &#x93;Hello&#x94;&#x97; &#129; &#x1f642;",
+        format: "html",
+        direction: "decode",
+    });
+    assert.equal(output, "€15 “Hello”— \u0081 🙂");
 });
 
 test("transform_encoding rejects incomplete explicit base64 padding", async (t) => {

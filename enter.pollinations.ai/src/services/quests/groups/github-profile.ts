@@ -17,6 +17,8 @@ import { questToCard } from "../types.ts";
 const log = getLogger(["enter", "quest", "github-profile"]);
 
 const PUBLIC_REPO_STAR_THRESHOLD = 20;
+const GITHUB_FETCH_TIMEOUT_MS = 10_000;
+const MAX_REPO_PAGES = 10;
 
 type GitHubProfileResponse = {
     login?: string;
@@ -33,12 +35,16 @@ async function fetchGitHubProfile(
     githubId: number,
 ): Promise<{ login: string | null } | null> {
     log.info("GITHUB_PROFILE_FETCH_START: githubId={githubId}", { githubId });
+    if (!Number.isSafeInteger(githubId) || githubId <= 0) return null;
     const response = await fetch(`https://api.github.com/user/${githubId}`, {
         headers: await githubApiHeaders(env),
+        redirect: "manual",
+        signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
     });
     const rateLimitRemaining = response.headers.get("x-ratelimit-remaining");
     const rateLimitReset = response.headers.get("x-ratelimit-reset");
     if (!response.ok) {
+        await response.body?.cancel();
         log.warn(
             "GITHUB_PROFILE_FETCH_FAILED: githubId={githubId} status={status} rateLimitRemaining={rateLimitRemaining} rateLimitReset={rateLimitReset}",
             {
@@ -74,20 +80,25 @@ async function fetchPublicRepoStars(
     let skippedForks = 0;
     let skippedEmpty = 0;
 
-    while (true) {
+    while (page <= MAX_REPO_PAGES) {
         log.info("GITHUB_REPOS_FETCH_START: login={login} page={page}", {
             login,
             page,
         });
         const response = await fetch(
             `https://api.github.com/users/${encodeURIComponent(login)}/repos?type=owner&per_page=100&page=${page}`,
-            { headers: await githubApiHeaders(env) },
+            {
+                headers: await githubApiHeaders(env),
+                redirect: "manual",
+                signal: AbortSignal.timeout(GITHUB_FETCH_TIMEOUT_MS),
+            },
         );
         const rateLimitRemaining = response.headers.get(
             "x-ratelimit-remaining",
         );
         const rateLimitReset = response.headers.get("x-ratelimit-reset");
         if (!response.ok) {
+            await response.body?.cancel();
             log.warn(
                 "GITHUB_REPOS_FETCH_FAILED: login={login} page={page} status={status} rateLimitRemaining={rateLimitRemaining} rateLimitReset={rateLimitReset}",
                 {
@@ -114,7 +125,11 @@ async function fetchPublicRepoStars(
             reposChecked++;
             stars += repo.stargazers_count ?? 0;
         }
-        if (repos.length < 100) {
+        if (
+            repos.length < 100 ||
+            stars > PUBLIC_REPO_STAR_THRESHOLD ||
+            page >= MAX_REPO_PAGES
+        ) {
             log.info(
                 "GITHUB_REPOS_FETCH_OK: login={login} pages={pages} reposChecked={reposChecked} skippedForks={skippedForks} skippedEmpty={skippedEmpty} stars={stars} rateLimitRemaining={rateLimitRemaining} rateLimitReset={rateLimitReset}",
                 {
@@ -132,6 +147,7 @@ async function fetchPublicRepoStars(
         }
         page++;
     }
+    return stars;
 }
 
 const establishedGitHubAccountQuest: QuestDefinition = {

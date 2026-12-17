@@ -46,7 +46,7 @@ jobs:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
         run: node operations/infrastructure/deployment/check-invited-staging.mjs
       - name: Check Kimi Highspeed on staging
-        if: github.ref_name == 'codex/kimi-highspeed-staging' && inputs.service == 'gen' && !inputs.dry_run
+        if: github.ref_name == 'codex/kimi-highspeed-fallback-staging' && inputs.service == 'gen' && !inputs.dry_run
         env:
           STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING }}

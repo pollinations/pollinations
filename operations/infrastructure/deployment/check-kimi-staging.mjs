@@ -79,12 +79,14 @@ try {
         if (name === "tool") assert.equal(result.terminal?.choices?.[0]?.message?.tool_calls?.[0]?.function?.name, "get_color");
         else if (name === "json") assert.deepEqual(JSON.parse(result.terminal.choices[0].message.content), { color: "blue" });
         else assert.match(result.text, /blue/i);
+        assert.equal(result.route, model + ':vercel', 'The forced request must be served by Vercel');
         const usage = result.terminal?.usage;
         assert.ok(usage, "Staging response omitted terminal usage");
         const cached = usage.prompt_tokens_details?.cached_tokens ?? usage.input_tokens_details?.cached_tokens ?? 0;
-        const input = (usage.prompt_tokens ?? usage.input_tokens) - cached;
+        const written = usage.cache_creation_input_tokens ?? usage.input_tokens_details?.cache_write_tokens ?? 0;
+        const input = (usage.prompt_tokens ?? usage.input_tokens) - cached - written;
         const output = usage.completion_tokens ?? usage.output_tokens;
-        const expected = (input * 2.5 + cached * 0.25 + output * 12.5) / 1e6;
+        const expected = ((input + written) * 2.5 + cached * 0.25 + output * 12.5) / 1e6;
         let after;
         for (let attempt=0;attempt<5;attempt++) {
             after = await wallet();

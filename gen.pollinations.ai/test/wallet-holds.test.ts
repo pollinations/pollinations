@@ -9,6 +9,11 @@ import {
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    questBackupBudgetLeft,
+    recordQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
     atRequestLimit,
@@ -1919,4 +1924,12 @@ describe("fixed-price account funds", () => {
         );
         expect(await heldTotal(userId)).toBe(0);
     });
+});
+
+it("closes the Quest backup budget once small costs add up to the cap", async () => {
+    const db = drizzle(env.DB);
+    // Plain float addition would leave 9.99999999999998 and allow one more.
+    for (let i = 0; i < QUEST_BACKUP_DAILY_CAP * 10; i++)
+        await recordQuestBackupSpend(db, 0.1);
+    expect(await questBackupBudgetLeft(db)).toBe(false);
 });

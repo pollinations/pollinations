@@ -935,10 +935,7 @@ async function settleRealtimeSession(
                 tracking.modelDefinition,
             )
         )
-            await recordQuestBackupSpend(
-                db,
-                tracking.deduction.billedPrice,
-            ).catch((error) =>
+            await recordQuestBackupSpend(db, cost.totalCost).catch((error) =>
                 c.var.log.error("Quest backup spend not recorded: {error}", {
                     error: String(error),
                 }),

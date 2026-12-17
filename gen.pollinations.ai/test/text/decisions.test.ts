@@ -1412,9 +1412,10 @@ test("Luna Decisions runs its OpenAI fallback on Quest credit under the daily ba
     const balance = await getUserBalance(drizzle(env.DB), userId);
     expect(balance.tierBalance).toBeCloseTo(1 - billed.totalPrice, 8);
     expect(balance.packBalance).toBe(0);
-    // Counted toward today's cap.
+    // Today's cap counts what the backup cost us, not the caller's price.
+    expect(billed.totalCost).not.toBe(billed.totalPrice);
     const spent = await env.DB.prepare(
         "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
     ).first<{ amount: number }>();
-    expect(spent?.amount).toBeCloseTo(billed.totalPrice, 8);
+    expect(spent?.amount).toBeCloseTo(billed.totalCost, 8);
 });

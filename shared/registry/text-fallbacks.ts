@@ -937,6 +937,7 @@ export const TEXT_FALLBACKS = {
     "meta/llama-4-maverick": {
         "meta/llama-4-maverick:openrouter:parasail-fp8": {
             provider: "openrouter",
+            paidOnly: true,
             contextLength: 524288,
             maxCompletionTokens: 32768,
             // Parasail FP8 rates plus OpenRouter's 5.5% credit-purchase fee.

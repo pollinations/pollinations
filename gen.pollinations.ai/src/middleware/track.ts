@@ -585,12 +585,14 @@ export const track = (eventType: EventType) =>
                         )
                     )
                         // Charged already: a lost count must not undo the bill.
-                        await recordQuestBackupSpend(db, billedPrice).catch(
-                            (error) =>
-                                log.error(
-                                    "Quest backup spend not recorded: {error}",
-                                    { error: String(error) },
-                                ),
+                        await recordQuestBackupSpend(
+                            db,
+                            responseTracking.cost?.totalCost ?? 0,
+                        ).catch((error) =>
+                            log.error(
+                                "Quest backup spend not recorded: {error}",
+                                { error: String(error) },
+                            ),
                         );
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;

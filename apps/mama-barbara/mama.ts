@@ -1085,7 +1085,9 @@ async function onButton(q: Callback) {
         return;
     }
     if (action === "setbudget" && key) {
-        await setBudget(key, b, arg === "none" ? null : Number(arg));
+        const amount = arg === "none" ? null : Number(arg);
+        if (amount !== null && !BUDGETS.includes(amount)) return;
+        await setBudget(key, b, amount);
         return show(owner.id, await cardView(owner, b), messageId);
     }
     if (action === "pause") return show(owner.id, pauseView(b), messageId);

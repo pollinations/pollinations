@@ -144,6 +144,7 @@ if (values.publish)
         process.execPath,
         [
             resolve(import.meta.dirname, "check-isolated-staging.mjs"),
+            "--login",
             ...(plan.includes("mcp") ? ["--mcp"] : []),
             ...(plan.includes("gen") ? [] : ["--skip-generation"]),
             ...(values.generation ? ["--generation"] : []),

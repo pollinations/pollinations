@@ -10,11 +10,18 @@ const discordInvite = "k9F7SyTgqn";
 const token = process.env.GH_TOKEN;
 if (!token) throw new Error("GH_TOKEN is required");
 
+// A single stalled GitHub/Discord connection would otherwise hang the whole
+// snapshot job until the workflow timeout — and a 3xx would repeat the
+// Actions token to wherever the redirect lands.
+const FETCH_TIMEOUT_MS = 15_000;
+
 async function github(path, method = "GET", body) {
     const response = await fetch(
         `https://api.github.com/repos/${repo}/${path}`,
         {
             method,
+            redirect: "manual",
+            signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
             headers: {
                 Authorization: `Bearer ${token}`,
                 Accept: "application/vnd.github+json",
@@ -63,6 +70,8 @@ async function appendDaily(path, label, counts) {
 
 const response = await fetch(`https://api.github.com/repos/${repo}`, {
     headers: { Authorization: `Bearer ${token}` },
+    redirect: "manual",
+    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
 });
 if (!response.ok) throw new Error(`GitHub repository: ${response.status}`);
 const { stargazers_count: stars } = await response.json();
@@ -108,6 +117,7 @@ if (stored !== content) {
 // Public invite counts: no key needed. Online is whoever is online at capture.
 const invite = await fetch(
     `https://discord.com/api/v10/invites/${discordInvite}?with_counts=true`,
+    { redirect: "manual", signal: AbortSignal.timeout(FETCH_TIMEOUT_MS) },
 );
 if (!invite.ok) throw new Error(`Discord invite: ${invite.status}`);
 const {

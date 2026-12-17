@@ -824,6 +824,9 @@ let retryMembershipAt = 0
 async function ownerInGroup(chatId: string): Promise<boolean | undefined> {
   // While throttled, neither deliver messages nor assume that the owner left.
   if (Date.now() < retryMembershipAt) return
+  // A lookup that fails for another reason (timeout, network) is unknown
+  // too: Barbara must not leave a group its owner may still be in.
+  let unknown = false
   for (const id of OWNER_IDS) {
     let member
     try {
@@ -833,6 +836,7 @@ async function ownerInGroup(chatId: string): Promise<boolean | undefined> {
         retryMembershipAt = Date.now() + error.parameters.retry_after * 1000
         return
       }
+      unknown = true
       continue
     }
     if (
@@ -842,7 +846,7 @@ async function ownerInGroup(chatId: string): Promise<boolean | undefined> {
       return true
     }
   }
-  return false
+  return unknown ? undefined : false
 }
 
 // Added to a group: stay only if an owner is in it.

@@ -20,7 +20,12 @@ function parseArgs(): {
 } {
     const args = process.argv.slice(2);
 
-    if (!args.length || (args[1] && !args[1].startsWith("--"))) {
+    // A model name never starts with "-", so --help and -h print usage.
+    if (
+        !args.length ||
+        args[0].startsWith("-") ||
+        (args[1] && !args[1].startsWith("--"))
+    ) {
         console.error(`
 Usage: npm run start-bot -- <model> [options]
 

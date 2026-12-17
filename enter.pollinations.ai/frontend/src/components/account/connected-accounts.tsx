@@ -227,10 +227,11 @@ export function ConnectedAccounts(props: ConnectionProps) {
                         </Button>
                     )}
                 </div>
-                {account && (
+                {account ? (
                     <ProviderDetails
                         key={account.id}
                         account={account}
+                        providerName={name}
                         username={
                             provider === "github"
                                 ? props.githubUsername
@@ -238,11 +239,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
                         }
                         signInImage={current ? props.signInImage : undefined}
                     />
+                ) : (
+                    <AccessChips scopes={request} connected={false} />
                 )}
-                <AccessChips
-                    scopes={account?.scopes ?? request}
-                    connected={!!account}
-                />
             </Surface>
         );
     }
@@ -301,10 +300,12 @@ function ConnectionTip({ provider }: { provider: Provider }) {
 
 function ProviderDetails({
     account,
+    providerName,
     username,
     signInImage,
 }: {
     account: Account;
+    providerName: string;
     username?: string;
     signInImage?: string | null;
 }) {
@@ -336,6 +337,8 @@ function ProviderDetails({
         username;
     return (
         <ProviderIdentity
+            providerName={providerName}
+            scopes={account.scopes ?? []}
             handle={typeof handle === "string" ? handle : undefined}
             name={user?.name}
             email={user?.email}

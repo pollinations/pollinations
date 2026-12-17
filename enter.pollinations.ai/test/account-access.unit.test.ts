@@ -52,7 +52,12 @@ it("does not imply unreported access for a connected account", () => {
 
 it("shows a GitHub handle once when it doubles as the display name", () => {
     const html = renderToStaticMarkup(
-        createElement(ProviderIdentity, { name: "Octocat", handle: "octocat" }),
+        createElement(ProviderIdentity, {
+            providerName: "GitHub",
+            scopes: ["read:user"],
+            name: "Octocat",
+            handle: "octocat",
+        }),
     );
     expect(html).toContain("@octocat");
     expect(html.match(/octocat/gi)).toHaveLength(1);
@@ -61,6 +66,8 @@ it("shows a GitHub handle once when it doubles as the display name", () => {
 it("shows the provider name and handle when they differ", () => {
     const html = renderToStaticMarkup(
         createElement(ProviderIdentity, {
+            providerName: "GitHub",
+            scopes: ["read:user"],
             name: "Octocat",
             handle: "another-cat",
         }),
@@ -72,6 +79,8 @@ it("omits a blank identity and the internal Discord placeholder", () => {
     expect(
         renderToStaticMarkup(
             createElement(ProviderIdentity, {
+                providerName: "Discord",
+                scopes: [],
                 email: "123@discord.invalid",
             }),
         ),
@@ -81,6 +90,8 @@ it("omits a blank identity and the internal Discord placeholder", () => {
 it("shows the Google name, email and photo together on its provider card", () => {
     const html = renderToStaticMarkup(
         createElement(ProviderIdentity, {
+            providerName: "Google",
+            scopes: ["email", "profile", "openid"],
             name: "Octocat",
             email: "work@example.com",
             verified: true,
@@ -88,7 +99,26 @@ it("shows the Google name, email and photo together on its provider card", () =>
         }),
     );
     expect(html).toContain("work@example.com");
-    expect(html).toContain("Verified");
+    expect(html).toContain("Email verified by Google");
+    expect(html).not.toContain("Access granted");
+    expect(html).not.toContain('aria-label="Identity"');
+    expect(html).not.toContain('aria-label="Profile"');
+    expect(html).not.toContain('aria-label="Email"');
     expect(html).toContain("https://example.com/other");
     expect(html).toContain("Octocat");
+});
+
+it("keeps extra permissions and an unverified warning alongside real values", () => {
+    const html = renderToStaticMarkup(
+        createElement(ProviderIdentity, {
+            providerName: "Discord",
+            scopes: ["identify", "email", "guilds"],
+            handle: "cat",
+            email: "cat@example.com",
+            verified: false,
+        }),
+    );
+    expect(html).toContain("Email not verified by Discord");
+    expect(html).toContain('aria-label="Servers"');
+    expect(html).not.toContain("Email verified by");
 });

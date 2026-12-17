@@ -1,18 +1,32 @@
-import { ProfileAvatar } from "./profile-avatar.tsx";
+import {
+    AccountIcon,
+    CheckIcon,
+    Chip,
+    MailIcon,
+    Tooltip,
+    WarningIcon,
+} from "@pollinations/ui";
+import { useState } from "react";
+import { AccessChips } from "./access-chips.tsx";
 
 export function ProviderIdentity({
+    providerName,
+    scopes,
     handle,
     name,
     email,
     verified,
     image,
 }: {
+    providerName: string;
+    scopes: readonly string[];
     handle?: string;
     name?: string | null;
     email?: string | null;
     verified?: boolean;
     image?: string | null;
 }) {
+    const [failedPhoto, setFailedPhoto] = useState<string>();
     const label = [
         name?.toLowerCase() !== handle?.toLowerCase() && name,
         handle && `@${handle}`,
@@ -20,26 +34,61 @@ export function ProviderIdentity({
         .filter(Boolean)
         .join(" · ");
     const address = email?.endsWith("@discord.invalid") ? undefined : email;
-    if (!image && !label && !address) return null;
+    const photo = image && image !== failedPhoto ? image : undefined;
+    if (!label && !photo && !address)
+        return <AccessChips scopes={scopes} connected />;
+    const emailHelp =
+        verified === true
+            ? `Email verified by ${providerName}`
+            : verified === false
+              ? `Email not verified by ${providerName}`
+              : `Email shared by ${providerName}`;
     return (
-        <div className="flex items-center gap-2 text-sm text-theme-text-muted [overflow-wrap:anywhere]">
-            {image && (
-                <ProfileAvatar name={label || address || ""} src={image} />
+        <AccessChips scopes={scopes} connected>
+            {(label || photo) && (
+                <Chip
+                    intent="neutral"
+                    size="md"
+                    className="max-w-full max-sm:px-1.5 max-sm:text-xs"
+                >
+                    {photo ? (
+                        <img
+                            src={photo}
+                            alt=""
+                            className="size-4 shrink-0 rounded-full object-cover"
+                            onError={() => setFailedPhoto(photo)}
+                        />
+                    ) : (
+                        <AccountIcon className="size-3.5 shrink-0" />
+                    )}
+                    <span className="truncate">{label || providerName}</span>
+                </Chip>
             )}
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                {label && (
-                    <span className="font-semibold text-theme-text-strong">
-                        {label}
-                    </span>
-                )}
-                {address && (
-                    <span>
-                        {address}
-                        {verified === true && " · Verified"}
-                        {verified === false && " · Unverified"}
-                    </span>
-                )}
-            </div>
-        </div>
+            {address && (
+                <Tooltip
+                    content={emailHelp}
+                    ariaLabel={`${address}, ${emailHelp}`}
+                    tapEnabled
+                    align="center"
+                    displayContents
+                    className="min-w-0 max-w-full"
+                >
+                    <Chip
+                        intent="neutral"
+                        size="md"
+                        className="max-w-full max-sm:px-1.5 max-sm:text-xs"
+                    >
+                        <MailIcon className="size-3.5 shrink-0" />
+                        <span className="truncate">{address}</span>
+                        {verified === true && (
+                            <CheckIcon className="size-3.5 shrink-0 text-intent-success-text" />
+                        )}
+                        {verified === false && (
+                            <WarningIcon className="size-3.5 shrink-0 text-intent-warning-text" />
+                        )}
+                    </Chip>
+                </Tooltip>
+            )}
+        </AccessChips>
     );
 }

@@ -8,6 +8,8 @@ import {
     Tooltip,
 } from "@pollinations/ui";
 
+import type { ReactNode } from "react";
+
 const access = {
     Profile: {
         Icon: AccountIcon,
@@ -41,19 +43,29 @@ const scopeNames = new Map<string, keyof typeof access>([
 export function AccessChips({
     scopes,
     connected,
+    children,
 }: {
+    children?: ReactNode;
     scopes: readonly string[];
     connected: boolean;
 }) {
     const labels = new Set(
         scopes.map((scope) => scopeNames.get(scope) ?? scope),
     );
-    if (!labels.size) return null;
+    if (children) {
+        // Profile badges already identify the account. Keep unrelated grants visible.
+        labels.delete("Identity");
+        labels.delete("Profile");
+        labels.delete("Email");
+    }
+    if (!labels.size && !children) return null;
     return (
         <div className="flex flex-wrap items-center gap-1 text-xs text-theme-text-muted sm:gap-1.5 sm:text-sm">
-            <span className="sm:mr-1">
-                {connected ? "Access granted" : "Access requested"}
-            </span>
+            {children ?? (
+                <span className="sm:mr-1">
+                    {connected ? "Access granted" : "Access requested"}
+                </span>
+            )}
             {Array.from(labels, (label) => {
                 const { Icon, help } = Object.hasOwn(access, label)
                     ? access[label as keyof typeof access]

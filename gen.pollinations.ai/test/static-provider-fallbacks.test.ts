@@ -317,6 +317,7 @@ describe("Inkling 2 Mini OpenRouter route", () => {
 });
 
 const OPENROUTER_ROUTES = [
+    ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],
     [

@@ -122,9 +122,10 @@ export async function getModelHealthLookup(
         const listed =
             !isCommunity(entry) ||
             entry.communityEndpoint?.visibility === "private" ||
-            (hidden
-                ? !entry.baseModelMissing && !hidden.has(entry.id)
-                : isModelReliable(health.successRate, health.requests));
+            (entry.communityEndpoint?.visibility !== "unlisted" &&
+                (hidden
+                    ? !entry.baseModelMissing && !hidden.has(entry.id)
+                    : isModelReliable(health.successRate, health.requests)));
         return { ...health, listed };
     };
 }

@@ -388,7 +388,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "List My Models",
             description:
-                "List private and public community models owned by the authenticated account. API keys require `account:keys`.",
+                "List private, unlisted, and public community models owned by the authenticated account. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Registered community models",
@@ -703,7 +703,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Create My Model",
             description:
-                "Register a private or public community text, image, video, transcription, speech, or embedding model. Private is the default. Public models require an allowlisted account and become public after 3 hours. API keys require `account:keys`. The upstream bearer token is encrypted and never returned.",
+                "Register a private, unlisted, or public community text, image, video, transcription, speech, or embedding model. Private is the default. Unlisted models are callable by id without a catalog listing. Public models require an allowlisted account and become public after 3 hours. API keys require `account:keys`. The upstream bearer token is encrypted and never returned.",
             responses: {
                 429: {
                     description:
@@ -1063,7 +1063,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Update My Model",
             description:
-                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.",
+                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Unlisted models are callable by id without a catalog listing. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.",
             responses: {
                 200: {
                     description: "Updated community model",
@@ -1143,14 +1143,17 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 input.visibility ?? currentVisibility,
             );
             let nextVisibility = currentVisibility;
-            if (input.visibility === "private") {
-                nextVisibility = "private";
+            if (
+                input.visibility === "private" ||
+                input.visibility === "unlisted"
+            ) {
+                nextVisibility = input.visibility;
                 pendingPayload = null;
                 pendingVisibility = null;
                 pendingAt = null;
             } else if (
                 input.visibility === "public" &&
-                currentVisibility === "private"
+                currentVisibility !== "public"
             ) {
                 pendingVisibility = "public";
                 pendingAt ??= new Date();
@@ -1226,7 +1229,10 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 // Going private applies the latest queued configuration instead
                 // of discarding it with the publication delay.
                 const base =
-                    input.visibility === "private" ? targetBase : stored;
+                    input.visibility === "private" ||
+                    input.visibility === "unlisted"
+                        ? targetBase
+                        : stored;
                 if (
                     (stored.modality === "text" &&
                         input.baseUrl !== undefined) ||
@@ -1292,7 +1298,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 }
                 const queuesPublication =
                     input.visibility === "public" &&
-                    currentVisibility === "private";
+                    currentVisibility !== "public";
                 if ((delayPricing && pricingChanged) || queuesPublication) {
                     const targetPayload: ProxyListingPayload = {
                         bearerTokenCiphertext,

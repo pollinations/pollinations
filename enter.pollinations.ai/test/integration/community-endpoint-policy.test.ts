@@ -304,6 +304,77 @@ describe("community endpoint configuration policy", () => {
         expect(publicAgent.status).toBe(403);
     });
 
+    test("creates unlisted agents and models without publishing approval", async ({
+        accountToken,
+    }) => {
+        const headers = {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accountToken}`,
+        };
+        const agentResponse = await SELF.fetch(
+            "http://localhost:3000/api/account/agents",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    name: "unlisted-agent",
+                    title: "Unlisted agent",
+                    systemPrompt: "Answer briefly.",
+                    baseModel: "openai",
+                    visibility: "unlisted",
+                }),
+            },
+        );
+        expect(agentResponse.status, await agentResponse.clone().text()).toBe(
+            200,
+        );
+        await expect(agentResponse.json()).resolves.toMatchObject({
+            visibility: "unlisted",
+            model: "community/testuser/unlisted-agent",
+        });
+
+        const publicAgent = await SELF.fetch(
+            "http://localhost:3000/api/account/agents",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    name: "public-agent",
+                    title: "Public agent",
+                    systemPrompt: "Answer briefly.",
+                    baseModel: "openai",
+                    visibility: "public",
+                }),
+            },
+        );
+        expect(publicAgent.status).toBe(403);
+
+        const model = await postModel(accountToken, "", {
+            name: "unlisted-model",
+            title: "Unlisted model",
+            visibility: "unlisted",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "tok",
+            promptTextPrice: 0.000002,
+        });
+        expect(model).toMatchObject({
+            visibility: "unlisted",
+            promptTextPrice: 0.000002,
+            pending: null,
+        });
+
+        const publish = await SELF.fetch(
+            `${endpointUrl}/${model.id as string}/update`,
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({ visibility: "public" }),
+            },
+        );
+        expect(publish.status).toBe(403);
+    });
+
     test("identifies invalid agent creation fields", async ({
         accountToken,
     }) => {

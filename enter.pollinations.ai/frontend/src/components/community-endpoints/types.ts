@@ -146,8 +146,7 @@ export function effectiveEndpointRpm(
 }
 
 export type EditableEndpoint =
-    | ProxyCommunityEndpoint
-    | EndpointAgentCommunityEndpoint;
+    ProxyCommunityEndpoint | EndpointAgentCommunityEndpoint;
 
 /**
  * The model id to offer as an Open WebUI test link, or null when Open WebUI
@@ -218,6 +217,7 @@ export type ModelListingFormState = {
     title: string;
     description: string;
     // private → owner-only, shown only to the owner, no owner-set price;
+    // unlisted → callable by id, not listed, billed to callers;
     // public → globally listed + billed to callers.
     // Public is selectable only by allowlisted owners; defaults private.
     visibility: CommunityEndpointVisibility;
@@ -330,6 +330,7 @@ export const idleAction: ActionState = { status: "idle" };
 
 export const VISIBILITY_LABELS: Record<CommunityEndpointVisibility, string> = {
     private: "Private",
+    unlisted: "Unlisted",
     public: "Public",
 };
 

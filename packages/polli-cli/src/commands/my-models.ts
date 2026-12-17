@@ -62,7 +62,7 @@ interface MyModelBase {
     url?: string;
     baseUrl?: string;
     upstreamModel?: string;
-    visibility: "private" | "public";
+    visibility: "private" | "unlisted" | "public";
     // Queued visibility/pricing that only applies at effectiveAt.
     pending: { effectiveAt: string; [key: string]: unknown } | null;
     createdAt: string;
@@ -97,10 +97,7 @@ interface EndpointAgentMyModel extends MyModelBase {
 }
 
 type MyModel =
-    | ProxyMyModel
-    | PromptAgentMyModel
-    | CodeAgentMyModel
-    | EndpointAgentMyModel;
+    ProxyMyModel | PromptAgentMyModel | CodeAgentMyModel | EndpointAgentMyModel;
 
 function addPriceOptions(command: Command): Command {
     for (const [flag, description] of PRICE_FLAGS) {
@@ -175,8 +172,12 @@ export function modelBody(
     }
 
     if (opts.visibility !== undefined) {
-        if (opts.visibility !== "private" && opts.visibility !== "public") {
-            fail("--visibility must be 'private' or 'public'");
+        if (
+            opts.visibility !== "private" &&
+            opts.visibility !== "unlisted" &&
+            opts.visibility !== "public"
+        ) {
+            fail("--visibility must be 'private', 'unlisted', or 'public'");
         }
         body.visibility = opts.visibility;
     }
@@ -351,7 +352,7 @@ const create = addPriceOptions(
         .option("--bearer-token <token>", "Upstream bearer token")
         .option(
             "--visibility <visibility>",
-            "Model visibility: private (default) or public",
+            "Model visibility: private (default), unlisted, or public",
         )
         .option(
             "--paid-only",
@@ -424,7 +425,7 @@ const update = addPriceOptions(
         .option("--bearer-token <token>", "Upstream bearer token")
         .option(
             "--visibility <visibility>",
-            "Model visibility: private or public",
+            "Model visibility: private, unlisted, or public",
         )
         .option(
             "--paid-only",

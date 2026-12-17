@@ -75,12 +75,12 @@ const FallbacksSchema = z
     .array(z.string().trim().min(1))
     .max(MAX_FALLBACK_TARGETS)
     .describe(
-        'Model ids tried in order when this model\'s upstream fails, or an empty array to clear them. Each must be a Pollinations model id or another registered community model ("community/<owner>/<name>") that is public or owned by you, with the same modality and priced at or below this model on every price field.',
+        'Model ids tried in order when this model\'s upstream fails, or an empty array to clear them. Each must be a Pollinations model id or another registered community model ("community/<owner>/<name>") that is public, unlisted, or owned by you, with the same modality and priced at or below this model on every price field.',
     );
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
     .describe(
-        '"private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
+        '"private": owner-only and free at runtime; saved prices and fallbacks are retained. "unlisted": callable by anyone who knows the model id, billed to the caller, and not listed in the catalog; no publishing approval is required. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
     );
 const PaidOnlySchema = z
     .boolean()

@@ -51,7 +51,10 @@ export function selectCommunityModelReward(
     servedCommunityEndpoint: CommunityEndpointRuntime | null | undefined,
     servedPrice: number | undefined,
 ): CommunityModelRewardInput | null {
-    if (servedCommunityEndpoint?.visibility === "public") {
+    if (
+        servedCommunityEndpoint?.visibility === "public" ||
+        servedCommunityEndpoint?.visibility === "unlisted"
+    ) {
         return {
             userId: servedCommunityEndpoint.ownerUserId,
             rewardRate: COMMUNITY_MODEL_REWARD_RATE,
@@ -60,7 +63,8 @@ export function selectCommunityModelReward(
     }
 
     if (
-        requestedCommunityEndpoint?.visibility === "public" &&
+        (requestedCommunityEndpoint?.visibility === "public" ||
+            requestedCommunityEndpoint?.visibility === "unlisted") &&
         servedCommunityEndpoint?.visibility === "private" &&
         servedCommunityEndpoint.ownerUserId ===
             requestedCommunityEndpoint.ownerUserId

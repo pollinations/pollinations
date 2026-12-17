@@ -450,9 +450,10 @@ export const communityEndpoint = sqliteTable("community_endpoint", {
   // kind does not have simply have nowhere to live, which is what replaced the
   // per-field rejections the write path used to carry.
   payload: text("payload").notNull().default("{}"),
-  // Models default to private (owner-only and free). Public visibility is
-  // allowlist-gated and may be free or owner-priced.
-  visibility: text("visibility", { enum: ["private", "public"] })
+  // Models default to private (owner-only and free). Unlisted models are
+  // callable by id but not listed; public visibility is allowlist-gated and
+  // may be free or owner-priced.
+  visibility: text("visibility", { enum: ["private", "unlisted", "public"] })
     .default("private")
     .notNull(),
   // A public price change or private-to-public transition becomes effective

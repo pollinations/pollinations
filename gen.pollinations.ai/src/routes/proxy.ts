@@ -512,6 +512,7 @@ async function resolveVisibleModelEntry(
     if (!entry) return null;
     if (!entry.visible) {
         const endpoint = entry.communityEndpoint;
+        if (endpoint?.visibility === "unlisted") return entry;
         if (
             endpoint?.visibility !== "private" ||
             endpoint.ownerUserId !== c.var.auth?.user?.id

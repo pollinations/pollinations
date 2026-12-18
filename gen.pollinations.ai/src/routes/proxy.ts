@@ -115,6 +115,12 @@ import {
     getGenerationModelRegistry,
     getRetiredModelMessage,
 } from "../model-registry.ts";
+import { generateModerationResponse } from "../moderations/handler.ts";
+import {
+    CreateModerationRequestSchema,
+    CreateModerationResponseSchema,
+    DEFAULT_MODERATION_MODEL,
+} from "../schemas/moderations.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
@@ -1010,6 +1016,42 @@ export const proxyRoutes = new Hono<Env>()
         generationAccess,
         deduplicateGeneration,
         generateEmbeddingsResponse,
+    )
+    .post(
+        "/v1/moderations",
+        describeRoute({
+            tags: ["🛡️ Moderations"],
+            summary: "Create Moderation",
+            description: [
+                "Classify text for harmful content with an OpenAI-compatible moderation response format.",
+                "",
+                "**Models:** `qwen-safety` (Qwen3Guard 8B) returns Safe, Unsafe or Controversial with its category labels. Direct equivalents are mapped to OpenAI moderation categories; `category_scores` are 1 for a reported category and 0 otherwise, because Qwen3Guard does not return confidence scores.",
+                "",
+                "**Input:** Pass a string or an array of up to 32 strings in `input`. Each input gets its own moderation result.",
+                "",
+                "**Billing:** `qwen-safety` is free in the model registry, so calls settle at $0 while still tracking provider token usage.",
+            ].join("\n"),
+            responses: {
+                200: {
+                    description: "Success",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CreateModerationResponseSchema),
+                        },
+                    },
+                },
+                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500, 502),
+            },
+        }),
+        textBodyLimit,
+        validator("json", CreateModerationRequestSchema),
+        resolveModel("generate.text", {
+            defaultModel: DEFAULT_MODERATION_MODEL,
+            supportedEndpoint: "/v1/moderations",
+        }),
+        track("generate.text"),
+        every(textRequestCost, generationAccess),
+        generateModerationResponse,
     )
     .post(
         "/text",

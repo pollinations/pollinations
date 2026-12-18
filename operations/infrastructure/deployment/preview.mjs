@@ -83,9 +83,6 @@ function consent(url, env) {
 function dashboardTarget(target, env) {
     const home = `${env.BETTER_AUTH_URL}/account`;
     if (target?.origin !== env.BETTER_AUTH_URL) return home;
-    // After Connect found the login on another account, sign in to that one.
-    if (target.pathname === "/account" && target.search === "?switched=1")
-        return target.href;
     if (
         consent(target, env) ||
         ["/device", "/edit-key", "/top-up"].includes(target.pathname)

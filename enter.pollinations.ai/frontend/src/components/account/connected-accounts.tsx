@@ -10,7 +10,7 @@ import {
     Text,
     Tooltip,
 } from "@pollinations/ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { authClient } from "../../auth.ts";
 import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
@@ -22,7 +22,7 @@ const providers = {
     google: {
         name: "Google",
         Icon: GoogleIcon,
-        description: "Add Google as a sign-in method.",
+        description: "",
     },
     github: {
         name: "GitHub",
@@ -52,7 +52,8 @@ type Account = NonNullable<
 type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
-    signOut: ReactNode;
+    // A Google login joins at sign-in when its email is this one.
+    email: string;
     signInProvider?: string | null;
     signInImage?: string | null;
 };
@@ -84,7 +85,6 @@ export function ConnectedAccounts(props: ConnectionProps) {
     if (!accounts)
         return (
             <>
-                {error && props.signOut}
                 {error ? (
                     <Alert intent="danger">{error}</Alert>
                 ) : (
@@ -158,6 +158,8 @@ export function ConnectedAccounts(props: ConnectionProps) {
         const unavailable =
             provider === "discord" &&
             (!props.discordAvailable || config.isolatedStaging);
+        // Google has no Connect: it joins at sign-in by matching email.
+        const addable = account || provider !== "google";
         const action = account ? "Disconnect" : "Connect";
         return (
             <AccountCard
@@ -187,9 +189,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     )
                 }
                 action={
-                    current ? (
-                        props.signOut
-                    ) : reason ? (
+                    !addable ? null : reason ? (
                         <Tooltip
                             ariaLabel={`Disconnect ${name} — unavailable`}
                             content={reason}
@@ -245,7 +245,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     </>
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
-                        {description}
+                        {provider === "google"
+                            ? `Sign in with Google as ${props.email} to add it.`
+                            : description}
                     </Text>
                 )}
             </AccountCard>
@@ -254,7 +256,6 @@ export function ConnectedAccounts(props: ConnectionProps) {
 
     return (
         <>
-            {!active && <div className="flex justify-end">{props.signOut}</div>}
             {error && <Alert intent="danger">{error}</Alert>}
             {card("google", google)}
             {card("github", github)}

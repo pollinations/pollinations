@@ -14,6 +14,8 @@ export const Route = createFileRoute("/error")({
         error: (search.error as string) || "",
         // Set by Connect, so the recovery screen can name the provider.
         provider: (search.provider as string) || "",
+        // Better Auth's detail for the error; see OtherGitHub.
+        error_description: (search.error_description as string) || "",
     }),
 });
 
@@ -29,16 +31,12 @@ const linkErrors: Record<string, string> = {
         "Couldn’t connect that account. Verify its email address and try again.",
 };
 
-const providerNames: Record<string, string> = {
-    github: "GitHub",
-    google: "Google",
-    discord: "Discord",
-};
-
 function ErrorPage() {
-    const { error, provider } = Route.useSearch();
+    const { error, provider, error_description } = Route.useSearch();
     if (error === "account_already_linked_to_different_user")
         return <AlreadyConnected provider={provider} />;
+    if (error === "EMAIL_ACCOUNT_HAS_GITHUB")
+        return <OtherGitHub username={error_description} />;
     const isBanned = isBannedLoginError(error);
     const isStagingInviteOnly = error === "staging_is_invite-only";
     const linkError = Object.hasOwn(linkErrors, error)
@@ -91,27 +89,23 @@ function ErrorPage() {
     );
 }
 
-// Connect found the identity on another Pollinations account: the user most
-// likely owns both, so offer that account's sign-in instead of a dead end.
+// Connect found the identity on another Pollinations account. Only GitHub
+// can sign in to it; Discord has to be disconnected there first.
 function AlreadyConnected({ provider }: { provider: string }) {
     // The hint would preselect the Google login of the current account.
-    const { signIn, signingInWith, error } = useSocialSignIn(
-        "/account?switched=1",
-        false,
-    );
-    const name = providerNames[provider];
-    // Discord cannot sign in; its account is reached through GitHub or Google.
-    const github = provider !== "google";
-    const google = provider !== "github";
+    const { signIn, signingInWith, error } = useSocialSignIn("/account", false);
+    const github = provider === "github";
     return (
         <AuthFlowScreen
             footnote="help"
             title="Already connected"
-            description={`${name ? `This ${name}` : "That"} account is connected to another Pollinations account. ${
-                github && google
-                    ? "Sign in to that account with GitHub or Google."
-                    : "Sign in to use that account."
-            }`}
+            description={
+                github
+                    ? "This GitHub account is already connected to another Pollinations account. Sign in with GitHub to use that account."
+                    : provider === "discord"
+                      ? "This Discord account is already connected to another Pollinations account. To connect it here, disconnect it there first."
+                      : "That account is already connected to another Pollinations account."
+            }
             error={error ?? undefined}
             actions={
                 <>
@@ -120,15 +114,6 @@ function AlreadyConnected({ provider }: { provider: string }) {
                             className="w-full"
                             onClick={() => void signIn("github")}
                             isSigningIn={signingInWith === "github"}
-                            disabled={signingInWith === "google"}
-                        />
-                    )}
-                    {google && (
-                        <GoogleSignInButton
-                            className="w-full"
-                            onClick={() => void signIn("google")}
-                            isSigningIn={signingInWith === "google"}
-                            disabled={signingInWith === "github"}
                         />
                     )}
                     <InlineLink
@@ -137,6 +122,48 @@ function AlreadyConnected({ provider }: { provider: string }) {
                         className="self-center"
                     >
                         Back to my account
+                    </InlineLink>
+                </>
+            }
+        />
+    );
+}
+
+// A new GitHub signed in with the email of an account that already has
+// another GitHub. GitHub signs straight back in as the same user, so the
+// other one needs a switch on GitHub first.
+function OtherGitHub({ username }: { username: string }) {
+    const { signIn, signingInWith, error } = useSocialSignIn("/account", false);
+    // From the URL: show it only if it is a GitHub username.
+    const other = /^[a-z\d][a-z\d-]{0,38}$/i.test(username)
+        ? `@${username}`
+        : undefined;
+    return (
+        <AuthFlowScreen
+            footnote="help"
+            title="You already have an account"
+            description={`Your Pollinations account uses a different GitHub account${
+                other ? `, ${other}` : ""
+            }. Sign in with Google, or switch to ${
+                other ?? "that account"
+            } on GitHub and sign in with GitHub.`}
+            error={error ?? undefined}
+            actions={
+                <>
+                    <GoogleSignInButton
+                        className="w-full"
+                        onClick={() => void signIn("google")}
+                        isSigningIn={signingInWith === "google"}
+                        disabled={signingInWith === "github"}
+                    />
+                    <GitHubSignInButton
+                        className="w-full"
+                        onClick={() => void signIn("github")}
+                        isSigningIn={signingInWith === "github"}
+                        disabled={signingInWith === "google"}
+                    />
+                    <InlineLink href="/" tone="quiet" className="self-center">
+                        Back
                     </InlineLink>
                 </>
             }

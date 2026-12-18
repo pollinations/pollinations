@@ -15,7 +15,6 @@ import {
     Surface,
     Text,
     TrashIcon,
-    XIcon,
 } from "@pollinations/ui";
 import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
@@ -33,7 +32,6 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
-import { lastSignIn } from "../lib/last-sign-in.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -75,6 +73,12 @@ function AccountPage() {
         }
     }
 
+    const signedInWith =
+        signInProvider === "github"
+            ? "GitHub"
+            : signInProvider === "google"
+              ? "Google"
+              : undefined;
     const signOut = (
         <Button
             type="button"
@@ -90,13 +94,13 @@ function AccountPage() {
 
     return (
         <>
-            <SwitchedNotice provider={signInProvider} />
             <Section title="Profile" panelClassName="gap-3">
                 <AccountCard
                     name="Pollinations"
                     logo={<BrandMark className="text-theme-text-soft" />}
                     action={
-                        <div className="w-24 shrink-0 sm:w-28">
+                        <div className="flex w-24 shrink-0 flex-col gap-2 sm:w-28">
+                            {signOut}
                             <CopyField
                                 size="sm"
                                 label="Copy ID for Pollinations account"
@@ -108,6 +112,11 @@ function AccountPage() {
                     }
                 >
                     <Since date={user.createdAt} member />
+                    {signedInWith && (
+                        <Text size="xs" tone="muted">
+                            Signed in with {signedInWith}
+                        </Text>
+                    )}
                 </AccountCard>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
@@ -122,18 +131,15 @@ function AccountPage() {
                                 githubUsername={githubUsername}
                                 signInProvider={signInProvider}
                                 signInImage={signInImage}
-                                signOut={signOut}
+                                email={user.email}
                             />
                         ) : (
-                            <>
-                                {signOut}
-                                <LoadError
-                                    onRetry={retry}
-                                    paths={["/account/profile"]}
-                                >
-                                    Couldn’t load connection settings.
-                                </LoadError>
-                            </>
+                            <LoadError
+                                onRetry={retry}
+                                paths={["/account/profile"]}
+                            >
+                                Couldn’t load connection settings.
+                            </LoadError>
                         )
                     }
                 </Await>
@@ -301,42 +307,5 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
                 </Field.Input>
             </FieldStack>
         </ConfirmationDialog>
-    );
-}
-
-// After "Already connected" switched accounts: name the sign-in that reaches
-// this account, so the next visit doesn't open the other one again.
-function SwitchedNotice({ provider }: { provider?: string | null }) {
-    const [shown, setShown] = useState(
-        () =>
-            new URLSearchParams(window.location.search).get("switched") === "1",
-    );
-    if (!shown || (provider !== "github" && provider !== "google")) return null;
-    const name = provider === "github" ? "GitHub" : "Google";
-    const email = provider === "google" ? lastSignIn()?.email : undefined;
-    const login = email ? `${name} (${email})` : name;
-    return (
-        <Alert className="mb-3">
-            {/* Alert wraps its children, so the row lives inside it. */}
-            <div className="flex items-start gap-2">
-                <div className="min-w-0 flex-1">
-                    <Text weight="bold">You’re signed in with {login}.</Text>
-                    <Text size="sm">
-                        Next time, use {login} to access this account.
-                    </Text>
-                </div>
-                <Button
-                    type="button"
-                    intent="neutral"
-                    size="sm"
-                    icon={<XIcon />}
-                    aria-label="Dismiss"
-                    onClick={() => {
-                        setShown(false);
-                        window.history.replaceState(null, "", "/account");
-                    }}
-                />
-            </div>
-        </Alert>
     );
 }

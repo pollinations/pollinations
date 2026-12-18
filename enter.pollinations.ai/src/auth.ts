@@ -358,6 +358,14 @@ export function createAuth(
                     authContext.path === "/link-social" &&
                     Object.hasOwn(connectableProviders, linkProvider)
                 ) {
+                    // A Google login joins only at sign-in, by the account's
+                    // email: one email per account.
+                    if (linkProvider === "google")
+                        throw new APIError("BAD_REQUEST", {
+                            code: "GOOGLE_SIGN_IN_ONLY",
+                            message:
+                                "Sign in with Google using your account email to add it.",
+                        });
                     const session = await getSessionFromCtx(authContext);
                     if (
                         session &&
@@ -575,6 +583,24 @@ export function createAuth(
                                 account.providerId,
                             ))
                         ) {
+                            // A sign-in found this account by email: name the
+                            // GitHub that signs in to it.
+                            if (
+                                account.providerId === "github" &&
+                                !(await getOAuthState())?.link
+                            ) {
+                                const [user] = await db
+                                    .select({
+                                        username: userTable.githubUsername,
+                                    })
+                                    .from(userTable)
+                                    .where(eq(userTable.id, account.userId))
+                                    .limit(1);
+                                throw new APIError("BAD_REQUEST", {
+                                    code: "EMAIL_ACCOUNT_HAS_GITHUB",
+                                    message: user?.username ?? "",
+                                });
+                            }
                             throw accountAlreadyConnected(account.providerId);
                         }
                         return withoutStagingTokens(account);

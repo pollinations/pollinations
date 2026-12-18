@@ -1275,6 +1275,7 @@ describe("POST /v1/embeddings", () => {
                     output_dimension: dimensions,
                     input_type: "search_query",
                     embedding_types: ["float"],
+                    truncate: "NONE",
                 });
                 expect(mocks.cohereAzure.state.urls.at(-1)).toBe(
                     `https://${AZURE_HOST}/providers/cohere/v2/embed`,
@@ -1342,6 +1343,7 @@ describe("POST /v1/embeddings", () => {
                     output_dimension: 256,
                     input_type: "search_document",
                     embedding_types: ["float"],
+                    truncate: "NONE",
                 },
             ]);
             expect(billed).toHaveLength(1);

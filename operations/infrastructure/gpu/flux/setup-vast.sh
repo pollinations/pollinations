@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 # Flux Schnell worker setup for a Vast.ai instance (single GPU).
 #
 # Vast instances are docker containers (root, no systemd), so this installs

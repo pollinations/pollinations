@@ -1,3 +1,4 @@
+import { gpuBackupKey } from "@shared/gpu-registry.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     __resetLatencyStateForTests,
@@ -8,6 +9,7 @@ import {
     registerServer,
     setServerRegistryBinding,
 } from "../../src/image/availableServers.ts";
+import { checkGpuBackups } from "../../src/image/gpuBackup.ts";
 
 // Minimal in-memory KV stub matching the subset of KVNamespace we use.
 function makeKv() {
@@ -350,6 +352,103 @@ describe("fetchFromWeightedServer", () => {
         expect(new Set(calls)).toEqual(
             new Set(["https://moss1/generate", "https://moss2/generate"]),
         );
+    });
+});
+
+describe("scheduled GPU backup health", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("checks configured hosts without registrations, confirms distinct failures and clears on success or removal", async () => {
+        const kv = makeKv();
+        const bindings = {
+            KV: kv,
+            ENVIRONMENT: "test" as const,
+            PLN_GPU_TOKEN: "first, second",
+        };
+        const configured = {
+            ...bindings,
+            GPU_BACKUP_ROUTES: {
+                "https://tunnel.test": "https://backup.test",
+                klein: "https://private.test",
+            },
+        };
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValueOnce(new Error("timeout"))
+            .mockResolvedValueOnce(new Response(null, { status: 204 }))
+            .mockResolvedValueOnce(
+                new Response(null, {
+                    status: 302,
+                    headers: { location: "https://other.test" },
+                }),
+            )
+            .mockImplementation(
+                async () => new Response(null, { status: 204 }),
+            );
+        const snapshot = () => kv.get(gpuBackupKey("test"), "json");
+        await checkGpuBackups(bindings, 0);
+        expect(request).not.toHaveBeenCalled();
+        await checkGpuBackups(configured, 300000);
+        await checkGpuBackups(configured, 300000);
+        expect(request).toHaveBeenCalledTimes(2);
+        for (const host of ["backup.test", "private.test"]) {
+            expect(request).toHaveBeenCalledWith(
+                `https://${host}/generate/health`,
+                expect.objectContaining({
+                    method: "POST",
+                    redirect: "manual",
+                    headers: { "x-backend-token": "first" },
+                }),
+            );
+        }
+        expect(await snapshot()).toMatchObject({
+            routes: {
+                "backup.test": { status: 0, confirmed: false },
+                "private.test": { status: 204, confirmed: false },
+            },
+        });
+        await checkGpuBackups(configured, 600000);
+        expect(await snapshot()).toMatchObject({
+            routes: { "backup.test": { status: 302, confirmed: true } },
+        });
+        await checkGpuBackups(configured, 900000);
+        expect(await snapshot()).toMatchObject({
+            routes: { "backup.test": { status: 204, confirmed: false } },
+        });
+        await checkGpuBackups(bindings, 1200000);
+        expect(await snapshot()).toEqual({ at: 1200000, routes: {} });
+        expect(request).toHaveBeenCalledTimes(6);
+    });
+
+    it("never sends credentials to malformed routes or targets supplied by KV", async () => {
+        const kv = makeKv();
+        await kv.put(
+            gpuBackupKey("test"),
+            JSON.stringify({
+                at: 1,
+                routes: { "other.test": { status: 500 } },
+            }),
+        );
+        const request = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(new Error("unexpected request"));
+        await checkGpuBackups(
+            {
+                KV: kv,
+                ENVIRONMENT: "test",
+                PLN_GPU_TOKEN: "test-only",
+                GPU_BACKUP_ROUTES: {
+                    "https://primary.test": "https://primary.test",
+                    "http://insecure.test": "https://backup.test",
+                    klein: "https://test:8443",
+                },
+            },
+            300000,
+        );
+        expect(request).not.toHaveBeenCalled();
+        expect(await kv.get(gpuBackupKey("test"), "json")).toMatchObject({
+            routes: { "invalid-configuration": { status: 0 } },
+        });
     });
 });
 

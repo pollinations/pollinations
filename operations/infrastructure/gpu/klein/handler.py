@@ -103,6 +103,13 @@ async def health():
     return {"status": "ok", "model": MODEL_ID, "compile_transformer": COMPILE_TRANSFORMER}
 
 
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
+
+
 @app.post("/generate")
 async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
     prompt = request.prompts[0] if request.prompts else ""

@@ -4,6 +4,7 @@ import debug from "debug";
 import { tryGpuTunnel } from "../availableServers.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getGpuTokens, getImageEnv } from "../env.ts";
+import { validBackupOrigin } from "../gpuBackup.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -37,9 +38,7 @@ export function setKleinVpcBinding(
 ): void {
     kleinVpc = binding;
     kleinBackup =
-        binding && backup && /^https:\/\/[a-z0-9.-]+$/.test(backup)
-            ? backup
-            : undefined;
+        binding && backup && validBackupOrigin(backup) ? backup : undefined;
 }
 
 // Production uses the private Vast tunnel; other environments retain KLEIN_URL.

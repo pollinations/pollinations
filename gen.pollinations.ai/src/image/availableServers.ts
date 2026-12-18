@@ -8,6 +8,7 @@ import {
 import debug from "debug";
 import { isNetworkFailure } from "../fallback.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
+import { validBackupPair } from "./gpuBackup.ts";
 
 const logServer = debug("pollinations:server");
 
@@ -81,9 +82,7 @@ async function urlHash(url: string): Promise<string> {
 function approvedBackup(url: string, directUrl?: string) {
     return directUrl &&
         backupRoutes[url] === directUrl &&
-        directUrl !== url &&
-        /^https:\/\/[a-z0-9.-]+$/.test(directUrl) &&
-        /^https:\/\/[a-z0-9.-]+$/.test(url)
+        validBackupPair(url, directUrl)
         ? directUrl
         : undefined;
 }

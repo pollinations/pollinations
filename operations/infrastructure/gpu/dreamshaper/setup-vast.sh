@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 set -euo pipefail
 
 : "${PLN_GPU_TOKEN:?PLN_GPU_TOKEN is required}"

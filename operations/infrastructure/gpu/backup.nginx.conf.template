@@ -1,5 +1,4 @@
-# Include in nginx's http context. Replace the example hostname and use
-# a dedicated client CA for this host. Keep all key material outside the repo.
+# Render only BACKUP_HOST and GPU_PORT (see dreamshaper/README.md).
 server {
     listen 8443 ssl default_server;
     ssl_reject_handshake on;
@@ -8,19 +7,21 @@ server {
 
 server {
     listen 8443 ssl;
-    server_name backup.example.invalid;
+    server_name ${BACKUP_HOST};
     ssl_protocols TLSv1.2 TLSv1.3;
-    ssl_certificate /etc/dreamshaper/origin.crt;
-    ssl_certificate_key /etc/dreamshaper/origin.key;
-    ssl_client_certificate /etc/dreamshaper/client-ca.crt;
+    ssl_certificate /etc/gpu-backup/origin.crt;
+    ssl_certificate_key /etc/gpu-backup/origin.key;
+    ssl_client_certificate /etc/gpu-backup/client-ca.crt;
     ssl_verify_client on;
     access_log off;
 
-    location = /generate {
+    add_header Cache-Control no-store always;
+    client_max_body_size 10m;
+    location ~ ^/generate(/health)?$ {
         if ($request_method != POST) { return 405; }
         if ($http_x_backend_token = "") { return 403; }
         # The worker verifies the token value before inference.
-        proxy_pass http://127.0.0.1:8766/generate;
+        proxy_pass http://127.0.0.1:${GPU_PORT};
         proxy_next_upstream off;
         proxy_buffering off;
         proxy_read_timeout 180s;

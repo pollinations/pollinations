@@ -7,6 +7,10 @@ export type GpuServerEntry = {
     lastMs?: number;
 };
 
+// Only Gen holds the GPU token. Infra Watch reads the probe results.
+export const gpuBackupKey = (environment: string) =>
+    `image:backup-health:${environment}`;
+
 export const gpuServerPrefix = (environment: string, type: string): string =>
     `image:server:${environment}:${type}:`;
 

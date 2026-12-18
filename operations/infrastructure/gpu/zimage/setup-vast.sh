@@ -1,4 +1,6 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 # Provision Z-Image Turbo on a single-GPU Vast.ai SSH instance.
 #
 # Vast instances are root-owned containers without systemd. This script uses a

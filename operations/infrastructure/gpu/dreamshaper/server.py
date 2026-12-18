@@ -178,6 +178,13 @@ def generation_slot():
         generation_slots.release()
 
 
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
+
+
 @app.post("/generate")
 def generate(request: ImageRequest, _auth: bool = Depends(verify_backend_token)):
     if pipe is None:

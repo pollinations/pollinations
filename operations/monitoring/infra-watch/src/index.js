@@ -987,14 +987,18 @@ export class Watch extends DurableObject {
     // the card just when D1 struggles. Card accounts not checked this run keep
     // their last reading and come first next run; one slot stays for new
     // accounts, taken in id order after the last one read (the top 10 change
-    // between runs, so a position in them would skip accounts).
+    // between runs, so a position in them would skip accounts). Only a run
+    // that read every waiting account can close the card; until then a card
+    // whose accounts all read clear stays, its accounts marked `cleared` so
+    // they aren't read again.
     async lockouts(previous = []) {
         const refused = await this.tinybird("infra_watch_request_limit");
         if (!refused) return { rows: null, source: "Tinybird" };
         const refusals = (id) =>
             refused.find((r) => r.user_id === id)?.refusals ?? null;
+        const pending = previous.filter((a) => !a.cleared);
         const fresh = refused
-            .filter((r) => !previous.some((a) => a.user_id === r.user_id))
+            .filter((r) => !pending.some((a) => a.user_id === r.user_id))
             .sort((a, b) => a.user_id.localeCompare(b.user_id));
         const last = (await this.ctx.storage.get("lockoutTurn")) ?? "";
         const turn = Math.max(
@@ -1002,12 +1006,12 @@ export class Watch extends DurableObject {
             fresh.findIndex((r) => r.user_id.localeCompare(last) > 0),
         );
         const check = [
-            ...previous.slice(0, LOCKOUT_READS - (fresh.length ? 1 : 0)),
+            ...pending.slice(0, LOCKOUT_READS - (fresh.length ? 1 : 0)),
             ...fresh.slice(turn),
             ...fresh.slice(0, turn),
         ].slice(0, LOCKOUT_READS);
         try {
-            const rows = previous
+            const rows = pending
                 .filter((a) => !check.includes(a))
                 .map((a) => ({ ...a, refusals: refusals(a.user_id) }));
             for (const { user_id } of check)
@@ -1020,6 +1024,10 @@ export class Watch extends DurableObject {
                 });
             const read = check.filter((r) => fresh.includes(r)).at(-1);
             if (read) await this.ctx.storage.put("lockoutTurn", read.user_id);
+            // An account left unread may still be locked out.
+            const unread = pending.length + fresh.length > check.length;
+            if (unread && !lockedOut(rows).lockout)
+                return { rows: previous.map((a) => ({ ...a, cleared: true })) };
             return { rows };
         } catch (error) {
             console.error(`lockouts: ${error.message}`);

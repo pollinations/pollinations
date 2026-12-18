@@ -274,3 +274,25 @@ it.each([null, 42, [], {}, { type: 123 }])(
         });
     },
 );
+
+it.each([null, 42, "text", []])(
+    "rejects a non-object Responses body: %j",
+    async (value) => {
+        fetchMock.mockResolvedValue(Response.json(value));
+        await expect(
+            client().responses({ input: "hello" }),
+        ).rejects.toMatchObject({
+            name: "PollinationsError",
+            code: "INVALID_RESPONSE",
+            status: 502,
+        });
+    },
+);
+
+it("preserves a future Responses status instead of rejecting it", async () => {
+    const future = { ...result, status: "future_status" };
+    fetchMock.mockResolvedValue(Response.json(future));
+    await expect(client().responses({ input: "hello" })).resolves.toEqual(
+        future,
+    );
+});

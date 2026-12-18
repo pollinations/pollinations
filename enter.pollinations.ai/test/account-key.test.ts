@@ -125,8 +125,10 @@ test("an address that keeps sending made-up keys is refused before D1", async ()
 });
 
 test("one Worker sending made-up keys does not block other Workers on Cloudflare's shared address", async () => {
+    const pending: Promise<unknown>[] = [];
     const guess = (worker: string, key: string) =>
         authenticateApiKeyRequest({
+            ctx: { waitUntil: (promise) => void pending.push(promise) },
             request: new Request("https://enter.test/", {
                 headers: {
                     Authorization: `Bearer ${key}`,
@@ -144,6 +146,7 @@ test("one Worker sending made-up keys does not block other Workers on Cloudflare
             },
         });
     expect(await guess("flood.example", "sk_made_up_three")).toBeNull();
+    await Promise.all(pending);
     await expect(
         guess("flood.example", "sk_made_up_four"),
     ).rejects.toMatchObject({ status: 429 });

@@ -37,7 +37,7 @@ async function fetchPublicAudio(source, maxMb, context) {
         {},
         context,
     );
-    await keyCheck.body?.cancel();
+    await keyCheck.body?.cancel().catch(() => undefined);
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.

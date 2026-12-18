@@ -91,6 +91,13 @@ export async function lookup({ ecosystem, name, version }) {
                 : `https://rubygems.org/api/v1/gems/${encoded}.json`,
         );
         const resolved = data.version ?? data.number;
+        // RubyGems uses the artifact filename (including platform or content
+        // address) as the version page slug, without the gem name and extension.
+        const fullName = /\/([^/?#]+)\.gem$/.exec(data.gem_uri ?? "")?.[1];
+        const gemPrefix = `${data.name}-`;
+        const releaseSlug = fullName?.startsWith(gemPrefix)
+            ? fullName.slice(gemPrefix.length)
+            : resolved;
         return {
             ecosystem,
             name: data.name,
@@ -105,7 +112,7 @@ export async function lookup({ ecosystem, name, version }) {
             versionDownloads: data.version_downloads,
             yanked: data.yanked,
             dependencies: data.dependencies,
-            registryUrl: `https://rubygems.org/gems/${encodeURIComponent(data.name)}/versions/${encodeURIComponent(resolved)}`,
+            registryUrl: `https://rubygems.org/gems/${encodeURIComponent(data.name)}/versions/${encodeURIComponent(releaseSlug)}`,
         };
     }
     if (ecosystem === "packagist") {

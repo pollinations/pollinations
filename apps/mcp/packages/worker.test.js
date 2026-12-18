@@ -461,6 +461,47 @@ test("RubyGems latest and exact versions keep licenses, downloads and dependenci
         /Invalid rubygems package name/,
     );
 });
+test("RubyGems links to the returned native artifact's exact release page", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) => {
+        const endpoints = {
+            "https://rubygems.org/api/v1/gems/native_example.json": {
+                version: "2.0.0",
+                ruby_abi: "3.4",
+                gem_uri:
+                    "https://rubygems.org/gems/native_example-2.0.0-a1b2c3d4.gem",
+            },
+            "https://rubygems.org/api/v2/rubygems/native_example/versions/1.0.0.json":
+                {
+                    version: "1.0.0",
+                    gem_uri:
+                        "https://rubygems.org/gems/native_example-1.0.0-x86_64-linux.gem",
+                },
+        };
+        assert.ok(Object.hasOwn(endpoints, url), url);
+        return Response.json({
+            name: "native_example",
+            platform: "x86_64-linux",
+            ...endpoints[url],
+        });
+    });
+
+    const client = await clientFor(t);
+    const args = { ecosystem: "rubygems", name: "native_example" };
+    const latest = await call(client, "package_lookup", args);
+    assert.equal(
+        latest.registryUrl,
+        "https://rubygems.org/gems/native_example/versions/2.0.0-a1b2c3d4",
+    );
+    const exact = await call(client, "package_lookup", {
+        ...args,
+        version: "1.0.0",
+    });
+    assert.equal(
+        exact.registryUrl,
+        "https://rubygems.org/gems/native_example/versions/1.0.0-x86_64-linux",
+    );
+});
+
 test("OSV preserves advisories, affected ranges and pagination without claiming safety", async (t) => {
     const advisory = {
         id: "GHSA-example",

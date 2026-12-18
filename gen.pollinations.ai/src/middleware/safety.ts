@@ -417,13 +417,15 @@ function rebuildChatInput(
             ...nextMessages[target.messageIndex],
         } as ChatMessage;
 
-        if (target.partIndex === undefined) {
+        if (target.field === "refusal" && target.partIndex === undefined) {
+            (message as Record<string, unknown>).refusal = safeText;
+        } else if (target.partIndex === undefined) {
             message.content = safeText;
         } else if (Array.isArray(message.content)) {
             const content = [...message.content] as MessageContentPart[];
             content[target.partIndex] = {
                 ...content[target.partIndex],
-                text: safeText,
+                [target.field]: safeText,
             } as MessageContentPart;
             message.content = content;
         }
@@ -445,6 +447,7 @@ type ChatTextTarget =
           kind: "message";
           messageIndex: number;
           partIndex?: number;
+          field: "content" | "text" | "refusal";
           text: string;
       };
 
@@ -455,20 +458,37 @@ function collectChatTextTargets(body: ChatBody): ChatTextTarget[] {
     }
 
     for (const [messageIndex, message] of body.messages.entries()) {
+        const refusal = (message as Record<string, unknown>).refusal;
+        if (typeof refusal === "string") {
+            targets.push({
+                kind: "message",
+                messageIndex,
+                field: "refusal",
+                text: refusal,
+            });
+        }
+
         const content = message.content;
         if (typeof content === "string") {
-            targets.push({ kind: "message", messageIndex, text: content });
+            targets.push({
+                kind: "message",
+                messageIndex,
+                field: "content",
+                text: content,
+            });
             continue;
         }
         if (!Array.isArray(content)) continue;
 
         for (const [partIndex, part] of content.entries()) {
-            if (isTextPart(part)) {
+            const partText = extractPartTextTarget(part);
+            if (partText) {
                 targets.push({
                     kind: "message",
                     messageIndex,
                     partIndex,
-                    text: part.text,
+                    field: partText.field,
+                    text: partText.text,
                 });
             }
             // Non-text parts, like image_url/video_url, are not sent to
@@ -479,11 +499,22 @@ function collectChatTextTargets(body: ChatBody): ChatTextTarget[] {
     return targets;
 }
 
-function isTextPart(part: MessageContentPart): part is MessageContentPart & {
-    type: "text";
-    text: string;
-} {
-    return part.type === "text" && typeof part.text === "string";
+function extractPartTextTarget(
+    part: MessageContentPart,
+): { field: "text" | "refusal"; text: string } | null {
+    const record = part as Record<string, unknown>;
+    if (
+        (part.type === "text" ||
+            part.type === "input_text" ||
+            part.type === "output_text") &&
+        typeof record.text === "string"
+    ) {
+        return { field: "text", text: record.text };
+    }
+    if (part.type === "refusal" && typeof record.refusal === "string") {
+        return { field: "refusal", text: record.refusal };
+    }
+    return null;
 }
 
 function getRequestFeatures(safeValue: SafeValue) {

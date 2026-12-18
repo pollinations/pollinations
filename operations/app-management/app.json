@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Sayback",
+    "url": "https://rizalaslams.github.io/sayback",
+    "description": "Practise speaking English: hear a sentence, say it back, get word-level feedback on every word plus a score and one coach tip. Pollinations audio + transcription on your own balance.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "rizalaslams",
+    "githubUserId": "75512741",
+    "repositoryUrl": "https://github.com/rizalaslams/sayback",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-13",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22372",
+    "approvedDate": "2026-12-18",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4fa7b518-c007-4e9a-b208-daaebf31a6c5"
+  },
+  {
     "emoji": "💬",
     "name": "Polli Chat",
     "url": "https://arpitgoswami.github.io/pollinations-app",

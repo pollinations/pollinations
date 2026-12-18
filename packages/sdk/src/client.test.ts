@@ -22,7 +22,12 @@ import {
     resetClient,
     transcribe,
 } from "./helpers.js";
-import type { DailyUsageRecord, EmbeddingInput, UsageRecord } from "./index.js";
+import {
+    type DailyUsageRecord,
+    type EmbeddingInput,
+    isOutageError,
+    type UsageRecord,
+} from "./index.js";
 import { PollinationsError } from "./types.js";
 
 // Build a minimal Response-like object good enough for the client paths.
@@ -408,6 +413,53 @@ describe("Pollinations request attempts", () => {
             expect(aborted).toBe(true);
         },
     );
+
+    it("classifies a fetch failure without a response as an outage", async () => {
+        const failure = new TypeError("fetch failed");
+        fetchMock.mockRejectedValueOnce(failure);
+
+        const request = newClient().modelStatus();
+        await expect(request).rejects.toMatchObject({
+            name: "PollinationsError",
+            code: "NETWORK_ERROR",
+            status: 0,
+            cause: failure,
+        });
+        await expect(request).rejects.toSatisfy(isOutageError);
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not classify caller cancellation as an outage", async () => {
+        const controller = new AbortController();
+        fetchMock.mockImplementationOnce(
+            (_url: string, init: RequestInit) =>
+                new Promise<Response>((_, reject) => {
+                    init.signal?.addEventListener("abort", () =>
+                        reject(new TypeError("fetch cancelled")),
+                    );
+                }),
+        );
+
+        const request = newClient().modelStatus({ signal: controller.signal });
+        controller.abort(new Error("caller stopped"));
+        await expect(request).rejects.toMatchObject({
+            name: "PollinationsError",
+            code: "CANCELLED",
+            status: 499,
+        });
+        await expect(request).rejects.not.toSatisfy(isOutageError);
+    });
+
+    it("does not classify response decoding failures as an outage", async () => {
+        const failure = new TypeError("body was already consumed");
+        const response = new Response("{}");
+        vi.spyOn(response, "json").mockRejectedValueOnce(failure);
+        fetchMock.mockResolvedValueOnce(response);
+
+        const request = newClient().modelStatus();
+        await expect(request).rejects.toBe(failure);
+        await expect(request).rejects.not.toSatisfy(isOutageError);
+    });
 
     it("does not retry uploads after a network failure", async () => {
         const client = newClient();

@@ -916,6 +916,11 @@ try {
 
 Common HTTP statuses include `400` for invalid parameters, `401` for a missing or invalid key, `402` for budget or balance restrictions, `403` for denied permissions, and `500` for a server error. For `402`, `err.message` gives the recovery steps.
 
+Network fetch failures without an HTTP response use code `NETWORK_ERROR` and
+status `0`. The original fetch error is available as `err.cause`;
+`isOutageError(err)` identifies these failures and HTTP 5xx responses. Caller
+cancellation and SDK timeouts remain separate errors.
+
 ## Advanced: Client Class
 
 ```javascript

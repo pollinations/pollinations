@@ -178,10 +178,25 @@ async function fetchWithTimeout<T>(
 
     try {
         externalSignal?.throwIfAborted();
-        const response = await fetch(url, {
-            ...options,
-            signal: controller.signal,
-        });
+        let response: Response;
+        try {
+            response = await fetch(url, {
+                ...options,
+                signal: controller.signal,
+            });
+        } catch (err) {
+            // Fetch rejects with TypeError when it gets no HTTP response.
+            // Keep decoder errors outside this catch and let the outer catch
+            // give cancellation and timeouts precedence.
+            if (!(err instanceof TypeError)) throw err;
+            const failure = new PollinationsError(
+                err.message || "Network error",
+                "NETWORK_ERROR",
+                0,
+            );
+            failure.cause = err;
+            throw failure;
+        }
         return await consume(response);
     } catch (err) {
         // Check if it was cancelled by external signal

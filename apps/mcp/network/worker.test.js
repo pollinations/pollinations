@@ -7,6 +7,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { inspect } from "./tools/cidr.js";
 import { lookup, readText } from "./tools/dns.js";
+import { macTools } from "./tools/mac.js";
 import { inspectEmailDomain } from "./tools/email.js";
 import { probe, publicUrl } from "./tools/http.js";
 import { reverseName } from "./tools/reverse-dns.js";
@@ -1182,4 +1183,20 @@ test("DNS lookup accepts the root name without accepting empty labels", async (t
         assert.equal(invalid.isError, true);
     }
     assert.equal(stub.mock.callCount(), 1);
+});
+
+test("inspect_mac rejects separators outside standard colon, hyphen, dot, or raw-hex formats", () => {
+    const inspectMac = macTools[0][3];
+    for (const input of [
+        "0:01A:2B3C:4D5E",
+        "00-1A:2B-3C:4D-5E",
+        "--001a2b3c4d5e",
+        "001a.2b3c-4d5e",
+    ]) {
+        assert.throws(
+            () => inspectMac({ address: input }),
+            /Invalid MAC address/,
+            input,
+        );
+    }
 });

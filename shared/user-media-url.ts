@@ -77,7 +77,7 @@ export async function fetchUserMedia(
         }
         const next = validateUserMediaUrl(location, url);
         if (!next.ok) return response;
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
         url = next.url;
     }
 }

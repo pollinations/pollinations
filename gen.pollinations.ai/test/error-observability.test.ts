@@ -920,6 +920,10 @@ describe("error observability", () => {
             "unsupported_parameter",
         ],
         [
+            "Unsupported value: 'temperature' does not support 0.5 with this model.",
+            "unsupported_parameter",
+        ],
+        [
             "Invalid 'temperature': integer below minimum value.",
             "upstream_error",
         ],
@@ -936,6 +940,27 @@ describe("error observability", () => {
             message: "This route requires an output token limit of at least 16",
         });
         expect(errorCategory(error)).toBe("output_limit_too_low");
+    });
+
+    it("keeps a provider 5xx mentioning an unsupported parameter on its label", () => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 500,
+            responseBody: JSON.stringify({
+                error: { message: "Unsupported parameter: 'stop'" },
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it("ignores an output-limit phrase echoed outside the provider error fields", () => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({
+                error: { message: "Invalid request" },
+                input: "Tell me why max_tokens must be at least 2",
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
     });
 
     it("asks clients to retry later when D1 is overloaded", async () => {

@@ -331,7 +331,13 @@ async function generateWanVideo(
     // requested duration. Audio is bundled into the per-second video rate (or
     // absent on wan-fast), so there is no separate audio line.
     // Edit and extend lengths follow the source, so only the receipt knows.
-    if (sourceTask && actualDurationSeconds === undefined) {
+    if (
+        sourceTask &&
+        !(
+            typeof actualDurationSeconds === "number" &&
+            actualDurationSeconds > 0
+        )
+    ) {
         throw UpstreamError.fromProvider(502, {
             message: `${config.displayName} ${sourceTask} returned no output length to bill`,
         });

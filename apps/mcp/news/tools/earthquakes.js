@@ -61,7 +61,8 @@ async function usgs(params) {
         },
     );
     try {
-        if (response.status === 404) return null;
+        // 404 is not found; 204 is USGS's documented "no matches" response.
+        if (response.status === 404 || response.status === 204) return null;
         if (!response.ok)
             throw new Error(`USGS answered HTTP ${response.status}`);
         return JSON.parse(
@@ -132,7 +133,7 @@ export const earthquakeTools = [
                 orderby: order,
                 limit,
             });
-            return collection.features.map(toEvent);
+            return collection ? collection.features.map(toEvent) : [];
         },
     ],
     [

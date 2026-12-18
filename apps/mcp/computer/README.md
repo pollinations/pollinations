@@ -27,8 +27,10 @@ one ffmpeg-mcp uses) and prints its unlisted `https://media.pollinations.ai/…`
 URL (a snapshot with media's 30-day retention, refreshed on reads; the
 command's expiry argument is ignored). Commits default to the caller's GitHub account
 (`id+username@users.noreply.github.com`, forwarded by gen), which a repo's
-`git config user.name/user.email` overrides. Every successful call is billed at one flat rate (`computer.tool_call.v1`, reported to gen as a
-usage receipt); discovery requests and storage are free. Memory is a convention,
+`git config user.name/user.email` overrides. The git shim does not accept `git -c` options such as `git -c user.name=...`, so set identity with `git config` as its own step. Every executed call is billed at one flat rate (`computer.tool_call.v1`, reported to gen as a
+usage receipt), including a command that exits non-zero; discovery requests,
+invalid arguments, calls that fail before the command starts, and storage are
+free. Memory is a convention,
 not a tool: a `/workspace/README.md` seeded on first use tells the agent to keep
 current facts in `memory/facts.md` and a dated append-only journal in
 `memory/log/`.
@@ -55,8 +57,8 @@ The Worker is private (`workers_dev: false`, no routes). Gen's
 the `COMPUTER_MCP` service binding with the `x-pollinations-user-id` header
 set. That header selects the Durable Object (`user:<userId>`), so a missing header
 is a 401 here. Each agent on an account gets its own Durable Object
-(`user:<userId>:agent:<agent model id>`), apart from the owner's; a renamed
-agent starts on a new one.
+(`user:<userId>:agent:<agent listing id>`), apart from the owner's; renaming
+an agent keeps it.
 The registry entry lives in `shared/registry/mcp.ts`.
 
 ## Local
@@ -80,7 +82,6 @@ curl -s http://localhost:8787/ \
 
 ## Deploy
 
-Staging: `npm run deploy:staging` (Worker `pollinations-computer-mcp-staging`).
 Production deploys only through the `Deploy / Cloudflare production` workflow,
 which handles `apps/*-mcp` before gen so the binding target exists. Requires a
 paid Workers plan for `worker_loaders`.

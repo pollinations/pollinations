@@ -1,14 +1,12 @@
 import { z } from "zod";
 import { isCommunityModelAllowedGithubId } from "./auth/github-id-list.ts";
-import {
-    AGENT_MCP_SERVER_IDS,
-    getMcpServerDefinition,
-} from "./registry/mcp.ts";
+import { MCP_SERVER_IDS } from "./registry/mcp.ts";
 import type { ModelCapability } from "./registry/model-info.ts";
 import {
     type Category,
     derivePrice,
     getCostSheetsForModel,
+    hasAdditionalBilling,
     isFallbackPricingAllowed,
     isFlatRateModel,
     isVisibleModelDefinition,
@@ -18,6 +16,7 @@ import {
     type ModelInputModality,
     type ModelOutputModality,
     type PriceDefinition,
+    withImageInputRate,
 } from "./registry/registry.ts";
 import {
     OPENAI_CHAT_USAGE_PATHS,
@@ -558,7 +557,7 @@ export function staticFallbackRejection(
         return `cannot serve this model's ${primary.modality} requests`;
     }
     if (
-        target.billing ||
+        hasAdditionalBilling(target) ||
         target.priceUnits ||
         isFlatRateModel(target) !==
             (primary.modality === "image" && primary.imagePricing === "request")
@@ -573,6 +572,17 @@ export function staticFallbackRejection(
         primary.modality,
         primary.imagePricing,
     );
+    // The target bills unrated image tokens at its text rate. It only sees
+    // them when the primary accepts images (and so, per the check above, the
+    // target too); gen rejects image input to a text-only model.
+    const targetRates = (rates: PriceDefinition) =>
+        inputs.includes("image") ? withImageInputRate(rates) : rates;
+    const fixedPrices = target.billing?.priceFromUsage;
+    if (
+        typeof fixedPrices === "object" &&
+        !isFallbackPricingAllowed(quoted, targetRates(fixedPrices))
+    )
+        return "costs more than this model";
     // Neither below what Pollinations pays nor below the model's own price.
     const multiplier = Math.max(
         target.priceMultiplier,
@@ -580,7 +590,10 @@ export function staticFallbackRejection(
         1,
     );
     return getCostSheetsForModel(target).every((cost) =>
-        isFallbackPricingAllowed(quoted, derivePrice(cost, multiplier)),
+        isFallbackPricingAllowed(
+            quoted,
+            targetRates(derivePrice(cost, multiplier)),
+        ),
     )
         ? null
         : "costs more than this model";
@@ -718,33 +731,20 @@ export type ProxyListingPayload = z.infer<typeof ProxyListingPayloadSchema>;
  * A managed prompt agent Gen runs locally. Its row id is also the model used
  * to load this configuration from the same row.
  */
-export const BuiltinMcpServerIdSchema = z.enum(AGENT_MCP_SERVER_IDS);
-const AgentMcpServersSchema = z
-    .array(BuiltinMcpServerIdSchema)
-    .max(AGENT_MCP_SERVER_IDS.length)
-    .refine((servers) => new Set(servers).size === servers.length, {
-        message: "Duplicate MCP servers are not allowed",
-    });
+export const BuiltinMcpServerIdSchema = z.enum(MCP_SERVER_IDS);
 export const PromptAgentConfigSchema = z.object({
     systemPrompt: z.string().trim().min(1).max(8000),
     baseModel: z.string().trim().min(1).max(253),
-    // A saved agent can list a server agents have since lost (Connectors, or
-    // a save the previous Enter version accepted mid-deploy). It runs
-    // without that server instead of dropping out of the catalog.
     mcpServers: z
-        .array(z.string())
-        .transform((servers) =>
-            servers.filter(
-                (id) => getMcpServerDefinition(id)?.agents !== false,
-            ),
-        )
-        .pipe(AgentMcpServersSchema)
+        .array(BuiltinMcpServerIdSchema)
+        .max(MCP_SERVER_IDS.length)
+        .refine((servers) => new Set(servers).size === servers.length, {
+            message: "Duplicate MCP servers are not allowed",
+        })
         .optional()
         .default([]),
 });
-export const PromptAgentInputSchema = PromptAgentConfigSchema.extend({
-    mcpServers: AgentMcpServersSchema.optional().default([]),
-}).strict();
+export const PromptAgentInputSchema = PromptAgentConfigSchema.strict();
 
 export type PromptAgentListingPayload = z.infer<typeof PromptAgentConfigSchema>;
 
@@ -960,8 +960,7 @@ type CommunityEndpointRuntimeBase = {
     visibility: CommunityEndpointVisibility;
     requiredSafetyFeatures?: SafetyFeature[];
     paidOnly: boolean;
-    // Exact gateway-side cap per Pollinations user. Null delegates capacity
-    // limits to the upstream, whose 429 then remains a model failure.
+    // Publisher's per-user cap. The shared free-model limit applies separately.
     perUserRpm: number | null;
     // Model ids tried in order when this endpoint's upstream fails.
     // A target's own list is never followed: the owner declares the full order.

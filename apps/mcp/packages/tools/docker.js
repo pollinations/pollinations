@@ -44,7 +44,11 @@ function summarize(tag) {
     return {
         tag: tag.name,
         last_pushed: tag.tag_last_pushed ?? tag.last_updated,
-        size_bytes: tag.full_size,
+        size_bytes:
+            tag.images?.find(
+                (image) =>
+                    image.os === "linux" && image.architecture === "amd64",
+            )?.size ?? null,
         digest: tag.digest,
         platforms: platforms(tag.images),
     };
@@ -76,7 +80,7 @@ export async function imageTags({ image, tag, filter, limit }) {
 export const dockerTools = [
     [
         "container_image_tags",
-        "List Docker Hub tags for a container image, or read one exact tag. Each result carries the last push time, compressed linux/amd64 size, manifest digest and the platforms it ships, so an agent can pick a tag that exists and pin its digest instead of guessing one. Official images resolve under `library/`. `filter` is Docker Hub's substring match on tag names. Public repositories only: no registry credentials are sent and private repositories are not readable. Does not pull images or report vulnerabilities.",
+        "List Docker Hub tags for a container image, or read one exact tag. Each result carries the last push time, compressed linux/amd64 size (null when unavailable), manifest digest and the platforms it ships, so an agent can pick a tag that exists and pin its digest instead of guessing one. Official images resolve under `library/`. `filter` is Docker Hub's substring match on tag names. Public repositories only: no registry credentials are sent and private repositories are not readable. Does not pull images or report vulnerabilities.",
         {
             image: z
                 .string()

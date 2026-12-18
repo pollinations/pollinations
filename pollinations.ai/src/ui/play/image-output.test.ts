@@ -1,15 +1,9 @@
+import type { ModelInfo } from "@pollinations/sdk";
 import { describe, expect, it } from "vitest";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
-import {
-    type ImageFormats,
-    imageActionLabel,
-    imageOutput,
-    imageResult,
-    previewImageFormats,
-} from "./image-output";
+import { imageActionLabel, imageOutput, imageResult } from "./image-output";
 
 describe("image output selection", () => {
-    const catalog: ImageFormats = {
+    const catalog: NonNullable<ModelInfo["output_formats"]> = {
         gif: {
             mode: "selectable",
             input_modalities: ["text"],
@@ -25,23 +19,11 @@ describe("image output selection", () => {
             );
         },
     );
-    it("uses the local GIF metadata until the catalog publishes its format list", () => {
-        const model = { name: "openai/gpt-image-2.6-flare", paid_only: true };
-        const preview = playgroundModelOverride(model.name)?.imageFormats;
-        const local = previewImageFormats(model, preview);
-        expect(imageOutput(local, "gif").request).toEqual({
-            outputFormat: "gif",
-            frameCount: 8,
-            frameDurationMs: 120,
+    it("ignores an old GIF selection when the catalog lists no formats", () => {
+        expect(imageOutput({}, "gif")).toMatchObject({
+            options: [],
+            request: undefined,
         });
-        const published = previewImageFormats(
-            { ...model, output_formats: catalog },
-            preview,
-        );
-        expect(published).toEqual(catalog);
-        expect(
-            previewImageFormats({ ...model, output_formats: {} }, preview),
-        ).toEqual({});
     });
     it("keeps the normal image request until an advertised format is selected", () => {
         const still = imageOutput(catalog);

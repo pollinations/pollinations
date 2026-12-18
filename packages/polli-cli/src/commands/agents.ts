@@ -43,7 +43,9 @@ type Agent = PromptAgent | CodeAgent;
 
 function readConfig(path: string): Record<string, unknown> {
     try {
-        const parsed: unknown = JSON.parse(readFileSync(path, "utf8"));
+        const parsed: unknown = JSON.parse(
+            readFileSync(path, "utf8").replace(/^\uFEFF/, ""),
+        );
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
             throw new Error("config must be a JSON object");
         }

@@ -21,6 +21,23 @@ describe("ImageParamsSchema", () => {
         ).toBe(false);
     });
 
+    it("keeps a string data URI whole and still splits remote URL lists", () => {
+        const dataUri = "data:image/png;base64,iVBORw0KGgo=";
+        expect(
+            ImageParamsSchema.parse({
+                model: "black-forest-labs/flux.1-kontext-pro",
+                image: dataUri,
+            }).image,
+        ).toEqual([dataUri]);
+
+        expect(
+            ImageParamsSchema.parse({
+                model: "microsoft/mai-image-2.7",
+                image: "https://example.com/a.png,https://example.com/b.png",
+            }).image,
+        ).toEqual(["https://example.com/a.png", "https://example.com/b.png"]);
+    });
+
     it("normalizes seed -1 to the sentinel seed", () => {
         const result = ImageParamsSchema.parse({
             model: "black-forest-labs/flux.1-schnell",
@@ -257,11 +274,19 @@ describe("ImageParamsSchema", () => {
         },
     );
 
-    it("enforces the public Gemini Omni 1.1 Flash contract", () => {
+    it("rejects retired Gemini Omni 1.1 Flash", () => {
+        expect(
+            ImageParamsSchema.safeParse({
+                model: "google/gemini-omni-1.1-flash",
+            }).success,
+        ).toBe(false);
+    });
+
+    it("enforces the public Gemini Omni 1.2 Flash contract", () => {
         for (const resolution of ["360p", "720p", "1080p", "4k"] as const) {
             expect(
                 ImageParamsSchema.safeParse({
-                    model: "google/gemini-omni-1.1-flash",
+                    model: "google/gemini-omni-1.2-flash",
                     resolution,
                 }).success,
             ).toBe(true);
@@ -269,10 +294,29 @@ describe("ImageParamsSchema", () => {
         for (const params of [{ aspectRatio: "1:1" }, { fps: 30 }]) {
             expect(
                 ImageParamsSchema.safeParse({
-                    model: "google/gemini-omni-1.1-flash",
+                    model: "google/gemini-omni-1.2-flash",
                     ...params,
                 }).success,
             ).toBe(false);
+        }
+        // Start and end frames limit the output to 3-10 seconds.
+        const frames = [
+            "https://example.com/first.png",
+            "https://example.com/last.png",
+        ];
+        for (const [image, duration, ok] of [
+            [frames, 10, true],
+            [frames, 11, false],
+            [frames.slice(0, 1), 15, true],
+        ] as const) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model: "google/gemini-omni-1.2-flash",
+                    image,
+                    duration,
+                }).success,
+                `${image.length} frames, ${duration}s`,
+            ).toBe(ok);
         }
     });
 
@@ -360,38 +404,79 @@ describe("ImageParamsSchema", () => {
         }
     });
 
+    it("checks task_type against the model and its source video", () => {
+        const video = "https://media.example/source.mp4";
+        const ok = (params: Record<string, unknown>) =>
+            ImageParamsSchema.safeParse({
+                model: "alibaba/happywan-prime",
+                ...params,
+            }).success;
+
+        expect(ok({ task_type: "edit", reference_videos: video })).toBe(true);
+        expect(ok({ task_type: "extend", reference_videos: video })).toBe(true);
+        expect(ok({ task_type: "edit" })).toBe(false);
+        expect(ok({ task_type: "reference" })).toBe(false);
+        expect(
+            ok({
+                task_type: "reference",
+                reference_images: "https://media.example/style.png",
+            }),
+        ).toBe(true);
+        expect(
+            ok({
+                model: "bytedance/seedance-2.0",
+                task_type: "edit",
+                reference_videos: video,
+            }),
+        ).toBe(false);
+        expect(
+            CreateImageRequestSchema.safeParse({
+                model: "alibaba/happywan",
+                prompt: "a paper boat",
+                task_type: "edit",
+            }).success,
+        ).toBe(false);
+    });
+
     it("rejects reference media on unsupported models", () => {
         expect(
             ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.0-mini",
+                model: "bytedance/seedance-1-pro-fast",
                 reference_images: "https://media.example/image.png",
             }).success,
         ).toBe(false);
     });
 
-    it("accepts reference media on minimax-h3-max and rejects on turbo", () => {
+    it("accepts reference media on minimax-h3-max and turbo, not on h3", () => {
+        for (const model of [
+            "minimax/minimax-h3-max",
+            "minimax/minimax-h3-max-turbo",
+        ]) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model,
+                    reference_videos: "https://media.example/video.mp4",
+                }).success,
+            ).toBe(true);
+        }
         expect(
             ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max",
-                reference_videos: "https://media.example/video.mp4",
-            }).success,
-        ).toBe(true);
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max-turbo",
+                model: "minimax/minimax-h3",
                 reference_videos: "https://media.example/video.mp4",
             }).success,
         ).toBe(false);
     });
 
-    it("passes provider-specific reference combinations through", () => {
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.0",
-                image: "https://media.example/frame.png",
-                reference_images: "https://media.example/image.png",
-            }).success,
-        ).toBe(true);
+    it("rejects Seedance 2.0 frame plus reference image without restricting unrelated provider rules", () => {
+        const conflict = ImageParamsSchema.safeParse({
+            model: "bytedance/seedance-2.0",
+            image: "https://media.example/frame.png",
+            reference_images: "https://media.example/image.png",
+        });
+        expect(conflict.error?.issues[0]).toMatchObject({
+            path: ["image"],
+            message: expect.stringContaining("reference_images"),
+        });
         expect(
             ImageParamsSchema.safeParse({
                 model: "bytedance/seedance-2.0",

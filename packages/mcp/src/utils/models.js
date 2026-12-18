@@ -11,9 +11,9 @@ const MODEL_PATHS = {
     "3d": "/3d/models",
 };
 
-async function fetchModels(url, context) {
+async function fetchModels(url, context, headers = {}) {
     const response = await fetch(url, {
-        headers: getAuthHeaders(context),
+        headers: { ...getAuthHeaders(context), ...headers },
     });
 
     if (!response.ok) {
@@ -28,27 +28,48 @@ export function getModels(type = "all", context, filters) {
     return fetchModels(buildUrl(path, filters), context);
 }
 
-export const getImageModels = (context) => getModels("image", context);
-export const getTextModels = (context) => getModels("text", context);
-export const getVideoModels = (context) => getModels("video", context);
-export const getEmbeddingModels = (context) => getModels("embedding", context);
-export const getModel3dModels = (context) => getModels("3d", context);
+// Explicit model selection must not inherit the discovery reliability filter.
+function getValidationModels(type, context) {
+    return fetchModels(buildUrl(MODEL_PATHS[type]), context, {
+        "Pollinations-Model-Reliability": "all",
+    });
+}
+
+export const getImageModels = (context) =>
+    getValidationModels("image", context);
+export const getTextModels = (context) => getValidationModels("text", context);
+export const getVideoModels = (context) =>
+    getValidationModels("video", context);
+export const getEmbeddingModels = (context) =>
+    getValidationModels("embedding", context);
+export const getModel3dModels = (context) => getValidationModels("3d", context);
 
 async function validateAgainstRegistry(modelName, fetcher, kind, context) {
     if (!modelName) return { valid: true };
-    const matches = (m) =>
-        m.name === modelName || m.aliases?.includes(modelName);
+    const find = (list, name) =>
+        list.find((m) => m.name === name || m.aliases?.includes(name));
     const models = await fetcher(context);
-    const model = models.find(matches);
-    if (model) return { valid: true, model };
+    // Gen tries a comma-separated list of models in order.
+    const names = modelName.includes(",")
+        ? modelName
+              .split(",")
+              .map((name) => name.trim())
+              .filter(Boolean)
+        : [modelName];
+    let unknown = names.filter((name) => !find(models, name));
 
     // The keyed list leaves out models the key can't pay for, such as paid-only
     // models for Quest balance. If the public list has it, let Gen give the reason.
-    const publicModel = context && (await fetcher()).find(matches);
-    if (publicModel) return { valid: true, model: publicModel };
+    const publicModels = unknown.length && context ? await fetcher() : [];
+    unknown = unknown.filter((name) => !find(publicModels, name));
+    if (unknown.length === 0)
+        return {
+            valid: true,
+            model: find(models, names[0]) ?? find(publicModels, names[0]),
+        };
 
     const allNames = models.flatMap((m) => [m.name, ...(m.aliases || [])]);
-    const lower = modelName.toLowerCase();
+    const lower = unknown[0].toLowerCase();
     const suggestions = allNames
         .filter(
             (name) =>
@@ -58,7 +79,7 @@ async function validateAgainstRegistry(modelName, fetcher, kind, context) {
         .slice(0, 3);
     return {
         valid: false,
-        error: `Unknown ${kind} model "${modelName}".`,
+        error: `Unknown ${kind} model "${unknown[0]}".`,
         suggestions:
             suggestions.length > 0 ? suggestions : allNames.slice(0, 5),
         availableCount: models.length,

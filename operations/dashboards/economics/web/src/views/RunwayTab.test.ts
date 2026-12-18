@@ -475,12 +475,12 @@ describe("RunwayTab labels", () => {
         expect(cards.match(/<\/section>/g)).toHaveLength(3);
         expect(cards).toContain('aria-label="Wise bank cash"');
         expect(cards).toContain('aria-label="Outlook"');
-        expect(cards).toContain('aria-label="Pollen balance"');
-        expect(html).not.toContain("Unspent Pollen");
+        expect(cards).toContain('aria-label="Credit balance"');
+        expect(html).not.toContain("Unspent Credits");
         expect(cards).toContain("polli:text-paid-deep");
         expect(cards).toContain("polli:text-tier-deep");
-        expect(html).toContain("Paid Pollen");
-        expect(html).toContain("Quest Pollen");
+        expect(html).toContain("Paid credit");
+        expect(html).toContain("Quest credit");
         expect(html).toContain("1,234");
         expect(html).toContain("5,678");
         expect(html).toContain("full catalog");

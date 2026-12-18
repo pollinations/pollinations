@@ -13,14 +13,14 @@ Canonical vendor: `stability`
   paid/promotional split, expiry or calendar-month burn. No complete monthly
   usage endpoint was found in the official reference.
 - Until a provider export is available, use the Stability billing dashboard and
-  the internal Pollen meter together; never infer provider burn only from the
+  the internal meter together; never infer provider burn only from the
   prepaid balance.
 
 Primary evidence sources:
 
 - Dashboard: <https://platform.stability.ai/dashboard/billing>; identity at
   `/dashboard/account`. The legacy account route redirects to this redesign.
-- Internal meter: OP Pollen rows for provider `stability` and model
+- Internal meter: credit usage rows for provider `stability` and model
   `stable-audio-3-large`.
 - Payment: Stability receipts and Wise/card transactions.
 
@@ -35,7 +35,7 @@ Collection steps:
    and credit pages.
 3. Save the export or screenshot under `<collection-dir>/evidence/stability/` and archive it in
    Drive before proposing ledger rows.
-4. Compare the provider month to OP Pollen for `stable-audio-3-large`.
+4. Compare the provider month to the credit usage ledger for `stable-audio-3-large`.
 5. Keep prepaid credit purchases separate from usage consumption.
 
 Known traps:

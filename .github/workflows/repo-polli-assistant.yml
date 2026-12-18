@@ -27,6 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+      pull-requests: read
     outputs:
       authorized: ${{ steps.authorize.outputs.authorized }}
     steps:
@@ -48,6 +49,20 @@ jobs:
           console.log(`authorized=${authorizePolli({ eventName: process.env.EVENT_NAME, event: JSON.parse(process.env.EVENT), actor: process.env.ACTOR, triggeringActor: process.env.TRIGGERING_ACTOR, mode: 'write' })}`);
           NODE
 
+      # Issue comments do not include the head repository. Check it before
+      # starting a job that can write to the repository.
+      - name: Require a same-repository PR for write access
+        if: steps.authorize.outputs.authorized == 'true' && (github.event.pull_request || github.event.issue.pull_request)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number || github.event.issue.number }}
+        run: |
+          head=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq .head.repo.full_name)
+          if [[ "$head" != "$GITHUB_REPOSITORY" ]]; then
+            echo "::error::Use !askpolli for read-only help on a fork PR."
+            exit 1
+          fi
+
   polli:
     needs: authorize-write
     if: needs.authorize-write.outputs.authorized == 'true'
@@ -56,10 +71,7 @@ jobs:
       contents: write
       pull-requests: write
       issues: write
-      id-token: write
       actions: read
-    env:
-      POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
     steps:
       - uses: actions/create-github-app-token@v3
         id: token
@@ -192,6 +204,7 @@ jobs:
           until curl -s http://localhost:3456 >/dev/null; do sleep 0.5; done
         env:
           GH_TOKEN: ${{ steps.token.outputs.token }}
+          POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
 
       # Start from trusted configuration. The assistant action checks out the
       # target PR itself and restores its configuration from the base branch.
@@ -215,7 +228,7 @@ jobs:
           GIT_COMMITTER_EMAIL: "${{ steps.setup.outputs.user-id }}+${{ steps.token.outputs.app-slug }}[bot]@users.noreply.github.com"
         with:
           anthropic_api_key: "ccr-pollinations"
-          show_full_output: true
+          show_full_output: false
           github_token: ${{ steps.token.outputs.token }}
           trigger_phrase: "!polli"
           claude_args: |

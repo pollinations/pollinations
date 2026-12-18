@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
+                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),
@@ -698,6 +698,7 @@ export const CompletionUsageSchema = z
                     .nonnegative()
                     .nullish(),
                 audio_tokens: z.number().int().nonnegative().nullish(),
+                image_tokens: z.number().int().nonnegative().nullish(),
                 reasoning_tokens: z.number().int().nonnegative().nullish(),
                 rejected_prediction_tokens: z
                     .number()
@@ -719,6 +720,7 @@ export const CompletionUsageSchema = z
                     .nullish(),
                 cache_type: z.string().nullish(),
                 image_tokens: z.number().int().nonnegative().nullish(),
+                video_tokens: z.number().int().nonnegative().nullish(),
             })
             .nullish(),
         reasoning_tokens: z.number().int().nonnegative().nullish(),
@@ -819,6 +821,7 @@ export const OpenAIModelSchema = z
         title: z.string(),
         description: z.string().optional(),
         input_modalities: z.array(z.string()).optional(),
+        output_formats: ModelInfoSchema.shape.output_formats,
         output_modalities: z.array(z.string()).optional(),
         required_safety: ModelInfoSchema.shape.required_safety.describe(
             "Safety checks the gateway always applies to text input for this model; callers cannot disable them.",
@@ -898,18 +901,26 @@ export const OpenAIModelSchema = z
         allowed_durations: ModelInfoSchema.shape.allowed_durations.describe(
             "Exact `duration` values in seconds when the model accepts a fixed set instead of a range.",
         ),
+        flat_rate: ModelInfoSchema.shape.flat_rate.describe(
+            "True when `pricing` rates are charged per generation, false when they are metered per usage unit. A `pricing_units` entry overrides the unit for its field. Omitted when undeclared, as on text models.",
+        ),
         resolutions: ModelInfoSchema.shape.resolutions.describe(
             "Output resolutions the model accepts for the `resolution` parameter, such as `1k`, `2k` or `1080p`. The first entry is the default. Omitted when the model declares none.",
         ),
+        aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
+        sizes: ModelInfoSchema.shape.sizes,
         per_user_rpm: z.number().positive().nullable().optional(),
-        max_reference_images:
-            ModelInfoSchema.shape.max_reference_images.describe(
-                "Most reference or input images one request accepts. Omitted when the model declares none.",
-            ),
+        max_reference_images: ModelInfoSchema.shape.max_reference_images,
         max_reference_videos:
             ModelInfoSchema.shape.max_reference_videos.describe(
                 "Most reference or input videos one request accepts. Omitted when the model declares none.",
             ),
+        max_reference_audios:
+            ModelInfoSchema.shape.max_reference_audios.describe(
+                "Most reference or input audio clips one request accepts. Omitted when the model declares none.",
+            ),
+        audio_input_constraints: ModelInfoSchema.shape.audio_input_constraints,
+        transcription_options: ModelInfoSchema.shape.transcription_options,
         health: ModelHealthSchema.optional(),
         voices: ModelInfoSchema.shape.voices.describe(
             "Preset voice names for the `voice` parameter. Omitted when the model lists none.",
@@ -1064,6 +1075,7 @@ export const CreateImageRequestSchema = z
         reference_images: z.never().optional(),
         reference_videos: z.never().optional(),
         reference_audios: z.never().optional(),
+        task_type: z.never().optional(),
         resolution: imageResolutionField,
         safe: SafeSchema,
     })

@@ -27,7 +27,7 @@ const tools = [
     ...accountTools,
 ];
 
-export { createMcpHandler, readRequestBody };
+export { createMcpHandler, McpServer, readRequestBody, z };
 
 const SERVER_INSTRUCTIONS = `# Pollinations MCP Server v${SERVER_VERSION}
 
@@ -52,13 +52,14 @@ Pollinations is a live multi-model gateway. Never decide that a requested model 
 - isolateSpeech removes background noise and music from a spoken audio or video URL; changeVoice transforms the speaker's identity while keeping the words and timing.
 - separateStems splits a song into vocal and instrument stems and returns them as a ZIP.
 - listMcpServers lists the other MCP servers Pollinations hosts, with their endpoints and pricing.
+- Call listSkills to find published Pollinations guides before inventing an API workflow.
 - For pricing, quote the returned pricing fields and currency; do not estimate.
 - Use getModelStatus for recent health and latency, not model discovery.
 
 ## Account
 
 - getProfile returns the linked GitHub username and community model access; name and email need the \`account:profile\` permission.
-- getBalance, getUsage (request history, or daily=true for a daily summary), getEarnings, and listQuests read the account and need the \`account:usage\` permission.
+- getUsage (request history, or daily=true for a daily summary), getEarnings, listQuests and an account-wide getBalance need the \`account:usage\` permission. A key with its own budget can read that budget from getBalance without it.
 - listKeys, createKey, and revokeKey manage API keys and need the \`account:keys\` permission. createKey returns the full key once; pass it to the user and do not store it.
 - deploySite publishes static files at https://<name>.pollinations.app; listSites and deleteSite manage them. They need the \`account:machines\` permission.
 
@@ -88,9 +89,7 @@ export function buildServer() {
         );
     }
 
-    server.onerror = (error) => {
-        console.error(`Server error: ${error.message}`);
-    };
+    server.onerror = () => console.error("MCP server failed");
 
     return server;
 }

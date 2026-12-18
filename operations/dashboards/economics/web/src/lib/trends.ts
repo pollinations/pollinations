@@ -51,7 +51,7 @@ export type TrendMonth = {
 } & Record<(typeof EXPENSE_CATEGORY_ORDER)[number], number | null>;
 
 // Reuse Runway's sales, service-month costs and cash-only exclusions. These
-// are sales-based operating results, not consumed-Pollen unit economics.
+// are sales-based operating results, not usage-based unit economics.
 export function monthlyTrends(data: Data, scope: TrendScope, now = new Date()) {
     const runway = buildRunway(
         data.opTransactions ?? [],
@@ -278,7 +278,7 @@ export type PollenTrendMonth = {
     unallocatedCost: number | null;
 };
 
-// Pollen consumption spans the whole platform. Quest funding is only the
+// Credit consumption spans the whole platform. Quest funding is only the
 // known allocation of recorded Compute costs, never an additional expense.
 export function monthlyPollenTrends(
     data: Data,

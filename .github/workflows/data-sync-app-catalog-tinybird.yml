@@ -11,14 +11,21 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: app-catalog-sync
+  cancel-in-progress: false
+
 jobs:
   sync:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
         uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - name: Sync app.json to Tinybird
         env:
-          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
+          TINYBIRD_CATALOG_APPEND_TOKEN: ${{ secrets.TINYBIRD_CATALOG_APPEND_TOKEN }}
         run: node operations/data-sync/app-catalog-to-tinybird.js

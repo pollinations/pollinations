@@ -13,7 +13,7 @@ interface EmbeddingResponse {
 export function createEmbeddingsCommand() {
     return new Command("embeddings")
         .description(
-            "Generate vector embeddings for one or more texts (stdin: one per line)",
+            "Generate vector embeddings for up to 32 texts (stdin: one per line)",
         )
         .argument("[inputs...]", "Texts to embed (or pipe via stdin)")
         .option("--model <model>", "Embedding model")

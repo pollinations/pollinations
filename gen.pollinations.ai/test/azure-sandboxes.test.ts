@@ -320,6 +320,49 @@ test("resuming paused Azure Auto as Fixed for 10 minutes ends the keep", async (
     expect(azure.leases()).toHaveLength(2);
 });
 
+test("an Azure timeout keeps the lease end it was billed for", async () => {
+    stubAzure();
+    const owner = await sandboxKey();
+    const created = await post(owner.key, "/v2/sandboxes", {
+        templateID: "pollinations-azure",
+        timeout: 400,
+    });
+    expect(created.status).toBe(201);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const leaseEnd = async () =>
+        (
+            await drizzle(env.DB)
+                .select({ endAt: azureSandbox.endAt })
+                .from(azureSandbox)
+                .where(eq(azureSandbox.sandboxId, sandboxID))
+                .get()
+        )?.endAt.getTime() ?? Number.NaN;
+    const balance = async () =>
+        (await getUserBalance(drizzle(env.DB), owner.userId)).tierBalance;
+    const before = await leaseEnd();
+    const balanceBefore = await balance();
+
+    // A cron run passing between billing and the stored lease must not add
+    // a free 5 minutes. Only the lease end is computed from Date.now(); both
+    // leases stay under the 10 minutes that would start a keep.
+    const now = Date.now;
+    const later = vi
+        .spyOn(Date, "now")
+        .mockImplementation(() => now() + 300_000);
+    const extended = await post(owner.key, `/sandboxes/${sandboxID}/timeout`, {
+        timeout: 600,
+    });
+    later.mockRestore();
+    expect(extended.status).toBe(204);
+
+    // The account paid for exactly the seconds the lease was extended by.
+    const paid = balanceBefore - (await balance());
+    expect((((await leaseEnd()) - before) / 1000) * PRICE_SECOND).toBeCloseTo(
+        paid,
+        5,
+    );
+});
+
 test("Azure shared ports serve paid requests, serialize cold wakes, and refuse a revoked payer", async () => {
     const azure = stubAzure();
     const owner = await sandboxKey();
@@ -497,6 +540,14 @@ test("signed Discord slash commands acknowledge while stopped and buy one Azure 
     expect(azure.leases()).toHaveLength(2);
     expect(azure.discordPayloads).toHaveLength(2);
     expect(azure.discordPayloads).toEqual(expect.arrayContaining(commands));
+
+    // Discord can retry after the first delivery has already finished.
+    expect(await (await call(urls[0], commands[0])).json()).toEqual({
+        type: 5,
+    });
+    await runDurableObjectAlarm(wake);
+    expect(azure.discordPayloads).toHaveLength(2);
+    expect(azure.leases()).toHaveLength(2);
 });
 
 test("an Azure template runs on Azure behind E2B's API, paid at 25% of Azure's rates", async () => {
@@ -736,6 +787,46 @@ test("a failing keeper still stops expired boxes and skips the heartbeat", async
 
     expect(azure.boxes.map((box) => box.state)).toEqual(["Stopped"]);
     expect(await env.KV.get("heartbeat:sandbox-keeper")).toBeNull();
+});
+
+test("a box Azure won't stop leaves the other stops and the heartbeat", async () => {
+    const azure = stubAzure();
+    await env.KV.delete("heartbeat:sandbox-keeper");
+    const createdAt = new Date(Date.now() - 120_000).toISOString();
+    const [stuck, other] = [crypto.randomUUID(), crypto.randomUUID()];
+    for (const id of [stuck, other]) {
+        azure.boxes.push({
+            id,
+            state: "Running",
+            createdAt,
+            labels: { pollinations_user: "owner" },
+        });
+    }
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal("fetch", (input: RequestInfo, init?: RequestInit) =>
+        new Request(input, init).url.includes(`/sandboxes/${stuck}/stop`)
+            ? Promise.resolve(new Response("busy", { status: 409 }))
+            : stubbed(input, init),
+    );
+    const logged = vi.spyOn(console, "error").mockImplementation(() => {});
+
+    const ctx = createExecutionContext();
+    await worker.scheduled(
+        createScheduledController({ cron: "*/5 * * * *" }),
+        azureEnv,
+        ctx,
+    );
+    await waitOnExecutionContext(ctx);
+
+    expect(azure.boxes.map((box) => box.state)).toEqual(["Running", "Stopped"]);
+    expect(logged).toHaveBeenCalledWith(
+        `Stopping Azure sandbox ${stuck} failed`,
+        expect.objectContaining({ message: "Azure returned 409: busy" }),
+    );
+    expect(Number(await env.KV.get("heartbeat:sandbox-keeper"))).toBeCloseTo(
+        Date.now(),
+        -4,
+    );
 });
 
 test("Azure templates refuse to start until Azure is configured", async () => {

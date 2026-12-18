@@ -1,5 +1,6 @@
 import { BeakerIcon, Tooltip, WarningIcon } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
+import type { ConsentPermission } from "@shared/auth/authorize-config.ts";
 
 export const accountPermissions = [
     {
@@ -48,8 +49,8 @@ export function AccountPermissionsInput({
     visiblePermissions,
     section,
 }: {
-    value: string[] | null;
-    onChange: (permissions: string[]) => void;
+    value: ConsentPermission[] | null;
+    onChange: (permissions: ConsentPermission[]) => void;
     disabled?: boolean;
     visiblePermissions?: ReadonlySet<string>;
     section: "account" | "tools";

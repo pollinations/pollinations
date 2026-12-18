@@ -7,7 +7,10 @@ import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestByRatio } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
-import { base64ToBuffer, downloadUserImage } from "../utils/imageDownload.ts";
+import {
+    base64ToBuffer,
+    downloadImageAsBase64,
+} from "../utils/imageDownload.ts";
 import { writeExifMetadata } from "../writeExifMetadata.ts";
 
 const log = debug("pollinations:vertex-gemini-image:ops");
@@ -73,6 +76,36 @@ const VERTEX_GEMINI_IMAGE_CONFIGS = {
     },
 } as const satisfies Record<string, VertexGeminiImageConfig>;
 
+const NANO_BANANA_3_CONFIG = {
+    model: "gemini-nano-banana-3",
+    generator: "Gemini API Nano Banana 3",
+    resolution: "tiered",
+    reasoning: false,
+    sampling: false,
+    cachedInput: true,
+} as const satisfies VertexGeminiImageConfig;
+
+/** Request settings of every Google image model, whichever route serves it. */
+export type GeminiImageModel =
+    | keyof typeof VERTEX_GEMINI_IMAGE_CONFIGS
+    | "google/gemini-nano-banana-3";
+export const GEMINI_IMAGE_CONFIGS: Record<
+    GeminiImageModel,
+    VertexGeminiImageConfig
+> = {
+    ...VERTEX_GEMINI_IMAGE_CONFIGS,
+    "google/gemini-nano-banana-3": NANO_BANANA_3_CONFIG,
+};
+
+/** Gemini's thinking level for the request, or undefined for the model default. */
+export function geminiThinkingLevel(
+    config: VertexGeminiImageConfig,
+    params: ImageParams,
+): "minimal" | "high" | undefined {
+    if (!config.reasoning || params.reasoning === "balanced") return undefined;
+    return params.reasoning === "fast" ? "minimal" : "high";
+}
+
 type VertexModality = "TEXT" | "IMAGE" | "AUDIO" | "VIDEO";
 
 export type VertexGeminiImageUsage = {
@@ -129,7 +162,7 @@ function isTokenCount(value: unknown): value is number {
 }
 
 function invalidVertexUsage(usage: VertexGeminiImageUsage | undefined): never {
-    logError("Vertex returned invalid image billing usage", usage);
+    logError("Vertex returned invalid image billing usage");
     throw UpstreamError.fromProvider(502, {
         message: "Vertex AI returned invalid image billing usage metadata",
         requestUrl: new URL("https://aiplatform.googleapis.com"),
@@ -255,7 +288,10 @@ export function geminiImageConfig(
     return { aspectRatio, imageSize };
 }
 
-function noImageError(response: VertexResponse): UpstreamError {
+function noImageError(
+    response: VertexResponse,
+    endpoint: string,
+): UpstreamError {
     const candidate = response.candidates?.[0];
     const finishReason = candidate?.finishReason?.toUpperCase();
     const explanation = candidate?.content?.parts
@@ -282,12 +318,12 @@ function noImageError(response: VertexResponse): UpstreamError {
         ].includes(finishReason ?? "");
 
     return UpstreamError.fromProvider(contentRejection ? 400 : 502, {
-        requestUrl: new URL("https://aiplatform.googleapis.com"),
+        requestUrl: new URL(endpoint),
         message:
             explanation ||
             blocked ||
             finishReason ||
-            "Vertex AI returned no image",
+            "Google returned no image",
         responseBody: JSON.stringify(response),
         ...(contentRejection && {
             errorCode: "content_policy_violation",
@@ -309,8 +345,6 @@ export async function callVertexAIGeminiImageAPI(
         });
     }
 
-    const imageConfig = geminiImageConfig(params, config.resolution);
-
     const projectId = getImageEnv("GOOGLE_PROJECT_ID");
     if (!projectId) {
         throw UpstreamError.fromProvider(500, {
@@ -324,29 +358,59 @@ export async function callVertexAIGeminiImageAPI(
         });
     }
 
+    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/global/publishers/google/models/${config.model}:generateContent`;
+    return callGoogleGeminiImageAPI(prompt, params, config, endpoint, {
+        Authorization: `Bearer ${accessToken}`,
+    });
+}
+
+export async function callNanoBanana3ImageAPI(
+    prompt: string,
+    params: ImageParams,
+): Promise<ImageGenerationResult> {
+    const apiKey = getImageEnv("GEMINI_API_KEY");
+    if (!apiKey) {
+        throw UpstreamError.fromProvider(500, {
+            message: "GEMINI_API_KEY environment variable is required",
+        });
+    }
+
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${NANO_BANANA_3_CONFIG.model}:generateContent`;
+    return callGoogleGeminiImageAPI(
+        prompt,
+        params,
+        NANO_BANANA_3_CONFIG,
+        endpoint,
+        { "x-goog-api-key": apiKey },
+    );
+}
+
+async function callGoogleGeminiImageAPI(
+    prompt: string,
+    params: ImageParams,
+    config: VertexGeminiImageConfig,
+    endpoint: string,
+    headers: Record<string, string>,
+): Promise<ImageGenerationResult> {
+    const imageConfig = geminiImageConfig(params, config.resolution);
     const parts: Array<{
         text?: string;
         inlineData?: { mimeType: string; data: string };
     }> = [{ text: prompt }];
     for (const image of params.image) {
-        const downloaded = await downloadUserImage(image);
+        const downloaded = await downloadImageAsBase64(image);
         parts.push({
             inlineData: {
                 mimeType: downloaded.mimeType,
-                data: downloaded.buffer.toString("base64"),
+                data: downloaded.base64,
             },
         });
     }
 
-    const thinkingConfig =
-        config.reasoning && params.reasoning !== "balanced"
-            ? {
-                  thinkingConfig: {
-                      thinkingLevel:
-                          params.reasoning === "fast" ? "MINIMAL" : "HIGH",
-                  },
-              }
-            : {};
+    const thinkingLevel = geminiThinkingLevel(config, params);
+    const thinkingConfig = thinkingLevel
+        ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } }
+        : {};
     const requestBody = {
         contents: [{ role: "user", parts }],
         generationConfig: {
@@ -372,22 +436,18 @@ export async function callVertexAIGeminiImageAPI(
         })),
     };
 
-    const endpoint = `https://aiplatform.googleapis.com/v1/projects/${projectId}/locations/global/publishers/google/models/${config.model}:generateContent`;
     const response = await fetchUpstream(endpoint, {
         method: "POST",
-        headers: {
-            Authorization: `Bearer ${accessToken}`,
-            "Content-Type": "application/json",
-        },
+        headers: { ...headers, "Content-Type": "application/json" },
         body: JSON.stringify(requestBody),
-        errorLabel: "Vertex Gemini image generation request failed",
+        errorLabel: "Google Gemini image generation request failed",
     });
     const data = (await response.json()) as VertexResponse;
     const candidate = data.candidates?.[0];
     const imagePart = candidate?.content?.parts?.find(
         (part) => !part.thought && part.inlineData?.data,
     )?.inlineData;
-    if (!imagePart?.data) throw noImageError(data);
+    if (!imagePart?.data) throw noImageError(data, endpoint);
 
     const usage = mapVertexGeminiImageUsage(
         data.usageMetadata,
@@ -406,11 +466,11 @@ export async function callVertexAIGeminiImageAPI(
             },
             { generator: config.generator, usage },
         );
-    } catch (error) {
-        logError("Failed to add Vertex Gemini image EXIF metadata", error);
+    } catch {
+        logError("Failed to add Gemini image EXIF metadata");
     }
 
-    log("Vertex Gemini image generation complete", {
+    log("Google Gemini image generation complete", {
         actualModel: params.model,
         referenceImages: params.image.length,
     });

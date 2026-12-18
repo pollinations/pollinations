@@ -216,12 +216,14 @@
     --polli-color-modality-image:        oklch(0.68 0.11 350);
     --polli-color-modality-video:        oklch(0.68 0.11 190);
     --polli-color-modality-audio:        oklch(0.68 0.11 300);
+    --polli-color-modality-3d:        oklch(0.68 0.11 55);
     --polli-color-modality-realtime:     oklch(0.68 0.11 128);
     --polli-color-modality-embedding:    oklch(0.68 0.11 163);
     --polli-color-modality-text-bg:      oklch(0.95 0.03 252 / 0.7);
     --polli-color-modality-image-bg:     oklch(0.95 0.03 350 / 0.7);
     --polli-color-modality-video-bg:     oklch(0.95 0.03 190 / 0.7);
     --polli-color-modality-audio-bg:     oklch(0.95 0.03 300 / 0.7);
+    --polli-color-modality-3d-bg:     oklch(0.95 0.03 55 / 0.7);
     --polli-color-modality-realtime-bg:  oklch(0.95 0.03 128 / 0.7);
     --polli-color-modality-embedding-bg: oklch(0.95 0.03 163 / 0.7);
 }
@@ -301,12 +303,14 @@
     --polli-color-modality-image:        oklch(0.62 0.10 350);
     --polli-color-modality-video:        oklch(0.62 0.10 190);
     --polli-color-modality-audio:        oklch(0.62 0.10 300);
+    --polli-color-modality-3d:        oklch(0.62 0.10 55);
     --polli-color-modality-realtime:     oklch(0.62 0.10 128);
     --polli-color-modality-embedding:    oklch(0.62 0.10 163);
     --polli-color-modality-text-bg:      oklch(0.39 0.03 252 / 0.7);
     --polli-color-modality-image-bg:     oklch(0.39 0.03 350 / 0.7);
     --polli-color-modality-video-bg:     oklch(0.39 0.03 190 / 0.7);
     --polli-color-modality-audio-bg:     oklch(0.39 0.03 300 / 0.7);
+    --polli-color-modality-3d-bg:     oklch(0.39 0.03 55 / 0.7);
     --polli-color-modality-realtime-bg:  oklch(0.39 0.03 128 / 0.7);
     --polli-color-modality-embedding-bg: oklch(0.39 0.03 163 / 0.7);
 }

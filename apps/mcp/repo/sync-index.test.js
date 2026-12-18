@@ -59,6 +59,17 @@ test("skips files AI Search rejects or that bury real code", () => {
     );
 });
 
+test("JSON size is measured in bytes, not UTF-16 code units", () => {
+    const json = JSON.stringify(
+        { items: Array.from({ length: 50 }, () => "😀".repeat(100)) },
+        null,
+        2,
+    );
+    assert.ok(json.length < 16_000);
+    assert.ok(Buffer.byteLength(json) > 16_000);
+    assert.equal(indexable("data/emoji.json", json), false);
+});
+
 test("stores code types AI Search rejects as text and maps them back", () => {
     assert.equal(keyForPath("a/run.mjs"), "a/run.mjs.repo.txt");
     assert.equal(

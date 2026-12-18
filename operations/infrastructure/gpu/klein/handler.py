@@ -29,6 +29,7 @@ logger = logging.getLogger("klein")
 
 MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 MAX_PIXELS = 1536 * 1536
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 if not BACKEND_TOKEN:
     logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
@@ -50,13 +51,24 @@ pipe = Flux2KleinPipeline.from_pretrained(
 ).to("cuda")
 logger.info("Model loaded and ready!")
 
+# Off until a canary shows the compiled output matches eager and VRAM stays in budget.
+COMPILE_TRANSFORMER = os.getenv("COMPILE_TRANSFORMER", "").strip().lower() in {"1", "true", "yes"}
+if COMPILE_TRANSFORMER:
+    # Compile each repeated transformer block (regional compilation), then run
+    # one small generation, called like /generate, so the compile finishes
+    # before the server answers /health.
+    pipe.transformer.compile_repeated_blocks(mode="default", dynamic=True)
+    warmup_start = time.time()
+    pipe(prompt="warmup", width=256, height=256, guidance_scale=4.0, num_inference_steps=4)
+    logger.info("Compile warmup took %.2fs", time.time() - warmup_start)
+
 app = FastAPI()
 
 
 def verify_backend_token(
     x_backend_token: str = Header(None, alias="x-backend-token"),
 ):
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -88,7 +100,14 @@ class ImageRequest(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": MODEL_ID}
+    return {"status": "ok", "model": MODEL_ID, "compile_transformer": COMPILE_TRANSFORMER}
+
+
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
 
 
 @app.post("/generate")
@@ -179,4 +198,5 @@ async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=8000)

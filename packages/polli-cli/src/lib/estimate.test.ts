@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { createAudioCommand } from "../commands/gen/audio.js";
 import { createImageCommand } from "../commands/gen/image.js";
 import { createVideoCommand } from "../commands/gen/video.js";
 import { estimateMediaCost, type MediaModel } from "./estimate.js";
@@ -17,6 +18,15 @@ const video = (duration?: number, audio = false, references = 0) => ({
     references,
     duration,
     audio,
+});
+const audio = (text = "hello", duration?: number) => ({
+    kind: "audio" as const,
+    width: 0,
+    height: 0,
+    references: 0,
+    duration,
+    characters: text.length,
+    bytes: new TextEncoder().encode(text).byteLength,
 });
 
 describe("estimateMediaCost", () => {
@@ -191,6 +201,71 @@ describe("estimateMediaCost", () => {
         expect(providerUnits.unpriced).toEqual(["fal.units"]);
     });
 
+    it("prices character-billed speech by input length", () => {
+        const model: MediaModel = {
+            name: "openai/tts-1",
+            pricing: { currency: "pollen", completionAudioTokens: "0.000015" },
+        };
+        expect(estimateMediaCost(model, audio("hello")).total).toBeCloseTo(
+            0.000075,
+        );
+    });
+
+    it("prices byte-billed speech by UTF-8 input bytes", () => {
+        const model: MediaModel = {
+            name: "zyphra/zonos3-mini",
+            pricing: { currency: "pollen", completionAudioTokens: "0.000005" },
+            pricing_units: { completionAudioTokens: { unit: "byte" } },
+        };
+        expect(estimateMediaCost(model, audio("hé")).total).toBeCloseTo(
+            0.000015,
+        );
+    });
+
+    it("prices flat-rate audio per generation even when it lists audio tokens", () => {
+        const model: MediaModel = {
+            name: "google/lyria-3-clip-preview",
+            flat_rate: true,
+            pricing: { currency: "pollen", completionAudioTokens: "0.04" },
+        };
+        expect(estimateMediaCost(model, audio()).total).toBe(0.04);
+    });
+
+    it("prices music seconds and ignores unused reference-audio rates", () => {
+        const model: MediaModel = {
+            name: "elevenlabs/music-v2",
+            pricing: {
+                currency: "pollen",
+                promptAudioSeconds: "0.0025",
+                completionAudioSeconds: "0.0025",
+            },
+        };
+        expect(
+            estimateMediaCost(model, audio("lofi beats", 30)).total,
+        ).toBeCloseTo(0.075);
+        const autoLength = estimateMediaCost(model, audio("lofi beats"));
+        expect(autoLength.total).toBeNull();
+        expect(autoLength.unpriced).toEqual(["completionAudioSeconds"]);
+    });
+
+    it("leaves provider-reported audio tokens unpriced", () => {
+        const model: MediaModel = {
+            name: "google/gemini-3.8-flash-tts",
+            pricing: {
+                currency: "pollen",
+                promptTextTokens: "0.0000005",
+                completionAudioTokens: "0.000009",
+            },
+            pricing_units: { completionAudioTokens: { unit: "token" } },
+        };
+        const out = estimateMediaCost(model, audio());
+        expect(out.total).toBeNull();
+        expect(out.unpriced).toEqual([
+            "promptTextTokens",
+            "completionAudioTokens",
+        ]);
+    });
+
     it("has no total when the model lists no price", () => {
         const out = estimateMediaCost(
             { name: "minimax-h3-max", pricing: { currency: "pollen" } },
@@ -245,6 +320,22 @@ describe("--estimate", () => {
                 currency: "pollen",
                 promptImageTokens: "0.01",
                 completionVideoSeconds: "0.08",
+            },
+        },
+        {
+            name: "openai/tts-1",
+            aliases: ["tts-1", "tts"],
+            pricing: { currency: "pollen", completionAudioTokens: "0.000015" },
+        },
+        {
+            name: "elevenlabs/music-v2",
+            aliases: ["music", "elevenmusic"],
+            min_duration: 3,
+            max_duration: 300,
+            pricing: {
+                currency: "pollen",
+                promptAudioSeconds: "0.0025",
+                completionAudioSeconds: "0.0025",
             },
         },
     ];
@@ -368,5 +459,42 @@ describe("--estimate", () => {
             "Bearer sk_test",
         ]);
         expect(result).toMatchObject({ model: name, pollen: 0.24 });
+    });
+
+    it("uses the API default audio model and character count", async () => {
+        const { urls, result } = await run(createAudioCommand(), [
+            "hello",
+            "--estimate",
+        ]);
+        expect(urls.map((u) => new URL(u).pathname)).toEqual(["/audio/models"]);
+        expect(result.model).toBe("openai/tts-1");
+        expect(result.pollen).toBeCloseTo(0.000075);
+    });
+
+    it("prices music audio with the requested duration", async () => {
+        const { result } = await run(createAudioCommand(), [
+            "lofi beats",
+            "--model",
+            "elevenmusic",
+            "--duration",
+            "30",
+            "--estimate",
+        ]);
+        expect(result.model).toBe("elevenlabs/music-v2");
+        expect(result.pollen).toBeCloseTo(0.075);
+    });
+
+    it("refuses an audio duration outside the model's accepted range", async () => {
+        vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+        await expect(
+            run(createAudioCommand(), [
+                "lofi beats",
+                "--model",
+                "elevenmusic",
+                "--duration",
+                "2",
+                "--estimate",
+            ]),
+        ).rejects.toThrow("exit 1");
     });
 });

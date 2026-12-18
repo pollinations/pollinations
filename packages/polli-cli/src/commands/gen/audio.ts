@@ -1,6 +1,8 @@
 import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
+import { printEstimate } from "../../lib/estimate.js";
+import { numberOption } from "../../lib/number-option.js";
 import {
     ExitSignal,
     fail,
@@ -21,6 +23,9 @@ interface AudioOptions {
     instrumental?: boolean;
     seed?: string;
 }
+
+// The API default when --model is omitted (gen.pollinations.ai audio schema).
+const DEFAULT_AUDIO_MODEL = "openai/tts-1";
 
 async function generateSimple(
     text: string,
@@ -90,6 +95,10 @@ export function createAudioCommand() {
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
         .option("--seed <n>", "Seed for deterministic output")
+        .option(
+            "--estimate",
+            "Show the estimated cost in dollars; don't generate",
+        )
         .option("--output <path>", "Save to file")
         .option("--play", "Play the audio after saving (platform player)")
         .option(
@@ -113,6 +122,24 @@ export function createAudioCommand() {
                     "No text provided. Pass as argument or pipe via stdin.",
                 );
                 throw new ExitSignal(1);
+            }
+
+            // Per-model duration rules stay with the API: generation makes no
+            // extra catalog request and keeps its original request path.
+            if (opts.estimate) {
+                const duration =
+                    opts.duration === undefined
+                        ? undefined
+                        : numberOption("--duration", opts.duration, 0.5, 380);
+                return printEstimate(opts.model ?? DEFAULT_AUDIO_MODEL, {
+                    kind: "audio",
+                    width: 0,
+                    height: 0,
+                    references: 0,
+                    duration,
+                    characters: inputText.length,
+                    bytes: new TextEncoder().encode(inputText).byteLength,
+                });
             }
 
             // Before the paid request, so a bad --output folder costs nothing.

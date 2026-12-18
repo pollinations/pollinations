@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    existsSync,
+    mkdirSync,
+    mkdtempSync,
+    readFileSync,
+    rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -252,6 +258,48 @@ describe("gen audio output", () => {
             }
         },
     );
+    it("--estimate reads the audio catalog without generating or writing a file", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            setOutputMode("json");
+            const output: string[] = [];
+            vi.spyOn(process.stdout, "write").mockImplementation((value) => {
+                output.push(String(value));
+                return true;
+            });
+            const urls: string[] = [];
+            vi.stubGlobal("fetch", async (url: string) => {
+                urls.push(String(url));
+                return Response.json([
+                    {
+                        name: "openai/tts-1",
+                        pricing: {
+                            currency: "pollen",
+                            completionAudioTokens: "0.000015",
+                        },
+                    },
+                ]);
+            });
+
+            await createAudioCommand().parseAsync(
+                ["hello", "--estimate", "--output", "speech.mp3"],
+                { from: "user" },
+            );
+
+            expect(urls.map((u) => new URL(u).pathname)).toEqual([
+                "/audio/models",
+            ]);
+            expect(existsSync("speech.mp3")).toBe(false);
+            const result = JSON.parse(output.join(""));
+            expect(result.model).toBe("openai/tts-1");
+            expect(result.pollen).toBeCloseTo(0.000075);
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("rejects --speed instead of sending a parameter the API ignores", async () => {
         const fetchMock = vi.fn();
         vi.stubGlobal("fetch", fetchMock);

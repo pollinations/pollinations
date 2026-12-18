@@ -631,20 +631,29 @@ test("rejects unsafe source URLs before execution", async () => {
     await client.close();
 });
 
-test("rejects source responses without a known size", async () => {
+test("rejects source responses without a known size and names the source", async () => {
     const { calls, env, worker } = createHarness({
-        sourceResponse: new Response(new Uint8Array([1, 2, 3])),
+        fetchImpl: async (url) =>
+            url.toString() === SOURCE
+                ? new Response(new Uint8Array([1, 2, 3]), {
+                      headers: { "Content-Length": "3" },
+                  })
+                : new Response(new Uint8Array([1, 2, 3])),
     });
     const client = await connect(worker, env, calls);
     const result = await client.callTool({
         name: "runFfmpeg",
         arguments: {
-            sources: [SOURCE],
+            sources: [SOURCE, SECOND_SOURCE],
             args: ["-i", "input0"],
             outputExtension: "mp4",
         },
     });
     assert.equal(result.isError, true);
+    assert.match(
+        result.content[0].text,
+        /Source media size is unavailable for source 2 \(https:\/\/media\.pollinations\.ai\/second-source\): missing or invalid Content-Length header/,
+    );
     assert.equal(calls.run.length, 0);
     assert.equal(
         calls.responses.at(-1).headers.has(MCP_USAGE_HEADERS.cost),

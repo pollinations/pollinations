@@ -2061,22 +2061,27 @@ const TEXT_BASE_SERVICES = {
         contextLength: 8192,
         isSpecialized: true,
     },
-    "perplexity/pplx-decider-v1.2": {
+    "perplexity/pplx-decider-v1.3": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        // Perplexity retired V1.1 in favour of V1.2.
-        aliases: ["perplexity/pplx-decider-v1.1-27b"],
+        // Perplexity's successors keep resolving here: V1.3 replaced V1.2,
+        // which replaced V1.1.
+        aliases: [
+            "perplexity/pplx-decider-v1.2",
+            "perplexity/pplx-decider-v1.1-27b",
+        ],
         provider: "vercel",
         publisher: "Perplexity",
         category: "decision",
-        addedDate: new Date("2026-10-24").getTime(),
+        addedDate: new Date("2026-12-18").getTime(),
         priceMultiplier: 1, // Billed at cost, no margin.
         paidOnly: true,
         cost: {
-            // Vercel AI Gateway list price, the cheapest route.
+            // Vercel AI Gateway list price, the cheapest route. Perplexity
+            // keeps V1.3 at the V1.2 rates.
             promptTextTokens: perMillion(0.02),
             completionTextTokens: perMillion(0),
         },
-        title: "Decider V1.2 27B",
+        title: "Decider V1.3",
         description:
             "Score or classify long passages of text with a 262K-token context window.",
         // Same request shape as Jev: decisions route and chat adapter only.

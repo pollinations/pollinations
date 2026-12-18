@@ -228,20 +228,20 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         },
     }),
-    "pplx-decider-v1.2": () =>
+    "pplx-decider-v1.3": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
                 "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-            model: "perplexity/pplx-decider-v1.2",
+            model: "perplexity/pplx-decider-v1.3",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["perplexity"] } },
             },
         }),
-    "perplexity/pplx-decider-v1.2:perplexity": () => ({
+    "perplexity/pplx-decider-v1.3:perplexity": () => ({
         provider: "openai",
         directEndpoint: "https://api.perplexity.ai/v1/decisions",
         authKey: textEnvironmentValue("PERPLEXITY_API_KEY"),
-        model: "pplx-decider-v1.2",
+        model: "pplx-decider-v1.3",
     }),
     "liquid/d1.3-ultra": () =>
         createVercelAIGatewayModelConfig({

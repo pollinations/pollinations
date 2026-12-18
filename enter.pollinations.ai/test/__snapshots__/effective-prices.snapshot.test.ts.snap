@@ -4413,24 +4413,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "openai/gpt-5.6-sol": {
     "cost": {
-      "completionTextTokens": 0.00002,
-      "promptCacheWriteTokens": 0.000005,
-      "promptCachedTokens": 0.0000004,
-      "promptTextTokens": 0.000004,
+      "completionTextTokens": 0.00003,
+      "promptCacheWriteTokens": 0.00000625,
+      "promptCachedTokens": 0.0000005,
+      "promptTextTokens": 0.000005,
     },
     "costVariants": {
       "long_context": {
-        "completionTextTokens": 0.00003,
-        "promptCacheWriteTokens": 0.00001,
-        "promptCachedTokens": 0.0000008,
-        "promptTextTokens": 0.000008,
+        "completionTextTokens": 0.000045,
+        "promptCacheWriteTokens": 0.0000125,
+        "promptCachedTokens": 0.000001,
+        "promptTextTokens": 0.00001,
       },
     },
     "price": {
-      "completionTextTokens": 0.000015,
-      "promptCacheWriteTokens": 0.00000375,
-      "promptCachedTokens": 0.0000003,
-      "promptTextTokens": 0.000003,
+      "completionTextTokens": 0.0000225,
+      "promptCacheWriteTokens": 0.0000046875,
+      "promptCachedTokens": 0.000000375,
+      "promptTextTokens": 0.00000375,
     },
   },
   "openai/gpt-5.6-sol:aws": {

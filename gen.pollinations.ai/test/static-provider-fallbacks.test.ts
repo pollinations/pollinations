@@ -1604,7 +1604,35 @@ describe("static provider fallbacks", () => {
             quotedBy: TEXT_SERVICES[model],
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.00633, 12);
-        expect(billed.price.totalPrice).toBe(0.0047475);
+        expect(billed.price.totalPrice).toBe(0.00630938);
+    });
+
+    it("prices GPT-5.6 Sol at the long-context rate above 272,000 prompt tokens", () => {
+        const model = "openai/gpt-5.6-sol";
+        const primary = TEXT_SERVICES[model];
+        const awsFallback = TEXT_SERVICES["openai/gpt-5.6-sol:aws"];
+        for (const servedBy of [primary, awsFallback]) {
+            const bill = (promptTextTokens: number) =>
+                calculateUsageBilling({
+                    model,
+                    usage: {
+                        promptTextTokens,
+                        promptCachedTokens: 100,
+                        promptCacheWriteTokens: 100,
+                        completionTextTokens: 10,
+                    },
+                    servedBy,
+                    quotedBy: primary,
+                });
+            expect(bill(271_800).costVariant).toBeUndefined();
+            const long = bill(271_801);
+            expect(long.costVariant).toBe("long_context");
+            expect(long.price.totalPrice).toBeCloseTo(2.0398575, 8);
+            expect(long.cost.totalCost).toBeCloseTo(
+                servedBy === primary ? 2.71981 : 2.175788,
+                8,
+            );
+        }
     });
 
     it("prices Muse Wonder on Vercel at base rates and quotes the OpenRouter primary with its fee", () => {

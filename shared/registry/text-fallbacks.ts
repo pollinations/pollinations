@@ -367,6 +367,21 @@ export const TEXT_FALLBACKS = {
         "openai/gpt-5.6-sol:aws": {
             provider: "aws",
             priceMultiplier: 1,
+            // Keep the existing Bedrock estimate independent of Azure's cutover.
+            cost: {
+                promptTextTokens: perMillion(4),
+                promptCachedTokens: perMillion(0.4),
+                promptCacheWriteTokens: perMillion(5),
+                completionTextTokens: perMillion(20),
+            },
+            costVariants: {
+                long_context: {
+                    promptTextTokens: perMillion(8),
+                    promptCachedTokens: perMillion(0.8),
+                    promptCacheWriteTokens: perMillion(10),
+                    completionTextTokens: perMillion(30),
+                },
+            },
         },
     },
     "baseten/bison-1": {

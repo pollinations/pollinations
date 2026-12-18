@@ -93,7 +93,7 @@ without `base_model` lists only `currency` in `pricing`.
 
 ## Development
 
-Requires Node.js 20 or newer. Run the tests with:
+Requires Node.js 22.18 or newer, as `engines` in `package.json` states. Run the tests with:
 
 ```bash
 npm test

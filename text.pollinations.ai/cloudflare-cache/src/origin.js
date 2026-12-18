@@ -535,7 +535,8 @@ function readParams(data, prompt) {
         messages,
         options: {
             seed: toInt(data.seed),
-            temperature: clamp(toFloat(data.temperature), 0, 3),
+            // gen accepts 0 to 2
+            temperature: clamp(toFloat(data.temperature), 0, 2),
             top_p: clamp(toFloat(data.top_p), 0, 1),
             presence_penalty: clamp(toFloat(data.presence_penalty), -2, 2),
             frequency_penalty: clamp(toFloat(data.frequency_penalty), -2, 2),

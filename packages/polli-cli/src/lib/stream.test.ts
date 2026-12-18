@@ -1,5 +1,14 @@
 import { expect, it } from "vitest";
-import { streamSSE } from "./stream.js";
+import { readCompletion, streamSSE } from "./stream.js";
+
+it.each([{}, { choices: [] }, { choices: [{}] }])(
+    "rejects malformed buffered completion %j",
+    async (payload) => {
+        await expect(readCompletion(Response.json(payload))).rejects.toThrow(
+            "Malformed completion response",
+        );
+    },
+);
 
 it("reads data lines without a space after the colon", async () => {
     const response = new Response(

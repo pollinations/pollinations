@@ -16,16 +16,7 @@ import {
 } from "../../lib/output.js";
 import { prepareOutputPath } from "../../lib/output-file.js";
 import { readStdin } from "../../lib/stdin.js";
-import { streamSSE, throwIfFailed } from "../../lib/stream.js";
-
-interface ChatResponse {
-    choices: Array<{
-        message: { content: string | null; refusal?: string | null };
-        finish_reason?: string | null;
-    }>;
-    model: string;
-    usage?: { total_tokens: number };
-}
+import { readCompletion, streamSSE } from "../../lib/stream.js";
 
 export function createTextCommand() {
     return new Command("text")
@@ -216,11 +207,9 @@ export function createTextCommand() {
                     return;
                 }
 
-                const data = (await res.json()) as ChatResponse;
-                throwIfFailed(data);
-                const message = data.choices[0]?.message;
-                const content = message?.content || message?.refusal || "";
-                warnIfTruncated(data.choices[0]?.finish_reason);
+                const { content, model, tokens, finishReason } =
+                    await readCompletion(res);
+                warnIfTruncated(finishReason);
 
                 if (opts.output !== undefined) {
                     writeFileSync(opts.output, content, "utf-8");
@@ -228,8 +217,8 @@ export function createTextCommand() {
                         printMeta({
                             path: opts.output,
                             size: Buffer.byteLength(content, "utf-8"),
-                            model: data.model,
-                            tokens: data.usage?.total_tokens ?? null,
+                            model,
+                            tokens: tokens ?? null,
                         });
                     } else {
                         printSuccess(`Saved to ${opts.output}`);
@@ -237,8 +226,8 @@ export function createTextCommand() {
                 } else if (getOutputMode() === "json") {
                     printResult({
                         content,
-                        model: data.model,
-                        tokens: data.usage?.total_tokens ?? null,
+                        model,
+                        tokens: tokens ?? null,
                     });
                 } else {
                     const out = process.stdout.isTTY

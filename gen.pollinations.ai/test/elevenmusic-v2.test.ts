@@ -186,6 +186,30 @@ describe("ElevenLabs Music", () => {
         expect(fetchMock).not.toHaveBeenCalled();
     });
 
+    it("bills the paid reference upload when its response has no song_id", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({
+                composition_plan: { chunks: [{ duration_ms: 12_500 }] },
+            }),
+        );
+
+        await expect(
+            generateMusic({
+                modelName: "elevenlabs/music-v2",
+                prompt: "warm indie disco",
+                referenceAudio: new File(["reference"], "reference.mp3", {
+                    type: "audio/mpeg",
+                }),
+                apiKey: "test-eleven-key",
+                log,
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            billedUsage: { promptAudioSeconds: 12.5 },
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
     it("bills nothing when a compose request without a reference fails", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             Response.json({ detail: "bad plan" }, { status: 422 }),

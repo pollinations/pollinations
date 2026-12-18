@@ -1815,13 +1815,16 @@ export async function generateMusic(
             apiKey,
             log,
         });
+        // The upload is paid once ElevenLabs answers: read its seconds first,
+        // so a response without a song_id still bills them.
+        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         uploadedSongId = upload.song_id;
         if (!uploadedSongId) {
             throw new UpstreamError(502 as ContentfulStatusCode, {
                 message: "ElevenLabs music upload response missing song_id",
+                billedUsage: createAudioSecondsUsage(uploadedReferenceDuration),
             });
         }
-        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         if (conditioningRef === undefined) {
             conditioningRef = {
                 song_id: uploadedSongId,

@@ -29,6 +29,7 @@ const MIME_BY_EXT: Record<string, string> = {
     ".json": "application/json",
     ".map": "application/json",
     ".txt": "text/plain",
+    ".vtt": "text/vtt",
     ".xml": "application/xml",
     ".webmanifest": "application/manifest+json",
     ".wasm": "application/wasm",

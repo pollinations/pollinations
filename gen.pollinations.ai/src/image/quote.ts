@@ -8,13 +8,11 @@ import {
 } from "@shared/registry/registry.ts";
 import { seedance25PicksLength } from "./models/seedance25VideoModel.ts";
 import { seedanceV2PicksLength } from "./models/seedanceV2VideoModel.ts";
-import { type ImageParams, pricingInputFromParams } from "./params.ts";
-
-type LengthParams = Omit<ImageParams, "model">;
+import { type MediaQuoteParams, pricingInputFromParams } from "./params.ts";
 
 // Seedance picks the length only in its adaptive edit mode; otherwise the
 // request fixes it. Other reference-video models follow the source media.
-const PICKS_LENGTH: Record<string, (params: LengthParams) => boolean> = {
+const PICKS_LENGTH: Record<string, (params: MediaQuoteParams) => boolean> = {
     "bytedance/seedance-2.0": seedanceV2PicksLength,
     "bytedance/seedance-2.5": seedance25PicksLength,
 };
@@ -30,7 +28,7 @@ const PICKS_LENGTH: Record<string, (params: LengthParams) => boolean> = {
 export function quoteMediaRequest(
     model: string,
     definition: ModelDefinition,
-    params: LengthParams,
+    params: MediaQuoteParams,
 ): number | undefined {
     const input = pricingInputFromParams(params);
     const bill = (usage: Usage) =>
@@ -62,7 +60,7 @@ export function quoteMediaRequest(
             case "promptImageTokens":
                 if (!input.hasImage) break;
                 if (unit === "megapixel") return undefined;
-                usage.promptImageTokens = params.image.length;
+                usage.promptImageTokens = params.image?.length ?? 0;
                 break;
             case "completionVideoSeconds":
                 if (!duration) return undefined;

@@ -104,14 +104,6 @@ export const CHAT_PARAMETERS = {
     bedrockClaudeNoSampling: [...CHAT, ...TOOLS, "reasoning_effort", "stop"],
     // Fable 5.1 and Opus 5.5 reject forced tool choice.
     bedrockClaudeNoForcedTools: [...CHAT, "reasoning_effort", "tools", "stop"],
-    openRouterHaiku: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "stop",
-    ],
     openRouterOpus: [
         ...TOOL_CHAT,
         ...OPENROUTER_REASONING,
@@ -371,12 +363,6 @@ export const CHAT_PARAMETERS = {
         "structured_outputs",
         "top_k",
     ],
-    openRouterStreamLakeReasoning: [
-        ...SAMPLED_CHAT,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "reasoning_effort",
-    ],
     openRouterKimiMoonshot: [
         ...TOOL_CHAT,
         ...PENALTIES,
@@ -457,10 +443,10 @@ export const CHAT_PARAMETERS = {
         "include_reasoning",
         "reasoning_effort",
     ],
-    // Tencent's only OpenRouter endpoint (2026-09-12): no top_p, penalties,
-    // seed or logprobs in supported_parameters. Forced tool_choice isn't
-    // supported (only "auto"/"none"), so "tools" is declared alone.
-    openRouterHy4Preview: [
+    // Tencent's OpenRouter endpoint (2026-12-11): no top_p, penalties, seed
+    // or logprobs in supported_parameters. Forced tool_choice isn't supported
+    // (only "auto"/"none"), so "tools" is declared alone.
+    openRouterHy4: [
         ...CHAT,
         "tools",
         "response_format",
@@ -492,6 +478,44 @@ export const CHAT_PARAMETERS = {
         "repetition_penalty",
         "stop",
         "seed",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+    ],
+    // OpenRouter parameters both Beam 1.0 endpoints we pin (Nebius fp4,
+    // CoreWeave nvfp4) accept (2026-12-05); CoreWeave has no logprobs.
+    openRouterBeam: [
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        "temperature",
+        "top_p",
+        "top_k",
+        ...PENALTIES,
+        "repetition_penalty",
+        "stop",
+        "seed",
+        "response_format",
+        "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+    ],
+    // OpenRouter Cloudflare endpoint for DeepSeek V4.1 Flash 1214 (2026-12-14).
+    openRouterDeepseekV41Flash1214: [
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        ...PENALTIES,
+        "repetition_penalty",
+        "stop",
+        "seed",
+        "logit_bias",
+        "response_format",
+        "structured_outputs",
+        ...LOGPROBS,
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
@@ -560,7 +584,6 @@ export const CHAT_PARAMETERS = {
         "web_search_options",
     ],
     qwenCoderNext: [...EXTENDED_CHAT, "repetition_penalty", "logit_bias"],
-    openRouterQwenCoderNext: [...SAMPLED_CHAT, "presence_penalty"],
     qwen37: [...EXTENDED_CHAT, ...OPENROUTER_REASONING],
     qwen38: [
         ...SAMPLED_CHAT,
@@ -598,29 +621,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
-    alibabaQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
-        "stop",
-    ],
-    openRouterQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...LOGPROBS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "repetition_penalty",
-        "seed",
-        "stop",
-    ],
     step35: [
         ...CHAT,
         ...SAMPLING,

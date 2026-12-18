@@ -78,6 +78,7 @@ interface ReplicatePrediction<TOutput> {
     metrics?: {
         predict_time?: number;
         video_output_duration_seconds?: number;
+        resolution_target?: string;
         billing?: {
             resolution_target?: string;
             video_output_duration_seconds?: number;
@@ -100,6 +101,7 @@ interface RunResult<TOutput> {
     id: string;
     predictTimeSeconds: number;
     videoOutputDurationSeconds?: number;
+    videoResolutionTarget?: string;
     videoBilling?: {
         resolution_target?: string;
         video_output_duration_seconds?: number;
@@ -162,6 +164,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
             );
         }
         await sleep(Math.min(POLL_INTERVAL_MS, remainingMs));
+        if (Date.now() >= deadlineAt) continue;
         prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
             method: "GET",
             url: pollUrl,
@@ -195,6 +198,7 @@ export async function runReplicatePrediction<TInput, TOutput>(
         videoOutputDurationSeconds:
             prediction.metrics?.video_output_duration_seconds,
         videoBilling: prediction.metrics?.billing,
+        videoResolutionTarget: prediction.metrics?.resolution_target,
         imageInputMegapixels: prediction.metrics?.image_input_megapixel_count,
         imageOutputMegapixels: prediction.metrics?.image_output_megapixel_count,
     };

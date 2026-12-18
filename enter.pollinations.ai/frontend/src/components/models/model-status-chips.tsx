@@ -1,5 +1,17 @@
-import { Chip, SparklesIcon, Tooltip } from "@pollinations/ui";
+import {
+    CardIcon,
+    Chip,
+    ShieldCheckIcon,
+    SparklesIcon,
+    SproutIcon,
+    Tooltip,
+} from "@pollinations/ui";
 import { PaidChip, TierChip, WalletKindIcon } from "@pollinations/ui/wallet";
+import {
+    FREE_MODEL_LIMITS,
+    FREE_MODEL_RPM,
+    freeModelAccess,
+} from "@shared/registry/free-model-limits.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { FC } from "react";
 
@@ -16,6 +28,7 @@ type ModelStatusChipsProps = {
 
 type BalanceAccessChipProps = {
     access: BalanceAccess;
+    freeModel?: boolean;
     className?: string;
     explanation?: string;
 };
@@ -157,18 +170,22 @@ export const ModelStatusChips: FC<ModelStatusChipsProps> = ({
             {verified && (
                 <Tooltip
                     triggerAs="span"
-                    content="Official Pollinations agent"
-                    ariaLabel="Official Pollinations agent"
+                    content="Published and run by Pollinations"
+                    ariaLabel="Verified: published and run by Pollinations"
                     tapEnabled
                     displayContents
                 >
-                    <Chip intent="new" size="sm">
+                    <Chip size="sm" data-theme="accent">
+                        <ShieldCheckIcon
+                            aria-hidden="true"
+                            className="size-3"
+                        />
                         Verified
                     </Chip>
                 </Tooltip>
             )}
             {showNew && (
-                <Chip intent="new" size="sm">
+                <Chip intent="info" size="sm">
                     New
                 </Chip>
             )}
@@ -215,22 +232,20 @@ export const ModelRateValue: FC<{
     </span>
 );
 
-export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
-    if (value == null) return null;
-
-    const tooltipLabel = `Limit per user: ${value} requests per minute.`;
+export const PerUserRateLimit: FC<{ value: number; shared?: boolean }> = ({
+    value,
+    shared,
+}) => {
+    const modelLimit = `This model allows ${value} requests per minute per account.`;
+    const tooltipLabel = shared
+        ? value < FREE_MODEL_RPM
+            ? `${modelLimit} ${FREE_MODEL_LIMITS}`
+            : FREE_MODEL_LIMITS
+        : modelLimit;
     return (
         <Tooltip
             triggerAs="span"
-            content={
-                <span>
-                    Limit per user:{" "}
-                    <strong className="font-semibold text-theme-text-strong">
-                        {value} requests per minute
-                    </strong>
-                    .
-                </span>
-            }
+            content={tooltipLabel}
             ariaLabel={tooltipLabel}
             className="pointer-events-auto shrink-0"
             tapEnabled
@@ -241,10 +256,13 @@ export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
     );
 };
 
+const freeIcons = { quest: SproutIcon, paid: CardIcon, free: SparklesIcon };
+
 export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
     access,
     className,
-    explanation,
+    freeModel,
+    explanation = freeModel ? freeModelAccess(access === "paid") : undefined,
 }) => {
     const tooltipLabel =
         access === "free"
@@ -282,10 +300,11 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
             </span>
         );
 
+    const FreeIcon = freeIcons[access];
     const chip =
-        access === "free" ? (
+        freeModel || access === "free" ? (
             <Chip intent="free" size="sm" className={className}>
-                <SparklesIcon className="h-3.5 w-3.5 shrink-0" />
+                <FreeIcon className="h-3.5 w-3.5 shrink-0" />
                 Free
             </Chip>
         ) : access === "paid" ? (

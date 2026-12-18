@@ -10,8 +10,8 @@ import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
-import type { ImageParams } from "../params.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { ImageParams, MediaQuoteParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { toDataUri } from "../utils/imageDownload.ts";
@@ -19,6 +19,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:seedance2:ops");
 const logError = debug("pollinations:seedance2:error");
@@ -37,12 +38,22 @@ interface SeedanceV2Input {
     reference_audios?: string[];
 }
 
-type LengthParams = Omit<ImageParams, "model">;
+/** Whether Replicate picks the output length: an adaptive edit of a
+ * reference video with no requested duration. The price quote uses it too. */
+export const seedanceV2PicksLength = (
+    params: Pick<
+        MediaQuoteParams,
+        "duration" | "reference_videos" | "aspectRatio" | "dimensionsExplicit"
+    >,
+) =>
+    params.duration === undefined &&
+    !!params.reference_videos?.length &&
+    (params.aspectRatio
+        ? params.aspectRatio === "adaptive"
+        : !params.dimensionsExplicit);
 
-const canChooseDuration = (params: LengthParams) =>
-    params.duration === undefined && !!params.reference_videos?.length;
-
-function resolveAspectRatio(params: LengthParams): string {
+function resolveAspectRatio(params: ImageParams): string {
+    if (seedanceV2PicksLength(params)) return "adaptive";
     if (params.aspectRatio) return params.aspectRatio;
     if (params.dimensionsExplicit) {
         return closestRatioLogSpace(params.width, params.height, [
@@ -54,18 +65,13 @@ function resolveAspectRatio(params: LengthParams): string {
             "21:9",
         ]);
     }
-    return canChooseDuration(params) ? "adaptive" : "16:9";
+    return "16:9";
 }
-
-/** Whether Replicate picks the output length: an adaptive edit of a
- * reference video with no requested duration. */
-export const seedanceV2PicksLength = (params: LengthParams) =>
-    canChooseDuration(params) && resolveAspectRatio(params) === "adaptive";
 
 export async function callSeedanceV2API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const modelName = safeParams.model;
     const definition = IMAGE_SERVICES[modelName] as ModelDefinition;
     const resolution = (safeParams.resolution ??
@@ -101,20 +107,6 @@ export async function callSeedanceV2API(
         input.reference_audios = safeParams.reference_audios;
     }
 
-    logOps(`${definition.title} input:`, {
-        prompt: prompt.slice(0, 80),
-        duration: input.duration,
-        resolution: input.resolution,
-        aspect_ratio: input.aspect_ratio,
-        generate_audio: input.generate_audio,
-        seed: input.seed,
-        image: input.image ? "[url]" : undefined,
-        last_frame_image: input.last_frame_image ? "[url]" : undefined,
-        reference_images: input.reference_images?.map(() => "[url]"),
-        reference_videos: input.reference_videos?.map(() => "[url]"),
-        reference_audios: input.reference_audios?.map(() => "[url]"),
-    });
-
     let videoUrl: string;
     let actualDurationSeconds: number | undefined;
     try {
@@ -130,12 +122,11 @@ export async function callSeedanceV2API(
             });
         }
         logOps(`${definition.title} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             video_output_duration: actualDurationSeconds,
         });
     } catch (err) {
-        logError(`${definition.title} prediction call failed:`, err);
+        logError(`${definition.title} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${definition.title} generation failed`,
@@ -145,20 +136,13 @@ export async function callSeedanceV2API(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: `Failed to download ${definition.title} output video`,
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
-    logOps(
-        `${definition.title} video downloaded:`,
-        (buffer.length / 1024 / 1024).toFixed(2),
-        "MB",
-    );
 
     // Bill on the actual output length Replicate reports; fall back to the
     // requested duration if the metric is missing.
     const billedDuration = actualDurationSeconds ?? duration;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: modelName,

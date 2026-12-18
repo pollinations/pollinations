@@ -28,14 +28,24 @@ const ChoiceQuestionSchema = z.object({
         description: "What to decide.",
         example: "Which team should handle this?",
     }),
-    criteria: z.record(z.string(), DecisionContentSchema.nullable()).meta({
-        description:
-            "Selectable options mapped to what each one means. The answer returns one of these keys.",
-        example: {
-            billing: "Payment issues",
-            technical: "Product failures",
-        },
-    }),
+    criteria: z
+        .record(z.string(), DecisionContentSchema.nullable())
+        .refine(
+            (criteria) => Object.keys(criteria).length > 0,
+            "Choice criteria must contain at least one option.",
+        )
+        .refine(
+            (criteria) => Object.keys(criteria).length <= 255,
+            "Choice criteria can contain at most 255 options.",
+        )
+        .meta({
+            description:
+                "Selectable options mapped to what each one means. The answer returns one of these keys.",
+            example: {
+                billing: "Payment issues",
+                technical: "Product failures",
+            },
+        }),
 });
 
 const ScoreQuestionSchema = z.object({
@@ -47,6 +57,7 @@ const ScoreQuestionSchema = z.object({
     criteria: z
         .array(DecisionContentSchema)
         .min(2)
+        .max(10)
         .meta({
             description:
                 "Ordered rungs from lowest to highest. The answer's score is a position on this scale, and its legend maps each index back to the rung.",
@@ -62,8 +73,8 @@ const NoulQuestionSchema = z.object({
     }),
     criteria: z
         .object({
-            true: DecisionContentSchema.optional(),
-            false: DecisionContentSchema.optional(),
+            true: DecisionContentSchema.nullable().optional(),
+            false: DecisionContentSchema.nullable().optional(),
         })
         .optional()
         .meta({

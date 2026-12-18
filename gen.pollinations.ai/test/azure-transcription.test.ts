@@ -163,3 +163,66 @@ describe("MAI request validation", () => {
         },
     );
 });
+
+describe("MAI 2.5 transcription routing", () => {
+    afterEach(() => {
+        vi.unstubAllGlobals();
+    });
+
+    it("selects the exact Azure checkpoint and uses its reported duration", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(
+            Response.json({
+                combinedPhrases: [{ text: "hello" }],
+                durationMilliseconds: 3870,
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const response = await transcribeMai({
+            file: new File(["audio"], "audio.wav", { type: "audio/wav" }),
+            modelId: "microsoft/mai-transcribe-2.5",
+            apiKey: "test-key",
+        });
+
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(new URL(url).pathname).toBe(
+            "/speechtotext/transcriptions:transcribe",
+        );
+        expect(init.headers).toEqual({
+            "Ocp-Apim-Subscription-Key": "test-key",
+        });
+        expect(
+            JSON.parse((init.body as FormData).get("definition") as string),
+        ).toMatchObject({ enhancedMode: { model: "MAI-Transcribe-2.5" } });
+        expect(response.headers.get("x-usage-prompt-audio-seconds")).toBe(
+            "3.87",
+        );
+    });
+
+    it("selects the same checkpoint through Vercel", async () => {
+        const fetchMock = vi.fn().mockResolvedValueOnce(
+            Response.json({
+                text: "hello",
+                durationInSeconds: 60,
+                providerMetadata: { gateway: { cost: 0.0016667 } },
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+
+        const response = await transcribeMai({
+            file: new File(["audio"], "audio.wav", { type: "audio/wav" }),
+            modelId: "microsoft/mai-transcribe-2.5:vercel",
+            apiKey: "test-key",
+        });
+
+        const [url, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+        expect(url).toBe(
+            "https://ai-gateway.vercel.sh/v4/ai/transcription-model",
+        );
+        expect(init.headers).toMatchObject({
+            Authorization: "Bearer test-key",
+            "ai-model-id": "microsoft/mai-transcribe-2.5",
+        });
+        expect(response.headers.get("x-usage-prompt-audio-seconds")).toBe("60");
+    });
+});

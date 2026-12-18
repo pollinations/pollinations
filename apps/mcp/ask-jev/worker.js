@@ -54,7 +54,7 @@ function buildServer() {
 
 const mcpHandler = createMcpHandler(() => buildServer(), {
     legacy: "stateless",
-    onerror: (error) => console.error(error),
+    onerror: () => console.error("MCP transport failed"),
 });
 
 function readBearerToken(request) {
@@ -77,8 +77,7 @@ function unauthorizedResponse() {
         {
             status: 401,
             headers: {
-                "WWW-Authenticate":
-                    'Bearer realm="ask-jev-mcp.pollinations.ai"',
+                "WWW-Authenticate": 'Bearer realm="gen.pollinations.ai"',
             },
         },
     );

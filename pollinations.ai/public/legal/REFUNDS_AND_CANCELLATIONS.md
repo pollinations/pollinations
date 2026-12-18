@@ -1,6 +1,6 @@
 # Refunds & Cancellations
 
-**Updated: 2026-11-28**
+**Updated: 2026-12-10**
 
 ## Refunds & Cancellations (digital API services & credit)
 
@@ -8,7 +8,7 @@
 
 ## 1) Your Balance Is Digital API Credit
 
-Your balance is in-service credit, counted in US dollars, used only for Pollinations API usage. We previously called it "Pollen". It is not legal tender, e-money, cryptocurrency, a deposit, a bank account balance, or stored value outside the Service. It is not transferable, withdrawable, or redeemable for cash except where required by law or expressly approved by us as a refund.
+Your balance is in-service credit, counted in US dollars, used only for Pollinations API usage. Your balance is not legal tender, e-money, cryptocurrency, a deposit, a bank account balance, or stored value outside the Service. It is not transferable, withdrawable, or redeemable for cash except where required by law or expressly approved by us as a refund.
 
 Your account may hold two types of credit:
 

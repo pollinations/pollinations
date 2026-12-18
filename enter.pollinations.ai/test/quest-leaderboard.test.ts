@@ -359,7 +359,7 @@ test("monthly standings show movement since the start of today from the ledger",
         rows: [],
         you: { githubLogin: "movement-dave", rank: null, totalPollen: 0 },
     });
-    // The board still exposes only logins and Quest Pollen totals.
+    // The board still exposes only logins and quest credit totals.
     expect(Object.keys(standings.rows[0]).sort()).toEqual([
         "githubLogin",
         "movement",
@@ -511,9 +511,6 @@ test("claimed rewards copy to Tinybird in claim order from a confirmed cursor", 
         before: "2030-03-15 12:00:00",
         month_start: "2030-03-01 00:00:00",
         today_start: "2030-03-15 00:00:00",
-        admin_user_ids: expect.stringContaining(
-            "Py5RZYN9c10OsC1fjUYiqMYjttf0PLGv",
-        ),
         excluded_github_id: "314960022",
         supporter_quest_ids: expect.stringContaining("first_top_up"),
     });

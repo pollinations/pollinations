@@ -180,7 +180,7 @@ describe("loadAll", () => {
 });
 
 describe("canonicalVendor", () => {
-    it("normalizes the Vast Pollen alias", () => {
+    it("normalizes the Vast usage alias", () => {
         expect(canonicalVendor("vast.ai")).toBe("vast");
     });
 
@@ -242,7 +242,7 @@ describe("canonicalPollenRows", () => {
         },
     );
 
-    it("re-attributes reviewed Pollen rows to the vendor whose bill carried them", () => {
+    it("re-attributes reviewed usage rows to the vendor whose bill carried them", () => {
         // gptimage was tagged azure-2 (Pointflyer) through April 2026 while its
         // gpt-image-1-mini deployments were billed on our own subscription.
         const rows = canonicalPollenRows([

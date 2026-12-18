@@ -558,7 +558,7 @@ describe("providerCloseRows", () => {
         expect(row.fundingStatus).toBe("unknown");
     });
 
-    it("does not use Pollen meter drift as a close status", () => {
+    it("does not use internal meter drift as a close status", () => {
         const [row] = providerCloseRows(
             data({
                 vendorLedger: [

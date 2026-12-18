@@ -13,7 +13,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GenerationJobHead } from "@/middleware/generation-deduplication.ts";
+import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import { isRetryableFallbackError } from "../../src/fallback.ts";
 import {
     __resetLatencyStateForTests,
@@ -24,6 +24,7 @@ import {
 import { callSelfHostedServer } from "../../src/image/createAndReturnImages.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 import worker from "../../src/index.ts";
+import { newJobCoordinatorIds } from "../helpers/generation-coordinators.ts";
 
 // Minimal in-memory KV stub matching the subset of KVNamespace we use
 // (same shape as availableServers.test.ts).
@@ -503,15 +504,13 @@ describe("Dreamshaper API response delivery", () => {
             expect(
                 (await getRegisteredServers("sana"))[0].lastMs,
             ).toBeUndefined();
-            const ids = (
-                await listDurableObjectIds(env.GENERATION_COORDINATOR)
-            ).filter((id) => !existingIds.has(id.toString()));
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
                 stub,
                 (_coordinator, state) =>
-                    state.storage.get<GenerationJobHead>("job"),
+                    state.storage.get<GenerationJob>("job"),
             );
             expect(stored).toBeDefined();
             if (!stored) throw new Error("Generation job was not persisted");

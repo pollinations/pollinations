@@ -102,7 +102,12 @@ export const printTable = (
                 // since the full colored string still prints to pipes.
                 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI strip for safe slicing
                 const plain = cell.replace(/\u001b\[[0-9;]*m/g, "");
-                row[lastIdx] = `${plain.slice(0, lastMax - 1)}…`;
+                let end = 0;
+                for (const character of plain) {
+                    if (end + character.length >= lastMax) break;
+                    end += character.length;
+                }
+                row[lastIdx] = `${plain.slice(0, end)}…`;
             }
         }
     }

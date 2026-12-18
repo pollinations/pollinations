@@ -11,15 +11,17 @@ a dedicated chat. Proposed jobs await activation.
 | [Security review](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20repo%3Apollinations%2Fpollinations%20area%3A%22API%20%26%20reliability%22%2C%22Accounts%20%26%20keys%22%2C%22Billing%20%26%20payments%22) | Proposed | Daily at 10:00 | Review open security, availability and wallet-integrity issues and PRs. Surface blockers and maintainer decisions in the scheduled chat. | [Security runbook](security-review.md) |
 | [Model repairs](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Repair%22) | Proposed | Mondays at 11:00 | Review open repair PRs and verify the proposed fix against production health and linked reports. | [Repair runbook](model-repairs.md) |
 | [Model updates](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Update%22) | Proposed | Tuesdays at 11:00 | Review open PRs for planned upgrades, pricing, capability or routing changes. | [Update runbook](model-updates.md) |
-| [Model additions](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Add%22) | Proposed | Wednesdays at 11:00 | Review open PRs for new models and verify their provider, capability, price and fallback decisions. | [Addition runbook](model-additions.md) |
+| [Model additions](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Add%22) | Proposed | Wednesdays at 11:00 | Test each open addition locally, probe its provider routes, and deliver one report with merge or close recommendations. | [Addition runbook](model-additions.md) |
 | [Model retirements](https://github.com/orgs/pollinations/projects/20/views/42?filterQuery=is%3Aopen%20is%3Apr%20area%3A%22Models%20%C2%B7%20Retire%22) | Active | Thursdays at 11:00 | Find low-use models and upstream shutdowns. Propose a dated removal or route migration. Report the notice and hold status of approved retirements. | [Retirement runbook](model-retirements.md) |
 
 ## Scheduled review scope
 
-Each review is read-only. Keep findings, draft replies and recommendations in
-the job's scheduled chat. Use linked skills for their review criteria. If
-verification requires a new generation, test run or other action, recommend it
-in chat and stop there. This scope also applies to on-demand runs of these jobs.
+Keep findings, draft replies and recommendations in the job's scheduled chat.
+Use the linked skills for review criteria. Reviews are read-only by default.
+When verification needs a new generation, test run or other action, recommend
+it in chat. The [Model additions runbook](model-additions.md) authorizes
+isolated local tests and live provider probes during that review. The same
+scope applies to on-demand runs.
 
 Start each weekly model review from its linked queue of open PRs. Use linked issues
 for context and production telemetry to judge impact. The
@@ -40,4 +42,5 @@ This directory holds the schedule catalog and runbooks for active and proposed j
   verify its next run. Keep each task's chat binding and authenticated inbox
   selection in Codex.
 - For a manual run, open the linked runbook in the job's chat and use the same
-  scope. Keep cases, account data and drafts in the private chat.
+  scope. The Model additions trigger should delegate its testing scope to the
+  runbook. Keep cases, account data and drafts in the private chat.

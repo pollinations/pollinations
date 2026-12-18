@@ -314,34 +314,61 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
 // After "Already connected" switched accounts: name the sign-in that reaches
 // this account, so the next visit doesn't open the other one again.
 function SwitchedNotice({ provider }: { provider?: string | null }) {
-    const [shown, setShown] = useState(
-        () =>
-            new URLSearchParams(window.location.search).get("switched") === "1",
-    );
-    if (!shown || (provider !== "github" && provider !== "google")) return null;
+    // ?switched=1 after Connect found the login elsewhere; ?merged=1 after a merge.
+    const [notice, setNotice] = useState(() => {
+        const search = new URLSearchParams(window.location.search);
+        return search.get("merged") === "1"
+            ? "merged"
+            : search.get("switched") === "1"
+              ? "switched"
+              : null;
+    });
+    if (!notice || (provider !== "github" && provider !== "google"))
+        return null;
     const name = provider === "github" ? "GitHub" : "Google";
     const email = provider === "google" ? lastSignIn()?.email : undefined;
     const login = email ? `${name} (${email})` : name;
     return (
-        <Alert className="mb-3 flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-                <Text weight="bold">You’re signed in with {login}.</Text>
-                <Text size="sm">
-                    Next time, use {login} to access this account, or{" "}
-                    <InlineLink href="/merge">merge your accounts</InlineLink>.
-                </Text>
+        <Alert className="mb-3">
+            {/* Alert wraps its children, so the row lives inside it. */}
+            <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                    {notice === "merged" ? (
+                        <>
+                            <Text weight="bold">Accounts merged.</Text>
+                            <Text size="sm">
+                                Your logins, keys and balances are now in this
+                                account. Sign in with any login below.
+                            </Text>
+                        </>
+                    ) : (
+                        <>
+                            <Text weight="bold">
+                                You’re signed in with {login}.
+                            </Text>
+                            <Text size="sm">
+                                Next time, use {login} to access this account,
+                                or{" "}
+                                <InlineLink href="/merge">
+                                    merge your accounts
+                                </InlineLink>
+                                .
+                            </Text>
+                        </>
+                    )}
+                </div>
+                <Button
+                    type="button"
+                    intent="neutral"
+                    size="sm"
+                    icon={<XIcon />}
+                    aria-label="Dismiss"
+                    onClick={() => {
+                        setNotice(null);
+                        window.history.replaceState(null, "", "/account");
+                    }}
+                />
             </div>
-            <Button
-                type="button"
-                intent="neutral"
-                size="sm"
-                icon={<XIcon />}
-                aria-label="Dismiss"
-                onClick={() => {
-                    setShown(false);
-                    window.history.replaceState(null, "", "/account");
-                }}
-            />
         </Alert>
     );
 }

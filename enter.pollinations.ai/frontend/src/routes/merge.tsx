@@ -50,7 +50,6 @@ function MergePage() {
     const [state, setState] = useState<MergeState | null>(null);
     const [error, setError] = useState<string>();
     const [busy, setBusy] = useState(false);
-    const [merged, setMerged] = useState(false);
     const { signIn, signingInWith } = useSocialSignIn("/merge", false);
 
     async function load() {
@@ -73,7 +72,9 @@ function MergePage() {
         const response = await mergeApi[action].$post();
         setBusy(false);
         if (!response.ok) return setError(await errorMessage(response));
-        if (action === "confirm") return setMerged(true);
+        // A full load drops the absorbed account's cached session token.
+        if (action === "confirm")
+            return window.location.assign("/account?merged=1");
         await load();
     }
 
@@ -103,20 +104,6 @@ function MergePage() {
             Cancel
         </InlineLink>
     );
-
-    if (merged)
-        return (
-            <AuthFlowScreen
-                footnote="back"
-                title="Accounts merged"
-                description="Your logins, keys, apps and balances are now in one account. Sign in with any of its logins."
-                actions={
-                    <Button as="a" href="/account" icon={<ArrowRightIcon />}>
-                        Go to my account
-                    </Button>
-                }
-            />
-        );
 
     if (!state)
         return (

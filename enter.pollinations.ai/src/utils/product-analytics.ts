@@ -30,7 +30,9 @@ export type ProductEvent =
     | "device_token_issued"
     | "polli_harness_on"
     | "link_started"
-    | "link_completed";
+    | "link_completed"
+    // The connected identity already belongs to another Pollinations account.
+    | "link_conflict";
 
 // Signups and fulfilled payments are not recorded here: join d1_user and
 // stripe_event instead.

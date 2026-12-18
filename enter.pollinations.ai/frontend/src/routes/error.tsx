@@ -1,8 +1,10 @@
-import { ArrowRightIcon, Button } from "@pollinations/ui";
+import { ArrowRightIcon, Button, InlineLink } from "@pollinations/ui";
+import { GitHubSignInButton, GoogleSignInButton } from "@pollinations/ui/auth";
 import { isBannedLoginError } from "@shared/auth/ban.ts";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { authClient } from "../auth.ts";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
+import { useSocialSignIn } from "../hooks/use-social-sign-in.ts";
 import { pageTitle } from "../page-meta.ts";
 
 export const Route = createFileRoute("/error")({
@@ -10,13 +12,13 @@ export const Route = createFileRoute("/error")({
     component: ErrorPage,
     validateSearch: (search: Record<string, unknown>) => ({
         error: (search.error as string) || "",
+        // Set by Connect, so the recovery screen can name the provider.
+        provider: (search.provider as string) || "",
     }),
 });
 
 // Account-linking errors also need to be shown to signed-in users.
 const linkErrors: Record<string, string> = {
-    account_already_linked_to_different_user:
-        "That account is already connected to another Pollinations account.",
     GITHUB_ACCOUNT_ALREADY_CONNECTED:
         "Only one GitHub account can be connected.",
     GOOGLE_ACCOUNT_ALREADY_CONNECTED:
@@ -27,8 +29,16 @@ const linkErrors: Record<string, string> = {
         "Couldn’t connect that account. Verify its email address and try again.",
 };
 
+const providerNames: Record<string, string> = {
+    github: "GitHub",
+    google: "Google",
+    discord: "Discord",
+};
+
 function ErrorPage() {
-    const { error } = Route.useSearch();
+    const { error, provider } = Route.useSearch();
+    if (error === "account_already_linked_to_different_user")
+        return <AlreadyConnected provider={provider} />;
     const isBanned = isBannedLoginError(error);
     const isStagingInviteOnly = error === "staging_is_invite-only";
     const linkError = Object.hasOwn(linkErrors, error)
@@ -76,6 +86,59 @@ function ErrorPage() {
                               : "Go to dashboard"}
                     </Button>
                 )
+            }
+        />
+    );
+}
+
+// Connect found the identity on another Pollinations account: the user most
+// likely owns both, so offer that account's sign-in instead of a dead end.
+function AlreadyConnected({ provider }: { provider: string }) {
+    // The hint would preselect the Google login of the current account.
+    const { signIn, signingInWith, error } = useSocialSignIn(
+        "/account?switched=1",
+        false,
+    );
+    const name = providerNames[provider];
+    // Discord cannot sign in; its account is reached through GitHub or Google.
+    const github = provider !== "google";
+    const google = provider !== "github";
+    return (
+        <AuthFlowScreen
+            footnote="help"
+            title="Already connected"
+            description={`${name ? `This ${name}` : "That"} account is connected to another Pollinations account. ${
+                github && google
+                    ? "Sign in to that account with GitHub or Google."
+                    : "Sign in to use that account."
+            }`}
+            error={error ?? undefined}
+            actions={
+                <>
+                    {github && (
+                        <GitHubSignInButton
+                            className="w-full"
+                            onClick={() => void signIn("github")}
+                            isSigningIn={signingInWith === "github"}
+                            disabled={signingInWith === "google"}
+                        />
+                    )}
+                    {google && (
+                        <GoogleSignInButton
+                            className="w-full"
+                            onClick={() => void signIn("google")}
+                            isSigningIn={signingInWith === "google"}
+                            disabled={signingInWith === "github"}
+                        />
+                    )}
+                    <InlineLink
+                        href="/account"
+                        tone="quiet"
+                        className="self-center"
+                    >
+                        Back to my account
+                    </InlineLink>
+                </>
             }
         />
     );

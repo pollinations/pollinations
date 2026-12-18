@@ -450,17 +450,19 @@ export function createAuth(
                 if (authContext.path !== "/callback/:id") return;
                 const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
-                if (link && (await hasAccount(link.userId, provider)))
+                if (!link) return;
+                const event = (await hasAccount(link.userId, provider))
+                    ? "link_completed"
+                    : linkErrorCode(authContext.context.returned) ===
+                        "account_already_linked_to_different_user"
+                      ? "link_conflict"
+                      : undefined;
+                if (event)
                     ctx?.waitUntil(
-                        captureProductEvent(
-                            env,
-                            "link_completed",
-                            link.userId,
-                            {
-                                ...visitorCountry(authContext.headers),
-                                provider,
-                            },
-                        ),
+                        captureProductEvent(env, event, link.userId, {
+                            ...visitorCountry(authContext.headers),
+                            provider,
+                        }),
                     );
             }),
         },
@@ -767,6 +769,17 @@ function githubProfileSyncPlugin(
  * Users who signed in with Google and never connected GitHub have no
  * github_id; they are skipped.
  */
+// The ?error= of the redirect a failed OAuth callback returns. The redirect
+// is better-call's APIError, a different class from better-auth/api's.
+function linkErrorCode(returned: unknown): string | null {
+    const headers = (returned as { headers?: unknown } | undefined)?.headers;
+    const location =
+        headers instanceof Headers ? headers.get("location") : null;
+    return location
+        ? new URL(location, "http://localhost").searchParams.get("error")
+        : null;
+}
+
 // The provider of an OAuth callback; "" for sessions from other flows, such
 // as the CLI device flow.
 function callbackProvider(context?: GenericEndpointContext | null): string {

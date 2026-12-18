@@ -8,7 +8,7 @@ import {
 import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { expect } from "vitest";
+import { expect, vi } from "vitest";
 import type { ClientSession } from "../../frontend/src/auth.ts";
 import { sessionIdentity } from "../../frontend/src/lib/session-identity.ts";
 import { createAuth } from "../../src/auth.ts";
@@ -488,16 +488,28 @@ test("refuses a GitHub account that belongs to another user", async ({
     const sessionCookie = sessionCookieFrom(await signIn("google"));
 
     const callback = await finishOAuth(
-        await startGitHubLink(sessionCookie),
+        await postWithSession(sessionCookie, "/link-social", {
+            provider: "github",
+            callbackURL: "/account",
+            errorCallbackURL: "/error?provider=github",
+        }),
         "github",
         sessionCookie,
     );
-    expect(callback.headers.get("Location")).toContain(
-        "error=account_already_linked_to_different_user",
+    // The recovery screen learns which provider to offer for the switch.
+    expect(callback.headers.get("Location")).toBe(
+        "/error?provider=github&error=account_already_linked_to_different_user",
     );
     expect(await providersByEmail("google-user@example.com")).toMatchObject([
         { providerId: "google" },
     ]);
+    await vi.waitFor(() =>
+        expect(
+            mocks.tinybird.state.productEvents.filter(
+                (row) => row.event === "link_conflict",
+            ),
+        ).toMatchObject([{ provider: "github" }]),
+    );
 });
 
 test("requires complete Discord configuration", () => {

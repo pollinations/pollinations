@@ -1,13 +1,15 @@
 import { useState } from "react";
 import { authClient } from "../auth.ts";
+import { lastSignIn } from "../lib/last-sign-in.ts";
 
 export type SignInProvider = "github" | "google";
 
-export function useSocialSignIn(callbackURL?: string) {
+export function useSocialSignIn(callbackURL?: string, hintLastUsed = true) {
     const [signingInWith, setSigningInWith] = useState<SignInProvider | null>(
         null,
     );
     const [error, setError] = useState<string | null>(null);
+    const [lastUsed] = useState(lastSignIn);
 
     async function signIn(provider: SignInProvider): Promise<void> {
         setSigningInWith(provider);
@@ -15,6 +17,13 @@ export function useSocialSignIn(callbackURL?: string) {
         const { error } = await authClient.signIn.social({
             provider,
             callbackURL: callbackURL ?? window.location.href,
+            // Preselects the Google account that last signed in here.
+            loginHint:
+                hintLastUsed &&
+                provider === "google" &&
+                lastUsed?.provider === "google"
+                    ? lastUsed.email
+                    : undefined,
         });
         if (error) {
             setSigningInWith(null);
@@ -24,5 +33,5 @@ export function useSocialSignIn(callbackURL?: string) {
         }
     }
 
-    return { signingInWith, error, signIn };
+    return { signingInWith, error, signIn, lastUsed: lastUsed?.provider };
 }

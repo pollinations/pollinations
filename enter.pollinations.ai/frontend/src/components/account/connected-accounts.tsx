@@ -101,7 +101,12 @@ export function ConnectedAccounts(props: ConnectionProps) {
         setError(undefined);
         setPending(provider);
         const { error } = await authClient
-            .linkSocial({ provider, callbackURL: "/account" })
+            .linkSocial({
+                provider,
+                callbackURL: "/account",
+                // Names the provider on the recovery screen.
+                errorCallbackURL: `/error?provider=${provider}`,
+            })
             .catch(() => ({ error: true }));
         if (error) {
             setError(

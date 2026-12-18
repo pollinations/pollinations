@@ -8,13 +8,17 @@ import {
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
 import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
-import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
+import {
+    type CommunityEndpointRuntime,
+    usesAgentRunToken,
+} from "@shared/community-endpoints.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import {
     isModelCategory,
     keyAllowsModel,
+    keyExcludesAgents,
 } from "@shared/registry/model-permissions.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
@@ -80,6 +84,16 @@ function installAuth(
         if (!model) return;
 
         if (!apiKey) return;
+
+        if (
+            keyExcludesAgents(apiKey.permissions) &&
+            model.communityEndpoint &&
+            usesAgentRunToken(model.communityEndpoint)
+        ) {
+            throw new HTTPException(403, {
+                message: "This API key excludes agents.",
+            });
+        }
 
         const models = apiKey.permissions?.models;
         if (

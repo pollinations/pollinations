@@ -91,7 +91,12 @@ async function fakeGen(req) {
     if (req.method === "POST") {
         const message = await req.clone().json();
         if (message.method === "tools/call")
-            seen.push({ server: id, tool: message.params.name, auth });
+            seen.push({
+                server: id,
+                tool: message.params.name,
+                query: message.params.arguments?.query,
+                auth,
+            });
     }
     return createMcpHandler(
         () => {
@@ -196,7 +201,7 @@ test("composes tools of several servers through Gen with the caller's key", asyn
         const [model] = await pollinations.listModels({type: 'image'});
         const images = await Promise.all(['one', 'two'].map(async prompt => {
             const image = await pollinations.generateImage({model: model.name, prompt});
-            return JSON.parse(image.content[1].text).data[0].url;
+            return image.data[0].url;
         }));
         return {model: model.name, images, search: await exa.web_search({query: 'bees'})};
     }`);
@@ -318,9 +323,12 @@ test("isolates keys across concurrent external clients", async (t) => {
     assert.deepEqual(
         seen
             .slice(start)
-            .map((call) => call.auth)
+            .map(({ query, auth }) => [query, auth])
             .sort(),
-        ["Bearer second-test-client", `Bearer ${token}`],
+        [
+            ["first", `Bearer ${token}`],
+            ["second", "Bearer second-test-client"],
+        ],
     );
 });
 

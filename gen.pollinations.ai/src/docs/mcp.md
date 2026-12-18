@@ -285,9 +285,9 @@ Before a long command, extend the paid lease with `connect_sandbox`; a command's
 
 The Code Mode server runs one JavaScript async function in a sandbox. Each
 other hosted server is a global whose methods are its tools, such as
-`exa.web_search(...)` or `pollinations.generateImage(...)`;
+`exa.web_search_exa(...)` or `pollinations.generateImage(...)`;
 `codemode.describe("exa")` lists a server's tools and
-`codemode.describe("exa.web_search")` returns one tool's types. Each
+`codemode.describe("exa.web_search_exa")` returns one tool's types. Each
 execution allows 20 calls, describe calls and failures included, within
 240 seconds. It needs a funded API key, and each call is billed and limited
 like a direct call to that server. Endpoint

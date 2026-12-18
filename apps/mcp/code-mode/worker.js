@@ -23,7 +23,7 @@ const TIMEOUT_MS = 240_000;
 
 // Every hosted MCP server but this one.
 const servers = MCP_SERVERS.filter(({ id }) => id !== "pollinations-code");
-const description = `Run a JavaScript async function that calls Pollinations' hosted MCP servers. Each server below is a global whose methods are its MCP tools, called through gen.pollinations.ai/mcp/<id> with your key, so each call is billed and limited as a direct MCP call. List a server's tools with \`async () => codemode.describe("exa")\` and get one tool's TypeScript types with \`codemode.describe("exa.web_search")\` before calling it, e.g. async () => (await pollinations.listModels({type: "image", limit: 3})).map(m => m.name). Return a JSON value and await all calls. Up to ${MAX_CALLS} calls per execution, describe calls and failures included.\n\nServers:\n${servers
+const description = `Run a JavaScript async function that calls Pollinations' hosted MCP servers. Each server below is a global whose methods are its MCP tools, called through gen.pollinations.ai/mcp/<id> with your key, so each call is billed and limited as a direct MCP call. List a server's tools with \`async () => codemode.describe("exa")\` and get one tool's TypeScript types with \`codemode.describe("exa.web_search_exa")\` before calling it, e.g. async () => (await pollinations.listModels({type: "image", limit: 3})).map(m => m.name). Return a JSON value and await all calls. Up to ${MAX_CALLS} calls per execution, describe calls and failures included.\n\nServers:\n${servers
     .map((server) => `- ${sanitizeToolName(server.id)}: ${server.description}`)
     .join("\n")}`;
 
@@ -99,8 +99,23 @@ class GenMcpConnector extends McpConnector {
         );
         return {
             client: {
-                callTool: (params) =>
-                    client.callTool(params, { timeout: TIMEOUT_MS }),
+                // Media tools return a resource link plus the same URL in
+                // their JSON text. Without the link the connector parses the
+                // text, so scripts read `image.data[0].url` as before.
+                callTool: async (params) => {
+                    const result = await client.callTool(params, {
+                        timeout: TIMEOUT_MS,
+                    });
+                    const text = result.content?.filter(
+                        ({ type }) => type === "text",
+                    );
+                    return text?.length &&
+                        result.content.every(({ type }) =>
+                            ["text", "resource_link"].includes(type),
+                        )
+                        ? { ...result, content: text }
+                        : result;
+                },
             },
             instructions: client.getInstructions(),
             fetchTools: async () => (await client.listTools()).tools,

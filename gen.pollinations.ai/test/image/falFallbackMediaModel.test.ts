@@ -905,6 +905,54 @@ describe("Fal fallback media models", () => {
         });
     });
 
+    it("sends a Wan 2.2 edit to fal video-to-video, billed from fal's units", async () => {
+        const endpoint = "fal-ai/wan/v2.2-a14b/video-to-video";
+        const requests = mockFal(
+            { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+            200,
+            2.53,
+            0.08,
+        );
+        const resultPromise = callFalFallbackVideo("make it snow", {
+            ...baseParams,
+            model: "alibaba/wan-2.2-fast",
+            task_type: "edit",
+            reference_videos: ["https://example.com/source.mp4"],
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await resultPromise;
+
+        expect(requests[0].url).toBe(
+            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpoint)}`,
+        );
+        expect(requests[1]).toEqual({
+            url: `https://queue.fal.run/${endpoint}`,
+            body: {
+                prompt: "make it snow",
+                video_url: "https://example.com/source.mp4",
+                resolution: "480p",
+                resample_fps: true,
+                seed: 42,
+            },
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "alibaba/wan-2.2-fast",
+            usage: { completionVideoSeconds: 5 },
+            providerBilling: { units: 2.53, unitCost: 0.08 },
+        });
+        const billed = calculateUsageBilling({
+            model: "alibaba/wan-2.2-fast",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["alibaba/wan-2.2-fast"],
+            input: {
+                hasReferenceVideo: true,
+                providerBilling: result.trackingData.providerBilling,
+            },
+        });
+        expect(billed.costVariant).toBe("video_in");
+        expect(billed.cost.totalCost).toBeCloseTo(0.2024);
+    });
+
     it("routes the wan-2.2-fast base id to Fal turbo (Replicate isolated)", async () => {
         const requests = mockFal({
             video: { url: MEDIA_URL, content_type: "video/mp4" },

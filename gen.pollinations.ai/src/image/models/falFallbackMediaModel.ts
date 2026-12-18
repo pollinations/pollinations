@@ -268,6 +268,9 @@ type FalVideoConfig = {
     providerPriced?: boolean;
     // The endpoints' schemas have no seed field.
     noSeed?: boolean;
+    // task_type=edit: video-to-video endpoint for reference_videos[0],
+    // billed on fal's reported units at the live price.
+    edit?: { endpoint: string; input: Record<string, unknown> };
 };
 
 const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
@@ -328,6 +331,12 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
                 : {}),
             ...(params.image[1] ? { end_image_url: params.image[1] } : {}),
         }),
+        // Renders 81 frames (~5 s at 16 fps) in the source's shape; resampling
+        // reads the source at 16 fps so its motion keeps its speed.
+        edit: {
+            endpoint: "fal-ai/wan/v2.2-a14b/video-to-video",
+            input: { resolution: "480p", resample_fps: true },
+        },
     },
     "bytedance/seedance-1-pro-fast": {
         textEndpoint: "fal-ai/bytedance/seedance/v1/pro/fast/text-to-video",
@@ -411,27 +420,37 @@ export async function callFalFallbackVideo(
         });
     }
     const image = params.image[0];
+    // Only models with an edit endpoint accept reference_videos.
+    const source = params.reference_videos?.[0];
+    const edit = source ? config.edit : undefined;
     const duration = params.duration ?? 5;
     const usage = {
         ...(image ? { promptImageTokens: params.image.length } : {}),
         completionVideoSeconds: duration,
     };
     try {
-        const endpoint = image ? config.imageEndpoint : config.textEndpoint;
+        const endpoint = edit
+            ? edit.endpoint
+            : image
+              ? config.imageEndpoint
+              : config.textEndpoint;
         const apiKey = requireFalKey();
-        const unitCost = config.providerPriced
-            ? await falUnitPrice(endpoint, apiKey)
-            : undefined;
+        const unitCost =
+            config.providerPriced || edit
+                ? await falUnitPrice(endpoint, apiKey)
+                : undefined;
         const imageRatio =
             image && config.imageRatios
                 ? await inputImageRatio(image, config.imageRatios)
                 : undefined;
-        const input = {
-            prompt,
-            ...config.input(params, duration, Boolean(image)),
-            ...(image ? { image_url: image } : {}),
-            ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
-        };
+        const input = edit
+            ? { prompt, video_url: source, ...edit.input }
+            : {
+                  prompt,
+                  ...config.input(params, duration, Boolean(image)),
+                  ...(image ? { image_url: image } : {}),
+                  ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
+              };
         const response = await runFalJobResponse(
             {
                 endpoint,

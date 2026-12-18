@@ -399,3 +399,123 @@ describe("wanVideoModel reference-to-video routing", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 });
+
+describe("wanVideoModel task_type", () => {
+    it("edit sends the source to wan-2.7-videoedit without a duration", async () => {
+        setReplicateEnv();
+        const calls: ReplicateCall[] = [];
+        // A live 3 s edit reported 6 billed seconds: source plus output.
+        mockReplicateFetch(calls, 6);
+
+        const result = await callWanProAPI("make it snow", {
+            ...baseParams,
+            task_type: "edit",
+            reference_videos: [REF_VIDEO_URL],
+            reference_images: [REF_IMAGE_URL],
+        });
+
+        expect(calls[0].model).toBe("wan-video/wan-2.7-videoedit");
+        expect(calls[0].input).toEqual({
+            prompt: "make it snow",
+            video: REF_VIDEO_URL,
+            resolution: "720p",
+            reference_image: REF_IMAGE_URL,
+            seed: 42,
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "alibaba/wan-2.7",
+            usage: { completionVideoSeconds: 6 },
+        });
+    });
+
+    it("extend continues the source on wan-2.7-i2v at the I2V rate", async () => {
+        setReplicateEnv();
+        const calls: ReplicateCall[] = [];
+        mockReplicateFetch(calls, 8);
+
+        const result = await callWanProAPI("keep walking", {
+            ...baseParams,
+            resolution: "1080p",
+            duration: 8,
+            task_type: "extend",
+            reference_videos: [REF_VIDEO_URL],
+        });
+
+        expect(calls[0].model).toBe("wan-video/wan-2.7-i2v");
+        expect(calls[0].input).toEqual({
+            prompt: "keep walking",
+            first_clip: REF_VIDEO_URL,
+            resolution: "1080p",
+            duration: 8,
+            seed: 42,
+        });
+        const billed = calculateUsageBilling({
+            model: "alibaba/wan-2.7",
+            usage: result.trackingData.usage ?? {},
+            servedBy: IMAGE_SERVICES["alibaba/wan-2.7"],
+            input: {
+                resolution: "1080p",
+                hasReferenceVideo: true,
+                ...result.trackingData.pricingInput,
+            },
+        });
+        expect(billed.costVariant).toBe("1080p_image");
+        expect(billed.cost.totalCost).toBeCloseTo(1.2);
+    });
+
+    it.each([
+        ["edit", { reference_videos: [REF_VIDEO_URL, REF_VIDEO_URL] }],
+        [
+            "edit",
+            {
+                reference_videos: [REF_VIDEO_URL],
+                reference_images: [REF_IMAGE_URL, REF_IMAGE_URL],
+            },
+        ],
+        [
+            "extend",
+            {
+                reference_videos: [REF_VIDEO_URL],
+                reference_images: [REF_IMAGE_URL],
+            },
+        ],
+    ] as const)(
+        "%s rejects references it would drop: %j",
+        async (task_type, refs) => {
+            setReplicateEnv();
+            const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+            await expect(
+                callWanProAPI("x", {
+                    ...baseParams,
+                    task_type,
+                    ...refs,
+                    reference_videos: [...refs.reference_videos],
+                    reference_images:
+                        "reference_images" in refs
+                            ? [...refs.reference_images]
+                            : undefined,
+                }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchSpy).not.toHaveBeenCalled();
+        },
+    );
+
+    it("Wan 2.2 on Replicate refuses an edit instead of dropping the source", async () => {
+        setReplicateEnv();
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+        await expect(
+            callWanFastAPI("x", {
+                ...baseParams,
+                model: "alibaba/wan-2.2-fast:replicate",
+                task_type: "edit",
+                reference_videos: [REF_VIDEO_URL],
+            }),
+        ).rejects.toMatchObject({
+            status: 400,
+            message: expect.stringMatching(/task_type=edit/),
+        });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+});

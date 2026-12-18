@@ -1744,13 +1744,46 @@ const IMAGE_BASE_SERVICES = {
             promptImageTokens: 0,
             completionVideoSeconds: 0.01, // per sec (480p, silent)
         },
+        // task_type=edit runs on fal's video-to-video endpoint, $0.04/s at
+        // 480p (fal counts video seconds at 16 fps). It settles on fal's
+        // billable units at the live price.
+        ...defineCostVariants(
+            {
+                video_in: {
+                    promptImageTokens: 0,
+                    completionVideoSeconds: 0.04,
+                },
+            },
+            ({ input }) => (input?.hasReferenceVideo ? "video_in" : undefined),
+            {
+                video_in: {
+                    label: "Video edit",
+                    description:
+                        "Applies when task_type=edit restyles a reference video.",
+                },
+            },
+            "Text/image",
+            [
+                {
+                    "key": "input",
+                    "label": "Input",
+                    "values": {
+                        "": "Text/image",
+                        "video_in": "Video",
+                    },
+                },
+            ],
+        ),
         resolutions: ["480p"],
         title: "Wan 2.2",
         description:
-            "Draft a five-second silent clip using text or images for the opening and closing frames.",
-        inputModalities: ["text", "image"],
+            "Draft a five-second silent clip using text or images for the opening and closing frames, or restyle the first five seconds of a video.",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
-        videoCapabilities: ["start_frame", "end_frame"],
+        videoCapabilities: ["start_frame", "end_frame", "reference_videos"],
+        maxReferenceVideos: 1,
+        frameConflicts: "all",
+        videoTasks: ["edit"],
         minDuration: 5,
         maxDuration: 5,
         defaultDuration: 5,
@@ -1771,10 +1804,13 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-05-26").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate wan-2.7. Audio is bundled into the per-second rate. T2V and
-        // R2V are $0.10/s at both resolutions; I2V is $0.10/s at 720p and
-        // $0.15/s at 1080p. R2V never sets hasImage, so it always lands on the
-        // base or "1080p" sheet and avoids the I2V surcharge.
+        // Replicate wan-2.7. Audio is bundled into the per-second rate. T2V,
+        // R2V and videoedit (task_type=edit) are $0.10/s at both resolutions;
+        // I2V, which also serves task_type=extend, is $0.10/s at 720p and
+        // $0.15/s at 1080p. R2V and edit never set hasImage, so they land on
+        // the base or "1080p" sheet; the extend handler sets hasImage. An
+        // edit's reported seconds include the source clip (3 s in, 3 s out,
+        // 6 billed on 2026-12-18).
         cost: {
             completionVideoSeconds: 0.1, // per sec (720p, includes audio; also R2V)
         },
@@ -1800,7 +1836,7 @@ const IMAGE_BASE_SERVICES = {
                 "1080p_image": {
                     label: "1080p image-to-video",
                     description:
-                        "Applies to 1080p requests with an input image.",
+                        "Applies to 1080p requests with an input image or task_type=extend.",
                 },
             },
             "720p",
@@ -1828,7 +1864,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "1080p"],
         title: "Wan 2.7",
         description:
-            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds.",
+            "Create videos with sound up to 15 seconds long from text or keyframes. With reference images or videos, the limit is 10 seconds. Edits a 2-10 second clip at its own length, or extends it and returns the whole clip, with duration as the total length.",
         inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1839,6 +1875,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
         ],
         frameConflicts: "all",
+        videoTasks: ["auto", "reference", "edit", "extend"],
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,

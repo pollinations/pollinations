@@ -19,6 +19,9 @@ export type ProductEvent =
     // returns that never reach sign_in_completed are lost on ours. Connect
     // callbacks land here too; subtract link_completed for the same provider.
     | "sign_in_returned"
+    // A counted return that went to the error page instead, with Better
+    // Auth's reason. Connect callbacks land here too.
+    | "sign_in_failed"
     | "sign_in_completed"
     // A user row was created, so this sign-in was also a signup. Counting it
     // separates new from returning without joining the daily d1_user snapshot.
@@ -59,6 +62,8 @@ export async function captureProductEvent(
         provider?: string;
         // signup_completed only: the private email domain (signup-domains).
         email_domain?: string;
+        // sign_in_failed only: Better Auth's error code.
+        reason?: string;
     } = {},
 ): Promise<void> {
     try {

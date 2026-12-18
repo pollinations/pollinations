@@ -448,8 +448,31 @@ export function createAuth(
                     return;
                 }
                 if (authContext.path !== "/callback/:id") return;
-                const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
+                // A failed callback redirects to the error page with Better
+                // Auth's reason (state_mismatch, invalid_code, BANNED_USER).
+                // Recorded for the returns sign_in_returned counts, so Infra
+                // Watch can tell a stale link from a failure of ours.
+                const error = new URL(
+                    authContext.context.responseHeaders?.get("location") ?? "",
+                    env.BETTER_AUTH_URL,
+                ).searchParams.get("error");
+                if (
+                    error &&
+                    ["github", "google"].includes(provider) &&
+                    authContext.query?.code
+                )
+                    ctx?.waitUntil(
+                        captureProductEvent(env, "sign_in_failed", "", {
+                            ...visitorCountry(authContext.headers),
+                            provider,
+                            // The provider's own error can echo any string.
+                            reason: /^[\w.'-]{1,64}$/.test(error)
+                                ? error
+                                : "other",
+                        }),
+                    );
+                const link = (await getOAuthState())?.link;
                 if (link && (await hasAccount(link.userId, provider)))
                     ctx?.waitUntil(
                         captureProductEvent(

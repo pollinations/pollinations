@@ -322,6 +322,29 @@ test("signing in records the request to GitHub and the resulting session", async
     expect(signIn.every((row) => row.email_domain === undefined)).toBe(true);
 });
 
+test("a stale callback records why it failed, so Infra Watch can tell it from ours", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    // A refreshed or replayed callback: its state was already used.
+    const callback = await SELF.fetch(
+        "http://localhost:3000/api/auth/callback/github?code=test-code&state=used",
+        { redirect: "manual" },
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("Location")).toContain("error=state_mismatch");
+    await callback.text();
+
+    const signIn = mocks.tinybird.state.productEvents.filter((row) =>
+        String(row.event).startsWith("sign_in_"),
+    );
+    expect(signIn.map((row) => [row.event, row.reason])).toEqual([
+        ["sign_in_returned", undefined],
+        ["sign_in_failed", "state_mismatch"],
+    ]);
+    expect(signIn[1]?.provider).toBe("github");
+});
+
 test("a sign-up records only a private registrable email domain", () => {
     expect(signupEmailDomain("x@mail.farm.co.uk")).toBe("farm.co.uk");
     expect(signupEmailDomain("x@a_1.sub.test.")).toBe("sub.test");

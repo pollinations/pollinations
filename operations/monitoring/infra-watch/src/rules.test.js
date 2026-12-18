@@ -539,10 +539,11 @@ test("confirmed R2 writes name the generation result failure and preserve mixed 
     assert.doesNotMatch(text, /API keys|sign-in|billing/);
 });
 
-const gh = (started, returned, completed) => ({
+const gh = (started, returned, completed, rejected = 0) => ({
     provider: "github",
     started,
     returned,
+    rejected,
     completed,
 });
 const google = (started, returned, completed) => ({
@@ -563,10 +564,26 @@ test("sign-in fails under 60% sessions with 10+ returns, never at a week's worst
                 provider: "github",
                 stage: "callback",
                 returned: 10,
+                rejected: 0,
                 completed: 5,
             },
         ],
     });
+});
+
+test("sign-in leaves out returns that failed on the user's side, but not most of them", () => {
+    // 18 Dec 2026 08:19: 13 returns, 7 of them stale links, 4 sessions.
+    assert.deepEqual(signInFailing([gh(8, 13, 4, 7)]), {});
+    // 6 of our own 10 returns failed.
+    assert.equal(
+        signInFailing([gh(20, 20, 4, 10)]).signin.providers[0].stage,
+        "callback",
+    );
+    // Broken state handling shows as user-side reasons: under 20% of all.
+    assert.equal(
+        signInFailing([gh(20, 20, 3, 17)]).signin.providers[0].stage,
+        "callback",
+    );
 });
 
 test("sign-in fails per provider when the provider sends under 5% back, never at a month's worst", () => {

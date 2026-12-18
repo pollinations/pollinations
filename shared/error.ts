@@ -689,6 +689,31 @@ export function errorCategory(error: Error): string {
         /unauthori|forbidden|api.?key|authenticat/i.test(text)
     )
         return "authentication";
+    // Caller input that a provider rejects with a 4xx, or Gen's own pre-send
+    // 400 (no upstream status). Read only provider error fields, which unlike
+    // the raw body do not echo the prompt.
+    const upstreamStatus =
+        "upstreamStatus" in error && typeof error.upstreamStatus === "number"
+            ? error.upstreamStatus
+            : undefined;
+    const callerRejection =
+        upstreamStatus === undefined
+            ? upstream?.status === 400
+            : upstreamStatus >= 400 && upstreamStatus < 500;
+    if (callerRejection) {
+        const providerText = [error.message, cause, responseBody]
+            .map(providerErrorText)
+            .join(" ");
+        // A max_tokens below the route minimum or too small to finish the answer.
+        if (
+            /max_output_tokens'?: integer below minimum|max_tokens must be at least|output token limit of at least|max_tokens or model output limit was reached/i.test(
+                providerText,
+            )
+        )
+            return "output_limit_too_low";
+        if (/unsupported (parameter|value)/i.test(providerText))
+            return "unsupported_parameter";
+    }
     if (/time.?out|timed out|deadline/i.test(text)) return "timeout";
     if (/overload|capacity|unavailable/i.test(text)) return "overloaded";
     if (/network|connection|socket|fetch failed|econn/i.test(text))

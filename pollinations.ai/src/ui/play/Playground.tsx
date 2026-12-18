@@ -1774,7 +1774,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         duration,
         durationLimit: hasReferenceMedia
             ? inputs?.maxReferenceSeconds
-            : undefined,
+            : hasFrames && referenceImages.length > 1
+              ? inputs?.maxFramePairSeconds
+              : undefined,
     });
     const selectedAudioClips =
         currentModel?.category === "video" ? videoReferences.audio : audioFiles;

@@ -257,6 +257,7 @@ async function grantFromCallerKey(
     db: D1Database,
     callerKey: AuthenticatedApiKey | undefined,
     grant: {
+        appKey?: boolean;
         accountPermissions?: string[] | null;
         allowedModels: string[] | null;
         expiresAt: Date | null;
@@ -272,6 +273,17 @@ async function grantFromCallerKey(
     const deny = (message: string): never => {
         throw new HTTPException(403, { message });
     };
+
+    if (
+        callerKey.expiresAt &&
+        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
+    ) {
+        deny("An API key can't grant a key that outlives it");
+    }
+
+    // An App Key (pk_) is a public app ID, not a credential: it holds no
+    // account permissions, models or budget, whatever older rows still store.
+    if (grant.appKey) return 0;
 
     const accountPermissions = callerKey.permissions?.account ?? [];
     if (
@@ -296,13 +308,6 @@ async function grantFromCallerKey(
         deny("An API key can only grant models it can use");
     }
 
-    if (
-        callerKey.expiresAt &&
-        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
-    ) {
-        deny("An API key can't grant a key that outlives it");
-    }
-
     if (typeof callerKey.pollenBalance !== "number") return 0;
     if (grant.pollenBudget === null) {
         deny(
@@ -318,14 +323,6 @@ async function grantFromCallerKey(
     if (!ok) deny("This API key's budget is too low to grant that budget");
     return budgetToReserve;
 }
-
-// An App Key (pk_) is a public app ID, not a credential: it holds no account
-// permissions, models or budget, whatever older rows still store.
-const APP_KEY_GRANT = {
-    accountPermissions: [],
-    allowedModels: [],
-    pollenBudget: 0,
-};
 
 function parsePermissions(
     raw: string | null | undefined,
@@ -352,22 +349,19 @@ async function requireKeyWithinCallerKey(
 ): Promise<void> {
     if (!callerKey) return;
     const db = c.env.DB;
-    const isAppKey = key.prefix === "pk";
+    const appKey = key.prefix === "pk";
     const permissions = parsePermissions(key.permissions);
     const within =
-        !(callerKey.questPollenOnly && !key.questPollenOnly && !isAppKey) &&
+        !(callerKey.questPollenOnly && !key.questPollenOnly && !appKey) &&
         (await grantFromCallerKey(
             db,
             callerKey,
             {
-                ...(isAppKey
-                    ? APP_KEY_GRANT
-                    : {
-                          accountPermissions: permissions?.account ?? null,
-                          allowedModels: permissions?.models ?? null,
-                          pollenBudget: key.pollenBalance,
-                      }),
+                appKey,
+                accountPermissions: permissions?.account ?? null,
+                allowedModels: permissions?.models ?? null,
                 expiresAt: key.expiresAt,
+                pollenBudget: key.pollenBalance,
             },
             0,
             // A model removed from the catalog cannot be called, so it must
@@ -2171,14 +2165,11 @@ export const accountRoutes = new Hono<Env>()
                 c.env.DB,
                 callerKey,
                 {
-                    ...(type === "publishable"
-                        ? APP_KEY_GRANT
-                        : {
-                              accountPermissions,
-                              allowedModels: keyModels ?? null,
-                              pollenBudget: pollenBudget ?? null,
-                          }),
+                    appKey: type === "publishable",
+                    accountPermissions,
+                    allowedModels: keyModels ?? null,
                     expiresAt: keyExpiresAt,
+                    pollenBudget: pollenBudget ?? null,
                 },
                 undefined,
                 { ownerUserId: user.id },
@@ -2300,30 +2291,21 @@ export const accountRoutes = new Hono<Env>()
                         "Developer earnings can only be enabled on App Keys",
                 });
             }
-            const isAppKey = key.prefix === "pk";
             // Same rule as creation: app keys can't spend, so a budget on one
             // would only lock away credit reserved from a budgeted caller key.
-            if (isAppKey && pollenBudget != null && pollenBudget !== 0) {
-                throw new HTTPException(400, {
-                    message: "Publishable keys must have a budget of 0",
-                });
-            }
-            // An app key never authenticates, so it has no scopes to edit.
             if (
-                isAppKey &&
-                (allowedModels !== undefined ||
-                    accountPermissions !== undefined ||
-                    questPollenOnly !== undefined)
+                key.prefix === "pk" &&
+                pollenBudget != null &&
+                pollenBudget !== 0
             ) {
                 throw new HTTPException(400, {
-                    message:
-                        "App Keys have no models, account permissions or Quest-balance setting",
+                    message: "Publishable keys must have a budget of 0",
                 });
             }
             // As on creation, a publishable key's budget is always 0, so null
             // (unlimited) is stored as 0 rather than clearing the budget.
             const nextPollenBudget =
-                isAppKey && pollenBudget === null ? 0 : pollenBudget;
+                key.prefix === "pk" && pollenBudget === null ? 0 : pollenBudget;
             for (const uri of redirectUris ?? []) {
                 validateRedirectUriFormat(uri);
             }
@@ -2339,7 +2321,7 @@ export const accountRoutes = new Hono<Env>()
             // As on creation: a key can't grant spending it doesn't have.
             if (
                 callerKey?.questPollenOnly &&
-                !isAppKey &&
+                key.prefix !== "pk" &&
                 !(questPollenOnly ?? key.questPollenOnly)
             ) {
                 throw new HTTPException(403, {
@@ -2404,22 +2386,14 @@ export const accountRoutes = new Hono<Env>()
                     c.env.DB,
                     callerKey,
                     {
-                        ...(isAppKey
-                            ? APP_KEY_GRANT
-                            : {
-                                  accountPermissions:
-                                      permissions.account ?? null,
-                                  allowedModels: permissions.models ?? null,
-                                  pollenBudget: updatedBudget,
-                              }),
+                        appKey: key.prefix === "pk",
+                        accountPermissions: permissions.account ?? null,
+                        allowedModels: permissions.models ?? null,
                         expiresAt:
                             expiresAt === undefined ? key.expiresAt : expiresAt,
+                        pollenBudget: updatedBudget,
                     },
-                    isAppKey
-                        ? 0
-                        : extendsExpiry
-                          ? (updatedBudget ?? 0)
-                          : budgetChange,
+                    extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
                     // Models the request leaves alone may have left the
                     // catalog since; only newly granted ones must resolve.
                     {

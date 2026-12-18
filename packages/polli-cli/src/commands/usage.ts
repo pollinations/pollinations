@@ -141,7 +141,8 @@ export function tokensOut(r: Partial<UsageRecord>): number {
 
 const collect = (value: string, previous: string[]) => previous.concat(value);
 
-const looksLikeSecret = (value: string) => value.startsWith("sk_");
+const looksLikeSecret = (value: string) =>
+    value.startsWith("sk_") || value.startsWith("pk_");
 
 export interface UsageKeyArgs {
     /** `--key` before the subcommand: the global auth override. */
@@ -155,7 +156,7 @@ export interface UsageKeyArgs {
  * subcommand name, so a local same-named option on `usage` would never
  * receive its value. Split argv by hand instead: `--key` before "usage"
  * stays the auth override, `--key` after it is a repeatable key filter.
- * A post-subcommand value that looks like a secret key (`sk_`) keeps
+ * A post-subcommand value that looks like a secret key (`sk_`/`pk_`) keeps
  * the historical meaning of `polli usage --key <secret>`: auth, not filter.
  */
 export function splitKeyArgs(argv: string[], command = "usage"): UsageKeyArgs {

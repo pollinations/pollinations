@@ -500,7 +500,7 @@ describe("Account Key Management API", () => {
             };
             expect(createdPub.key.startsWith("pk_")).toBe(true);
 
-            // App keys take no scopes; an old row may still carry one.
+            // Set account:keys permission
             const updateResponse = await SELF.fetch(
                 `http://localhost:3000/api/account/keys/${createdPub.id}`,
                 {
@@ -514,11 +514,7 @@ describe("Account Key Management API", () => {
                     }),
                 },
             );
-            expect(updateResponse.status).toBe(400);
-            await drizzle(env.DB)
-                .update(schema.apikey)
-                .set({ permissions: JSON.stringify({ account: ["keys"] }) })
-                .where(eq(schema.apikey.id, createdPub.id));
+            expect(updateResponse.status).toBe(200);
 
             const response = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
@@ -1152,8 +1148,8 @@ describe("Account Key Management API", () => {
                     type: "publishable",
                 })
             ).json();
-            // Rows from before pk_ stopped authenticating still carry scopes
-            // and budgets that their app key never uses.
+            // Rows from before pk_ stopped authenticating still carry scopes,
+            // budgets and expiries that their app key never uses.
             await drizzle(env.DB)
                 .update(schema.apikey)
                 .set({
@@ -1162,19 +1158,18 @@ describe("Account Key Management API", () => {
                         models: ["image"],
                     }),
                     pollenBalance: 100,
+                    expiresAt: new Date("2030-01-01T00:00:00Z"),
                 })
                 .where(eq(schema.apikey.id, app.id));
             const url = `/keys/${app.id}`;
 
-            const renamed = await call(caller.key, url, "PATCH", {
+            const renewed = await call(caller.key, url, "PATCH", {
                 name: "renamed",
+                expiresAt: "2031-01-01T00:00:00Z",
             });
-            expect(renamed.status).toBe(200);
+            expect(renewed.status).toBe(200);
+            // Renewing the app key reserves none of the caller's budget.
             expect(await budgetOf(caller.key)).toBe(5);
-            const scoped = await call(caller.key, url, "PATCH", {
-                allowedModels: ["text"],
-            });
-            expect(scoped.status).toBe(400);
             expect((await call(caller.key, url, "DELETE")).status).toBe(200);
         });
 

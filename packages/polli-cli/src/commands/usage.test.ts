@@ -116,12 +116,6 @@ describe("splitKeyArgs", () => {
         ).toEqual({ authKey: "sk_secret", filterKeys: [] });
     });
 
-    it("treats a pk_ App Key as a filter, not auth", () => {
-        expect(
-            splitKeyArgs(["node", "polli", "usage", "--key", "pk_app"]),
-        ).toEqual({ authKey: undefined, filterKeys: ["pk_app"] });
-    });
-
     it("returns no keys when --key is absent", () => {
         expect(splitKeyArgs(["node", "polli", "usage", "--daily"])).toEqual({
             authKey: undefined,

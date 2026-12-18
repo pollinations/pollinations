@@ -575,7 +575,7 @@ const handleCheckoutSessionCompleted = async (
 // row keyed by the refunded session, so a repeated event hits the primary key
 // and changes nothing. Partial refunds, failed refunds and refunded automatic
 // top-ups are corrected by hand.
-async function reversePollenForRefund(
+async function reverseCreditForRefund(
     env: CloudflareBindings,
     stripe: Stripe,
     event: Stripe.Event,
@@ -583,7 +583,7 @@ async function reversePollenForRefund(
 ): Promise<void> {
     if (charge.amount_refunded < charge.amount_captured) {
         console.warn(
-            `Stripe refund: partial refund on charge ${charge.id} needs a manual Pollen adjustment`,
+            `Stripe refund: partial refund on charge ${charge.id} needs a manual credit adjustment`,
         );
         return;
     }
@@ -619,7 +619,7 @@ async function reversePollenForRefund(
             );
         }
         console.warn(
-            `Stripe refund: no credited checkout for charge ${charge.id}, adjust Pollen by hand if it paid for any`,
+            `Stripe refund: no credited checkout for charge ${charge.id}, adjust credits by hand if it paid for any`,
         );
         return;
     }
@@ -656,7 +656,7 @@ async function reversePollenForRefund(
         throw error;
     }
     console.log(
-        `Stripe refund: reversed ${credit.pollen} pollen from user ${credit.userId} (charge ${charge.id})`,
+        `Stripe refund: reversed $${credit.pollen} of credits from user ${credit.userId} (charge ${charge.id})`,
     );
 }
 
@@ -936,7 +936,7 @@ export const stripeWebhooksRoutes = new Hono<Env>()
             }
 
             case "charge.refunded": {
-                await reversePollenForRefund(
+                await reverseCreditForRefund(
                     c.env,
                     stripe,
                     event,

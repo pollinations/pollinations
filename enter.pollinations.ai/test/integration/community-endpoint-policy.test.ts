@@ -977,6 +977,46 @@ describe("community endpoint configuration policy", () => {
         ).toBe(200);
     });
 
+    test("never pairs a queued token with a moved host when going private", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "queued-token",
+            title: "Queued token",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "saved-provider-token",
+            modality: "text",
+        });
+        const id = created.id as string;
+        const db = drizzle(env.DB, { schema });
+        const storedToken = async () =>
+            parseListingPayload(
+                "proxy",
+                (
+                    await db.query.communityEndpoint.findFirst({
+                        where: eq(schema.communityEndpoint.id, id),
+                    })
+                )?.payload ?? null,
+            )?.bearerTokenCiphertext;
+
+        // Publishing queues a payload that holds the saved token.
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "public",
+        });
+        await postModel(accountToken, `/${id}/update`, {
+            api: "chat_completions",
+            url: "https://elsewhere.example.net/v1/chat/completions",
+            bearerToken: "new-provider-token",
+        });
+        const moved = await storedToken();
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+        expect(await storedToken()).toBe(moved);
+    });
+
     test("tests a saved model with its stored token and reports its health", async ({
         accountToken,
         mocks,

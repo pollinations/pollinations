@@ -1,6 +1,7 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validateCommunityEndpointUrl } from "@shared/community-endpoint-urls.ts";
 import {
+    applyPendingProxyPricing,
     type CommunityEndpointVisibility,
     communityModelId,
     type EndpointAgentListingPayload,
@@ -1063,7 +1064,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Update My Model",
             description:
-                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:listings`.",
+                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. Moving a model to another host needs its `bearerToken` again. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Updated community model",
@@ -1223,10 +1224,13 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     pendingReady ? null : endpoint.pendingPayload,
                 );
                 const targetBase = queued ?? stored;
-                // Going private applies the latest queued configuration instead
-                // of discarding it with the publication delay.
+                // Going private applies the queued pricing instead of discarding
+                // it with the publication delay. The rest comes from the stored
+                // payload, whose token always matches the current host.
                 const base =
-                    input.visibility === "private" ? targetBase : stored;
+                    input.visibility === "private"
+                        ? applyPendingProxyPricing(stored, queued)
+                        : stored;
                 if (
                     (stored.modality === "text" &&
                         input.baseUrl !== undefined) ||

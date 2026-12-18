@@ -322,6 +322,47 @@ test("signing in records the request to GitHub and the resulting session", async
     expect(signIn.every((row) => row.email_domain === undefined)).toBe(true);
 });
 
+test("a callback from a start the browser already replaced is not a return", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const start = async () => {
+        const response = await SELF.fetch(
+            "http://localhost:3000/api/auth/sign-in/social",
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ provider: "github" }),
+            },
+        );
+        const { url } = (await response.json()) as { url: string };
+        return {
+            state: new URL(url).searchParams.get("state"),
+            cookie: response.headers.get("Set-Cookie") ?? "",
+        };
+    };
+    const callback = async (state: string | null, cookie: string) => {
+        const response = await SELF.fetch(
+            `http://localhost:3000/api/auth/callback/github?code=test-code&state=${state}`,
+            { headers: { Cookie: cookie }, redirect: "manual" },
+        );
+        await response.text();
+    };
+    const returned = () =>
+        mocks.tinybird.state.productEvents.filter(
+            (row) => row.event === "sign_in_returned",
+        ).length;
+
+    const first = await start();
+    // The second start overwrites the browser's state cookie.
+    const second = await start();
+    await callback(first.state, second.cookie);
+    expect(returned()).toBe(0);
+    // A callback without the cookie still counts: that loss is ours to find.
+    await callback(first.state, "");
+    expect(returned()).toBe(1);
+});
+
 test("a sign-up records only a private registrable email domain", () => {
     expect(signupEmailDomain("x@mail.farm.co.uk")).toBe("farm.co.uk");
     expect(signupEmailDomain("x@a_1.sub.test.")).toBe("sub.test");

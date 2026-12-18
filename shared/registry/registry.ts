@@ -382,7 +382,10 @@ export function derivePrice(
 // misconfigured selector logs and falls back to base rates — a selector bug
 // must never drop the tracking event or bill zero.
 export type CostVariantSelectionStatus =
-    "base" | "selected" | "unknown" | "selector_error";
+    | "base"
+    | "selected"
+    | "unknown"
+    | "selector_error";
 
 type CostVariantSelection = {
     name?: string;

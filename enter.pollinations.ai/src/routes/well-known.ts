@@ -7,7 +7,7 @@ import type { Env } from "../env.ts";
 import { DEVICE_CODE_GRANT } from "./oauth.ts";
 
 /** The gen origin on this enter host's tier; local hosts get production gen. */
-export function getCurrentGenOrigin(c: Context<Env>): string {
+export function getCurrentGenOrigin(c: Context): string {
     return siblingOrigin(getPublicOrigin(c), "gen");
 }
 

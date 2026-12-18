@@ -20,8 +20,8 @@ import {
     normalizeCommunityEndpointInputModalities,
     normalizeCommunityEndpointModality,
 } from "@shared/community-endpoints.ts";
+import type { AgentMcpServer } from "@shared/my-mcp.ts";
 import { freeModelRpm } from "@shared/registry/free-model-limits.ts";
-import type { McpServerId } from "@shared/registry/mcp.ts";
 import type { ModelInputModality, Usage } from "@shared/registry/registry.ts";
 import type { SafetyFeature } from "@shared/schemas/safety.ts";
 
@@ -42,7 +42,7 @@ export type ManagedPromptAgent = ManagedAgentBase & {
     type: "prompt_agent";
     systemPrompt: string;
     baseModel: string;
-    mcpServers: McpServerId[];
+    mcpServers: AgentMcpServer[];
 };
 
 export type ManagedCodeAgent = ManagedAgentBase & {

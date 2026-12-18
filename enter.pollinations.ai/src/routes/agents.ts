@@ -14,6 +14,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { AgentMcpServerSchema } from "@shared/my-mcp.ts";
 import { limit, recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { getRegistryModelDefinition } from "@shared/registry/registry.ts";
 import { and, eq, inArray, lte } from "drizzle-orm";
@@ -32,8 +33,8 @@ import {
     resolveCodeAgentRepository,
 } from "../services/code-agent.ts";
 import {
-    BuiltinMcpServerIdSchema,
     PromptAgentInputSchema,
+    requirePrivateForMyMcp,
     serializePromptAgentConfig,
 } from "../services/prompt-agent.ts";
 import {
@@ -97,6 +98,7 @@ const CreateCodeAgentSchema = CodeAgentInputSchema.extend({
         .default("private"),
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema.optional().default([]),
 }).strict();
+
 const CreateAgentSchema = z.discriminatedUnion("type", [
     CreateCodeAgentSchema,
     CreatePromptAgentSchema,
@@ -132,7 +134,7 @@ const AgentResponseSchema = z.discriminatedUnion("type", [
         type: z.literal("prompt_agent"),
         systemPrompt: z.string(),
         baseModel: z.string(),
-        mcpServers: z.array(BuiltinMcpServerIdSchema),
+        mcpServers: z.array(AgentMcpServerSchema),
     }),
     AgentResponseBaseSchema.extend({
         type: z.literal("code_agent"),
@@ -517,6 +519,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                     input.visibility,
                 );
                 await requireValidBaseModel(db, user.id, input.baseModel);
+                requirePrivateForMyMcp(input.mcpServers, input.visibility);
                 payload = serializePromptAgentConfig(input);
             }
             let row: AgentRow;
@@ -627,6 +630,13 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 updatedAt: new Date(),
             };
             if ("systemPrompt" in data) {
+                // A queued publication counts: it would go public later.
+                requirePrivateForMyMcp(
+                    data.mcpServers,
+                    data.visibility ??
+                        stored.pendingVisibility ??
+                        stored.visibility,
+                );
                 update.name = data.name;
                 update.title = data.title;
                 update.description =

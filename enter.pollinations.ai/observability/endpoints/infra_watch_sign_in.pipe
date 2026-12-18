@@ -17,17 +17,17 @@ SQL >
         -- can't wrap the count around.
         toInt64(countIf(event = 'sign_in_returned'))
             - countIf(event = 'link_completed') AS returned,
-        -- Not our fault: a refreshed, replayed or expired callback
-        -- (state_mismatch), one finished in another browser
-        -- (state_security_mismatch), a hand-made one (state_not_found), a
-        -- denial, a banned account, or a Connect to the wrong account.
+        -- Not our fault: a refreshed, replayed or expired callback, or one
+        -- finished in another browser (state_mismatch: Better Auth reports
+        -- a missing state cookie the same way), a hand-made one
+        -- (state_not_found), a denial, a banned account, or a Connect or
+        -- sign-in to the wrong account.
         countIf(
             event = 'sign_in_failed'
             AND reason IN (
-                'state_mismatch', 'state_security_mismatch', 'state_not_found',
-                'access_denied', 'BANNED_USER',
-                'account_already_linked_to_different_user',
-                'email_doesn''t_match'
+                'state_mismatch', 'state_not_found', 'access_denied',
+                'BANNED_USER', 'account_already_linked_to_different_user',
+                'email_does_not_match', 'EMAIL_ACCOUNT_HAS_GITHUB'
             )
         ) AS rejected,
         countIf(event = 'sign_in_completed') AS completed

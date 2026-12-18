@@ -442,17 +442,20 @@ export function createAuth(
                 // A failed callback redirects to the error page with Better
                 // Auth's reason (state_mismatch, invalid_code, BANNED_USER).
                 // Recorded for the returns sign_in_returned counts, so Infra
-                // Watch can tell a stale link from a failure of ours.
+                // Watch can tell a stale link from a failure of ours. Only
+                // without a session: a success can redirect to a page whose
+                // own URL carries ?error=.
                 const error = callbackErrorCode(authContext.context.returned);
-                if (error && (await countedReturn(authContext)))
+                if (
+                    error &&
+                    !authContext.context.newSession &&
+                    (await countedReturn(authContext))
+                )
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_failed", "", {
                             ...visitorCountry(authContext.headers),
                             provider,
-                            // The provider's own error can echo any string.
-                            reason: /^[\w.'-]{1,64}$/.test(error)
-                                ? error
-                                : "other",
+                            reason: signInFailureReason(error),
                         }),
                     );
                 const link = (await getOAuthState())?.link;
@@ -792,6 +795,42 @@ function githubProfileSyncPlugin(
  * Users who signed in with Google and never connected GitHub have no
  * github_id; they are skipped.
  */
+// The ?error= codes a GitHub or Google callback can fail with: Better Auth
+// 1.7.29's (oauth2/errors.mjs, state.mjs, the callback route's lowercased
+// result errors), the admin plugin's ban and our own hooks'. Anything else
+// is "other", since a provider's redirect can carry any string.
+const SIGN_IN_FAILURE_REASONS = new Set([
+    "state_not_found",
+    "state_mismatch",
+    "state_invalid",
+    "internal_server_error",
+    "no_code",
+    "oauth_provider_not_found",
+    "issuer_missing",
+    "issuer_mismatch",
+    "invalid_code",
+    "nonce_binding_missing",
+    "unable_to_get_user_info",
+    "no_callback_url",
+    "unable_to_link_account",
+    "email_does_not_match",
+    "account_already_linked_to_different_user",
+    "email_not_found",
+    "email_not_verified",
+    "signup_disabled",
+    "unable_to_create_user",
+    "unable_to_create_session",
+    "account_not_linked",
+    "access_denied",
+    "BANNED_USER",
+    "EMAIL_ACCOUNT_HAS_GITHUB",
+    "GITHUB_ACCOUNT_ALREADY_CONNECTED",
+    "GOOGLE_ACCOUNT_ALREADY_CONNECTED",
+]);
+export function signInFailureReason(error: string): string {
+    return SIGN_IN_FAILURE_REASONS.has(error) ? error : "other";
+}
+
 // The ?error= of the redirect a failed OAuth callback returns. The redirect
 // is better-call's APIError, a different class from better-auth/api's.
 function callbackErrorCode(returned: unknown): string | null {

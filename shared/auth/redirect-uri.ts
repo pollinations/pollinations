@@ -19,35 +19,48 @@
  *
  * Returns false on any parse error or empty allowlist.
  *
- * Single source of truth for both /api/app-lookup (consent screen attribution)
- * and createApiKeyForUser (sk_ minting). Keep them aligned.
+ * Single source of truth for /api/app-lookup (consent screen attribution),
+ * createApiKeyForUser (sk_ minting) and the OAuth code flow. Pass
+ * `{ exactQuery: true }` for the authorization-code flow (RFC 6749 §3.1.2.3):
+ * the code rides the query string, so the fragment-era leniency of accepting
+ * extra query params must not apply. The query must equal the registered
+ * entry's exactly (normally: both absent). Loopback ports stay port-agnostic
+ * (RFC 8252 §7.3) and one trailing slash is still ignored.
  */
 export function redirectUriMatchesAllowlist(
     uri: string,
     allowlist: readonly string[] | null | undefined,
+    { exactQuery = false }: { exactQuery?: boolean } = {},
 ): boolean {
     if (!allowlist?.length) return false;
     const incoming = safeParse(uri);
     if (!incoming) return false;
-    return allowlist.some((entry) => matchesEntry(incoming, entry));
+    return allowlist.some((entry) => matchesEntry(incoming, entry, exactQuery));
 }
 
+// Schemes the browser handles itself. Sending the consent page to one would
+// load or run it on this page instead of handing the result back to an app.
+const BROWSER_SCHEMES = new Set([
+    "javascript:",
+    "data:",
+    "vbscript:",
+    "file:",
+    "blob:",
+    "about:",
+    "filesystem:",
+]);
+
 /**
- * Strict variant for the OAuth authorization-code flow (RFC 6749 §3.1.2.3):
- * the authorization code rides the redirect query string, so the fragment-era
- * leniency of accepting extra query params must not apply. The query must
- * equal the registered entry's exactly (normally: both absent). Loopback
- * ports stay port-agnostic (RFC 8252 §7.3) and one trailing slash is still
- * ignored. The legacy fragment flow keeps the lenient matcher above.
+ * Parse the redirect target of the consent screen: a website, a loopback
+ * server or a native app's own scheme (e.g. `myapp://callback`). Null when the
+ * URL is unparseable or uses a scheme the browser handles itself, so such a
+ * target never reaches window.location. The URL parser normalizes the scheme,
+ * and callers navigate to the parsed URL, so case or whitespace tricks in the
+ * raw string cannot slip past the check.
  */
-export function redirectUriMatchesAllowlistExact(
-    uri: string,
-    allowlist: readonly string[] | null | undefined,
-): boolean {
-    if (!allowlist?.length) return false;
-    const incoming = safeParse(uri);
-    if (!incoming) return false;
-    return allowlist.some((entry) => matchesEntry(incoming, entry, true));
+export function parseAuthorizeRedirectUrl(url: string): URL | null {
+    const parsed = safeParse(url);
+    return parsed && !BROWSER_SCHEMES.has(parsed.protocol) ? parsed : null;
 }
 
 export function isAllowedRedirectUrl(url: URL): boolean {

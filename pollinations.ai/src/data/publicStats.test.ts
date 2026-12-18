@@ -5,11 +5,46 @@ import {
     compareAppUsage,
     type DirectoryApp,
     isBuzz,
+    loadWeeklyApps,
     selectWeeklyApps,
     type WeeklyAppUsage,
 } from "./publicStats";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("finds a weekly app beyond the first 1000 directory entries", async () => {
+    const owner = "catalog-owner";
+    const app = {
+        name: "Beyond the first 1000",
+        web_url: "https://extra.example",
+        language: "en",
+        github_username: owner,
+    };
+    const rows = [
+        ...Array.from({ length: 1_000 }, (_, index) => ({
+            name: `App ${index}`,
+            web_url: `https://app-${index}.example`,
+        })),
+        app,
+    ];
+    const fetch = vi.fn(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        if (pathname === "/stats/app_directory_public") {
+            expect(searchParams.has("offset")).toBe(false);
+            return Response.json({
+                data: rows.slice(0, Number(searchParams.get("limit"))),
+            });
+        }
+        expect(pathname).toBe("/stats/app_top_weekly");
+        return Response.json({
+            data: [{ app_name: app.name, app_url: app.web_url, owner }],
+        });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(loadWeeklyApps()).resolves.toEqual([app]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 describe("app identity", () => {
     it("keeps same-name apps at different URLs distinct", () => {
@@ -47,28 +82,21 @@ describe("BYOP-only popularity", () => {
         expect(isBuzz(app(flag, "250"))).toBe(true);
     });
 
-    it.each([
-        false,
-        0,
-        "false",
-        "",
-    ])("ignores developer totals for flag %s", (flag) => {
-        expect(byopRequests24h(app(flag, 999999))).toBeNull();
-        expect(isBuzz(app(flag, 999999))).toBe(false);
-    });
+    it.each([false, 0, "false", ""])(
+        "ignores developer totals for flag %s",
+        (flag) => {
+            expect(byopRequests24h(app(flag, 999999))).toBeNull();
+            expect(isBuzz(app(flag, 999999))).toBe(false);
+        },
+    );
 
-    it.each([
-        null,
-        "",
-        " ",
-        "invalid",
-        -1,
-        Infinity,
-        NaN,
-    ])("treats invalid or missing usage %s as unknown", (requests) => {
-        expect(byopRequests24h(app(true, requests))).toBeNull();
-        expect(isBuzz(app(true, requests))).toBe(false);
-    });
+    it.each([null, "", " ", "invalid", -1, Infinity, NaN])(
+        "treats invalid or missing usage %s as unknown",
+        (requests) => {
+            expect(byopRequests24h(app(true, requests))).toBeNull();
+            expect(isBuzz(app(true, requests))).toBe(false);
+        },
+    );
 
     it("preserves measured zero and the popularity threshold", () => {
         expect(byopRequests24h(app(true, "0"))).toBe(0);
@@ -393,8 +421,8 @@ describe("platform stats", () => {
     });
 });
 
-describe("requests in the last hour", () => {
-    it("sums each model's rollup row once, not its retried route attempts", async () => {
+describe("successful API requests in the last hour", () => {
+    it("counts successful final responses across models for regular traffic", async () => {
         vi.resetModules();
         const { loadRequestsLastHour } = await import("./publicStats");
         vi.stubGlobal(
@@ -402,14 +430,32 @@ describe("requests in the last hour", () => {
             vi.fn(async () =>
                 Response.json({
                     data: [
-                        { model: "a", is_rollup: 1, total_requests: 10 },
-                        { model: "a", is_rollup: 0, total_requests: 12 },
-                        { model: "b", is_rollup: 1, total_requests: 5 },
+                        {
+                            model: "a",
+                            is_rollup: 1,
+                            total_requests: 10000,
+                            status_2xx: 2,
+                        },
+                        {
+                            model: "a",
+                            is_rollup: 0,
+                            total_requests: 10000,
+                            status_2xx: 2,
+                        },
+                        {
+                            model: "b",
+                            is_rollup: 1,
+                            total_requests: 5,
+                            status_2xx: 3,
+                        },
                     ],
                 }),
             ),
         );
 
-        await expect(loadRequestsLastHour()).resolves.toBe(15);
+        await expect(loadRequestsLastHour()).resolves.toBe(5);
+        expect(fetch).toHaveBeenCalledWith(
+            "https://gen.pollinations.ai/models/status?minutes=60&traffic=regular",
+        );
     });
 });

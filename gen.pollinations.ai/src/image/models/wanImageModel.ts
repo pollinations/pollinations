@@ -46,10 +46,6 @@ const WAN_SIZES_4K = [
     { ratio: 3 / 4, size: "3072*4096" },
 ] as const;
 
-// Reference-image cap — matches the prior DashScope path and registry
-// maxReferenceImages: 9.
-const WAN_MAX_IMAGES = 9;
-
 // ImageParams.aspectRatio → width/height pair, so an explicit aspect ratio wins
 // over (possibly defaulted) width/height when picking the closest size.
 const ASPECT_RATIO_WH: Record<string, [number, number]> = {
@@ -95,9 +91,7 @@ export async function callWanImageAPI(
         isPro && !hasImage ? WAN_SIZES_4K : WAN_SIZES_2K,
     );
 
-    const imageInput = hasImage
-        ? await Promise.all(images.slice(0, WAN_MAX_IMAGES).map(toDataUri))
-        : [];
+    const imageInput = hasImage ? await Promise.all(images.map(toDataUri)) : [];
 
     const input: Record<string, unknown> = {
         prompt,
@@ -110,12 +104,6 @@ export async function callWanImageAPI(
         ...(safeParams.seed !== undefined ? { seed: safeParams.seed } : {}),
     };
 
-    logOps(`${modelLabel} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        images: hasImage ? `[${imageInput.length} data uris]` : [],
-    });
-
     let outputUrls: string[];
     try {
         const result = await runReplicatePrediction<typeof input, string[]>({
@@ -124,12 +112,11 @@ export async function callWanImageAPI(
         });
         outputUrls = Array.isArray(result.output) ? result.output : [];
         logOps(`${modelLabel} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             output_count: outputUrls.length,
         });
     } catch (err) {
-        logError(`${modelLabel} prediction call failed:`, err);
+        logError(`${modelLabel} prediction call failed`);
         throw toReplicateUpstreamError(err, `${modelLabel} generation failed`);
     }
 

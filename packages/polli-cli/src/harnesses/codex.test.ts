@@ -13,14 +13,14 @@ import type { HarnessContext } from "./types.js";
 
 const mocks = vi.hoisted(() => ({
     resolveHarnessKey: vi.fn(
-        async (harness: { existingKey: string | null }) =>
+        async (_ctx: unknown, harness: { existingKey: string | null }) =>
             harness.existingKey ?? "sk_new",
     ),
-    fetchHarnessModels: vi.fn(async (selected: string) => [
-        { id: selected, contextWindow: 128000, input: ["text"] },
-    ]),
-    keyUsageCount: vi.fn(async () => 0),
-    waitForKeyUsageIncrease: vi.fn(async () => 1),
+    fetchHarnessModels: vi.fn(async (selected: string) => ({
+        model: selected,
+        models: [{ id: selected, contextWindow: 128000, input: ["text"] }],
+    })),
+    gen: vi.fn(),
 }));
 
 vi.mock("./keys.js", () => ({
@@ -29,10 +29,7 @@ vi.mock("./keys.js", () => ({
 vi.mock("./models.js", () => ({
     fetchHarnessModels: mocks.fetchHarnessModels,
 }));
-vi.mock("./usage-proof.js", () => ({
-    keyUsageCount: mocks.keyUsageCount,
-    waitForKeyUsageIncrease: mocks.waitForKeyUsageIncrease,
-}));
+vi.mock("../lib/api.js", () => ({ gen: mocks.gen }));
 
 import {
     codex,
@@ -170,8 +167,7 @@ const readState = () =>
 beforeEach(() => {
     mocks.resolveHarnessKey.mockClear();
     mocks.fetchHarnessModels.mockClear();
-    mocks.keyUsageCount.mockClear();
-    mocks.waitForKeyUsageIncrease.mockClear();
+    mocks.gen.mockClear();
 
     home = mkdtempSync(join(tmpdir(), "polli-codex-harness-"));
     router = join(home, "router");
@@ -257,11 +253,8 @@ describe("Codex harness", () => {
         expect(mocks.fetchHarnessModels).toHaveBeenCalledWith(
             "z-ai/glm-5.3-flash",
         );
-        expect(mocks.waitForKeyUsageIncrease).toHaveBeenCalledWith(
-            "sk_new",
-            0,
-            expect.objectContaining({ afterMs: expect.any(Number) }),
-        );
+        // gen can answer the smoke test from its cache without a usage row (#18053).
+        expect(mocks.gen).not.toHaveBeenCalled();
     });
 
     it("reuses the child key already stored by Codex Router", async () => {
@@ -270,6 +263,7 @@ describe("Codex harness", () => {
         expect(readState().models).toEqual(["openai/gpt-6-sol"]);
         await codex.on(ctx, {});
         expect(mocks.resolveHarnessKey).toHaveBeenLastCalledWith(
+            ctx,
             expect.objectContaining({ existingKey: "sk_new" }),
             expect.anything(),
         );
@@ -281,6 +275,7 @@ describe("Codex harness", () => {
         const selected = await codex.on(ctx, { model: "openai/gpt-5.4-mini" });
         expect(selected.model).toBe("pollinations/openai/gpt-5.4-mini");
         expect(mocks.resolveHarnessKey).toHaveBeenCalledWith(
+            ctx,
             expect.objectContaining({ existingKey: "sk_new" }),
             expect.anything(),
         );

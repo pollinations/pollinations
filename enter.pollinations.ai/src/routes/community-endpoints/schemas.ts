@@ -17,6 +17,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import { MODEL_INPUT_MODALITIES } from "@shared/registry/registry.ts";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import { z } from "zod";
@@ -35,6 +36,7 @@ const InputModalitySchema = z.enum(MODEL_INPUT_MODALITIES);
 const InputModalitiesSchema = z
     .array(InputModalitySchema)
     .min(1)
+    .max(MODEL_INPUT_MODALITIES.length)
     .describe(
         "Input types accepted by the model. Select every supported modality so the model catalog can advertise them accurately.",
     );
@@ -58,7 +60,7 @@ const PriceSchema = z
         message: `Price must be 0 (free) or at least ${MIN_COMMUNITY_PRICE_PER_TOKEN} per token (${MIN_COMMUNITY_PRICE_PER_MILLION_TOKENS} per 1M tokens)`,
     })
     .describe(
-        'Pollen price. Token rates are per token internally (the dashboard displays per 1M); `completionImagePrice` is per generated image when `imagePricing` is "request"; `completionVideoPrice` is per generated second.',
+        'Price in US dollars. Token rates are per token internally (the dashboard displays per 1M); `completionImagePrice` is per generated image when `imagePricing` is "request"; `completionVideoPrice` is per generated second.',
     );
 const UpdatePriceFieldsSchema = Object.fromEntries(
     COMMUNITY_ENDPOINT_PRICE_FIELDS.map((field) => [
@@ -73,7 +75,7 @@ const FallbacksSchema = z
     .array(z.string().trim().min(1))
     .max(MAX_FALLBACK_TARGETS)
     .describe(
-        'Community model ids ("community/<owner>/<name>") tried in order when this model\'s upstream fails, or an empty array to clear them. Each must be another registered community model of the same modality, public or owned by you, and priced at or below this model on every price field.',
+        'Model ids tried in order when this model\'s upstream fails, or an empty array to clear them. Each must be a Pollinations model id or another registered community model ("community/<owner>/<name>") that is public or owned by you, with the same modality and priced at or below this model on every price field.',
     );
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
@@ -83,7 +85,7 @@ const VisibilitySchema = z
 const PaidOnlySchema = z
     .boolean()
     .describe(
-        "Restrict callers to spending Paid Pollen on this model. Use it when the upstream bills per use, so Quest Pollen cannot cover the price and leave you paying the inference cost.",
+        "Require a paid balance for this model. At zero price, any positive paid balance qualifies and no credit is deducted. Shared limits still apply at zero price.",
     );
 const PerUserRpmSchema = z
     .number()
@@ -91,7 +93,7 @@ const PerUserRpmSchema = z
     .positive()
     .nullable()
     .describe(
-        "Maximum requests per minute for each Pollinations user. Decimals are supported; 0.5 means one request every two minutes. Null means no Pollinations-side limit.",
+        `Optional per-account limit for this model in requests per minute. ${FREE_MODEL_LIMITS} A higher value or null cannot raise the shared limits.`,
     );
 const EndpointFieldsSchema = {
     name: z
@@ -119,18 +121,20 @@ const EndpointFieldsSchema = {
         .optional(),
     baseUrl: z
         .string()
+        .max(2048)
         .url()
         .describe(
             "Media API base URL or full endpoint URL. For video, the exact generation URL.",
         ),
     url: z
         .string()
+        .max(2048)
         .url()
         .describe(
             "Exact upstream endpoint URL for the selected text API, including its path and query parameters.",
         ),
     upstreamModel: z.string().trim().min(1).max(253).optional(),
-    bearerToken: z.string().min(1),
+    bearerToken: z.string().min(1).max(4096),
 } as const;
 
 function validateEndpointUpdate(
@@ -188,6 +192,7 @@ export type ProxyCreateInput = z.infer<typeof ProxyCreateSchema>;
 const EndpointAgentModalityFields = EndpointAgentListingPayloadSchema.pick({
     inputModalities: true,
     outputModalities: true,
+    capabilities: true,
 }).shape;
 
 export const CreateEndpointAgentSchema = z
@@ -260,6 +265,7 @@ const EndpointAgentUpdateSchema = z
 
 export const UpdateEndpointSchema = ProxyUpdateSchema.safeExtend({
     outputModalities: EndpointAgentModalityFields.outputModalities,
+    capabilities: EndpointAgentModalityFields.capabilities,
 });
 
 const UPDATE_SCHEMA_BY_TYPE = {
@@ -315,6 +321,7 @@ export const TestEndpointSchema = z
             });
         }
     });
+export type TestEndpointInput = z.infer<typeof TestEndpointSchema>;
 const ResponsePriceFieldsSchema = Object.fromEntries(
     COMMUNITY_ENDPOINT_PRICE_FIELDS.map((field) => [field.key, z.number()]),
 ) as unknown as Record<CommunityEndpointPriceKey, z.ZodType<number>>;
@@ -342,6 +349,16 @@ const CommunityEndpointResponseFieldsSchema = {
     visibility: VisibilitySchema,
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema,
     pending: PendingCommunityEndpointChangeSchema,
+    // Set while a public model is warned for having no successful call, and
+    // kept after the warning made it private, until the owner changes its
+    // visibility or name.
+    noSuccess: z
+        .object({
+            since: z.string().datetime(),
+            unpublishAt: z.string().datetime(),
+        })
+        .strict()
+        .nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 } as const;
@@ -477,6 +494,82 @@ export const CommunityEndpointTestResponseSchema = z
             ),
     })
     .passthrough();
+export const CommunityEndpointHealthResponseSchema = z.object({
+    days: z
+        .array(
+            z.object({
+                day: z.string().describe("UTC date, YYYY-MM-DD."),
+                succeeded: z.number().describe("2xx answers."),
+                failed: z.number().describe("5xx answers."),
+            }),
+        )
+        .describe("The last seven UTC days, oldest first."),
+    failures: z
+        .array(
+            z.object({
+                status: z.number().describe("HTTP status of the failed call."),
+                code: z.string().describe("Pollinations error code."),
+                host: z
+                    .string()
+                    .describe(
+                        "Upstream hostname Gen recorded, or empty when the failure has none.",
+                    ),
+                failures: z.number(),
+                counted: z
+                    .number()
+                    .describe(
+                        "Failures that were the final answer to a caller; the rest were retried. Listing health uses only the latest 50 final calls.",
+                    ),
+                fromPollinations: z
+                    .number()
+                    .describe(
+                        "Failures on calls from Pollinations monitors and bots.",
+                    ),
+                fromOwner: z.number().describe("Failures on your own calls."),
+                lastAt: z.string().describe("Latest failure, ISO 8601."),
+                message: z
+                    .string()
+                    .describe("Latest error message, up to 300 characters."),
+            }),
+        )
+        .describe("Up to 10 failure groups, newest first."),
+    runs: z
+        .array(
+            z.object({
+                id: z.string().describe("Request ID of the call."),
+                startedAt: z.string().describe("ISO 8601."),
+                status: z.number().describe("HTTP status returned to you."),
+                durationMs: z.number(),
+                keyName: z
+                    .string()
+                    .describe(
+                        "Name of the API key used, or empty for the dashboard.",
+                    ),
+                cost: z
+                    .number()
+                    .describe(
+                        "Amount charged, in US dollars, for the call and everything it ran.",
+                    ),
+                modelCalls: z
+                    .number()
+                    .describe("Text and media generations the agent made."),
+                toolCalls: z
+                    .number()
+                    .describe("MCP tool calls the agent made."),
+                failedCalls: z
+                    .number()
+                    .describe("Generations and tool calls that failed."),
+                error: z
+                    .string()
+                    .describe(
+                        "The call's error, or else the latest failed step's, up to 300 characters.",
+                    ),
+            }),
+        )
+        .describe(
+            "Agents only, empty for models: your own calls in the last seven days, newest first, up to 50. Other callers' runs are left out.",
+        ),
+});
 export const CommunityEndpointDeleteResponseSchema = z.object({
     id: z.string(),
 });

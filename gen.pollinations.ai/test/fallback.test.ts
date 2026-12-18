@@ -1,5 +1,7 @@
+import { env } from "cloudflare:test";
 import { communityEndpointPrices } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
+import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
     getVisibleImageModels,
@@ -16,12 +18,22 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
     formatFallbackTarget,
+    isNetworkFailure,
     isRetryableFallbackError,
     linkFallbackEntries,
+    skipsModel,
     withModelFallback,
     withModelFallbackResponse,
 } from "../src/fallback.ts";
-import type { GenerationModelEntry } from "../src/model-registry.ts";
+import {
+    requestedModelIds,
+    resolveModelDefinition,
+} from "../src/middleware/model.ts";
+import {
+    type GenerationModelEntry,
+    getGenerationModelRegistry,
+} from "../src/model-registry.ts";
+import { UserImageError } from "../src/userImage.ts";
 
 function registryEntry(
     id: string,
@@ -39,6 +51,8 @@ function registryEntry(
         paidOnly: false,
         addedDate: 0,
         title: id,
+        inputModalities: ["text"],
+        outputModalities: ["text"],
     };
     return {
         id,
@@ -76,6 +90,7 @@ function communityEntry(
         api: "chat_completions",
         upstreamModel: id,
         bearerTokenCiphertext: "test",
+        modality: "text",
         inputModalities: ["text"],
         perUserRpm: null,
         paidOnly,
@@ -127,6 +142,26 @@ describe("registry fallback linking", () => {
             });
             expect(getVisibleImageModels()).not.toContain(fallback);
         }
+    });
+
+    it("isolates the wan-2.2-fast Replicate route as fallback-only behind Fal", () => {
+        // Replicate 일반 400/422는 terminal (~48% errors_4xx, 2026-10-21
+        // /models/status)이므로 failing route를 첫 시도에서 내리고 Fal이 base를 수행.
+        expect(IMAGE_SERVICES["alibaba/wan-2.2-fast"]).toMatchObject({
+            provider: "fal",
+            fallbacks: ["alibaba/wan-2.2-fast:replicate"],
+        });
+        expect(IMAGE_SERVICES["alibaba/wan-2.2-fast:replicate"]).toMatchObject({
+            aliases: [],
+            hidden: true,
+            fallbackOnly: true,
+            provider: "replicate",
+        });
+        // No same-endpoint auto-retry: primary is already Fal.
+        expect("alibaba/wan-2.2-fast:fal" in IMAGE_SERVICES).toBe(false);
+        expect(getVisibleImageModels()).not.toContain(
+            "alibaba/wan-2.2-fast:replicate",
+        );
     });
 
     it("uses registry declarations without applying community price rules", () => {
@@ -224,7 +259,7 @@ describe("registry fallback linking", () => {
         ).toEqual(["public", "owner/private", "owner/disabled"]);
     });
 
-    it("keeps a paid-only target off a primary that takes Quest Pollen", () => {
+    it("keeps a paid-only target off a primary that takes quest credit", () => {
         const anyPollen = communityEntry("owner/any", "owner", "public", null, [
             "other/paid",
             "other/free",
@@ -332,6 +367,159 @@ describe("registry fallback linking", () => {
 
         expect(primary.fallbackEntries).toBeUndefined();
     });
+
+    describe("community primary falling back to a static registry target", () => {
+        it("links a static target that costs no more than the primary", () => {
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                ["static-cheap"],
+                20,
+            );
+            const target = registryEntry("static-cheap", [], 20);
+            const entries = [primary, target];
+
+            linkFallbackEntries(
+                entries,
+                new Map(entries.map((entry) => [entry.id, entry])),
+            );
+
+            expect(primary.fallbackEntries?.map((entry) => entry.id)).toEqual([
+                "static-cheap",
+            ]);
+        });
+
+        it("rejects a static target that costs more than the primary", () => {
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                ["static-expensive"],
+                10,
+            );
+            const target = registryEntry("static-expensive", [], 20);
+            const entries = [primary, target];
+
+            linkFallbackEntries(
+                entries,
+                new Map(entries.map((entry) => [entry.id, entry])),
+            );
+
+            expect(primary.fallbackEntries).toBeUndefined();
+        });
+
+        it("rejects a static target in a different category", () => {
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                ["static-image"],
+                10,
+            );
+            const target = registryEntry("static-image", [], 10);
+            target.definition.category = "image";
+            const entries = [primary, target];
+
+            linkFallbackEntries(
+                entries,
+                new Map(entries.map((entry) => [entry.id, entry])),
+            );
+
+            expect(primary.fallbackEntries).toBeUndefined();
+        });
+
+        it("rejects a paid-only static target for a primary that takes quest credit", () => {
+            const anyPollen = communityEntry(
+                "owner/any",
+                "owner",
+                "public",
+                null,
+                ["static-paid"],
+                10,
+            );
+            const paidPrimary = communityEntry(
+                "owner/paid",
+                "owner",
+                "public",
+                null,
+                ["static-paid"],
+                10,
+                true,
+            );
+            const staticPaid = registryEntry("static-paid", [], 10);
+            staticPaid.definition.paidOnly = true;
+            const entries = [anyPollen, paidPrimary, staticPaid];
+
+            linkFallbackEntries(
+                entries,
+                new Map(entries.map((entry) => [entry.id, entry])),
+            );
+
+            expect(anyPollen.fallbackEntries).toBeUndefined();
+            expect(
+                paidPrimary.fallbackEntries?.map((entry) => entry.id),
+            ).toEqual(["static-paid"]);
+        });
+
+        it("rejects a static target that bills beyond its cheap base rate", () => {
+            // The caller pays the primary's rates for the target's usage, so a
+            // dearer variant, extra charges, other units or a cost above the
+            // discounted price cost us the gap.
+            const variant = registryEntry("static-variant", [], 5);
+            variant.definition.costVariants = {
+                long: { completionTextTokens: 20 },
+            };
+            const extras = registryEntry("static-extras", [], 5);
+            extras.definition.billing = { adjustments: [] };
+            const units = registryEntry("static-units", [], 1e-9);
+            units.definition.priceUnits = {
+                completionTextTokens: { unit: "megapixel", quantity: 1e6 },
+            };
+            const discounted = registryEntry("static-discounted", [], 12);
+            discounted.definition.priceMultiplier = 0.5;
+            // Enter must refuse what gen will not route, such as a model
+            // without the /text endpoints every community text model serves.
+            const chatOnly = registryEntry("static-chat-only", [], 5);
+            chatOnly.definition.supportedEndpoints = ["/v1/chat/completions"];
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                ["static-variant", "static-extras", "static-units"],
+                10,
+            );
+            const second = communityEntry(
+                "owner/second",
+                "owner",
+                "public",
+                null,
+                ["static-discounted", "static-chat-only"],
+                10,
+            );
+            const entries = [
+                primary,
+                second,
+                variant,
+                extras,
+                units,
+                discounted,
+                chatOnly,
+            ];
+
+            linkFallbackEntries(
+                entries,
+                new Map(entries.map((entry) => [entry.id, entry])),
+            );
+
+            expect(primary.fallbackEntries).toBeUndefined();
+            expect(second.fallbackEntries).toBeUndefined();
+        });
+    });
 });
 
 describe("formatFallbackTarget", () => {
@@ -344,7 +532,7 @@ describe("formatFallbackTarget", () => {
 
 describe("fallback response model attribution", () => {
     const publicId = "qwen/qwen-image-3";
-    const backupId = "qwen/qwen-image-3:replicate";
+    const backupId = "qwen/qwen-image-3:openrouter";
     const model = {
         resolved: publicId,
         definition: IMAGE_SERVICES[publicId],
@@ -474,7 +662,7 @@ describe("isRetryableFallbackError", () => {
         ).toBe(true);
     });
 
-    it("does not multiply the owned Portkey timeout across fallbacks", () => {
+    it("falls back when Portkey's per-attempt timeout expires", () => {
         expect(
             isRetryableFallbackError(
                 textFailure(408, {
@@ -487,7 +675,7 @@ describe("isRetryableFallbackError", () => {
                     },
                 }),
             ),
-        ).toBe(false);
+        ).toBe(true);
         expect(isRetryableFallbackError(textFailure(408))).toBe(true);
     });
 
@@ -596,10 +784,58 @@ describe("isRetryableFallbackError", () => {
         ).toBe(true);
     });
 
+    it("recognizes Workerd failures without a valid HTTP status", () => {
+        for (const field of ["status", "upstreamStatus"]) {
+            for (const value of [
+                undefined,
+                null,
+                "400",
+                0,
+                NaN,
+                Infinity,
+                400.5,
+                600,
+            ]) {
+                expect(
+                    isNetworkFailure(
+                        Object.assign(new Error("Network connection lost."), {
+                            [field]: value,
+                        }),
+                    ),
+                ).toBe(true);
+            }
+            expect(
+                isNetworkFailure(
+                    Object.assign(new Error("Network connection lost."), {
+                        [field]: 400,
+                    }),
+                ),
+            ).toBe(false);
+        }
+    });
+
     it("fails over on a network-level failure but not on our own bugs", () => {
         expect(isRetryableFallbackError(new TypeError("fetch failed"))).toBe(
             true,
         );
+        expect(
+            isRetryableFallbackError(new Error("Network connection lost.")),
+        ).toBe(true);
+        expect(
+            isRetryableFallbackError(new Error("connection handler failed")),
+        ).toBe(false);
+        expect(
+            isRetryableFallbackError(
+                new Error("Network connection lost. Invalid payload"),
+            ),
+        ).toBe(false);
+        expect(
+            isRetryableFallbackError(
+                UpstreamError.fromProvider(400, {
+                    message: "Network connection lost.",
+                }),
+            ),
+        ).toBe(false);
         expect(
             isRetryableFallbackError(
                 new TypeError("Cannot read properties of undefined"),
@@ -627,6 +863,47 @@ describe("withModelFallback", () => {
                 ? `${attempt.candidate.id}!`
                 : attempt.candidate.id,
         );
+
+    it.each([429, 503])(
+        "routes Sound Effects v2 to fal only for an upstream 429 (got %s)",
+        async (status) => {
+            const id = "elevenlabs/eleven-text-to-sound-v2";
+            const primary = await resolveModelDefinition(
+                id,
+                "generate.audio",
+                env,
+            );
+            expect(primary.definition.provider).toBe("elevenlabs");
+            const candidates = fallbackCandidates(primary);
+            const error = Object.assign(
+                new Error("upstream rejected request"),
+                {
+                    status: status === 429 ? 502 : status,
+                    upstreamStatus: status,
+                },
+            );
+            const attempts: FallbackAttempt[] = [];
+            const result = withModelFallback(
+                candidates,
+                async (candidate) => {
+                    if (candidate.id === id) throw error;
+                    return candidate.definition?.provider;
+                },
+                attempts,
+            );
+
+            if (status === 429) {
+                await expect(result).resolves.toMatchObject({
+                    result: "fal",
+                    index: 1,
+                });
+                expect(seen(attempts)).toEqual([id, `${id}:fal`]);
+            } else {
+                await expect(result).rejects.toBe(error);
+                expect(seen(attempts)).toEqual([`${id}!`]);
+            }
+        },
+    );
 
     it("reports every failure, marking the one that ended the request", async () => {
         const attempts: FallbackAttempt[] = [];
@@ -685,6 +962,98 @@ describe("withModelFallback", () => {
         // model, and that name is the only thing the response cannot carry.
         expect(seen(attempts)).toEqual(["primary!"]);
     });
+
+    // Production 2026-12-14: Azure blocked GPT-6.1 Terra with a 403, Bedrock
+    // rejected the request with a 400, and direct OpenAI was never tried.
+    const blocked = UpstreamError.fromProvider(403, {
+        message:
+            "Your resource has been temporarily blocked for content policy reasons",
+    });
+    const aws = registryEntry("aws");
+    aws.definition.fallbackOnly = true;
+    const rejected = UpstreamError.fromProvider(400, {
+        message: "Unsupported parameter",
+    });
+
+    it("moves past an internal route's 400 once the primary broke", async () => {
+        const attempts: FallbackAttempt[] = [];
+        const result = await withModelFallback(
+            [candidate("primary"), aws, candidate("openai")],
+            async (c) => {
+                if (c.id === "primary") throw blocked;
+                if (c.id === "aws") throw rejected;
+                return c.id;
+            },
+            attempts,
+        );
+        expect(result).toMatchObject({ result: "openai", index: 2 });
+        expect(seen(attempts)).toEqual(["primary", "aws", "openai"]);
+    });
+
+    it.each([
+        {
+            reason: "a caller-listed model's 400",
+            second: candidate("alternate"),
+            error: rejected,
+        },
+        {
+            reason: "an Azure content_filter code without a detailed message",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                responseBody: '{"error":{"code":"content_filter"}}',
+            }),
+        },
+        {
+            reason: "a moderation refusal",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                message: "content_policy_violation",
+            }),
+        },
+        {
+            reason: "a provider 400 classified as a policy refusal",
+            second: aws,
+            error: new UpstreamError(422, {
+                upstreamStatus: 400,
+                message: "Provider returned error",
+            }),
+        },
+        {
+            reason: "the caller's image host returns 400",
+            second: aws,
+            error: new UserImageError(
+                "Couldn't download the reference image",
+                "failed_to_download_image",
+                new URL("https://images.example.com/reference.png"),
+                400,
+            ),
+        },
+        {
+            reason: "a billed completion that exhausted its token limit",
+            second: aws,
+            error: new UpstreamError(400, {
+                errorCode: "output_token_limit_exceeded",
+                billedUsage: { completionTextTokens: 16 },
+            }),
+        },
+    ])(
+        "stops after $reason even if the primary broke",
+        async ({ second, error }) => {
+            const attempts: FallbackAttempt[] = [];
+            await expect(
+                withModelFallback(
+                    [candidate("primary"), second, candidate("third")],
+                    async (c) => {
+                        if (c.id === "primary") throw blocked;
+                        if (c.id === second.id) throw error;
+                        return c.id;
+                    },
+                    attempts,
+                ),
+            ).rejects.toBe(error);
+            expect(seen(attempts)).toEqual(["primary", `${second.id}!`]);
+        },
+    );
 
     it("supports a route-specific fallback policy", async () => {
         const attempt = vi.fn(async () => "served");
@@ -776,6 +1145,78 @@ describe("withModelFallback", () => {
         // own row; the local gate called no provider and is not added.
         expect(seen(attempts)).toEqual(["primary"]);
     });
+
+    it("skips a model the caller can't afford and ends on the last one that ran", async () => {
+        const attempts: FallbackAttempt[] = [];
+        const attempt = vi.fn(async () => {
+            throw rateLimited();
+        });
+        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id !== "primary") {
+                throw new PaymentRequiredError(
+                    "INSUFFICIENT_BALANCE",
+                    `${current.id} costs too much`,
+                    "https://enter.pollinations.ai/top-up",
+                );
+            }
+        });
+
+        await expect(
+            withModelFallback(
+                [candidate("primary"), candidate("second"), candidate("third")],
+                attempt,
+                attempts,
+                beforeAttempt,
+            ),
+        ).rejects.toThrow("429 upstream");
+        expect(seen(attempts)).toEqual(["primary!"]);
+
+        // With nothing run, the first refusal answers.
+        await expect(
+            withModelFallback(
+                [candidate("second"), candidate("third")],
+                attempt,
+                [],
+                beforeAttempt,
+            ),
+        ).rejects.toThrow("second costs too much");
+        expect(attempt).toHaveBeenCalledTimes(1);
+    });
+
+    it("skips a model whose own limit refused it and answers with the first refusal when none ran", async () => {
+        const answeredBy: string[] = [];
+        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "third" || current.id === "broken") return;
+            throw skipsModel(
+                new UpstreamError(429, {
+                    message: `Per-user limit exceeded for ${current.id}`,
+                    errorCode: "community_model_rate_limit",
+                }),
+                () => answeredBy.push(current.id),
+            );
+        });
+        const attempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "broken") throw rateLimited();
+            return current.id;
+        });
+        const run = (...ids: string[]) =>
+            withModelFallback(ids.map(candidate), attempt, [], beforeAttempt);
+
+        await expect(run("primary", "second", "third")).resolves.toMatchObject({
+            result: "third",
+            index: 2,
+        });
+        expect(answeredBy).toEqual([]);
+
+        // A model that ran answers with its own failure, not a skipped limit.
+        await expect(run("primary", "broken")).rejects.toThrow("429 upstream");
+        expect(answeredBy).toEqual([]);
+
+        await expect(run("primary", "second")).rejects.toThrow(
+            "Per-user limit exceeded for primary",
+        );
+        expect(answeredBy).toEqual(["primary"]);
+    });
 });
 
 describe("withModelFallbackResponse", () => {
@@ -815,4 +1256,190 @@ describe("withModelFallbackResponse", () => {
         );
         await expect(response.json()).resolves.toEqual({ model: "target" });
     });
+});
+
+describe("caller-listed model chains", () => {
+    it("does not expand a listed alternative's configured fallbacks", async () => {
+        const model = await resolveModelDefinition(
+            "openai-fast,perplexity/sonar",
+            "generate.text",
+            env,
+        );
+        expect(fallbackCandidates(model).map((entry) => entry.id)).toEqual([
+            "openai/gpt-5-nano",
+            "perplexity/sonar",
+        ]);
+    });
+    it("splits and trims without removing repeats", () => {
+        expect(requestedModelIds("openai")).toEqual(["openai"]);
+        expect(requestedModelIds(" openai , openai-fast ,openai")).toEqual([
+            "openai",
+            "openai-fast",
+            "openai",
+        ]);
+    });
+
+    it("rejects a list longer than the attempt cap", () => {
+        expect(() => requestedModelIds("a,b,c,d,e")).toThrowError(
+            /at most 4 are tried/,
+        );
+    });
+
+    it("replaces the primary model's configured fallbacks", async () => {
+        const model = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast",
+            "generate.text",
+            env,
+        );
+
+        expect(model.resolved).toBe("perplexity/sonar");
+        expect(model.fallbackEntries?.map((entry) => entry.id)).toEqual([
+            "openai/gpt-5-nano",
+        ]);
+    });
+
+    it("preserves repeated models even when named by different aliases", async () => {
+        const model = await resolveModelDefinition(
+            "openai-fast,gpt-5-nano,openai",
+            "generate.text",
+            env,
+        );
+
+        expect(model.resolved).toBe("openai/gpt-5-nano");
+        expect(model.fallbackEntries?.map((entry) => entry.id)).toEqual([
+            "openai/gpt-5-nano",
+            "openai/gpt-5.4-nano",
+        ]);
+    });
+
+    it("keeps provider routes for a key limited to the public model", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const entry = registry
+            .visibleEntries()
+            .find(
+                (entry) =>
+                    entry.eventType === "generate.text" &&
+                    !entry.definition.supportedEndpoints &&
+                    entry.fallbackEntries?.length,
+            );
+        expect(entry).toBeDefined();
+        if (!entry) throw new Error("Missing model with configured fallbacks");
+        const model = await resolveModelDefinition(
+            entry.id,
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (candidate) => candidate.id === entry.id,
+        );
+        expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
+    });
+
+    it("tries repeated entries separately without inserting configured routes", async () => {
+        const model = await resolveModelDefinition(
+            "perplexity/sonar,perplexity/sonar,openai-fast",
+            "generate.text",
+            env,
+        );
+        const attempted: string[] = [];
+        const { index } = await withModelFallback(
+            fallbackCandidates(model),
+            async (candidate) => {
+                attempted.push(candidate.id);
+                if (attempted.length < 3)
+                    throw Object.assign(new Error("Unavailable"), {
+                        status: 503,
+                    });
+                return "ok";
+            },
+        );
+        expect(attempted).toEqual([
+            "perplexity/sonar",
+            "perplexity/sonar",
+            "openai/gpt-5-nano",
+        ]);
+        expect(index).toBe(2);
+    });
+
+    it("treats a trailing comma as one model with its configured fallbacks", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const entry = registry
+            .visibleEntries()
+            .find(
+                (entry) =>
+                    entry.eventType === "generate.text" &&
+                    !entry.definition.supportedEndpoints &&
+                    entry.fallbackEntries?.length,
+            );
+        if (!entry) throw new Error("Missing model with configured fallbacks");
+
+        const model = await resolveModelDefinition(
+            `${entry.id},`,
+            "generate.text",
+            env,
+        );
+        expect(model.requested).toBe(entry.id);
+        expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
+    });
+
+    it("skips listed models the key may not use, the first one too", async () => {
+        const model = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast,openai",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => entry.id !== "perplexity/sonar",
+        );
+        expect(model.requested).toBe("perplexity/sonar,openai-fast,openai");
+        expect(fallbackCandidates(model).map(({ id }) => id)).toEqual([
+            "openai/gpt-5-nano",
+            "openai/gpt-5.4-nano",
+        ]);
+
+        // With no model allowed, the first stays to answer with the 403.
+        const refused = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            () => false,
+        );
+        expect(fallbackCandidates(refused).map(({ id }) => id)).toEqual([
+            "perplexity/sonar",
+        ]);
+    });
+
+    it("keeps the string the caller sent so a chain gets its own cache key", async () => {
+        const chain = await resolveModelDefinition(
+            "openai-fast,openai",
+            "generate.text",
+            env,
+        );
+
+        expect(chain.requested).toBe("openai-fast,openai");
+        expect(chain.resolved).toBe("openai/gpt-5-nano");
+    });
+
+    it("holds every listed model to the endpoint it was called on", async () => {
+        await expect(
+            resolveModelDefinition("openai-fast,flux", "generate.text", env),
+        ).rejects.toThrowError(/is a image model/);
+    });
+
+    it.each(["flux,hyper3d/rodin-2.5", "hyper3d/rodin-2.5,flux"])(
+        "rejects mixed output categories in %s",
+        async (models) => {
+            await expect(
+                resolveModelDefinition(
+                    models,
+                    "generate.image",
+                    env,
+                    undefined,
+                    "/v1/responses",
+                ),
+            ).rejects.toThrowError(/same model category/);
+        },
+    );
 });

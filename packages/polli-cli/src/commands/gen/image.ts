@@ -1,7 +1,7 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
+import { printEstimate } from "../../lib/estimate.js";
 import {
     ExitSignal,
     getOutputMode,
@@ -9,6 +9,7 @@ import {
     printInfo,
     printMeta,
 } from "../../lib/output.js";
+import { prepareOutputPath } from "../../lib/output-file.js";
 
 // The response's Content-Type, not the model name, decides the file
 // extension: zimage, flux and most other models return JPEG.
@@ -16,6 +17,7 @@ const EXTENSION_BY_CONTENT_TYPE: Record<string, string> = {
     "image/jpeg": "jpg",
     "image/png": "png",
     "image/webp": "webp",
+    "image/gif": "gif",
     "image/svg+xml": "svg",
 };
 
@@ -24,24 +26,36 @@ export function createImageCommand() {
         .description("Generate an image from a prompt")
         .argument("<prompt>", "Image description")
         .option("--model <model>", "Image model", "zimage")
-        .option("--width <n>", "Image width", "1024")
-        .option("--height <n>", "Image height", "1024")
+        .option("--width <n>", "Image width (default: model's size)")
+        .option("--height <n>", "Image height (default: model's size)")
+        .option(
+            "--resolution <res>",
+            "Resolution the model lists, such as 2k; higher ones can cost more",
+        )
         .option("--seed <n>", "Random seed")
         .option("--safe", "Enable safety filters")
-        .option("--transparent", "Transparent background (PNG)")
+        .option(
+            "--transparent",
+            "Transparent background (GPT Image 1 Mini, 1.5 and 2.5 only)",
+        )
         .option(
             "--image <url...>",
             "Reference image URL(s) for editing/i2i (repeatable)",
         )
         .option("--output <path>", "Save to file (extension inferred)")
+        .option(
+            "--estimate",
+            "Show the estimated cost in dollars; don't generate",
+        )
         .action(async (prompt, opts) => {
             const isHuman = getOutputMode() === "human";
 
-            const params = new URLSearchParams({
-                model: opts.model,
-                width: opts.width,
-                height: opts.height,
-            });
+            // Sending no size lets gen pick the model's default and keep an
+            // edited image's aspect ratio.
+            const params = new URLSearchParams({ model: opts.model });
+            if (opts.width) params.set("width", opts.width);
+            if (opts.height) params.set("height", opts.height);
+            if (opts.resolution) params.set("resolution", opts.resolution);
             if (opts.seed) params.set("seed", opts.seed);
             if (opts.safe) params.set("safe", "true");
             if (opts.transparent) params.set("transparent", "true");
@@ -58,12 +72,20 @@ export function createImageCommand() {
                 params.set("image", opts.image.join("|"));
             }
 
+            if (opts.estimate)
+                return printEstimate(opts.model, {
+                    kind: "image",
+                    width: Number(opts.width ?? 1024),
+                    height: Number(opts.height ?? 1024),
+                    references: opts.image?.length ?? 0,
+                    resolution: opts.resolution,
+                });
+
             const encodedPrompt = encodeURIComponent(prompt);
             const path = `/image/${encodedPrompt}?${params}`;
 
             // Before the paid request, so a bad --output folder costs nothing.
-            if (opts.output)
-                mkdirSync(dirname(opts.output), { recursive: true });
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
             if (isHuman) printInfo("Generating image...");
 
             try {

@@ -1,15 +1,33 @@
 import { UpstreamError } from "@shared/error.ts";
+import { detectImageMimeType } from "@shared/image-mime.ts";
 import debug from "debug";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
-import { getImageEnv } from "../env.ts";
+import { getGpuTokens, getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
-import { base64ToBuffer, downloadUserImage } from "../utils/imageDownload.ts";
+import {
+    base64ToBuffer,
+    downloadUserImage,
+    readImageDimensions,
+} from "../utils/imageDownload.ts";
 
 const logOps = debug("pollinations:flux-klein:ops");
 const logError = debug("pollinations:flux-klein:error");
 
 let kleinVpc: Fetcher | undefined;
+
+const PNG_IEND = Buffer.from("0000000049454e44ae426082", "hex");
+
+// A body cut off mid-stream still decodes as base64, so check the signature,
+// dimensions and end marker before it is cached and billed as a success.
+function isCompleteImage(buffer: Buffer): boolean {
+    const mimeType = detectImageMimeType(buffer);
+    if (!mimeType || !readImageDimensions(buffer, mimeType)) return false;
+    if (mimeType === "image/png") return buffer.subarray(-12).equals(PNG_IEND);
+    if (mimeType === "image/jpeg")
+        return buffer.at(-2) === 0xff && buffer.at(-1) === 0xd9;
+    return false;
+}
 
 export function setKleinVpcBinding(binding: Fetcher | undefined): void {
     kleinVpc = binding;
@@ -28,7 +46,6 @@ const getKleinGenerateUrl = (): string => {
     }
     return `${url}/generate`;
 };
-const MAX_INPUT_IMAGES = 10;
 
 /**
  * Calls the self-hosted Flux Klein 4B API. Production uses the Vast VPC binding.
@@ -39,9 +56,8 @@ export const callFluxKleinAPI = async (
 ): Promise<ImageGenerationResult> => {
     try {
         // Download and encode reference images if provided
-        const imageUrls = safeParams.image.slice(0, MAX_INPUT_IMAGES);
         const downloads = await Promise.all(
-            imageUrls.map((url) => downloadUserImage(url)),
+            safeParams.image.map((url) => downloadUserImage(url)),
         );
         const imagesB64 = downloads.map(({ buffer }) =>
             buffer.toString("base64"),
@@ -58,17 +74,10 @@ export const callFluxKleinAPI = async (
             ...(imagesB64.length > 0 && { images: imagesB64 }),
         };
 
-        logOps(
-            "Klein request to",
-            getKleinGenerateUrl(),
-            "keys:",
-            Object.keys(body).join(", "),
-        );
-
         const headers: Record<string, string> = {
             "Content-Type": "application/json",
         };
-        const backendToken = getImageEnv("PLN_GPU_TOKEN");
+        const backendToken = getGpuTokens()[0];
         if (backendToken) {
             headers["x-backend-token"] = backendToken;
         }
@@ -96,12 +105,13 @@ export const callFluxKleinAPI = async (
         }
 
         const imageBuffer = base64ToBuffer(item.image);
-        logOps(
-            "Klein generation complete, buffer size:",
-            imageBuffer.length,
-            "seed:",
-            item.seed,
-        );
+        if (!isCompleteImage(imageBuffer)) {
+            throw UpstreamError.fromProvider(502, {
+                message: "Klein API returned an invalid or incomplete image",
+                requestUrl: new URL(kleinUrl),
+            });
+        }
+        logOps("Klein generation complete, buffer size:", imageBuffer.length);
 
         return {
             buffer: imageBuffer,
@@ -114,7 +124,7 @@ export const callFluxKleinAPI = async (
             },
         };
     } catch (error) {
-        logError("Error calling Flux Klein API:", error);
+        logError("Error calling Flux Klein API");
         if (error instanceof UpstreamError) {
             throw error;
         }

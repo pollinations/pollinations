@@ -14,7 +14,7 @@ Read live code before relying on this map; paths evolve.
 | Audio and speech | `gen.pollinations.ai/src/routes/audio.ts` and transcription/realtime routes |
 | Embeddings | `gen.pollinations.ai/src/embeddings/` |
 | Billing and observability | `gen.pollinations.ai/src/middleware/track.ts`, `enter.pollinations.ai/observability/` |
-| Catalog logo | model-info/publisher mapping under the Enter frontend and `frontend/public/brand-logos/` |
+| Catalog logo | `packages/ui/src/modules/gen/OrganizationIcon.tsx` organization mapping and `packages/ui/src/brand/organizations/` assets |
 | Provider secrets | encrypted files under `gen.pollinations.ai/secrets/`; mutations follow `AGENTS.md` |
 
 Search for the canonical slug, aliases, provider model ID, registry key, and handler before adding code. Reuse existing provider clients, request transforms, polling, upload, response, error, billing, and fallback utilities.
@@ -54,5 +54,5 @@ Also inspect `/v1/models` or the modality-specific catalog endpoint to verify th
 - Run the existing alias, pricing, permission, usage-header, cache, billing, tracking, safety, and modality-specific tests touched by the change.
 - Extend existing tests rather than introducing mock infrastructure.
 - Run type checks for every touched worker/package.
-- Run `npx biome check --write <changed-files>` before committing.
+- Run `npx @biomejs/biome check --write <changed-files>` before committing.
 - Do not edit tests merely to bless incorrect behavior; fix the implementation.

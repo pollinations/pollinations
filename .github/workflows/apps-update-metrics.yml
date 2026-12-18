@@ -7,6 +7,7 @@ on:
 
 jobs:
   update-metrics:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -29,6 +30,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
 
       - name: Configure git
         run: |
@@ -65,7 +67,8 @@ jobs:
           GH_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
         run: |
           BRANCH="auto/app-metrics-$(date -u +%Y-%m-%d)"
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json url --jq '.[0].url' || true)
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json url,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].url // empty' || true)
 
           if [ -n "$EXISTING_PR" ]; then
             echo "PR already exists: $EXISTING_PR"
@@ -77,4 +80,4 @@ jobs:
             echo "Created PR: $PR_URL"
           fi
 
-          gh pr merge "$PR_URL" --auto --squash --delete-branch
+          gh pr merge "$PR_URL" --auto --squash

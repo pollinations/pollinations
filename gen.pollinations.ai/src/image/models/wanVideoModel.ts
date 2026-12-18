@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { MEDIA_INPUTS } from "@shared/registry/media-inputs.ts";
 /**
  * Alibaba Wan video generation via Replicate.
  *
@@ -17,7 +18,7 @@ import { UpstreamError } from "@shared/error.ts";
  */
 
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -26,6 +27,7 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:wan:ops");
 const logError = debug("pollinations:wan:error");
@@ -47,21 +49,14 @@ interface WanVariantConfig {
         safeParams: ImageParams,
         frames: string[],
     ): Record<string, unknown>;
-    /** Resolve the duration to request AND bill (seconds). */
-    resolveDuration(safeParams: ImageParams): number;
 }
 
 // wan-2.2-fast: aspect_ratio enum is landscape/portrait only.
 const WAN_FAST_RATIOS = ["16:9", "9:16"] as const;
 // wan-2.7-t2v aspect_ratio enum.
 const WAN_PRO_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
-// wan-2.2-fast is a fixed ~5s clip (81 frames @ 16fps); bill a flat 5s.
-const WAN_FAST_FIXED_SECONDS = 5;
-// wan-2.6 duration is an enum; wan-2.7 a free integer we clamp.
-const WAN_26_DURATIONS = [5, 10, 15] as const;
-const WAN_PRO_MIN_DURATION = 2;
-const WAN_PRO_MAX_DURATION = 15;
-const WAN_PRO_R2V_MAX_DURATION = 10;
+const WAN_PRO_R2V_MAX_DURATION =
+    MEDIA_INPUTS["alibaba/wan-2.7"].maxReferenceSeconds;
 const WAN_PRO_PREDICTION_DEADLINE_MINUTES = 15;
 
 /** Pick the supported aspect ratio closest to the request. */
@@ -83,17 +78,6 @@ function pickAspect<T extends string>(
     return ratios[0];
 }
 
-/** Snap a requested duration to the nearest value in an allowed set. */
-function snapDuration(
-    requested: number | undefined,
-    allowed: readonly number[],
-): number {
-    const target = requested ?? allowed[0];
-    return allowed.reduce((best, d) =>
-        Math.abs(d - target) < Math.abs(best - target) ? d : best,
-    );
-}
-
 function withSeed(
     input: Record<string, unknown>,
     safeParams: ImageParams,
@@ -109,7 +93,6 @@ const WAN_FAST_CONFIG: WanVariantConfig = {
     i2vModel: "wan-video/wan-2.2-i2v-fast",
     trackingName: "alibaba/wan-2.2-fast",
     displayName: "Wan 2.2",
-    resolveDuration: () => WAN_FAST_FIXED_SECONDS,
     buildInput(mode, prompt, safeParams, frames) {
         if (mode === "i2v") {
             return withSeed(
@@ -138,9 +121,8 @@ const WAN_26_CONFIG: WanVariantConfig = {
     i2vModel: "wan-video/wan-2.6-i2v",
     trackingName: "alibaba/wan-2.6",
     displayName: "Wan 2.6",
-    resolveDuration: (p) => snapDuration(p.duration, WAN_26_DURATIONS),
     buildInput(mode, prompt, safeParams, frames) {
-        const duration = snapDuration(safeParams.duration, WAN_26_DURATIONS);
+        const duration = safeParams.duration ?? 5;
         if (mode === "i2v") {
             return withSeed(
                 { prompt, image: frames[0], resolution: "720p", duration },
@@ -169,13 +151,8 @@ function makeWan27Config(
         trackingName,
         displayName: `Wan 2.7${resolution === "1080p" ? " 1080p" : ""}`,
         predictionDeadlineMinutes: WAN_PRO_PREDICTION_DEADLINE_MINUTES,
-        resolveDuration: (p) =>
-            Math.max(
-                WAN_PRO_MIN_DURATION,
-                Math.min(WAN_PRO_MAX_DURATION, Math.floor(p.duration ?? 5)),
-            ),
         buildInput(mode, prompt, safeParams, frames) {
-            const duration = this.resolveDuration(safeParams);
+            const duration = safeParams.duration ?? 5;
             if (mode === "i2v") {
                 return withSeed(
                     {
@@ -208,7 +185,7 @@ async function generateWanVideo(
     config: WanVariantConfig,
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const images = safeParams.image ?? [];
     const hasFrames = images.length > 0;
     const hasReference =
@@ -224,7 +201,7 @@ async function generateWanVideo(
 
     let model: string;
     let input: Record<string, unknown>;
-    let requestedDuration: number;
+    const requestedDuration = safeParams.duration ?? 5;
     let mode: string;
 
     if (hasReference) {
@@ -235,13 +212,11 @@ async function generateWanVideo(
         }
         model = config.r2vModel;
         mode = "r2v";
-        requestedDuration = Math.max(
-            WAN_PRO_MIN_DURATION,
-            Math.min(
-                WAN_PRO_R2V_MAX_DURATION,
-                Math.floor(safeParams.duration ?? 5),
-            ),
-        );
+        if (requestedDuration > WAN_PRO_R2V_MAX_DURATION) {
+            throw UpstreamError.fromProvider(400, {
+                message: `${config.displayName} reference-to-video supports at most ${WAN_PRO_R2V_MAX_DURATION} seconds.`,
+            });
+        }
         input = withSeed(
             {
                 prompt,
@@ -265,23 +240,9 @@ async function generateWanVideo(
             ? await Promise.all(images.map(toDataUri))
             : [];
         input = config.buildInput(frameMode, prompt, safeParams, frames);
-        requestedDuration = config.resolveDuration(safeParams);
     }
 
-    logOps(`${config.displayName} (${mode}) input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image: input.image ? "[data uri]" : undefined,
-        first_frame: input.first_frame ? "[data uri]" : undefined,
-        last_image: input.last_image ? "[data uri]" : undefined,
-        last_frame: input.last_frame ? "[data uri]" : undefined,
-        reference_images: input.reference_images
-            ? `[${(input.reference_images as string[]).length} urls]`
-            : undefined,
-        reference_videos: input.reference_videos
-            ? `[${(input.reference_videos as string[]).length} urls]`
-            : undefined,
-    });
+    logOps(`${config.displayName} (${mode}) request`);
 
     let videoUrl: string;
     let actualDurationSeconds: number | undefined;
@@ -294,12 +255,11 @@ async function generateWanVideo(
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
         logOps(`${config.displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             video_output_duration: actualDurationSeconds,
         });
     } catch (err) {
-        logError(`${config.displayName} prediction call failed:`, err);
+        logError(`${config.displayName} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${config.displayName} generation failed`,
@@ -309,12 +269,6 @@ async function generateWanVideo(
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: `Failed to download ${config.displayName} output video`,
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
-    logOps(
-        `${config.displayName} video downloaded:`,
-        (buffer.length / 1024 / 1024).toFixed(2),
-        "MB",
-    );
 
     // Bill on Replicate's reported output length when available, else the
     // requested duration. Audio is bundled into the per-second video rate (or
@@ -322,8 +276,7 @@ async function generateWanVideo(
     const billedDuration = actualDurationSeconds ?? requestedDuration;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: requestedDuration,
         trackingData: {
             actualModel: safeParams.model,
@@ -338,7 +291,7 @@ async function generateWanVideo(
 export function callWanAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return generateWanVideo(WAN_26_CONFIG, prompt, safeParams);
 }
 
@@ -346,7 +299,7 @@ export function callWanAPI(
 export function callWanFastAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return generateWanVideo(WAN_FAST_CONFIG, prompt, safeParams);
 }
 
@@ -354,7 +307,7 @@ export function callWanFastAPI(
 export function callWanProAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const config =
         safeParams.resolution === "1080p" ? WAN_27_1080P_CONFIG : WAN_27_CONFIG;
     return generateWanVideo(config, prompt, safeParams);

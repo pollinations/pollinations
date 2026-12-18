@@ -205,7 +205,7 @@ export const disablePrime = (ctx: HarnessContext): HarnessResult => {
     return { ...result(ctx), configured: false, outcome };
 };
 
-export const prime: HarnessAdapter = {
+export const prime = {
     id: ID,
     label: LABEL,
     description: "Add Pollinations as a custom provider in Prime Agent",
@@ -218,16 +218,18 @@ export const prime: HarnessAdapter = {
                 "Prime Agent was not found. Install it first: curl -fsSL https://app.primeintellect.ai/prime-agent/install.sh | sh",
             );
         }
-        const model = options.model ?? DEFAULT_MODEL;
-        const models = await fetchHarnessModels(model);
+        const { model, models } = await fetchHarnessModels(
+            options.model ?? DEFAULT_MODEL,
+        );
 
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
-            { browser: options.browser },
+            options,
         );
         return configurePrime(ctx, models, apiKey, model);
     },
 
     off: disablePrime,
     status: result,
-};
+} satisfies HarnessAdapter;

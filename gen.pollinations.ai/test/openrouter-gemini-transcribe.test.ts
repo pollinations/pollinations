@@ -192,6 +192,27 @@ describe("transcribeWithOpenRouterGemini", () => {
         });
     });
 
+    it.each([
+        ["recording.mp4", ""],
+        ["blob", "audio/mp4;codecs=mp4a.40.2"],
+        ["blob", "audio/x-mp4"],
+    ])("accepts MPEG-4 audio named %s with MIME %s", async (name, mime) => {
+        const fetchMock = vi
+            .fn()
+            .mockResolvedValueOnce(
+                Response.json({ text: "hi", usage: { input_tokens: 5 } }),
+            );
+        vi.stubGlobal("fetch", fetchMock);
+
+        await transcribe({
+            file: new File(["audio"], name, { type: mime }),
+        });
+
+        expect(sentBody(fetchMock)).toMatchObject({
+            input_audio: { data: btoa("audio"), format: "m4a" },
+        });
+    });
+
     it("rejects unsupported formats before calling OpenRouter", async () => {
         const fetchMock = vi.fn();
         vi.stubGlobal("fetch", fetchMock);
@@ -292,6 +313,36 @@ describe("transcribeWithVertexGemini", () => {
             projectId: "test-project",
             accessToken: "test-token",
         });
+
+    it("accepts a browser WebM recording uploaded without an explicit filename", async () => {
+        // WebM is supported; codecs is a MIME parameter, not part of its subtype.
+        const form = new FormData();
+        form.append(
+            "file",
+            new Blob(["recording"], { type: "audio/webm;codecs=opus" }),
+        );
+        const fetchMock = vi.fn().mockResolvedValue(Response.json(payload));
+        vi.stubGlobal("fetch", fetchMock);
+
+        const response = transcribeWithVertexGemini({
+            file: form.get("file") as File,
+            projectId: "test-project",
+            accessToken: "test-token",
+        });
+
+        await expect(
+            response.then((result) => result.json()),
+        ).resolves.toMatchObject({
+            text: "Hello. Yes.",
+        });
+        expect(sentBody(fetchMock)).toMatchObject({
+            contents: [
+                {
+                    parts: [{ inlineData: { mimeType: "audio/webm" } }],
+                },
+            ],
+        });
+    });
 
     it("maps Vertex speaker turns and preserves separate provider usage units", async () => {
         const fetchMock = vi.fn().mockResolvedValue(Response.json(payload));

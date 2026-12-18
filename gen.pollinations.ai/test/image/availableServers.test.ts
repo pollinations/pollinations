@@ -120,7 +120,7 @@ describe("fetchFromWeightedServer", () => {
             body: "request-body",
         });
 
-        expect(response.status).toBe(200);
+        expect(response.response.status).toBe(200);
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
         expect(errorLog).not.toHaveBeenCalled();
         expect(warnLog).toHaveBeenCalledOnce();
@@ -128,6 +128,7 @@ describe("fetchFromWeightedServer", () => {
 
     it.each([
         "error code: 1033\n",
+        "Error 1016 earlier, error code: 1033",
         '<h1><span data-translate="error">Error</span> <span>1033</span></h1>',
     ])("retries a disconnected Cloudflare tunnel: %s", async (body) => {
         await registerServer("https://w1", "sana");
@@ -141,7 +142,7 @@ describe("fetchFromWeightedServer", () => {
 
         const response = await fetchFromWeightedServer("sana", options);
 
-        expect(response.status).toBe(200);
+        expect(response.response.status).toBe(200);
         expect(fetchMock.mock.calls).toEqual([
             ["https://w1/generate", options],
             ["https://w2/generate", options],
@@ -153,18 +154,53 @@ describe("fetchFromWeightedServer", () => {
         [530, "error code: 10330"],
         [530, "Generation failed for seed 1033"],
         [502, "error code: 1033"],
-    ])("does not retry an unconfirmed tunnel failure: %s %s", async (status, body) => {
-        await registerServer("https://w1", "sana");
-        await registerServer("https://w2", "sana");
-        vi.spyOn(console, "error").mockImplementation(() => undefined);
-        const fetchMock = vi
-            .spyOn(globalThis, "fetch")
-            .mockResolvedValue(new Response(body, { status }));
+    ])(
+        "does not retry an unconfirmed tunnel failure: %s %s",
+        async (status, body) => {
+            await registerServer("https://w1", "sana");
+            await registerServer("https://w2", "sana");
+            vi.spyOn(console, "error").mockImplementation(() => undefined);
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValue(new Response(body, { status }));
 
+            await expect(
+                fetchFromWeightedServer("sana", { method: "POST" }),
+            ).rejects.toMatchObject({ status, responseBody: body });
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        },
+    );
+
+    it("identifies each 530 route without logging the body or URL parameters", async () => {
+        await registerServer("https://w1?private-marker", "sana");
+        await registerServer("https://w2", "sana");
+        const warn = vi
+            .spyOn(console, "warn")
+            .mockImplementation(() => undefined);
+        const fail = vi
+            .spyOn(console, "error")
+            .mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                new Response("Error 1033 private-marker", { status: 530 }),
+            )
+            .mockResolvedValueOnce(
+                new Response("error code: 1016 private-marker", {
+                    status: 530,
+                }),
+            );
         await expect(
             fetchFromWeightedServer("sana", { method: "POST" }),
-        ).rejects.toMatchObject({ status, responseBody: body });
-        expect(fetchMock).toHaveBeenCalledTimes(1);
+        ).rejects.toMatchObject({ status: 530 });
+        expect(warn).toHaveBeenCalledWith(
+            expect.stringContaining("host=w1 cloudflare=1033"),
+        );
+        expect(fail).toHaveBeenCalledWith(
+            expect.stringContaining("host=w2 cloudflare=1016"),
+        );
+        expect(
+            JSON.stringify([warn.mock.calls, fail.mock.calls]),
+        ).not.toContain("private-marker");
     });
 
     it("tries each disconnected tunnel once and preserves the last error", async () => {
@@ -199,21 +235,33 @@ describe("fetchFromWeightedServer", () => {
         const calls: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
             calls.push(input.toString());
-            return new Response("queue full", { status: 503 });
+            return new Response("queue full: private-marker", {
+                status: 503,
+                statusText: "private-marker",
+            });
         });
 
         await expect(
             fetchFromWeightedServer("flux", { method: "POST" }),
         ).rejects.toMatchObject({
             status: 503,
+            responseBody: "queue full: private-marker",
             requestUrl: new URL("https://w2/generate"),
         });
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
         expect(errorLog).toHaveBeenCalledOnce();
         expect(warnLog).toHaveBeenCalledOnce();
+        for (const log of [warnLog, errorLog]) {
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                "private-marker",
+            );
+        }
     });
 
-    it("retries a distinct worker after a known network failure", async () => {
+    it.each([
+        new TypeError("fetch failed: connection refused"),
+        new Error("Network connection lost."),
+    ])("retries a distinct worker after %s", async (failure) => {
         await registerServer("https://w1", "flux");
         await registerServer("https://w2", "flux");
         vi.spyOn(console, "warn").mockImplementation(() => undefined);
@@ -222,7 +270,7 @@ describe("fetchFromWeightedServer", () => {
             const url = input.toString();
             calls.push(url);
             if (url.startsWith("https://w1/")) {
-                throw new TypeError("fetch failed: connection refused");
+                throw failure;
             }
             return new Response("image", { status: 200 });
         });
@@ -232,7 +280,7 @@ describe("fetchFromWeightedServer", () => {
             body: "request-body",
         });
 
-        expect(response.status).toBe(200);
+        expect(response.response.status).toBe(200);
         expect(calls).toEqual(["https://w1/generate", "https://w2/generate"]);
     });
 
@@ -249,6 +297,23 @@ describe("fetchFromWeightedServer", () => {
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
+    it("retains the last backend after exhausting network retries", async () => {
+        await registerServer("https://w1", "flux");
+        await registerServer("https://w2", "flux");
+        const cause = new TypeError("fetch failed: connection refused");
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockRejectedValue(cause);
+        await expect(
+            fetchFromWeightedServer("flux", { method: "POST" }),
+        ).rejects.toMatchObject({
+            status: 502,
+            requestUrl: new URL("https://w2/generate"),
+            cause,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(2);
+    });
+
     it("does not retry failures other than queue-full 503", async () => {
         await registerServer("https://w1", "flux");
         await registerServer("https://w2", "flux");
@@ -260,6 +325,60 @@ describe("fetchFromWeightedServer", () => {
             fetchFromWeightedServer("flux", { method: "POST" }),
         ).rejects.toMatchObject({ status: 500 });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("retries another moss worker when the first returns 503", async () => {
+        await registerServer("https://moss1", "moss");
+        await registerServer("https://moss2", "moss");
+        vi.spyOn(console, "warn").mockImplementation(() => undefined);
+        const calls: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            const url = input.toString();
+            calls.push(url);
+            return calls.length === 1
+                ? new Response("queue full", { status: 503 })
+                : new Response("image", { status: 200 });
+        });
+
+        const response = await fetchFromWeightedServer("moss", {
+            method: "POST",
+            body: "request-body",
+        });
+
+        expect(response.response.status).toBe(200);
+        expect(calls).toHaveLength(2);
+        expect(new Set(calls)).toEqual(
+            new Set(["https://moss1/generate", "https://moss2/generate"]),
+        );
+    });
+});
+
+describe("getRegisteredServers", () => {
+    afterEach(() => vi.restoreAllMocks());
+
+    it("uses the production pool and excludes heartbeats at the 180-second cutoff", async () => {
+        const kv = makeKv();
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now);
+        setServerRegistryBinding(kv, "production");
+        for (const [environment, pool, id, age] of [
+            ["production", "sana", "live", 179_999],
+            ["production", "sana", "expired", 180_000],
+            ["staging", "sana", "staging", 0],
+            ["production", "flux", "flux", 0],
+        ] as const) {
+            await kv.put(
+                `image:server:${environment}:${pool}:${id}`,
+                JSON.stringify({
+                    url: `https://${id}`,
+                    lastHeartbeat: now - age,
+                }),
+            );
+        }
+        await kv.put("image:latency:production:sana:live", "2500");
+        expect(await getRegisteredServers("sana")).toEqual([
+            { url: "https://live", lastHeartbeat: now - 179_999, lastMs: 2500 },
+        ]);
     });
 });
 

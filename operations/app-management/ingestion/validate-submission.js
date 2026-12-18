@@ -35,7 +35,7 @@ function isOpenQuest(number) {
     }
     return (
         issue.state === "OPEN" &&
-        issue.labels.some((label) => label.name === "POLLEN-QUEST")
+        issue.labels.some((label) => label.name === "QUEST")
     );
 }
 
@@ -77,9 +77,11 @@ async function main() {
                     await downloadScreenshot(submission.screenshotUrl),
                 )),
             );
-        } catch {
+        } catch (error) {
             errors.push(
-                "Screenshot could not be downloaded; upload it again in the Screenshot field.",
+                error instanceof RangeError
+                    ? error.message
+                    : "Screenshot could not be downloaded; upload it again in the Screenshot field.",
             );
         }
     }
@@ -122,7 +124,10 @@ async function main() {
                     githubUserId: candidate.author?.id || "",
                 },
             ],
-            githubUser.node_id || "",
+            // The pending issue's `author.id` is the numeric GitHub user id,
+            // the same field the catalog stores as githubUserId (see the
+            // catalog check above); a node id never matches it.
+            githubUser.id,
         );
     });
     if (pendingDuplicate) {
@@ -133,7 +138,7 @@ async function main() {
 
     if (/^\d+$/.test(submission.quest) && !isOpenQuest(submission.quest)) {
         errors.push(
-            `Quest #${submission.quest} is not an open POLLEN-QUEST issue. Enter an open quest or leave the Quest field empty.`,
+            `Quest #${submission.quest} is not an open community quest. Enter an open quest or leave the Quest field empty.`,
         );
     }
 

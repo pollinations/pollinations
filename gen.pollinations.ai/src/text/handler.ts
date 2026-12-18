@@ -1,6 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -20,12 +20,19 @@ import {
 } from "../fallback.ts";
 import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
-import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
+import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
-import { publicChatChoices, publicChatStream } from "./chat/public.ts";
+import {
+    publicChatChoices,
+    publicChatStream,
+    publicUsage,
+    withoutPayg,
+} from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
+    emptyChatError,
+    hasChatOutput,
     requireChatCompletionUsage,
     requireChatStreamUsage,
 } from "./chat/usage.js";
@@ -40,6 +47,8 @@ import { generateTextPortkey } from "./generateTextPortkey.js";
 import {
     getChatRequestData,
     getSimpleTextRequestData,
+    withoutAudioParams,
+    withoutCallerMetadata,
 } from "./requestUtils.js";
 import type {
     ChatCompletion,
@@ -52,29 +61,6 @@ type TextContext = Context<Env>;
 
 function generatePollinationsId(): string {
     return `pllns_${crypto.randomUUID().replaceAll("-", "")}`;
-}
-
-function prepareRequestParameters(
-    requestParams: RequestData,
-    modelDefinition: ModelDefinition,
-): RequestData {
-    const isAudioModel =
-        modelDefinition.outputModalities?.includes("audio") ?? false;
-    if (!isAudioModel) return requestParams;
-
-    const voice = requestParams.voice || requestParams.audio?.voice || "alloy";
-    const audioFormat = requestParams.stream ? "pcm16" : "mp3";
-
-    return {
-        ...requestParams,
-        modalities: requestParams.modalities || ["text", "audio"],
-        audio: requestParams.audio
-            ? {
-                  ...requestParams.audio,
-                  format: requestParams.audio.format || audioFormat,
-              }
-            : { voice, format: audioFormat },
-    };
 }
 
 /**
@@ -93,21 +79,28 @@ async function gatewayContext(
     const candidateRequest = candidate.entry
         ? { ...requestData, model: candidate.id }
         : requestData;
+    // Agent metadata is part of the agent contract; static and proxy providers
+    // reject the field.
+    const providerRequest =
+        communityEndpoint && communityEndpoint.type !== "proxy"
+            ? candidateRequest
+            : withoutCallerMetadata(candidateRequest);
     // Paired by fallbackCandidates: a community endpoint always arrives with the
     // definition that prices it. Anything else is a static model, whose provider
     // config the gateway resolves from the model id.
     if (!communityEndpoint || !definition) {
-        return withGatewayContext(c, candidateRequest);
+        return withGatewayContext(c, providerRequest);
     }
     const context = await communityEndpointGatewayContext({
         endpoint: communityEndpoint,
         modelDefinition: definition,
-        requestData: candidateRequest,
+        requestData: providerRequest,
         secret: c.env.BETTER_AUTH_SECRET,
         portkeyGatewayUrl: c.env.PORTKEY_GATEWAY_URL,
         userApiKey: c.var.auth?.apiKey?.rawKey || "",
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
+        parentRun: c.var.auth?.agentRun,
     });
     if (
         communityEndpoint.type !== "prompt_agent" &&
@@ -137,6 +130,15 @@ async function gatewayContext(
     };
 }
 
+/**
+ * Whether the request asked the provider to stop on a sequence. A completion
+ * truncated by one of these is valid even when no text survives.
+ */
+function hasStopSequences(stop: unknown): boolean {
+    if (typeof stop === "string") return stop.length > 0;
+    return Array.isArray(stop) && stop.length > 0;
+}
+
 /** One Chat provider call for one candidate, shared by Chat and adapted Responses. */
 export async function generateChatAttempt(
     c: TextContext,
@@ -149,15 +151,91 @@ export async function generateChatAttempt(
     const buffered =
         requestData.stream === true &&
         candidate.definition?.supportsStreaming === false;
-    const attemptData = buffered
+    let attemptData = buffered
         ? { ...requestData, stream: false }
         : requestData;
+    // models that cannot speak reject `modalities`/`audio` even when the
+    // caller only asks for the default text modality.
+    if (!candidate.definition?.outputModalities?.includes("audio")) {
+        attemptData = withoutAudioParams(attemptData);
+    }
     const result = await generateTextPortkey(
         attemptData.messages,
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
-    if (!attemptData.stream) requireChatCompletionUsage(result);
+    if (!attemptData.stream) {
+        requireChatCompletionUsage(result);
+        // A stop sequence can truncate the answer to nothing. That is the
+        // completion the caller asked for, not a provider failure, so it must
+        // not be reported as an empty response.
+        const stopsOnRequest = hasStopSequences(attemptData.stop);
+        // Reasoning is not an answer. Tool calls, refusals and media can be
+        // valid without text, but a blank completion must never become a cache hit.
+        const emptyChoices = (result.choices ?? []).filter(
+            ({ message, finish_reason }) =>
+                finish_reason !== "content_filter" && !hasChatOutput(message),
+        );
+        if (
+            !result.choices?.length ||
+            emptyChoices.length === result.choices.length
+        ) {
+            const lastUserContent = attemptData.messages.findLast(
+                ({ role }) => role === "user",
+            )?.content;
+            // Gemini can finish normally with no text when a blank image has
+            // nothing to transcribe. Both Vertex routes report an explicit stop.
+            if (
+                emptyChoices.length > 0 &&
+                emptyChoices.every(
+                    ({ message, finish_reason }) =>
+                        message?.role === "assistant" &&
+                        finish_reason === "stop",
+                ) &&
+                (candidate.id === "google/gemini-3.8-flash" ||
+                    candidate.id ===
+                        "google/gemini-3.8-flash:openrouter:vertex-global") &&
+                Array.isArray(lastUserContent) &&
+                lastUserContent.some(
+                    (part) =>
+                        part &&
+                        typeof part === "object" &&
+                        "type" in part &&
+                        part.type === "image_url",
+                )
+            ) {
+                for (const { message } of emptyChoices) {
+                    if (message) message.content = "";
+                }
+                c.set("generationCacheSkipWrite", true);
+                return buffered ? completionToChatStream(result) : result;
+            }
+            if (
+                stopsOnRequest &&
+                emptyChoices.some(
+                    ({ message, finish_reason }) =>
+                        message && finish_reason === "stop",
+                )
+            ) {
+                return buffered ? completionToChatStream(result) : result;
+            }
+            const { status, ...details } = emptyChatError(
+                requestData,
+                emptyChoices.length > 0 &&
+                    emptyChoices.every(
+                        ({ finish_reason }) => finish_reason === "length",
+                    ),
+            );
+            throw new UpstreamError(status, {
+                ...details,
+                requestUrl: result.upstreamRequestUrl,
+                billedUsage: openaiUsageToUsage(
+                    result.usage as Parameters<typeof openaiUsageToUsage>[0],
+                ),
+                billedOutput: result,
+            });
+        }
+    }
     return buffered ? completionToChatStream(result) : result;
 }
 
@@ -206,34 +284,14 @@ function usageHeaders(
     return headers;
 }
 
-function publicCompletionUsage(
-    usage: ChatCompletion["usage"],
-): ChatCompletion["usage"] {
-    if (!usage || (!("cost" in usage) && !("search_context_size" in usage))) {
-        return usage;
-    }
-
-    const {
-        cost: _cost,
-        search_context_size: _searchContextSize,
-        ...publicUsage
-    } = usage;
-    return publicUsage;
-}
-
-function publicChatCompletion(
-    completion: ChatCompletion,
-    isVercel: boolean,
-): ChatCompletion {
-    const usage = publicCompletionUsage(completion.usage);
-    if (!isVercel && usage === completion.usage) return completion;
-    const publicCompletion = {
+function publicChatCompletion(completion: ChatCompletion): ChatCompletion {
+    // InferencePort also attaches its `payg_*` ledger to the top level of
+    // non-streaming responses; the stream path strips it in public.ts.
+    const publicCompletion = withoutPayg({
         ...completion,
-        usage,
-        choices: isVercel
-            ? publicChatChoices(completion.choices)
-            : completion.choices,
-    };
+        usage: publicUsage(completion.usage),
+        choices: publicChatChoices(completion.choices),
+    });
     if (completion.fallbackTarget !== undefined) {
         Object.defineProperty(publicCompletion, "fallbackTarget", {
             value: completion.fallbackTarget,
@@ -394,11 +452,29 @@ async function generateTextResponse(
             );
         const { result: completion, candidate } = await withModelFallback(
             candidates,
-            (attempt) => generateChatAttempt(c, requestData, attempt),
+            async (attempt) => {
+                const completion = await generateChatAttempt(
+                    c,
+                    requestData,
+                    attempt,
+                );
+                const finishError = chatCompletionChoiceError(completion);
+                if (finishError) {
+                    throw new UpstreamError(502, {
+                        message: finishError,
+                        requestUrl: completion.upstreamRequestUrl,
+                        responseBody: JSON.stringify(
+                            publicChatCompletion(completion),
+                        ),
+                    });
+                }
+                return completion;
+            },
             c.var.track?.attempts,
-            (attempt) => enforceModelRateLimit(c, attempt),
+            (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", completion.upstreamRequestUrl);
+        c.set("upstreamRequestId", completion.upstreamRequestId);
         completion.id = completion.id || generatePollinationsId();
         // Keep the internal "config.targets[N]" marker stable for response
         // headers and cached tracking data. Non-enumerable so JSON.stringify /
@@ -408,18 +484,35 @@ async function generateTextResponse(
         // The successful candidate always carries the canonical registry id,
         // including aliases, community models, and fallback targets.
         const servedModelId = candidate.id || undefined;
-        const isVercel = candidate.definition?.provider === "vercel";
         if (requestData.stream) {
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Client and billing must see the same validation errors.
+            // Tracking can read ahead of the client. Only the public stream
+            // knows whether it forwarded reasoning before closing or cancellation.
+            const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
+                (sawReasoning) => {
+                    // With no reasoning to forward, an unread client cannot change settlement.
+                    if (!sawReasoning) reasoning.resolve(false);
+                    const error = emptyChatError(
+                        requestData,
+                        true,
+                        sawReasoning,
+                    );
+                    if (c.var.track)
+                        c.var.track.emptyChatError = {
+                            ...error,
+                            reasoningForwarded: reasoning.promise,
+                        };
+                    return error;
+                },
             ).tee();
-            completion.responseStream = isVercel
-                ? publicChatStream(clientBody)
-                : clientBody;
+            completion.responseStream = publicChatStream(
+                clientBody,
+                reasoning.resolve,
+            );
             const response = sendTextStreamResponse(completion, servedModelId);
             c.var.track?.overrideResponseTracking(
                 new Response(trackingBody, { headers: response.headers }),
@@ -429,7 +522,7 @@ async function generateTextResponse(
         // Provider-reported cost is read post-response in track (clamp-and-alert
         // in the registry) — malformed/absent cost never fails the request.
         const trackingResponse = sendOpenAIResponse(completion, servedModelId);
-        const publicCompletion = publicChatCompletion(completion, isVercel);
+        const publicCompletion = publicChatCompletion(completion);
         if (contentResponse) {
             c.var.track?.overrideResponseTracking(trackingResponse.clone());
             return sendTextContentResponse(
@@ -456,11 +549,7 @@ export async function handleTextContentLocal(
     c: TextContext,
     body: CreateChatCompletionRequest,
 ): Promise<Response> {
-    const requestData = prepareRequestParameters(
-        getChatRequestData(body),
-        c.var.model.definition,
-    );
-    return generateTextResponse(c, requestData, true);
+    return generateTextResponse(c, getChatRequestData(body), true);
 }
 
 export async function handleSimpleTextLocal(
@@ -469,9 +558,9 @@ export async function handleSimpleTextLocal(
     model: string,
     query: GenerateTextRequestQueryParams,
 ): Promise<Response> {
-    const requestData = prepareRequestParameters(
+    return generateTextResponse(
+        c,
         getSimpleTextRequestData(prompt, model, query),
-        c.var.model.definition,
+        true,
     );
-    return generateTextResponse(c, requestData, true);
 }

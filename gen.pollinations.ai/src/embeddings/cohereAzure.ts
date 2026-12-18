@@ -1,21 +1,30 @@
-import { ensureUpstreamOk } from "@shared/error.ts";
+import {
+    ensureUpstreamOk,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { z } from "zod";
 import type { OpenAIEmbeddingResponse } from "./openai.ts";
 
-const COHERE_AZURE_ROUTES = {
-    "cohere/embed-v4.0": {
-        host: "https://myceli-prod-eastus.cognitiveservices.azure.com",
-        key: "AZURE_MYCELI_PROD_API_KEY",
-    },
-    "cohere/embed-v4.0:azure:sweden": {
-        host: "https://myceli-prod-swedencentral.cognitiveservices.azure.com",
-        key: "AZURE_MYCELI_PROD_SWEDEN_API_KEY",
-    },
-} as const;
 // This Cohere deployment exposes image embeddings only on this Azure preview
 // contract; the 2025-04-01 image route returns 404.
 const COHERE_AZURE_IMAGE_ENDPOINT =
     "/models/images/embeddings?api-version=2024-05-01-preview";
+
+const COHERE_AZURE_BASE_URL =
+    "https://myceli-prod-eastus.cognitiveservices.azure.com";
+const COHERE_AZURE_NATIVE_ENDPOINT = "/providers/cohere/v2/embed";
+
+const nativeEmbedResponse = z.object({
+    embeddings: z.object({ float: z.array(z.array(z.number()).nonempty()) }),
+    meta: z.object({
+        billed_units: z.object({
+            text_tokens: z.number().int().nonnegative(),
+            image_tokens: z.number().int().nonnegative(),
+        }),
+    }),
+});
 
 type CohereAzureInputType = "document" | "query";
 
@@ -35,7 +44,6 @@ type CohereAzureImageEmbeddingRequest = {
 
 export async function callCohereAzureEmbed(
     env: CloudflareBindings,
-    routeId: string,
     modelId: string,
     input: string[],
     dimensions?: number,
@@ -48,12 +56,11 @@ export async function callCohereAzureEmbed(
         ...(dimensions ? { dimensions } : {}),
     };
 
-    return callCohereAzure(env, routeId, "/openai/v1/embeddings", body);
+    return callCohereAzure(env, "/openai/v1/embeddings", body);
 }
 
 export async function callCohereAzureImageEmbed(
     env: CloudflareBindings,
-    routeId: string,
     modelId: string,
     input: CohereAzureImageEmbeddingRequest["input"],
     dimensions?: number,
@@ -66,21 +73,95 @@ export async function callCohereAzureImageEmbed(
         ...(dimensions ? { dimensions } : {}),
     };
 
-    return callCohereAzure(env, routeId, COHERE_AZURE_IMAGE_ENDPOINT, body);
+    return callCohereAzure(env, COHERE_AZURE_IMAGE_ENDPOINT, body);
+}
+
+export async function callCohereAzureNativeEmbed(
+    env: CloudflareBindings,
+    model: string,
+    input: string[] | CohereAzureImageEmbeddingRequest["input"][number],
+    dimensions?: number,
+    inputType: CohereAzureInputType = "document",
+) {
+    const payload = Array.isArray(input)
+        ? { texts: input }
+        : {
+              inputs: [
+                  {
+                      content: [
+                          ...(input.text
+                              ? [{ type: "text", text: input.text }]
+                              : []),
+                          {
+                              type: "image_url",
+                              image_url: { url: input.image },
+                          },
+                      ],
+                  },
+              ],
+          };
+    const response = await fetchCohereAzure(env, COHERE_AZURE_NATIVE_ENDPOINT, {
+        model,
+        input_type: inputType === "query" ? "search_query" : "search_document",
+        embedding_types: ["float"],
+        output_dimension: dimensions,
+        ...payload,
+    });
+    const parsed = nativeEmbedResponse.safeParse(
+        await response.json().catch(() => undefined),
+    );
+    const requestId = upstreamRequestId(response.headers);
+    if (
+        !parsed.success ||
+        parsed.data.embeddings.float.length !==
+            (Array.isArray(input) ? input.length : 1)
+    ) {
+        throw new UpstreamError(502, {
+            message:
+                "Invalid Cohere Azure embedding response or billed token counts",
+            requestUrl: new URL(
+                COHERE_AZURE_NATIVE_ENDPOINT,
+                COHERE_AZURE_BASE_URL,
+            ),
+            upstreamHeaders: Object.fromEntries(response.headers),
+        });
+    }
+
+    const billed = parsed.data.meta.billed_units;
+    return {
+        vectors: parsed.data.embeddings.float.map((embedding, index) => ({
+            embedding,
+            index,
+        })),
+        usage: {
+            promptTextTokens: billed.text_tokens,
+            promptImageTokens: billed.image_tokens,
+        } satisfies Usage,
+        requestId,
+    };
 }
 
 async function callCohereAzure(
     env: CloudflareBindings,
-    routeId: string,
     path: string,
     body: CohereAzureEmbeddingRequest | CohereAzureImageEmbeddingRequest,
 ): Promise<OpenAIEmbeddingResponse> {
-    const route =
-        COHERE_AZURE_ROUTES[routeId as keyof typeof COHERE_AZURE_ROUTES];
-    const endpoint = `${route.host}${path}`;
-    const apiKey = env[route.key];
+    const response = await fetchCohereAzure(env, path, body);
+    return {
+        ...((await response.json()) as OpenAIEmbeddingResponse),
+        upstreamRequestId: upstreamRequestId(response.headers),
+    };
+}
+
+async function fetchCohereAzure(
+    env: CloudflareBindings,
+    path: string,
+    body: object,
+): Promise<Response> {
+    const endpoint = `${COHERE_AZURE_BASE_URL}${path}`;
+    const apiKey = env.AZURE_MYCELI_PROD_API_KEY;
     if (!apiKey) {
-        throw new Error(`${route.key} is not configured`);
+        throw new Error("AZURE_MYCELI_PROD_API_KEY is not configured");
     }
 
     const response = await fetch(endpoint, {
@@ -90,10 +171,16 @@ async function callCohereAzure(
             "api-key": apiKey,
         },
         body: JSON.stringify(body),
+    }).catch((cause: unknown) => {
+        throw new UpstreamError(502, {
+            message: "Cohere Azure request failed",
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
 
     await ensureUpstreamOk(response, endpoint);
-    return response.json() as Promise<OpenAIEmbeddingResponse>;
+    return response;
 }
 
 export function extractCohereAzureUsage(

@@ -1,4 +1,5 @@
 import {
+    type DecisionAnswer,
     type ModelCategory,
     type ModelInfo,
     Pollinations,
@@ -11,11 +12,13 @@ import {
 import {
     Alert,
     AudioIcon,
+    AudioInput,
     BrandMark,
     Button,
     ButtonGroup,
     ChevronIcon,
     Chip,
+    CubeIcon,
     cn,
     Dialog,
     DownloadIcon,
@@ -23,11 +26,16 @@ import {
     FieldStack,
     FileUpload,
     type FileUploadProps,
+    GitBranchIcon,
+    GitHubIcon,
     ImageIcon,
     InfoTip,
+    InlineLink,
     Input,
+    LoadingStatus,
     MediaPlaceholder,
     MicIcon,
+    RobotIcon,
     ScrollArea,
     Slider,
     StableLabel,
@@ -35,76 +43,234 @@ import {
     TabButton,
     Text,
     Textarea,
-    Tooltip,
+    UploadedFileTile,
     VideoIcon,
+    VideoPlayer,
+    VideoRecorder,
+    WarningIcon,
     XIcon,
 } from "@pollinations/ui";
+import { AppUserMenu } from "@pollinations/ui/app-user-menu/sdk";
 import {
-    categoryLabel,
     ModalityTab,
     modalityBgVar,
     modalityTextColor,
 } from "@pollinations/ui/gen";
+import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     Fragment,
+    type ReactNode,
     useCallback,
     useEffect,
+    useId,
     useMemo,
     useRef,
     useState,
+    useSyncExternalStore,
 } from "react";
-import { API_BASE_URL } from "../../config";
+import {
+    calculatePerPollen,
+    typicalRequestCost,
+} from "../../../../shared/model-price-display";
+import { isNewModel } from "../../../../shared/model-recency";
+import { mediaInputs } from "../../../../shared/registry/media-inputs";
+import { hasFreePricing } from "../../../../shared/registry/public-pricing";
+import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
+import { LINKS } from "../../copy/content/socialLinks";
+import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
+import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
+import { agentExampleInput } from "./agent-turn";
+import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
+import {
+    type ConnectDrafts,
+    saveConnectDraft,
+    selectTaskDraft,
+    type VideoReference,
+} from "./connect-draft";
+import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
+import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
+import { decisionForm, questionTypeLabel, URGENCY_EXAMPLE } from "./decision";
+import {
+    imageActionLabel,
+    imageFormatLabel,
+    type imageMime,
+    imageOutput,
+    imageResult,
+} from "./image-output";
 import { MediaModelOption } from "./MediaModelOption";
+import { Model3dViewer } from "./Model3dViewer";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
+    resolveVisualSeed,
+    rotateVisualSeed,
 } from "./media-model-settings";
 import {
-    audioEndpoint,
+    agentAttachments,
+    agentFilters,
+    matchesAgentFilter,
+    modelAbilities,
+    takesFileLinks,
+} from "./model-abilities";
+import {
+    model3dImageError,
+    model3dInput,
+    model3dPrompt,
+    model3dResolution,
+    model3dResult,
+} from "./playground-3d";
+import {
+    audioConstraintError,
+    audioFilesForModelSwitch,
+    audioGroupForModel,
     audioInputError,
+    audioTaskForModel,
     generatePlaygroundAudio,
+    isVideo,
+    type ReferenceUploads,
+    supportsAudioLength,
+    transcriptionControls,
+    uploadReference,
+    VIDEO_EXTENSIONS,
 } from "./playground-audio";
+import { RunAnnouncement } from "./RunAnnouncement";
+import { RunStatBadge } from "./RunStatBadge";
+import {
+    fastModelsByTime,
+    formatRunCost,
+    formatRunTime,
+    type ModelRunStat,
+} from "./run-stats";
+import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
-import { reproducibleApiUrl, videoOptions } from "./video-options";
+import {
+    videoDurationMode,
+    videoOptions,
+    videoReferenceOptions,
+} from "./video-options";
 
-function errorMessage(error: unknown): string {
+const RECONNECT_ATTEMPTS = 3;
+
+// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
+// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
+// 4xx/5xx answers arrive as PollinationsError and are never resent.
+const connectionDropped = (error: unknown) =>
+    error instanceof TypeError &&
+    /failed to fetch|load failed|network ?error/i.test(error.message);
+
+// A phone that locks its screen suspends the page and drops the request, so
+// reconnect once the visitor is back rather than while the network is down.
+const pageVisible = () =>
+    new Promise<void>((resolve) => {
+        const check = () => {
+            if (document.visibilityState !== "visible") return;
+            document.removeEventListener("visibilitychange", check);
+            resolve();
+        };
+        document.addEventListener("visibilitychange", check);
+        check();
+    });
+
+function errorMessage(error: unknown, canReuseSeed: boolean): string {
+    if (connectionDropped(error))
+        return canReuseSeed
+            ? "The connection dropped. Generate again without changing the model, prompt, or settings to reuse the same seed."
+            : "The connection dropped before Play received a result. Check your connection before trying again.";
     if (error instanceof Error) return error.message;
     return "Something went wrong. Please try again.";
 }
 
 type PlaygroundModel = MediaModelMetadata & {
+    aspectRatios?: string[];
     id: string;
     aliases: string[];
     title: string;
     description: string;
     category: ModelCategory;
     inputModalities: string[];
+    /** Catalog capabilities such as web_search, for the ability chips. */
+    capabilities: string[];
+    mcpServers?: string[];
+    outputFormats?: ModelInfo["output_formats"];
     supportedEndpoints: string[];
     voices: string[];
     paidOnly: boolean;
+    free: boolean;
     publisher?: string;
+    /** Community listings show their owner's uploaded logo, else their type. */
+    community: boolean;
+    /** Published by an official Pollinations account. */
+    verified: boolean;
+    brandIconUrl?: string;
+    /** Listed on the Agent tab; reached through /v1/responses. */
+    agent: boolean;
+    addedDate?: number;
+    referenceOptions: ReturnType<typeof videoReferenceOptions>;
+    audioInputConstraints?: ModelInfo["audio_input_constraints"];
+    transcriptionOptions?: ModelInfo["transcription_options"];
 };
 
-// Groups the audio model list; the first group holds the default model.
-const AUDIO_TASK_ORDER = [
-    "speech-generation",
-    "music-and-sound-effects",
-    "audio-processing",
-    "transcription",
+const WORKSPACES = [
+    {
+        label: "Agent",
+        icon: RobotIcon,
+        category: "text",
+        operations: ["agent"],
+    },
+    {
+        label: "Image",
+        icon: ImageIcon,
+        category: "image",
+        operations: ["image"],
+    },
+    {
+        label: "Video",
+        icon: VideoIcon,
+        category: "video",
+        operations: ["video"],
+    },
+    {
+        label: "Audio",
+        icon: AudioIcon,
+        category: "audio",
+        operations: audioTaskIds,
+    },
+    {
+        label: "3D",
+        icon: CubeIcon,
+        category: "3d",
+        operations: ["3d"],
+    },
+    {
+        label: "Decision",
+        icon: GitBranchIcon,
+        category: "decision",
+        operations: ["decide"],
+    },
 ] as const;
-type AudioTask = (typeof AUDIO_TASK_ORDER)[number];
-// Speech and music are distinguished by title/description; other tasks use endpoints.
-const AUDIO_GROUP_LABEL: Record<AudioTask, string> = {
-    "speech-generation": "Speech",
-    "music-and-sound-effects": "Music & sound effects",
-    "audio-processing": "Voice & cleanup",
-    transcription: "Transcription",
-};
+/** Agents publish no image limit; this keeps a message to a few attachments. */
+const AGENT_MAX_IMAGES = 4;
+type Workspace = (typeof WORKSPACES)[number];
+const TASKS = WORKSPACES.flatMap((workspace) =>
+    workspace.operations.map((id) => ({
+        id,
+        workspace,
+        runStore: createRunStore<PlaygroundResult>(),
+    })),
+);
+type Task = (typeof TASKS)[number];
 
-function playgroundModel(model: ModelInfo): PlaygroundModel | null {
+/** Run by its owner rather than Pollinations; listed after official models. */
+function isCommunityRun(model: { community: boolean; verified: boolean }) {
+    return model.community && !model.verified;
+}
+
+function playgroundModel(
+    model: ModelInfo & { added_date?: number },
+): PlaygroundModel | null {
     const id = model.id ?? model.name;
     if (!id || !model.category) return null;
 
@@ -115,32 +281,51 @@ function playgroundModel(model: ModelInfo): PlaygroundModel | null {
         description: model.description ?? "",
         category: model.category,
         inputModalities: model.input_modalities ?? [],
+        outputFormats: model.output_formats,
         supportedEndpoints: model.supported_endpoints ?? [],
         videoCapabilities: model.video_capabilities ?? [],
+        capabilities: model.capabilities ?? [],
+        mcpServers: Array.isArray(model.mcp_servers)
+            ? model.mcp_servers.filter(
+                  (id): id is string => typeof id === "string",
+              )
+            : undefined,
         resolutions: model.resolutions ?? [],
+        aspectRatios: model.aspect_ratios,
         minDuration: model.min_duration,
         maxDuration: model.max_duration,
         defaultDuration: model.default_duration,
         allowedDurations: model.allowed_durations ?? [],
         durationStep: model.duration_step,
-        maxReferenceImages: model.max_reference_images,
+        maxReferenceImages: model.agent
+            ? (model.max_reference_images ?? AGENT_MAX_IMAGES)
+            : model.category === "image" || model.category === "3d"
+              ? model.max_reference_images
+              : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
+        free: hasFreePricing(model),
+        agent: !!model.agent,
+        addedDate: model.added_date,
         publisher: model.publisher,
+        community: !!model.community,
+        verified: model.verified === true,
+        brandIconUrl:
+            typeof model.brand_icon_url === "string"
+                ? model.brand_icon_url
+                : undefined,
+        referenceOptions: videoReferenceOptions(model),
+        audioInputConstraints: model.audio_input_constraints,
+        transcriptionOptions: model.transcription_options,
     };
 }
 
-const CATEGORY_ORDER = [
-    "image",
-    "video",
-    "audio",
-] as const satisfies readonly ModelCategory[];
-type PlaygroundCategory = (typeof CATEGORY_ORDER)[number];
 const CATEGORY_ICON = {
     image: ImageIcon,
     video: VideoIcon,
     audio: AudioIcon,
+    "3d": CubeIcon,
 } as const;
 const UPLOAD_MEDIA_ORDER = ["image", "video", "audio"] as const;
 const REFERENCE_CAPABILITY = {
@@ -148,85 +333,128 @@ const REFERENCE_CAPABILITY = {
     video: "reference_videos",
     audio: "reference_audios",
 } as const;
-const MEDIA_PLURAL = {
-    image: "images",
-    video: "videos",
-    audio: "audio",
-} as const;
 type UploadMedia = (typeof UPLOAD_MEDIA_ORDER)[number];
 const UPLOAD_ACCEPT: Record<UploadMedia, string> = {
     image: "image/*",
-    video: "video/*,.mp4,.mov,.webm,.mkv",
+    video: ["video/*", ...VIDEO_EXTENSIONS].join(","),
     audio: "audio/*,.mp3,.mpeg,.mpga,.m4a,.wav",
 };
-const UPLOAD_MAX_MB: Record<UploadMedia, number> = {
-    image: 5,
-    video: 20,
-    audio: 20,
-};
 
-type PlaygroundResult =
+type MediaResult =
+    | ReturnType<typeof imageResult>
+    | ReturnType<typeof model3dResult>
     | {
-          type: "image" | "video" | "audio";
+          type: "video" | "audio" | "stems";
           url: string;
           filename: string;
-          requestUrl?: string;
       }
     | {
           type: "text";
           text: string;
       };
 
+type PlaygroundResult =
+    | MediaResult
+    | { type: "decision"; answer: DecisionAnswer; question: string };
+
 function promptPlaceholder(
-    category: PlaygroundCategory,
-    audioTask?: AudioTask,
+    task: Task,
+    editsImage: boolean,
+    format?: keyof typeof imageMime,
 ): string {
+    const {
+        id,
+        workspace: { category },
+    } = task;
+    if (id === "decide") return "Describe the situation…";
+    if (format === "gif") return "Describe the animation you want…";
+    if (format === "svg" && !editsImage)
+        return "Describe the vector image you want…";
+    if (editsImage) return "Describe the changes you want…";
     if (category === "image") return "Describe the image you want…";
     if (category === "video") return "Describe the video you want…";
-    if (audioTask === "transcription")
-        return "Optional vocabulary, names, or context for the transcript";
-    if (audioTask === "speech-generation")
-        return "Enter the words you want spoken…";
-    if (audioTask === "music-and-sound-effects")
+    if (category === "3d") return "Describe the 3D object you want…";
+    if (id === "transcription")
+        return "Optional vocabulary, names, or context for the transcript…";
+    if (id === "speech-generation") return "Enter the words you want spoken…";
+    if (id === "music-and-sound-effects")
         return "Describe the music or sound you want…";
     return "Describe what you want…";
 }
 
 /** MIME subtypes that are not the usual file extension. */
 const FILE_EXTENSIONS: Record<string, string> = {
-    "image/jpeg": "jpg",
-    "image/svg+xml": "svg",
     "audio/mpeg": "mp3",
     "audio/x-wav": "wav",
     "video/quicktime": "mov",
 };
 
 function mediaResult(
-    type: "image" | "video" | "audio",
-    {
-        buffer,
-        contentType,
-        url,
-    }: { buffer: ArrayBuffer; contentType: string; url?: string },
+    type: "video" | "audio",
+    { buffer, contentType }: { buffer: ArrayBuffer; contentType: string },
 ): PlaygroundResult {
     const mime = contentType.split(";")[0].trim();
     return {
         type,
         url: URL.createObjectURL(new Blob([buffer], { type: contentType })),
-        requestUrl: url ? reproducibleApiUrl(url) : undefined,
         filename: `pollinations-playground.${FILE_EXTENSIONS[mime] ?? mime.split("/")[1]}`,
     };
 }
+
+/**
+ * One media link from an agent's reply, fetched like any other result so it
+ * gets the same panel. A link that cannot load stays a plain link.
+ */
+function AgentMedia({ url }: { url: string }) {
+    const [result, setResult] = useState<PlaygroundResult | null>();
+    useEffect(() => {
+        let objectUrl: string | undefined;
+        let active = true;
+        const request = new AbortController();
+        fetch(url, {
+            credentials: "omit",
+            referrerPolicy: "no-referrer",
+            signal: request.signal,
+        })
+            .then(async (response) => {
+                if (!response.ok) throw new Error(response.statusText);
+                const media = {
+                    buffer: await response.arrayBuffer(),
+                    contentType: response.headers.get("content-type") ?? "",
+                };
+                const kind = (["audio", "video"] as const).find((type) =>
+                    media.contentType.startsWith(`${type}/`),
+                );
+                const next = kind
+                    ? mediaResult(kind, media)
+                    : imageResult(media);
+                if ("url" in next) objectUrl = next.url;
+                if (active) setResult(next);
+                else if (objectUrl) URL.revokeObjectURL(objectUrl);
+            })
+            .catch(() => {
+                if (active) setResult(null);
+            });
+        return () => {
+            active = false;
+            request.abort();
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [url]);
+    if (result === undefined)
+        return <LoadingStatus>Loading media…</LoadingStatus>;
+    if (result === null) return <InlineLink href={url}>{url}</InlineLink>;
+    return <ResultPanel result={result} />;
+}
+
+// Kept in memory so leaving /play and coming back restores the last inputs,
+// result and any run still in flight. Connect saves selected files for the redirect.
+let lastInputs: PlaySearch | undefined;
 
 function randomGenerationSeed(): number {
     const value = new Uint32Array(1);
     crypto.getRandomValues(value);
     return value[0] & 0x7fffffff;
-}
-
-function referenceImageLimit(model: PlaygroundModel | undefined): number {
-    if (!model?.inputModalities.includes("image")) return 0;
-    return model.maxReferenceImages ?? 0;
 }
 
 function uploadMediaForModel(model: PlaygroundModel): UploadMedia[] {
@@ -235,55 +463,23 @@ function uploadMediaForModel(model: PlaygroundModel): UploadMedia[] {
     );
 }
 
-function audioTaskForModel(model: PlaygroundModel): AudioTask {
-    const endpoint = audioEndpoint(model);
-    if (endpoint === "/v1/audio/transcriptions") return "transcription";
-    if (
-        endpoint === "/v1/audio/voice-changer" ||
-        endpoint === "/v1/audio/voice-isolator"
-    )
-        return "audio-processing";
-    const audioPurpose = `${model.title} ${model.description}`.toLowerCase();
-    if (
-        audioPurpose.includes("music") ||
-        audioPurpose.includes("song") ||
-        audioPurpose.includes("sound effect") ||
-        audioPurpose.includes("soundscape")
-    )
-        return "music-and-sound-effects";
-    return "speech-generation";
+function exampleReferenceUrls(media: UploadMedia, count: number) {
+    return Array.from(
+        { length: count },
+        (_, index) => `YOUR_UPLOADED_${media.toUpperCase()}_URL_${index + 1}`,
+    ).join("|");
 }
 
-/**
- * One alphabetical model list per tab. Audio models are grouped by
- * what they do, then sorted within each group.
- */
-function modelsInCategory(
-    models: PlaygroundModel[],
-    category: PlaygroundCategory,
-): PlaygroundModel[] {
-    const group = (model: PlaygroundModel) =>
-        category === "audio"
-            ? AUDIO_TASK_ORDER.indexOf(audioTaskForModel(model))
-            : 0;
-    return models
-        .filter((model) => model.category === category)
-        .sort(
-            (a, b) =>
-                group(a) - group(b) ||
-                a.title.localeCompare(b.title, "en", {
-                    numeric: true,
-                    sensitivity: "base",
-                }),
+function supportsTask(model: PlaygroundModel, task: Task) {
+    if (model.category !== task.workspace.category) return false;
+    if (task.id === "agent")
+        return (
+            model.agent && model.supportedEndpoints.includes("/v1/responses")
         );
-}
-
-/** The catalog lists each tab's configured default model first. */
-function defaultModelId(
-    models: PlaygroundModel[],
-    category: PlaygroundCategory,
-): string {
-    return models.find((model) => model.category === category)?.id ?? "";
+    if (task.id === "decide")
+        return model.supportedEndpoints.includes("/alpha/decisions");
+    if (model.category === "audio") return audioTaskForModel(model) === task.id;
+    return true;
 }
 
 /** A setting's choices as tabs, or its one fixed value as a chip. */
@@ -305,6 +501,7 @@ function OptionField({
         <FieldStack label={label} orientation="inline" className="min-w-0">
             {options.length === 1 ? (
                 <Chip
+                    data-theme="neutral"
                     size="lg"
                     aria-label={`Fixed ${label.toLowerCase()}: ${format(options[0])}`}
                     className="justify-self-start"
@@ -329,6 +526,64 @@ function OptionField({
     );
 }
 
+function VideoDurationField({
+    duration,
+    onChange,
+}: {
+    duration: NonNullable<ReturnType<typeof mediaModelSettings>["duration"]>;
+    onChange: (seconds: string) => void;
+}) {
+    const { min, max, options, step, value } = duration;
+    const count = options.length || Math.floor((max - min) / step) + 1;
+    const secondsAt = (index: number) => options[index] ?? min + index * step;
+
+    if (count <= 6) {
+        return (
+            <OptionField
+                label="Duration"
+                options={Array.from({ length: count }, (_, i) =>
+                    String(secondsAt(i)),
+                )}
+                value={String(value)}
+                onChange={onChange}
+                format={(seconds) => `${seconds}s`}
+            />
+        );
+    }
+
+    return (
+        <FieldStack label="Duration" orientation="inline" className="min-w-0">
+            <div className="flex min-w-0 max-w-64 items-center gap-3">
+                <Slider
+                    aria-label="Video duration"
+                    aria-valuetext={`${value} seconds`}
+                    min={0}
+                    max={count - 1}
+                    step={1}
+                    value={
+                        options.length
+                            ? options.indexOf(value)
+                            : (value - min) / step
+                    }
+                    onChange={(event) =>
+                        onChange(String(secondsAt(Number(event.target.value))))
+                    }
+                />
+                <span
+                    aria-hidden="true"
+                    className="text-xs tabular-nums text-theme-text-muted"
+                >
+                    {value}s
+                </span>
+            </div>
+        </FieldStack>
+    );
+}
+
+function capitalize(value: string) {
+    return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
 function VoicePicker({
     voices,
     value,
@@ -338,24 +593,36 @@ function VoicePicker({
     value: string;
     onChange: (voice: string) => void;
 }) {
+    if (voices.length <= 6) {
+        return (
+            <OptionField
+                label="Voice"
+                options={voices}
+                format={capitalize}
+                value={value}
+                onChange={onChange}
+            />
+        );
+    }
     return (
         <FieldStack label="Voice" orientation="inline" className="min-w-0">
             <Dropdown
                 portalled={false}
-                className="w-80 max-w-[calc(100vw-2rem)] p-2"
+                className="w-[var(--reference-width)] overscroll-y-contain p-2"
                 trigger={(open) => (
                     <Button
                         type="button"
+                        intent="neutral"
                         className="w-fit max-w-full self-start justify-between gap-2"
-                        aria-label={`Voice: ${value}`}
+                        aria-label={`Voice: ${capitalize(value)}`}
                     >
-                        <span className="truncate">{value}</span>
+                        <span className="truncate">{capitalize(value)}</span>
                         <ChevronIcon expanded={open} />
                     </Button>
                 )}
             >
                 {(close) => (
-                    <ScrollArea className="max-h-80 pr-2">
+                    <ScrollArea className="max-h-80 overscroll-y-contain pr-2">
                         <div className="flex flex-col gap-1">
                             {voices.map((voice) => (
                                 <TabButton
@@ -369,7 +636,7 @@ function VoicePicker({
                                         close();
                                     }}
                                 >
-                                    {voice}
+                                    {capitalize(voice)}
                                 </TabButton>
                             ))}
                         </div>
@@ -380,90 +647,380 @@ function VoicePicker({
     );
 }
 
+const imageFilters = { edit: "Edit", gif: "GIF", svg: "SVG", "4k": "4K" };
+const videoFilters = {
+    end_frame: "First + last frames",
+    reference_videos: "Reference video",
+    audio_output: "With sound",
+    "4k": "4K",
+};
+const image4KDimensions = { width: "3840", height: "2160" };
+const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
+
+const imageFilterOptions = ["All", ...Object.values(imageFilters)];
+const audioFilters = ["All", ...new Set(Object.values(audioTaskGroups))];
+
+function acceptsFramePair(model: PlaygroundModel) {
+    return (
+        model.videoCapabilities.includes("start_frame") &&
+        model.videoCapabilities.includes("end_frame")
+    );
+}
+
+function matchesModelFilter(model: PlaygroundModel, filter: string) {
+    if (filter === "All") return true;
+    if (model.agent) return matchesAgentFilter(model, filter);
+    if (model.category === "audio") return audioGroupForModel(model) === filter;
+    if (model.category === "video") {
+        if (filter === videoFilters.end_frame) return acceptsFramePair(model);
+        if (filter === videoFilters["4k"])
+            return model.resolutions.some(
+                (size) => size.toLowerCase() === "4k",
+            );
+        if (filter === videoFilters.reference_videos)
+            return model.videoCapabilities.includes("reference_videos");
+        if (filter === videoFilters.audio_output)
+            return model.videoCapabilities.includes("audio_output");
+        return false;
+    }
+    switch (filter) {
+        case imageFilters.edit:
+            return (
+                model.inputModalities.includes("image") &&
+                (model.maxReferenceImages ?? 0) > 0
+            );
+        case imageFilters.gif:
+            return !!model.outputFormats?.gif;
+        case imageFilters.svg:
+            return model.outputFormats?.svg?.mode === "native";
+        case imageFilters["4k"]:
+            return model.resolutions.length
+                ? model.resolutions.some((size) => size.toLowerCase() === "4k")
+                : !!playgroundModelOverride(model.id)?.supports4K;
+    }
+}
+
+function estimatePerDollar(model: PlaygroundModel, medianCost?: number | null) {
+    const count = calculatePerPollen({
+        realAvgCost: medianCost,
+        free: model.free,
+    });
+    if (count === "—") return undefined;
+    if (count === "∞") return "Free";
+    return `${count === "<1" ? "" : "≈"}${count} gen/$1`;
+}
+
 function ModelPicker({
     models,
+    stats,
+    costByModel,
     selectedModel,
     isLoading,
     onSelectModel,
-    groupOf,
+    details,
 }: {
+    /** The selected model's description and badges, shown under the selector. */
+    details?: ReactNode;
     models: PlaygroundModel[];
+    stats: ModelRunStat[];
+    costByModel: ReadonlyMap<string, number | null | undefined>;
     selectedModel: string;
     isLoading: boolean;
-    onSelectModel: (modelId: string) => void;
-    /** Heading for a run of models; models arrive sorted by it. */
-    groupOf?: (model: PlaygroundModel) => string;
+    onSelectModel: (model: PlaygroundModel, filter?: string) => void;
 }) {
-    const selected = models.find((model) => model.id === selectedModel);
+    const [filter, setFilter] = useState("All");
+    const modelMenu = useRef<HTMLDivElement>(null);
+    const category = models[0]?.category;
+    const imageModels = category === "image";
+    const fastModels = useMemo(() => {
+        const ids = new Set(models.map((model) => model.id));
+        const measured = stats.filter((stat) => ids.has(stat.model));
+        return fastModelsByTime(measured);
+    }, [models, stats]);
+    function matches(model: PlaygroundModel, value: string) {
+        if (value === "Fast") return fastModels.has(model.id);
+        return matchesModelFilter(model, value);
+    }
+    const filterOptions = models[0]?.agent
+        ? agentFilters
+        : category === "video"
+          ? ["All", ...Object.values(videoFilters)]
+          : imageModels
+            ? imageFilterOptions
+            : category === "audio"
+              ? audioFilters
+              : [];
+    const [questOnly, setQuestOnly] = useState(false);
+    const eligibleModels = questOnly
+        ? models.filter((model) => !model.paidOnly)
+        : models;
+    const filters = [
+        "All",
+        "Fast",
+        ...filterOptions.filter((value) => value !== "All"),
+    ].filter((value) => models.some((model) => matches(model, value)));
+    const activeFilter = filters.includes(filter) ? filter : "All";
+    const visible = eligibleModels.filter((model) =>
+        matches(model, activeFilter),
+    );
+    const swipeStart = useRef<{ x: number; y: number } | null>(null);
+    const swiped = useRef(false);
+    const index = models.findIndex((model) => model.id === selectedModel);
+    const selected = models[index];
+    const canStep = !isLoading && index >= 0 && models.length > 1;
+
+    function step(direction: number) {
+        const next = (index + direction + models.length) % models.length;
+        onSelectModel(models[next]);
+    }
+
+    function stepButton(direction: -1 | 1) {
+        if (!canStep) return null;
+        const label = direction === -1 ? "Previous model" : "Next model";
+        return (
+            <Button
+                size="icon"
+                intent="neutral"
+                className="hidden shrink-0 @min-[28rem]:inline-flex"
+                aria-label={label}
+                title={label}
+                onClick={() => step(direction)}
+            >
+                <ChevronIcon
+                    className={direction === -1 ? "rotate-90" : "-rotate-90"}
+                />
+            </Button>
+        );
+    }
 
     return (
-        <FieldStack label="Model" className="w-fit min-w-0 max-w-full">
-            <Dropdown
-                portalled={false}
-                className="w-80 max-w-[calc(100vw-2rem)] p-2"
-                trigger={(open) => (
-                    <Button
-                        type="button"
-                        size="lg"
-                        disabled={isLoading || models.length === 0}
-                        className="w-fit max-w-full self-start justify-between gap-2"
-                        aria-label={`Model: ${selected?.title ?? "Unavailable"}`}
+        <div className="flex min-w-0 flex-col gap-3">
+            <div className="flex min-w-0 items-center gap-2">
+                <div className="min-w-0 flex-1">
+                    <Dropdown
+                        portalled={false}
+                        onOpenChange={(open) => {
+                            if (!open) {
+                                setFilter("All");
+                                setQuestOnly(false);
+                            }
+                        }}
+                        className="w-[var(--reference-width)] overscroll-y-contain rounded-card! bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))]! p-2"
+                        trigger={(open) => (
+                            <Button
+                                type="button"
+                                intent="neutral"
+                                size="lg"
+                                disabled={isLoading || models.length === 0}
+                                className="w-full touch-pan-y justify-between gap-2 px-5 text-lg font-semibold"
+                                title={selected?.title}
+                                aria-label={`Model: ${selected?.title ?? (models.length ? "Choose a model" : "Unavailable")}`}
+                                aria-description={
+                                    selected &&
+                                    [
+                                        selected.paidOnly
+                                            ? "Uses paid balance only"
+                                            : "Works with any balance",
+                                        selected.publisher,
+                                        isNewModel(selected.addedDate)
+                                            ? "New"
+                                            : undefined,
+                                    ]
+                                        .filter(Boolean)
+                                        .join(", ")
+                                }
+                                onPointerDown={(event) => {
+                                    swiped.current = false;
+                                    swipeStart.current =
+                                        canStep &&
+                                        event.pointerType === "touch" &&
+                                        event.isPrimary
+                                            ? {
+                                                  x: event.clientX,
+                                                  y: event.clientY,
+                                              }
+                                            : null;
+                                }}
+                                onPointerCancel={() => {
+                                    swipeStart.current = null;
+                                }}
+                                onPointerUp={(event) => {
+                                    const start = swipeStart.current;
+                                    swipeStart.current = null;
+                                    if (!start || !canStep) return;
+                                    const dx = event.clientX - start.x;
+                                    if (
+                                        Math.abs(dx) < 40 ||
+                                        Math.abs(dx) <=
+                                            Math.abs(event.clientY - start.y)
+                                    )
+                                        return;
+                                    swiped.current = true;
+                                    step(dx < 0 ? 1 : -1);
+                                }}
+                                onClickCapture={(event) => {
+                                    if (swiped.current && event.detail > 0) {
+                                        event.preventDefault();
+                                        event.stopPropagation();
+                                    }
+                                    swiped.current = false;
+                                }}
+                            >
+                                <span
+                                    className="flex min-w-0 flex-1 text-left"
+                                    aria-live="polite"
+                                >
+                                    {isLoading ? (
+                                        "Loading models…"
+                                    ) : selected ? (
+                                        <MediaModelOption
+                                            model={selected}
+                                            iconClassName="size-6 text-(--polli-color-text-display)"
+                                            showPricing={false}
+                                        />
+                                    ) : models.length ? (
+                                        "Choose a model"
+                                    ) : (
+                                        "No models available"
+                                    )}
+                                </span>
+                                <ChevronIcon expanded={open} />
+                            </Button>
+                        )}
                     >
-                        <span className="truncate">
-                            {isLoading
-                                ? "Loading models…"
-                                : (selected?.title ?? "No models available")}
-                        </span>
-                        <ChevronIcon expanded={open} />
-                    </Button>
-                )}
-            >
-                {(close) => (
-                    <ScrollArea className="max-h-80 pr-2">
-                        <div className="flex flex-col gap-1">
-                            {models.map((model, index) => {
-                                const group = groupOf?.(model);
-                                const startsGroup =
-                                    group &&
-                                    (index === 0 ||
-                                        group !== groupOf?.(models[index - 1]));
-                                return (
-                                    <Fragment key={model.id}>
-                                        {startsGroup && (
-                                            <h3
-                                                className={cn(
-                                                    "mx-3 mb-1 self-start",
-                                                    index > 0 ? "mt-4" : "mt-2",
-                                                )}
+                        {(close) => (
+                            <ScrollArea
+                                ref={modelMenu}
+                                className="max-h-[min(26rem,60dvh)] overscroll-y-contain"
+                            >
+                                {filters.length > 1 && (
+                                    <fieldset
+                                        aria-label={`Filter ${category} models`}
+                                        className="sticky top-0 z-10 mb-1 flex flex-wrap gap-1 border-b border-theme-text-muted/20 bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))] pt-1 pr-px pb-2 pl-1"
+                                    >
+                                        {filters.map((value) => (
+                                            <TabButton
+                                                key={value}
+                                                active={value === activeFilter}
+                                                title={
+                                                    value === "Fast"
+                                                        ? "Fastest quarter by measured response time"
+                                                        : undefined
+                                                }
+                                                className="max-sm:px-2 max-sm:text-xs"
+                                                size="sm"
+                                                disabled={
+                                                    questOnly &&
+                                                    !eligibleModels.some(
+                                                        (model) =>
+                                                            matches(
+                                                                model,
+                                                                value,
+                                                            ),
+                                                    )
+                                                }
+                                                onClick={() => {
+                                                    setFilter(value);
+                                                    modelMenu.current?.scrollTo(
+                                                        0,
+                                                        0,
+                                                    );
+                                                }}
                                             >
-                                                <Chip
-                                                    intent="neutral"
-                                                    size="sm"
-                                                >
-                                                    {group}
-                                                </Chip>
-                                            </h3>
-                                        )}
+                                                {value}
+                                            </TabButton>
+                                        ))}
                                         <TabButton
-                                            active={model.id === selectedModel}
+                                            active={questOnly}
                                             size="sm"
-                                            variant="ghost"
-                                            className="w-full justify-start text-left"
+                                            intent="green"
+                                            ariaLabel="Quests"
+                                            className="ml-auto size-9 shrink-0 p-0"
+                                            title="Show models that accept Quest balance"
+                                            disabled={
+                                                !questOnly &&
+                                                !visible.some(
+                                                    (model) => !model.paidOnly,
+                                                )
+                                            }
                                             onClick={() => {
-                                                onSelectModel(model.id);
-                                                close();
+                                                setQuestOnly(!questOnly);
+                                                modelMenu.current?.scrollTo(
+                                                    0,
+                                                    0,
+                                                );
                                             }}
                                         >
-                                            <MediaModelOption model={model} />
+                                            <WalletKindIcon
+                                                kind="tier"
+                                                className="size-4"
+                                            />
                                         </TabButton>
-                                    </Fragment>
-                                );
-                            })}
-                        </div>
-                    </ScrollArea>
-                )}
-            </Dropdown>
-        </FieldStack>
+                                    </fieldset>
+                                )}
+                                <div className="flex flex-col gap-1">
+                                    {visible.map((model, index) => (
+                                        <Fragment key={model.id}>
+                                            {isCommunityRun(model) &&
+                                                !(
+                                                    index > 0 &&
+                                                    isCommunityRun(
+                                                        visible[index - 1],
+                                                    )
+                                                ) && (
+                                                    <p className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs text-theme-text-muted before:h-px before:w-3 before:bg-theme-text-muted/30 after:h-px after:flex-1 after:bg-theme-text-muted/30">
+                                                        Community · run by their
+                                                        publishers
+                                                    </p>
+                                                )}
+                                            <TabButton
+                                                active={
+                                                    model.id === selectedModel
+                                                }
+                                                size="sm"
+                                                variant="ghost"
+                                                aria-description={
+                                                    model.publisher
+                                                }
+                                                className="play-model-option w-full justify-start pr-0 text-left"
+                                                onClick={() => {
+                                                    onSelectModel(
+                                                        model,
+                                                        activeFilter !==
+                                                            "All" &&
+                                                            activeFilter !==
+                                                                "Fast" &&
+                                                            (imageModels ||
+                                                                category ===
+                                                                    "video")
+                                                            ? activeFilter
+                                                            : undefined,
+                                                    );
+                                                    close();
+                                                }}
+                                            >
+                                                <MediaModelOption
+                                                    model={model}
+                                                    perDollar={estimatePerDollar(
+                                                        model,
+                                                        costByModel.get(
+                                                            model.id,
+                                                        ),
+                                                    )}
+                                                />
+                                            </TabButton>
+                                        </Fragment>
+                                    ))}
+                                </div>
+                            </ScrollArea>
+                        )}
+                    </Dropdown>
+                </div>
+                {stepButton(-1)}
+                {stepButton(1)}
+            </div>
+            {details && <div className="flex flex-col gap-2">{details}</div>}
+        </div>
     );
 }
 
@@ -472,10 +1029,10 @@ function ResultDownloadButton({
     result,
     className,
 }: {
-    result: PlaygroundResult;
+    result: MediaResult;
     className?: string;
 }) {
-    const label = `Download ${result.type}`;
+    const label = `Download ${result.type === "image" ? (result.formatLabel ?? "image") : result.type === "3d" ? result.formatLabel : result.type}`;
     return (
         <Button
             as="a"
@@ -504,11 +1061,11 @@ function Lightbox({
     open,
     onClose,
 }: {
-    result: PlaygroundResult;
+    result: MediaResult;
     open: boolean;
     onClose: () => void;
 }) {
-    if (result.type !== "image" && result.type !== "video") return null;
+    if (result.type !== "image") return null;
 
     return (
         <Dialog
@@ -516,7 +1073,7 @@ function Lightbox({
             onOpenChange={(nextOpen) => {
                 if (!nextOpen) onClose();
             }}
-            ariaLabel={`Enlarged ${result.type}`}
+            ariaLabel="Enlarged image"
             size="xl"
             contentClassName="play-media-lightbox relative border-0 p-0"
         >
@@ -529,31 +1086,19 @@ function Lightbox({
             >
                 <XIcon className="size-5" />
             </Button>
-            {open &&
-                (result.type === "image" ? (
-                    <img
-                        src={result.url}
-                        alt="Generated, enlarged"
-                        className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg object-contain"
-                    />
-                ) : (
-                    <video
-                        src={result.url}
-                        controls
-                        autoPlay
-                        loop
-                        playsInline
-                        className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg"
-                    >
-                        <track kind="captions" />
-                    </video>
-                ))}
+            {open && (
+                <img
+                    src={result.url}
+                    alt="Generated, enlarged"
+                    className="block max-h-[calc(100dvh-5rem)] w-auto max-w-full self-center rounded-lg object-contain"
+                />
+            )}
         </Dialog>
     );
 }
 
 /** The result slot while an image or video is generating, in its modality's tint. */
-function BusyPlaceholder({ category }: { category: "image" | "video" }) {
+function BusyPlaceholder({ category }: { category: "image" | "video" | "3d" }) {
     const Icon = CATEGORY_ICON[category];
     return (
         <MediaPlaceholder
@@ -566,7 +1111,7 @@ function BusyPlaceholder({ category }: { category: "image" | "video" }) {
                     style={{ color: modalityTextColor(category) }}
                 />
             }
-            className="mx-auto w-full max-w-3xl"
+            className="w-full max-w-3xl max-md:mx-auto"
         />
     );
 }
@@ -574,9 +1119,67 @@ function BusyPlaceholder({ category }: { category: "image" | "video" }) {
 function ResultPanel({ result }: { result: PlaygroundResult }) {
     const [expanded, setExpanded] = useState(false);
 
+    if (result.type === "decision")
+        return (
+            <DecisionAnswerPanel
+                answer={result.answer}
+                question={result.question}
+            />
+        );
     const zoomButtonClass =
         "block w-full cursor-zoom-in border-0 bg-transparent p-0";
 
+    if (result.type === "file") {
+        return (
+            <Alert intent="advisory">
+                {result.notice}{" "}
+                <InlineLink href={result.url} download={result.filename}>
+                    Download original file
+                </InlineLink>
+            </Alert>
+        );
+    }
+    if (result.type === "3d") {
+        if (result.formatLabel === "GLB")
+            return (
+                <div className="relative w-full max-w-3xl overflow-hidden rounded-card bg-surface-opaque max-md:mx-auto">
+                    <ResultDownloadButton
+                        result={result}
+                        className="absolute top-3 right-3 z-10"
+                    />
+                    <Model3dViewer key={result.url} url={result.url} />
+                </div>
+            );
+        // model-viewer reads glTF only, so a PLY result is a download.
+        return (
+            <Surface
+                variant="card"
+                className="flex items-center justify-between gap-3"
+            >
+                <div className="flex min-w-0 items-center gap-3">
+                    <CubeIcon className="size-8 shrink-0" />
+                    <div className="min-w-0">
+                        <Text>Generated 3D model ({result.formatLabel})</Text>
+                        <Text size="xs" tone="muted">
+                            Download to open in a compatible 3D viewer.
+                        </Text>
+                    </div>
+                </div>
+                <ResultDownloadButton result={result} />
+            </Surface>
+        );
+    }
+    if (result.type === "stems") {
+        return (
+            <Surface
+                variant="card"
+                className="flex items-center justify-between gap-3"
+            >
+                <Text>Separated stems (ZIP)</Text>
+                <ResultDownloadButton result={result} />
+            </Surface>
+        );
+    }
     if (result.type === "audio") {
         return (
             <Surface variant="card" className="flex items-center gap-3">
@@ -585,7 +1188,6 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     src={result.url}
                     controls
                     controlsList="nodownload noplaybackrate"
-                    autoPlay
                     className="play-audio min-w-0 flex-1"
                 />
                 <ResultDownloadButton result={result} />
@@ -613,10 +1215,13 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     </Text>
                 </Surface>
             ) : (
-                <div className="relative mx-auto w-fit max-w-full overflow-hidden rounded-card bg-surface-opaque text-theme-text-strong">
+                <div className="relative w-fit max-w-full overflow-hidden rounded-card bg-surface-opaque text-theme-text-strong max-md:mx-auto">
                     <ResultDownloadButton
                         result={result}
-                        className="absolute bottom-3 right-3 z-10"
+                        className={cn(
+                            "absolute right-3 z-10",
+                            result.type === "video" ? "top-3" : "bottom-3",
+                        )}
                     />
                     {result.type === "image" && (
                         <button
@@ -634,28 +1239,7 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     )}
 
                     {result.type === "video" && (
-                        // The inline preview drops its native controls so the
-                        // whole frame is one click target for the lightbox —
-                        // nesting controls inside a button would fight it.
-                        // It already autoplays muted; the lightbox has the
-                        // controls.
-                        <button
-                            type="button"
-                            aria-label="Enlarge video"
-                            className={zoomButtonClass}
-                            onClick={() => setExpanded(true)}
-                        >
-                            <video
-                                src={result.url}
-                                autoPlay
-                                loop
-                                muted
-                                playsInline
-                                className="pointer-events-none block h-auto max-h-[min(70dvh,640px)] w-auto max-w-full"
-                            >
-                                <track kind="captions" />
-                            </video>
-                        </button>
+                        <VideoPlayer key={result.url} src={result.url} />
                     )}
                 </div>
             )}
@@ -669,68 +1253,132 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
     );
 }
 
-async function uploadFiles(
-    client: Pollinations,
-    files: File[],
-): Promise<string[]> {
-    const uploads = await Promise.all(
-        files.map((file) => client.upload(file, { name: file.name })),
-    );
-    return uploads.map((upload) => upload.url);
-}
-
-export function Playground() {
-    const { apiKey, isLoggedIn, isHydrated } = useAuthState();
+export function Playground({ drafts }: { drafts: ConnectDrafts }) {
+    const dimensionsLabelId = useId();
+    const { apiKey, isLoggedIn, isHydrated, error: authError } = useAuthState();
     const { login } = useAuthActions();
+    const session = useMemo(
+        () =>
+            apiKey
+                ? {
+                      client: new Pollinations({
+                          apiKey,
+                          baseUrl: API_BASE_URL,
+                      }),
+                      referenceUrls: new WeakMap() as ReferenceUploads,
+                  }
+                : null,
+        [apiKey],
+    );
     const catalog = useModelCatalog({
         baseUrl: API_BASE_URL,
         enabled: isHydrated,
     });
     const { isLoading, error: catalogError } = catalog;
-    const search = useSearch({ from: "/play" });
+    const urlSearch = useSearch({ from: "/play" });
     const navigate = useNavigate({ from: "/play" });
-    const [activeCategory, setActiveCategory] = useState<PlaygroundCategory>(
-        CATEGORY_ORDER.find((value) => value === search.tab) ?? "image",
+    // A URL with Play keys wins; a bare /play restores the last inputs.
+    const [params, setParams] = useState<PlaySearch>(() =>
+        PLAY_SEARCH_KEYS.some((key) => urlSearch[key] !== undefined)
+            ? Object.fromEntries(
+                  PLAY_SEARCH_KEYS.map((key) => [key, urlSearch[key]]),
+              )
+            : (lastInputs ?? {}),
     );
-    const [selectedModel, setSelectedModel] = useState(search.model ?? "");
-    const [prompt, setPrompt] = useState(search.prompt ?? "");
-    const [selectedResolution, setSelectedResolution] = useState(
-        search.size ?? "",
+    const legacyGif =
+        params.task === "gif" || (!params.task && params.tab === "gif");
+    const task =
+        TASKS.find((item) => item.id === (legacyGif ? "image" : params.task)) ??
+        TASKS.find(
+            (item) =>
+                item.workspace.category === params.tab ||
+                item.id === params.tab,
+        ) ??
+        TASKS[0];
+    const isDecide = task.id === "decide";
+    const isAgent = task.id === "agent";
+    const activeCategory = task.workspace.category;
+    const lastTask = useRef(new Map<Workspace, Task>());
+    const taskDrafts = useRef(drafts);
+    const savedDraft = drafts[task.id];
+    const restored =
+        savedDraft?.params.model === params.model ? savedDraft : undefined;
+    const {
+        model: selectedModel = "",
+        prompt = isDecide ? URGENCY_EXAMPLE : "",
+        size: selectedResolution = "",
+        width = "",
+        height = "",
+        aspect: aspectRatio = "",
+        length: audioLength = "",
+        language = "",
+        seed = "",
+        voice = "",
+        sound = "",
+    } = params;
+    const duration = Number(params.duration) || 0;
+    const [visualSeeds, setVisualSeeds] = useState(() => ({
+        image: randomGenerationSeed(),
+        video: randomGenerationSeed(),
+    }));
+    const [model3dSeed, setModel3dSeed] = useState(randomGenerationSeed);
+    function advanceVisualSeed(category: "image" | "video") {
+        const next = randomGenerationSeed();
+        setVisualSeeds((previous) =>
+            rotateVisualSeed(previous, category, next),
+        );
+    }
+    function setParam(key: keyof PlaySearch, value: string) {
+        setParams((previous) => ({ ...previous, [key]: value }));
+    }
+    const [referenceImages, setReferenceImages] = useState<File[]>(
+        restored?.referenceImages ?? [],
     );
-    const [width, setWidth] = useState(search.width ?? "");
-    const [height, setHeight] = useState(search.height ?? "");
-    const [duration, setDuration] = useState(Number(search.duration) || 0);
-    const [aspectRatio, setAspectRatio] = useState(search.aspect ?? "");
-    // Audio models declare no length range, so the API validates the value.
-    const [audioLength, setAudioLength] = useState(search.length ?? "");
-    const [language, setLanguage] = useState(search.language ?? "");
-    const [seed, setSeed] = useState(search.seed ?? "");
-    const [referenceImages, setReferenceImages] = useState<File[]>([]);
-    const [videoReferences, setVideoReferences] = useState<
-        Record<UploadMedia, File[]>
-    >({ image: [], video: [], audio: [] });
-    const [referenceMode, setReferenceMode] = useState(
-        search.guidance === "references" ? "references" : "frames",
+    const [referenceQueue, setReferenceQueue] = useState<VideoReference[]>(
+        restored?.videoReferences ?? [],
     );
-    const [sound, setSound] = useState(search.sound ?? "");
-    const [audioFiles, setAudioFiles] = useState<File[]>([]);
-    const [voice, setVoice] = useState(search.voice ?? "");
-    const configuredModelRef = useRef(search.model ?? "");
-    const linkedModelRef = useRef(search.model ?? "");
-    const [result, setResult] = useState<PlaygroundResult | null>(null);
-    const [isGenerating, setIsGenerating] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const videoReferences = useMemo(() => {
+        const grouped: Record<UploadMedia, File[]> = {
+            image: [],
+            video: [],
+            audio: [],
+        };
+        for (const { media, file } of referenceQueue) grouped[media].push(file);
+        return grouped;
+    }, [referenceQueue]);
+    const [recordingAudio, setRecordingAudio] = useState(false);
+    const [recordingVideo, setRecordingVideo] = useState(false);
+    const recording = recordingAudio || recordingVideo;
+    const [audioFiles, setAudioFiles] = useState<File[]>(
+        restored?.audioFiles ?? [],
+    );
+    const linkedModelRef = useRef(selectedModel);
+    const { runStore } = task;
+    const { result, running, error, notice } = useSyncExternalStore(
+        runStore.subscribe,
+        runStore.get,
+    );
+    const isGenerating = running !== null;
+    const [stats, setStats] = useState<ModelRunStat[]>();
+    const responseRef = useRef<HTMLDivElement>(null);
+    const statusId = useId();
+    const clipStatusId = useId();
     // Shared FileUpload limits and rejection messages for these media.
-    const uploadProps = (media: UploadMedia[], tooMany: string) => {
-        const maxMb = Math.max(...media.map((item) => UPLOAD_MAX_MB[item]));
+    const uploadProps = (
+        media: UploadMedia[],
+        tooMany: string,
+        maxMb = Math.max(...media.map((item) => uploadLimitsMiB[item])),
+    ) => {
         const messages = {
             size: `Each file must be under ${maxMb} MB.`,
             count: tooMany,
             type: `Only ${media.join(" or ")} files are allowed.`,
         };
         const onReject: FileUploadProps["onReject"] = (rejected) =>
-            setError(messages[rejected[0].reason]);
+            runStore.set({ error: messages[rejected[0].reason] });
         return {
+            inputLabel: `Choose ${media.join(" or ")} file`,
+            tileModality: media.length === 1 ? media[0] : ("mixed" as const),
             accept: media.map((item) => UPLOAD_ACCEPT[item]).join(","),
             maxSizeBytes: maxMb * 1024 * 1024,
             onReject,
@@ -748,7 +1396,15 @@ export function Playground() {
                     ...Object.fromEntries(
                         PLAY_SEARCH_KEYS.map((key) => [
                             key,
-                            values[key] || undefined,
+                            values.task === "decide" &&
+                            [
+                                "prompt",
+                                "question",
+                                "choices",
+                                "levels",
+                            ].includes(key)
+                                ? values[key]
+                                : values[key] || undefined,
                         ]),
                     ),
                 }),
@@ -760,10 +1416,15 @@ export function Playground() {
     // Community models stay off the playground menu: this page pitches the
     // official catalog, and owner/model entries would double the list. Every
     // pick below goes through this so state never lands on a hidden model.
+    // Agents are the exception: they are all community models.
     const visibleModels = useMemo(
         () =>
             catalog.models
-                .filter((model) => !model.community)
+                .filter(
+                    (model) =>
+                        (!model.community || model.agent) &&
+                        model.health?.status !== "down",
+                )
                 .map(playgroundModel)
                 .filter((model): model is PlaygroundModel => model !== null)
                 // Audio endpoints Play cannot call yet stay off the menu.
@@ -775,51 +1436,134 @@ export function Playground() {
     );
 
     const currentModel = useMemo(
-        () => visibleModels.find((model) => model.id === selectedModel),
-        [visibleModels, selectedModel],
+        () =>
+            visibleModels.find(
+                (model) =>
+                    model.id === selectedModel && supportsTask(model, task),
+            ),
+        [visibleModels, selectedModel, task],
     );
+    const decision =
+        isDecide && currentModel
+            ? decisionForm(currentModel.id, params)
+            : undefined;
+    const decisionRequest =
+        decision?.question && currentModel && prompt.trim()
+            ? {
+                  model: currentModel.id,
+                  state: prompt.trim(),
+                  questions: { decision: decision.question },
+              }
+            : undefined;
     const audioTask =
         currentModel?.category === "audio"
             ? audioTaskForModel(currentModel)
             : undefined;
 
-    const categoryModels = useMemo(
-        () => modelsInCategory(visibleModels, activeCategory),
-        [activeCategory, visibleModels],
+    const costByModel = useMemo(
+        () => new Map(stats?.map((stat) => [stat.model, stat.avg_cost_usd])),
+        [stats],
     );
-
+    const pickerModels = useMemo(() => {
+        const tasks = TASKS.filter((item) => item.workspace === task.workspace);
+        const price = (model: PlaygroundModel) =>
+            typicalRequestCost({
+                realAvgCost: costByModel.get(model.id),
+                free: model.free,
+            }) ?? -1;
+        return visibleModels
+            .filter((model) => tasks.some((item) => supportsTask(model, item)))
+            .sort((a, b) => {
+                const community =
+                    Number(isCommunityRun(a)) - Number(isCommunityRun(b));
+                if (community) return community;
+                const aNew = isNewModel(a.addedDate);
+                const bNew = isNewModel(b.addedDate);
+                if (aNew !== bNew) return aNew ? -1 : 1;
+                const priceOrder = price(b) - price(a);
+                if (priceOrder) return priceOrder;
+                return a.title.localeCompare(b.title, "en", {
+                    numeric: true,
+                    sensitivity: "base",
+                });
+            });
+    }, [task.workspace, visibleModels, costByModel]);
     // Picks the model for the open tab. One effect, so a linked ?model= and
     // the tab default never race on the same render. A link opens that
     // model's tab; older links use an alias, such as ?model=flux.
     useEffect(() => {
         if (!isHydrated || isLoading || catalogError) return;
         if (visibleModels.length === 0) return;
-        const linked = linkedModelRef.current;
+        const linked = legacyGif ? selectedModel : linkedModelRef.current;
         linkedModelRef.current = "";
         const linkedModel = visibleModels.find(
             (model) =>
                 !!linked &&
                 (model.id === linked || model.aliases.includes(linked)),
         );
-        const linkedCategory = CATEGORY_ORDER.find(
-            (value) => value === linkedModel?.category,
-        );
-        if (linkedModel && linkedCategory) {
-            setSelectedModel(linkedModel.id);
-            setActiveCategory(linkedCategory);
+        if (legacyGif) {
+            const image =
+                linkedModel?.category === "image" ? linkedModel : undefined;
+            const model =
+                image ??
+                visibleModels.find(
+                    (model) =>
+                        model.category === "image" && model.outputFormats?.gif,
+                ) ??
+                visibleModels.find((model) => model.category === "image");
+            setParams((previous) => ({
+                ...previous,
+                task: "image",
+                tab: "image",
+                model: model?.id,
+                format:
+                    model?.outputFormats?.gif?.mode === "selectable"
+                        ? "gif"
+                        : undefined,
+            }));
             return;
         }
-        // Keep a restored selection while discovery loads, or until the user
-        // explicitly replaces a model that has left the catalog.
-        if (selectedModel && !currentModel) return;
-        if (currentModel?.category === activeCategory) return;
-        setSelectedModel(defaultModelId(visibleModels, activeCategory));
-        setAudioFiles([]);
+        if (linkedModel) {
+            const linkedTask = supportsTask(linkedModel, task)
+                ? task
+                : TASKS.find((item) => supportsTask(linkedModel, item));
+            if (linkedTask) {
+                setParams((previous) => ({
+                    ...previous,
+                    task: linkedTask.id,
+                    model: linkedModel.id,
+                }));
+                return;
+            }
+        }
+        if (selectedModel || !stats) return;
+        const usable = pickerModels.filter(
+            (model) =>
+                (!isLoggedIn || catalog.allowedModelIds.has(model.id)) &&
+                (!params.task || supportsTask(model, task)),
+        );
+        const first =
+            usable.find((model) => model.id === DEFAULT_AGENT_ID) ?? usable[0];
+        if (first) {
+            setParams((previous) => ({
+                ...previous,
+                model: first.id,
+                task:
+                    first.category === "audio"
+                        ? audioTaskForModel(first)
+                        : task.id,
+            }));
+        }
     }, [
-        activeCategory,
-        currentModel,
+        task,
+        params.task,
+        legacyGif,
+        isLoggedIn,
+        catalog.allowedModelIds,
         selectedModel,
         visibleModels,
+        pickerModels,
+        stats,
         isHydrated,
         isLoading,
         catalogError,
@@ -832,86 +1576,95 @@ export function Playground() {
             : (currentModel.voices[0] ?? "");
 
     useEffect(() => {
-        showInUrl({
-            tab: activeCategory,
-            model: selectedModel,
-            prompt,
-            size: selectedResolution,
-            width,
-            height,
-            aspect: aspectRatio,
-            duration: duration ? String(duration) : undefined,
-            length: audioLength,
-            seed,
-            voice: selectedVoice,
-            language,
-            sound,
-            guidance:
-                referenceMode === "references" ? referenceMode : undefined,
-        });
+        lastInputs =
+            isAgent && currentModel
+                ? { tab: activeCategory, task: task.id, model: currentModel.id }
+                : { ...params, tab: activeCategory, voice: selectedVoice };
+        showInUrl(lastInputs);
     }, [
         showInUrl,
+        params,
         activeCategory,
-        selectedModel,
-        prompt,
-        selectedResolution,
-        width,
-        height,
-        aspectRatio,
-        duration,
-        audioLength,
-        seed,
         selectedVoice,
-        language,
-        sound,
-        referenceMode,
+        isAgent,
+        currentModel,
+        task.id,
     ]);
 
     useEffect(() => {
-        if (!currentModel) return;
-        if (configuredModelRef.current === currentModel.id) return;
-        configuredModelRef.current = currentModel.id;
-        // "" and 0 mean the model default; mediaModelSettings resolves them.
-        setSelectedResolution("");
-        setDuration(0);
-    }, [currentModel]);
+        fetch(`${API_BASE_URL}/models/stats`, {
+            signal: AbortSignal.timeout(5000),
+        })
+            .then((response) => response.json())
+            .then(({ data }) => setStats(data ?? []))
+            .catch(() => setStats([]));
+    }, []);
 
+    // A new run brings its response area into view.
     useEffect(() => {
-        return () => {
-            if (result && result.type !== "text") {
-                URL.revokeObjectURL(result.url);
-            }
-        };
-    }, [result]);
+        if (isGenerating)
+            responseRef.current?.scrollIntoView({ block: "nearest" });
+    }, [isGenerating]);
 
     const videoConfig = videoOptions(
         currentModel?.id ?? "",
         currentModel?.videoCapabilities ?? [],
+        currentModel?.aspectRatios,
     );
     const videoSound = sound ? sound === "on" : videoConfig.defaultSound;
-    const usesReferences =
-        videoConfig.exclusiveReferences && referenceMode === "references";
-    const maxReferenceImages = referenceImageLimit(currentModel);
-    const supportsReferenceImages = maxReferenceImages > 0;
-    const isVideoReferenceMode =
+    const {
+        format,
+        info: formatInfo,
+        options: formatOptions,
+        request: outputOptions,
+    } = imageOutput(
+        currentModel?.category === "image"
+            ? currentModel.outputFormats
+            : undefined,
+        params.format,
+    );
+    const inputModalities =
+        formatInfo?.input_modalities ?? currentModel?.inputModalities;
+    const maxReferenceImages = inputModalities?.includes("image")
+        ? (currentModel?.maxReferenceImages ?? 0)
+        : 0;
+    const supportsFrames =
         currentModel?.category === "video" &&
-        !usesReferences &&
-        currentModel.videoCapabilities.includes("start_frame") &&
-        supportsReferenceImages;
+        currentModel.videoCapabilities.includes("start_frame");
+    const is3d = currentModel?.category === "3d";
+    const input3d = is3d
+        ? model3dInput(currentModel, referenceImages.length)
+        : undefined;
     const isReferenceImageListMode =
-        supportsReferenceImages && currentModel?.category === "image";
+        maxReferenceImages > 0 && (currentModel?.category === "image" || is3d);
+    const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
-        isVideoReferenceMode &&
-        (currentModel?.videoCapabilities.includes("end_frame") ?? false) &&
-        maxReferenceImages >= 2;
+        currentModel?.category === "video" && acceptsFramePair(currentModel);
     const currentAudioEndpoint =
         currentModel?.category === "audio"
             ? audioEndpoint(currentModel)
             : undefined;
+    const isStemSeparation =
+        currentAudioEndpoint === "/alpha/audio/stem-separation";
+    const stemVariationId =
+        params.stems === "2" ? "two_stems_v1" : "six_stems_v1";
     const isAudioTranscription =
         currentAudioEndpoint === "/v1/audio/transcriptions";
-    const showsAudioLength = audioTask === "music-and-sound-effects";
-    const audioError =
+    const transcription =
+        isAudioTranscription && currentModel
+            ? transcriptionControls(currentModel)
+            : undefined;
+    const showsAudioLength =
+        currentModel &&
+        audioTask === "music-and-sound-effects" &&
+        supportsAudioLength(currentModel);
+    const audioDurationRange = showsAudioLength
+        ? mediaModelSettings(currentModel).duration
+        : undefined;
+    const audioDuration = showsAudioLength
+        ? Number(audioLength) || undefined
+        : undefined;
+    const audioRequestError =
         currentModel?.category === "audio"
             ? audioInputError(currentModel, prompt, audioFiles[0])
             : null;
@@ -928,33 +1681,185 @@ export function Playground() {
     const MediaUploadIcon = isAudioTranscription
         ? MicIcon
         : CATEGORY_ICON[uploadMedia[0] ?? "audio"];
+    const videoWithoutPrompt =
+        currentModel?.category === "video" &&
+        !currentModel.inputModalities.includes("text");
     const showPromptInput =
-        currentModel?.category !== "audio" ||
-        isAudioTranscription ||
-        currentModel.inputModalities.includes("text");
-    const promptLabel = isAudioTranscription
-        ? "Instructions (optional)"
-        : "Description";
+        !isAgent &&
+        !videoWithoutPrompt &&
+        (!input3d || input3d.usesPrompt) &&
+        (formatInfo
+            ? formatInfo.input_modalities.includes("text")
+            : currentModel?.category !== "audio" ||
+              (transcription?.prompt ??
+                  currentModel.inputModalities.includes("text")));
+    const linkImages =
+        isAgent && !!currentModel && takesFileLinks(currentModel);
+    const agentChat = useAgentChat(
+        isAgent ? currentModel?.id : undefined,
+        async (file) => {
+            if (!session) throw new Error("Connect to attach images.");
+            return uploadReference(session.client, file, session.referenceUrls);
+        },
+        linkImages,
+    );
+    const promptLabel = isAgent
+        ? "Message"
+        : isDecide
+          ? "Context"
+          : isAudioTranscription
+            ? "Instructions"
+            : "Description";
     const selectedModelAllowed =
         !!currentModel &&
         isLoggedIn &&
         catalog.allowedModelIds.has(currentModel.id);
-    const mediaSettings = mediaModelSettings(
-        currentModel?.id === "alibaba/wan-2.7" && usesReferences
-            ? { ...currentModel, maxDuration: 10 }
-            : currentModel,
-        {
-            resolution: selectedResolution,
-            duration,
-        },
+    const videoReferenceMedia =
+        currentModel?.category === "video"
+            ? UPLOAD_MEDIA_ORDER.filter((media) =>
+                  currentModel.videoCapabilities.includes(
+                      REFERENCE_CAPABILITY[media],
+                  ),
+              )
+            : [];
+    // An agent takes audio and video links like the Video tab's references.
+    const agentKinds =
+        isAgent && currentModel ? agentAttachments(currentModel) : [];
+    const queueMedia = isAgent
+        ? UPLOAD_MEDIA_ORDER.filter(
+              (media) => media !== "image" && agentKinds.includes(media),
+          )
+        : videoReferenceMedia;
+    const agentFiles = isAgent
+        ? [
+              ...(agentKinds.includes("image") ? referenceImages : []),
+              ...referenceQueue
+                  .filter(({ media }) => queueMedia.includes(media))
+                  .map(({ file }) => file),
+          ]
+        : [];
+    const hasReferenceMedia = videoReferenceMedia.some(
+        (media) => videoReferences[media].length > 0,
     );
-    const videoDuration =
-        currentModel?.category === "video" ? mediaSettings.duration : undefined;
+    const { limits, conflictsWithFrames } =
+        currentModel?.referenceOptions ?? videoReferenceOptions();
+    const hasFrames = supportsFrames && referenceImages.length > 0;
+    const mediaDisabled = (media: UploadMedia) =>
+        hasFrames && conflictsWithFrames(media);
+    const framesDisabled = videoReferenceMedia.some(
+        (media) =>
+            conflictsWithFrames(media) &&
+            (videoReferences[media].length > 0 ||
+                (media === "audio" && recordingAudio) ||
+                (media === "video" && recordingVideo)),
+    );
+    // A saved draft can predate the current catalog limits.
+    const invalidReference = videoReferenceMedia.find(
+        (media) =>
+            videoReferences[media].length >
+            (mediaDisabled(media) ? 0 : (limits[media] ?? Infinity)),
+    );
+    const inputs = mediaInputs(currentModel?.id ?? "");
+    const requiresImage =
+        !!input3d?.requiresImage ||
+        (format !== "gif" &&
+            currentModel?.category === "image" &&
+            ((inputs?.requiresImage && inputModalities?.includes("image")) ||
+                (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
+                    !currentModel.supportedEndpoints.includes(
+                        "/v1/images/generations",
+                    ))));
+    const mediaSettings = mediaModelSettings(currentModel, {
+        resolution: selectedResolution,
+        duration,
+        durationLimit: hasReferenceMedia
+            ? inputs?.maxReferenceSeconds
+            : undefined,
+    });
+    const selectedAudioClips =
+        currentModel?.category === "video" ? videoReferences.audio : audioFiles;
+    const [clipDurations, setClipDurations] = useState(
+        () => new Map<File, number | null>(),
+    );
+    useEffect(() => {
+        setClipDurations(
+            (previous) =>
+                new Map(
+                    [...previous].filter(([file]) =>
+                        selectedAudioClips.includes(file),
+                    ),
+                ),
+        );
+    }, [selectedAudioClips]);
+    const rememberClipDuration = useCallback(
+        (file: File, seconds: number | null) => {
+            setClipDurations((previous) =>
+                previous.get(file) === seconds
+                    ? previous
+                    : new Map(previous).set(file, seconds),
+            );
+        },
+        [],
+    );
+    const inputConstraints = currentModel?.audioInputConstraints;
+    const onClipDuration =
+        inputConstraints?.min_seconds ||
+        inputConstraints?.max_seconds ||
+        inputConstraints?.max_total_seconds
+            ? rememberClipDuration
+            : undefined;
+    const clipError =
+        currentModel?.category === "audio" ||
+        videoReferenceMedia.includes("audio")
+            ? audioConstraintError(
+                  inputConstraints,
+                  selectedAudioClips,
+                  clipDurations,
+                  videoReferences.image.length + videoReferences.video.length >
+                      0,
+              )
+            : null;
+    const inputError =
+        decision?.error ??
+        clipError ??
+        audioRequestError ??
+        (is3d && acceptsImageParam
+            ? model3dImageError(referenceImages)
+            : null) ??
+        (invalidReference
+            ? mediaDisabled(invalidReference)
+                ? `Remove ${invalidReference} references to use frames.`
+                : `Use at most ${limits[invalidReference]} ${invalidReference} references.`
+            : null);
+    // An input image or video fixes the output shape, so Auto follows it;
+    // otherwise Auto may render square and the default ratio applies.
+    const sendsVisualInput =
+        (acceptsImageParam && referenceImages.length > 0) ||
+        videoReferenceMedia.some(
+            (media) => media !== "audio" && videoReferences[media].length > 0,
+        );
+    // "" is not picked yet; an explicit Auto is stored as "auto".
+    const pickedRatio = aspectRatio === "auto" ? "" : aspectRatio;
+    const defaultVideoRatio = sendsVisualInput
+        ? videoConfig.ratios[0]
+        : videoConfig.defaultRatio;
     const videoAspectRatio =
         currentModel?.category === "video"
-            ? videoConfig.ratios.includes(aspectRatio)
-                ? aspectRatio
-                : videoConfig.ratios[0]
+            ? aspectRatio && videoConfig.ratios.includes(pickedRatio)
+                ? pickedRatio
+                : defaultVideoRatio
+            : undefined;
+    const durationMode =
+        currentModel?.category === "video"
+            ? videoDurationMode(
+                  currentModel.id,
+                  videoReferences.video.length > 0,
+                  videoAspectRatio,
+              )
+            : undefined;
+    const videoDuration =
+        currentModel?.category === "video" && !durationMode
+            ? mediaSettings.duration
             : undefined;
     const isVisualModel =
         currentModel?.category === "image" ||
@@ -962,6 +1867,7 @@ export function Playground() {
     // Few image models declare resolutions, but /image accepts width and
     // height for all of them. Blank keeps the model's default size.
     const customSize =
+        format !== "gif" &&
         currentModel?.category === "image" &&
         currentModel.resolutions.length === 0;
     const imageSize = customSize
@@ -970,14 +1876,21 @@ export function Playground() {
               height: Number(height) || undefined,
           }
         : {};
-    // Blank means a new random seed each run; a fixed seed repeats a result.
-    const fixedSeed = Number(seed) || undefined;
-    // GET examples omit uploaded references; file-based audio needs POST.
+    // A blank field sends the shown random seed. It changes only after a
+    // success for this media type, so retrying it reuses the same seed.
+    const autoSeed = is3d
+        ? model3dSeed
+        : visualSeeds[currentModel?.category === "video" ? "video" : "image"];
+    const requestSeed = resolveVisualSeed(seed, autoSeed);
+    // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
         audioFiles.length === 0;
-    const apiMethod = isVisualModel || audioGet ? "GET" : "POST";
-    const apiFields: Record<string, string | number> | undefined =
+    const resolution3d = is3d
+        ? model3dResolution(mediaSettings.resolution)
+        : undefined;
+    const apiMethod = isVisualModel || is3d || audioGet ? "GET" : "POST";
+    const apiFields: Record<string, unknown> | undefined =
         currentModel?.category === "audio" && !audioGet
             ? {
                   model: currentModel.id,
@@ -994,10 +1907,13 @@ export function Playground() {
                   ...(currentModel.voices.length
                       ? { voice: selectedVoice }
                       : {}),
-                  ...(showsAudioLength && Number(audioLength)
-                      ? { duration: Number(audioLength) }
+                  ...(audioDuration !== undefined
+                      ? { duration: audioDuration }
                       : {}),
-                  ...(isAudioTranscription && language.trim()
+                  ...(isStemSeparation
+                      ? { stem_variation_id: stemVariationId }
+                      : {}),
+                  ...(transcription?.language && language.trim()
                       ? { language: language.trim() }
                       : {}),
                   ...(requiresMediaUpload
@@ -1005,25 +1921,69 @@ export function Playground() {
                             file: "YOUR_AUDIO_FILE",
                         }
                       : audioFiles.length
-                        ? { reference_audio: "YOUR_UPLOADED_AUDIO_URL" }
+                        ? isVideo(audioFiles[0])
+                            ? { reference_video: "YOUR_UPLOADED_VIDEO_URL" }
+                            : { reference_audio: "YOUR_UPLOADED_AUDIO_URL" }
                         : {}),
               }
-            : undefined;
+            : isAgent && currentModel
+              ? {
+                    model: currentModel.id,
+                    input: agentExampleInput(
+                        agentChat.draft.trim(),
+                        agentFiles,
+                        linkImages,
+                    ),
+                    stream: true,
+                }
+              : decisionRequest;
+    const postEndpoint = isAgent
+        ? "/v1/responses"
+        : isDecide
+          ? "/alpha/decisions"
+          : currentAudioEndpoint === "/audio/{text}"
+            ? "/v1/audio/speech"
+            : currentAudioEndpoint;
+    const routePrompt = is3d
+        ? model3dPrompt(currentModel, prompt, referenceImages.length)
+        : videoWithoutPrompt
+          ? "generate"
+          : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
-            ? `${API_BASE_URL}${currentAudioEndpoint === "/audio/{text}" ? "/v1/audio/speech" : currentAudioEndpoint}`
+            ? `${API_BASE_URL}${postEndpoint}`
             : `${API_BASE_URL}/${currentModel.category}/${encodeURIComponent(
-                  prompt.trim() || "your-prompt-here",
+                  routePrompt || "your-prompt-here",
               )}?${new URLSearchParams(
                   Object.entries({
                       model: currentModel.id,
-                      ...(isVisualModel
+                      ...(isVisualModel || is3d
                           ? {
                                 ...imageSize,
+                                output_format: outputOptions?.outputFormat,
+                                frame_count: outputOptions?.frameCount,
+                                frame_duration_ms:
+                                    outputOptions?.frameDurationMs,
                                 resolution: mediaSettings.resolution,
                                 aspectRatio: videoAspectRatio,
                                 duration: videoDuration?.value,
-                                seed: fixedSeed,
+                                seed: requestSeed,
+                                image: acceptsImageParam
+                                    ? exampleReferenceUrls(
+                                          "image",
+                                          referenceImages.length ||
+                                              (requiresImage ? 1 : 0),
+                                      )
+                                    : undefined,
+                                ...Object.fromEntries(
+                                    videoReferenceMedia.map((media) => [
+                                        REFERENCE_CAPABILITY[media],
+                                        exampleReferenceUrls(
+                                            media,
+                                            videoReferences[media].length,
+                                        ),
+                                    ]),
+                                ),
                                 ...(currentModel.category === "video" &&
                                 videoConfig.sound === "optional"
                                     ? { audio: videoSound }
@@ -1031,9 +1991,7 @@ export function Playground() {
                             }
                           : {
                                 voice: selectedVoice || undefined,
-                                duration: showsAudioLength
-                                    ? Number(audioLength) || undefined
-                                    : undefined,
+                                duration: audioDuration,
                             }),
                       key: "YOUR_API_KEY",
                   }).flatMap(([name, value]) =>
@@ -1045,25 +2003,121 @@ export function Playground() {
         : null;
 
     useEffect(() => {
+        if (!currentModel) return;
         setReferenceImages((current) => {
-            if (current.length <= maxReferenceImages) return current;
-            return current.slice(0, maxReferenceImages);
+            if (supportsFrames) {
+                return !supportsLastFrame && current.length > 1
+                    ? current.slice(0, 1)
+                    : current;
+            }
+            // Keep still-image references when a different output mode hides them.
+            const limit = currentModel.maxReferenceImages ?? 0;
+            return current.length > limit ? current.slice(0, limit) : current;
         });
-    }, [maxReferenceImages]);
+    }, [currentModel, supportsFrames, supportsLastFrame]);
 
-    function selectCategory(category: PlaygroundCategory) {
-        if (category === activeCategory) return;
-        setActiveCategory(category);
-        setAudioFiles([]);
-        setSelectedModel(defaultModelId(visibleModels, category));
+    function selectTask(next: Task, modelId?: string) {
+        if (next === task) return;
+        lastTask.current.set(task.workspace, task);
+        taskDrafts.current[task.id] = {
+            params,
+            referenceImages,
+            videoReferences: referenceQueue,
+            audioFiles,
+        };
+        const restored = selectTaskDraft(
+            taskDrafts.current[next.id],
+            next.id,
+            next.workspace.category,
+            modelId,
+        );
+        linkedModelRef.current = "";
+        setParams(restored.params);
+        setReferenceImages(restored.referenceImages);
+        setReferenceQueue(restored.videoReferences);
+        setAudioFiles(restored.audioFiles);
     }
 
-    function selectModel(modelId: string) {
-        setSelectedModel(modelId);
-        setAudioFiles([]);
-        setVideoReferences({ image: [], video: [], audio: [] });
-        setReferenceMode("frames");
-        setSound("");
+    function selectModel(model: PlaygroundModel, filter?: string) {
+        const outputFormat =
+            filter === imageFilters.gif
+                ? "gif"
+                : filter === imageFilters.svg
+                  ? "svg"
+                  : undefined;
+        const selection: PlaySearch = { format: outputFormat };
+        if (
+            model.category === "video" &&
+            filter === videoFilters.audio_output &&
+            videoOptions(model.id, model.videoCapabilities).sound === "optional"
+        )
+            selection.sound = "on";
+        if (
+            filter ===
+            (model.category === "video"
+                ? videoFilters["4k"]
+                : imageFilters["4k"])
+        ) {
+            const size = model.resolutions.find(
+                (size) => size.toLowerCase() === "4k",
+            );
+            if (size) selection.size = size;
+            else if (model.category === "image") {
+                Object.assign(selection, image4KDimensions);
+            }
+        }
+        const modelId = model.id;
+        if (modelId === selectedModel) {
+            if (filter)
+                setParams((previous) => ({ ...previous, ...selection }));
+            return;
+        }
+        if (!supportsTask(model, task)) {
+            const next = TASKS.find(
+                (item) =>
+                    item.workspace === task.workspace &&
+                    supportsTask(model, item),
+            );
+            if (next) selectTask(next, modelId);
+            return;
+        }
+        setParams((previous) => ({
+            ...previous,
+            model: modelId,
+            width: undefined,
+            height: undefined,
+            size: undefined,
+            duration: undefined,
+            sound: undefined,
+            ...selection,
+        }));
+        setAudioFiles((files) =>
+            audioFilesForModelSwitch(files, task.id, model.inputModalities),
+        );
+        if (isAgent) setReferenceImages([]);
+        setReferenceQueue([]);
+    }
+
+    function videoUploadProps(media: UploadMedia) {
+        const maxFiles = limits[media] ?? Infinity;
+        const label = media === "audio" ? "audio clip" : media;
+        const value = videoReferences[media];
+        return {
+            ...uploadProps(
+                [media],
+                Number.isFinite(maxFiles)
+                    ? `Use up to ${maxFiles} ${label}${maxFiles === 1 ? "" : "s"}.`
+                    : "Too many files.",
+            ),
+            value,
+            maxFiles,
+            onChange(files: File[]) {
+                const added = files
+                    .slice(value.length)
+                    .map((file) => ({ id: crypto.randomUUID(), media, file }));
+                setReferenceQueue((previous) => [...previous, ...added]);
+            },
+        };
     }
 
     function setFrameImage(index: number, files: File[]) {
@@ -1076,67 +2130,142 @@ export function Playground() {
     }
 
     async function generate() {
-        const trimmedPrompt = prompt.trim();
+        const trimmedPrompt = routePrompt;
 
-        if (isGenerating || !apiKey || !currentModel || blockedReason) return;
+        if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        setIsGenerating(true);
-        setError(null);
-        setResult(null);
+        runStore.start(activeCategory);
+        // Resending the identical request joins the generation still running
+        // or returns its cached file, so a reconnect is billed once.
+        const reconnecting = async <T,>(send: () => Promise<T>) => {
+            for (let attempt = 1; ; attempt++) {
+                try {
+                    return await send();
+                } catch (err) {
+                    if (
+                        !connectionDropped(err) ||
+                        attempt === RECONNECT_ATTEMPTS
+                    )
+                        throw err;
+                    runStore.set({
+                        notice: `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
+                    });
+                    await new Promise((resolve) =>
+                        setTimeout(resolve, attempt * 2000),
+                    );
+                    await pageVisible();
+                }
+            }
+        };
 
+        let canReuseSeed = false;
         try {
-            const client = new Pollinations({
-                apiKey,
-                baseUrl: API_BASE_URL,
-            });
-            const requestSeed = fixedSeed ?? randomGenerationSeed();
-            const referenceUrls =
-                supportsReferenceImages && !usesReferences
-                    ? await uploadFiles(client, referenceImages)
-                    : [];
+            const { client } = session;
+            if (decisionRequest) {
+                const { answers } = await client.decision(decisionRequest);
+                const answer = answers.decision;
+                if (answer?.type !== decisionRequest.questions.decision.type)
+                    throw new Error("The model returned an unexpected answer.");
+                runStore.set({
+                    result: {
+                        type: "decision",
+                        answer,
+                        question:
+                            decisionRequest.questions.decision.instructions,
+                    },
+                });
+                return;
+            }
+            const uploadFiles = (files: File[]) =>
+                reconnecting(() =>
+                    Promise.all(
+                        files.map((file) =>
+                            uploadReference(
+                                client,
+                                file,
+                                session.referenceUrls,
+                            ),
+                        ),
+                    ),
+                );
+            const referenceUrls = acceptsImageParam
+                ? await uploadFiles(referenceImages)
+                : [];
+
+            if (currentModel.category === "3d") {
+                canReuseSeed = true;
+                const response = await reconnecting(() =>
+                    client.model3d(trimmedPrompt, {
+                        model: currentModel.id,
+                        referenceImage: referenceUrls.length
+                            ? referenceUrls
+                            : undefined,
+                        resolution: resolution3d,
+                        seed: requestSeed,
+                    }),
+                );
+                runStore.set({ result: model3dResult(response) });
+                setModel3dSeed(randomGenerationSeed());
+                return;
+            }
 
             if (currentModel.category === "video") {
                 const [images, videos, audios] = await Promise.all(
                     UPLOAD_MEDIA_ORDER.map((media) =>
-                        currentModel.videoCapabilities.includes(
-                            REFERENCE_CAPABILITY[media],
-                        ) &&
-                        (!videoConfig.exclusiveReferences || usesReferences)
-                            ? uploadFiles(client, videoReferences[media])
+                        videoReferenceMedia.includes(media)
+                            ? uploadFiles(videoReferences[media])
                             : Promise.resolve([]),
                     ),
                 );
-                const response = await client.video(trimmedPrompt, {
-                    audio:
-                        videoConfig.sound === "optional"
-                            ? videoSound
-                            : undefined,
-                    referenceImages: images.length ? images : undefined,
-                    referenceVideos: videos.length ? videos : undefined,
-                    referenceAudios: audios.length ? audios : undefined,
+                canReuseSeed = true;
+                const response = await reconnecting(() =>
+                    client.video(trimmedPrompt, {
+                        audio:
+                            videoConfig.sound === "optional"
+                                ? videoSound
+                                : undefined,
+                        referenceImages: images.length ? images : undefined,
+                        referenceVideos: videos.length ? videos : undefined,
+                        referenceAudios: audios.length ? audios : undefined,
 
-                    model: currentModel.id,
-                    duration: videoDuration?.value,
-                    aspectRatio: videoAspectRatio || undefined,
-                    resolution: mediaSettings.resolution,
-                    seed: requestSeed,
-                    referenceImage:
-                        referenceUrls.length > 0 ? referenceUrls : undefined,
-                });
-                setResult(mediaResult("video", response));
+                        model: currentModel.id,
+                        duration: videoDuration?.value,
+                        aspectRatio: videoAspectRatio || undefined,
+                        resolution: mediaSettings.resolution,
+                        seed: requestSeed,
+                        referenceImage:
+                            referenceUrls.length > 0
+                                ? referenceUrls
+                                : undefined,
+                    }),
+                );
+                runStore.set({ result: mediaResult("video", response) });
+                advanceVisualSeed("video");
                 return;
             }
 
             if (currentModel.category === "image") {
-                const response = await client.image(trimmedPrompt, {
-                    model: currentModel.id,
-                    ...imageSize,
-                    resolution: mediaSettings.resolution,
-                    seed: requestSeed,
-                    referenceImage:
-                        referenceUrls.length > 0 ? referenceUrls : undefined,
+                canReuseSeed = true;
+                const response = await reconnecting(() =>
+                    client.image(trimmedPrompt, {
+                        model: currentModel.id,
+                        ...imageSize,
+                        ...outputOptions,
+                        resolution: mediaSettings.resolution,
+                        seed: requestSeed,
+                        referenceImage:
+                            referenceUrls.length > 0
+                                ? referenceUrls
+                                : undefined,
+                    }),
+                );
+                runStore.set({
+                    result: imageResult(
+                        response,
+                        formatInfo?.mode === "default" ? undefined : format,
+                    ),
                 });
-                setResult(mediaResult("image", response));
+                advanceVisualSeed("image");
                 return;
             }
 
@@ -1147,128 +2276,358 @@ export function Playground() {
                     {
                         prompt: trimmedPrompt,
                         file: audioFiles[0],
+                        referenceUrls: session.referenceUrls,
                         voice: selectedVoice || undefined,
-                        duration: showsAudioLength
-                            ? Number(audioLength) || undefined
-                            : undefined,
-                        language: isAudioTranscription
-                            ? language.trim() || undefined
+                        duration: audioDuration,
+                        language,
+                        stemVariationId: isStemSeparation
+                            ? stemVariationId
                             : undefined,
                     },
                 );
-                setResult(
-                    response.type === "text"
-                        ? response
-                        : mediaResult("audio", response),
-                );
+                runStore.set({
+                    result:
+                        response.type === "text"
+                            ? response
+                            : response.type === "stems"
+                              ? {
+                                    type: "stems",
+                                    url: URL.createObjectURL(response.archive),
+                                    filename: "stems.zip",
+                                }
+                              : mediaResult("audio", response),
+                });
                 return;
             }
         } catch (err) {
-            setError(errorMessage(err));
+            runStore.set({ error: errorMessage(err, canReuseSeed) });
         } finally {
-            setIsGenerating(false);
+            runStore.set({ running: null, notice: null });
         }
     }
 
-    const generateLabel =
-        currentModel?.category === "video"
-            ? "Generate video"
-            : currentModel?.category === "audio"
-              ? isAudioTranscription
-                  ? "Transcribe audio"
-                  : currentAudioEndpoint === "/v1/audio/voice-changer"
-                    ? "Change voice"
-                    : currentAudioEndpoint === "/v1/audio/voice-isolator"
-                      ? "Isolate speech"
-                      : "Generate audio"
-              : "Generate image";
-    const GenerateIcon = isAudioTranscription
-        ? MicIcon
-        : CATEGORY_ICON[activeCategory];
-    const busyLabel = isAudioTranscription ? "Transcribing…" : "Generating…";
-    // Sized for both labels, so starting a run never resizes the button.
-    const generateText = (
+    const editsImage =
+        currentModel?.category === "image" &&
+        (requiresImage || (acceptsImageParam && referenceImages.length > 0));
+    const generateLabel = isAgent
+        ? "Send"
+        : isDecide
+          ? "Evaluate"
+          : activeCategory === "3d"
+            ? "Generate 3D model"
+            : currentModel?.category === "video"
+              ? "Generate video"
+              : currentModel?.category === "audio"
+                ? isAudioTranscription
+                    ? "Transcribe audio"
+                    : currentAudioEndpoint === "/v1/audio/voice-changer"
+                      ? "Change voice"
+                      : currentAudioEndpoint === "/v1/audio/voice-isolator"
+                        ? "Isolate speech"
+                        : currentAudioEndpoint ===
+                            "/alpha/audio/stem-separation"
+                          ? "Separate stems"
+                          : "Generate audio"
+                : imageActionLabel(editsImage, format);
+    const GenerateIcon =
+        isAgent && agentChat.busy ? XIcon : task.workspace.icon;
+    const busyLabel = isDecide
+        ? "Evaluating…"
+        : isAudioTranscription
+          ? "Transcribing…"
+          : "Generating…";
+    // The placeholder belongs to the tab whose run is in flight; audio has none.
+    const busyVisual =
+        running === "image" || running === "video" || running === "3d"
+            ? running
+            : null;
+
+    const againLabel = generateLabel.startsWith("Generate ")
+        ? "Generate again"
+        : generateLabel;
+    const generateText = isAgent ? (
         <StableLabel
-            text={isGenerating ? busyLabel : generateLabel}
-            options={[generateLabel, busyLabel]}
+            text={agentChat.busy ? "Stop" : "Send"}
+            options={["Send", "Stop"]}
+        />
+    ) : (
+        <StableLabel
+            text={
+                isGenerating ? busyLabel : result ? againLabel : generateLabel
+            }
+            // "again" repeats the label unless it starts with "Generate".
+            options={[...new Set([generateLabel, againLabel, busyLabel])]}
         />
     );
-    const connectLabel =
-        currentModel?.category === "video"
-            ? "Connect to create video"
-            : currentModel?.category === "audio"
-              ? isAudioTranscription
-                  ? "Connect to transcribe audio"
-                  : "Connect to create audio"
-              : "Connect to generate image";
+    const connectLabel = `Connect to ${generateLabel[0].toLowerCase()}${generateLabel.slice(1)}`;
 
     // Signed out is a step, not a fault — handled by the button itself.
     const needsSignIn = isHydrated && !apiKey;
-    const missingInput = requiresMediaUpload
-        ? audioFiles.length === 0
-        : !prompt.trim();
+    const needsEditImage = requiresImage && referenceImages.length === 0;
+    const missingVideoReference = videoWithoutPrompt
+        ? videoReferenceMedia.find(
+              (media) => videoReferences[media].length === 0,
+          )
+        : undefined;
+    const missingInput = isAgent
+        ? !agentChat.busy && !agentChat.draft.trim() && agentFiles.length === 0
+            ? `Add ${promptLabel.toLowerCase()} first`
+            : undefined
+        : videoWithoutPrompt
+          ? missingVideoReference && `Upload ${missingVideoReference} first`
+          : requiresMediaUpload && audioFiles.length === 0
+            ? `Upload ${mediaUploadLabel} first`
+            : !requiresMediaUpload && !routePrompt
+              ? `Add ${promptLabel.toLowerCase()} first`
+              : undefined;
 
-    /** Why the button cannot fire, or null when it can. Drives the tooltip. */
-    const blockedReason = needsSignIn
-        ? null
-        : audioError
-          ? audioError
-          : missingInput
-            ? requiresMediaUpload
-                ? `Upload ${mediaUploadLabel} first`
-                : `Add ${promptLabel.toLowerCase()} first`
-            : !selectedModelAllowed
-              ? "This key cannot use the selected model"
-              : null;
+    /** Why the button cannot fire, or null when it can. Shown beside the button. */
+    const blockedReason = recording
+        ? "Finish recording first"
+        : needsSignIn
+          ? null
+          : inputError
+            ? inputError
+            : needsEditImage
+              ? is3d
+                  ? "Upload a reference image first"
+                  : "Add an image to edit"
+              : missingInput
+                ? missingInput
+                : !selectedModelAllowed
+                  ? isLoading
+                      ? "Models are loading"
+                      : catalogError
+                        ? "Models failed to load"
+                        : !currentModel
+                          ? "Choose an available model"
+                          : "This key cannot use the selected model"
+                  : null;
 
+    // The button's action; Cmd/Ctrl+Enter in the prompt does the same.
+    async function connect() {
+        if (recording) {
+            runStore.set({ error: "Finish recording before connecting." });
+            return;
+        }
+        const saved = {
+            ...taskDrafts.current,
+            [task.id]: {
+                params,
+                referenceImages,
+                videoReferences: referenceQueue,
+                audioFiles,
+            },
+        };
+        try {
+            if (
+                Object.values(saved).some(
+                    (draft) =>
+                        draft.referenceImages.length ||
+                        draft.audioFiles.length ||
+                        draft.videoReferences.length,
+                )
+            ) {
+                await saveConnectDraft(saved);
+            }
+            login();
+        } catch {
+            runStore.set({
+                error: "Couldn’t save your files for sign-in. Free up browser storage or remove the files and try again.",
+            });
+        }
+    }
+    function sendToAgent() {
+        if (agentChat.busy) return agentChat.stop();
+        agentChat.send(agentChat.draft.trim(), agentFiles);
+        setReferenceImages([]);
+        setReferenceQueue([]);
+    }
+    const run = needsSignIn ? connect : isAgent ? sendToAgent : generate;
+    const modelStats = stats?.find((stat) => stat.model === currentModel?.id);
+    const cost =
+        formatRunCost(modelStats?.avg_cost_usd) ??
+        (currentModel?.free ? "Free" : undefined);
+    const time = formatRunTime(modelStats?.avg_response_ms);
+
+    const clipStatus = clipError && <span id={clipStatusId}>{clipError}</span>;
+    const cameraTile = (maxBytes: number, onRecord: (file: File) => void) => (
+        <VideoRecorder
+            key={currentModel?.id}
+            maxBytes={maxBytes}
+            onRecord={onRecord}
+            onBusyChange={setRecordingVideo}
+            disabled={
+                recordingAudio ||
+                isGenerating ||
+                mediaDisabled("video") ||
+                agentChat.busy
+            }
+        />
+    );
+    const audioUploadProps = acceptsMediaUpload
+        ? uploadProps(
+              uploadMedia,
+              "Use one media file.",
+              isStemSeparation ? uploadLimitsMiB.stemSeparation : undefined,
+          )
+        : undefined;
     const audioInput =
-        currentModel?.category === "audio" && acceptsMediaUpload ? (
-            <FieldStack
-                orientation="inline"
-                className="min-w-0"
-                label={
+        currentModel?.category === "audio" && audioUploadProps ? (
+            <fieldset
+                aria-label={
                     requiresMediaUpload
-                        ? `${mediaUploadLabel.charAt(0).toUpperCase()}${mediaUploadLabel.slice(1)} input`
-                        : "Reference audio (optional)"
+                        ? `${mediaUploadLabel} input`
+                        : "Reference media"
                 }
+                className="flex min-w-0 flex-col gap-2"
             >
-                <FileUpload
-                    value={audioFiles}
-                    onChange={setAudioFiles}
-                    maxFiles={1}
-                    {...uploadProps(uploadMedia, "Use one media file.")}
-                    icon={<MediaUploadIcon className="h-6 w-6 shrink-0" />}
-                    previewIcon={<MediaUploadIcon className="h-5 w-5" />}
-                    label={`Add ${mediaUploadLabel}`}
-                />
+                <div className="flex flex-wrap items-start gap-3">
+                    {uploadMedia.includes("audio") ? (
+                        <AudioInput
+                            key={currentModel.id}
+                            value={audioFiles}
+                            onChange={setAudioFiles}
+                            actionsOnly={audioFiles.length === 0}
+                            onBusyChange={setRecordingAudio}
+                            onClipDuration={onClipDuration}
+                            disabled={isGenerating || recordingVideo}
+                            importLabel={capitalize(mediaUploadLabel)}
+                            {...audioUploadProps}
+                        />
+                    ) : (
+                        <FileUpload
+                            value={audioFiles}
+                            onChange={setAudioFiles}
+                            disabled={isGenerating || recordingVideo}
+                            maxFiles={1}
+                            {...audioUploadProps}
+                            previewIcon={
+                                <MediaUploadIcon className="h-5 w-5" />
+                            }
+                            label={capitalize(mediaUploadLabel)}
+                        />
+                    )}
+                    {uploadMedia.includes("video") &&
+                        audioFiles.length === 0 &&
+                        cameraTile(audioUploadProps.maxSizeBytes, (file) =>
+                            setAudioFiles([file]),
+                        )}
+                </div>
                 {!requiresMediaUpload && audioFiles.length > 0 && (
                     <UploadPrivacyNote />
                 )}
-            </FieldStack>
+                {clipStatus && (
+                    <Text size="xs" tone="muted">
+                        {clipStatus}
+                    </Text>
+                )}
+            </fieldset>
         ) : null;
+    const queuedTiles = referenceQueue.map(
+        (item) =>
+            queueMedia.includes(item.media) && (
+                <UploadedFileTile
+                    key={item.id}
+                    drop={videoUploadProps(item.media)}
+                    file={item.file}
+                    modality={item.media}
+                    disabled={
+                        agentChat.busy ||
+                        (item.media === "audio" &&
+                            (recording || isGenerating)) ||
+                        (item.media === "video" && recordingVideo)
+                    }
+                    onClipDuration={
+                        item.media === "audio" ? onClipDuration : undefined
+                    }
+                    onRemove={() =>
+                        setReferenceQueue((previous) =>
+                            previous.filter((entry) => entry !== item),
+                        )
+                    }
+                />
+            ),
+    );
+    const videoPicker = queueMedia.includes("video")
+        ? videoUploadProps("video")
+        : undefined;
+    const mediaTiles = (
+        <>
+            {queueMedia.map((media) => {
+                const props = videoUploadProps(media);
+                return media === "audio" ? (
+                    <AudioInput
+                        key={`${currentModel?.id}-audio`}
+                        actionsOnly
+                        {...props}
+                        onBusyChange={setRecordingAudio}
+                        disabled={
+                            isGenerating ||
+                            recordingVideo ||
+                            mediaDisabled(media) ||
+                            agentChat.busy
+                        }
+                    />
+                ) : (
+                    <FileUpload
+                        key={media}
+                        actionsOnly
+                        {...props}
+                        disabled={
+                            mediaDisabled(media) ||
+                            agentChat.busy ||
+                            (media === "video" && recordingVideo)
+                        }
+                        label={capitalize(media)}
+                    />
+                );
+            })}
+            {videoPicker &&
+                videoPicker.value.length < videoPicker.maxFiles &&
+                cameraTile(videoPicker.maxSizeBytes, (file) =>
+                    videoPicker.onChange([...videoPicker.value, file]),
+                )}
+        </>
+    );
+    const frameTiles =
+        supportsFrames &&
+        (supportsLastFrame
+            ? ["First frame", "Last frame"]
+            : ["First frame"]
+        ).map((label, index) => (
+            <fieldset
+                key={label}
+                aria-label={label}
+                className={cn(
+                    "m-0 min-w-0 border-0 p-0",
+                    framesDisabled && "grayscale",
+                )}
+            >
+                <FileUpload
+                    value={referenceImages.slice(index, index + 1)}
+                    onChange={(files) => setFrameImage(index, files)}
+                    maxFiles={1}
+                    {...uploadProps(
+                        ["image"],
+                        `Use one image for the ${label.toLowerCase()}.`,
+                    )}
+                    disabled={
+                        framesDisabled || (index > 0 && !referenceImages[0])
+                    }
+                    label={label}
+                    inputLabel={`Choose ${label.toLowerCase()}`}
+                />
+                {referenceImages[index] && (
+                    <Text size="xs" tone="muted" className="mt-1 text-center">
+                        {label}
+                    </Text>
+                )}
+            </fieldset>
+        ));
     return (
         <div className="relative z-10 flex w-full flex-col pb-12 text-theme-text-base sm:pb-16">
-            {/* Phones: one row of three equal tabs instead of wrapping "Audio". */}
-            <fieldset
-                aria-label="Modality"
-                className="m-0 grid min-w-0 grid-cols-3 gap-2 border-0 p-0 sm:flex sm:flex-wrap"
-            >
-                {CATEGORY_ORDER.map((category) => (
-                    <ModalityTab
-                        key={category}
-                        active={category === activeCategory}
-                        size="lg"
-                        modality={category}
-                        icon={CATEGORY_ICON[category]}
-                        className="max-sm:px-2"
-                        onClick={() => selectCategory(category)}
-                    >
-                        {categoryLabel(category)}
-                    </ModalityTab>
-                ))}
-            </fieldset>
-
-            <div className="grid overflow-clip">
+            <div className="grid grid-cols-1 overflow-clip">
                 {catalogError && (
                     <div className="pt-4">
                         <Alert intent="danger">
@@ -1276,21 +2635,63 @@ export function Playground() {
                         </Alert>
                     </div>
                 )}
-                <div className="flex flex-col gap-4 pt-6">
-                    <ModelPicker
-                        models={categoryModels}
-                        selectedModel={selectedModel}
-                        isLoading={isLoading || !isHydrated}
-                        onSelectModel={selectModel}
-                        groupOf={
-                            activeCategory === "audio"
-                                ? (model) =>
-                                      AUDIO_GROUP_LABEL[
-                                          audioTaskForModel(model)
-                                      ]
-                                : undefined
-                        }
-                    />
+                <div className="flex flex-col gap-4 pt-1">
+                    {/* Connect sits midway between the page intro and the tabs. */}
+                    <div className="mb-7 flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <div inert={!isHydrated}>
+                            <AppUserMenu
+                                connectSize="lg"
+                                onConnect={connect}
+                                labels={{
+                                    authorize: "Connect",
+                                    logout: "Disconnect app",
+                                }}
+                            />
+                        </div>
+                        {isHydrated && (
+                            <Text
+                                size="xs"
+                                tone="muted"
+                                className="min-w-0 max-w-72 flex-1 basis-44"
+                            >
+                                Want this button in your app? Your users pay
+                                with their own balance.{" "}
+                                <InlineLink href={LINKS.byopDocs} tone="quiet">
+                                    How it works
+                                </InlineLink>
+                            </Text>
+                        )}
+                    </div>
+                    <fieldset
+                        aria-label="Playground task"
+                        className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
+                    >
+                        {WORKSPACES.map((item) => (
+                            <ModalityTab
+                                key={item.label}
+                                active={item === task.workspace}
+                                size="lg"
+                                modality={
+                                    item.category === "decision"
+                                        ? "text"
+                                        : item.category
+                                }
+                                icon={item.icon}
+                                onClick={() => {
+                                    if (item === task.workspace) return;
+                                    const next =
+                                        lastTask.current.get(item) ??
+                                        TASKS.find(
+                                            (candidate) =>
+                                                candidate.workspace === item,
+                                        );
+                                    if (next) selectTask(next);
+                                }}
+                            >
+                                {item.label}
+                            </ModalityTab>
+                        ))}
+                    </fieldset>
                     {isHydrated &&
                         !isLoading &&
                         !catalogError &&
@@ -1301,494 +2702,667 @@ export function Playground() {
                                 another model to continue.
                             </Alert>
                         )}
-                    <Surface
-                        as="section"
-                        variant="card"
-                        aria-label="Generation inputs"
-                        className="flex flex-col gap-5"
-                    >
-                        {showPromptInput && (
-                            <FieldStack label={promptLabel}>
-                                <Textarea
-                                    value={prompt}
-                                    rows={isAudioTranscription ? 3 : 7}
-                                    onChange={(event) =>
-                                        setPrompt(event.target.value)
-                                    }
-                                    placeholder={promptPlaceholder(
-                                        activeCategory,
-                                        audioTask,
-                                    )}
-                                    className={cn(
-                                        "lg:min-h-56",
-                                        isAudioTranscription
-                                            ? "min-h-24"
-                                            : "min-h-44",
-                                    )}
-                                />
-                            </FieldStack>
-                        )}
-                        <div className="play-parameter-grid">
-                            {currentModel && currentModel.voices.length > 0 && (
-                                <VoicePicker
-                                    key={currentModel.id}
-                                    voices={currentModel.voices}
-                                    value={selectedVoice}
-                                    onChange={setVoice}
-                                />
-                            )}
-                            {audioInput}
-
-                            {isAudioTranscription && (
-                                <FieldStack
-                                    label="Language"
-                                    orientation="inline"
-                                    className="min-w-0"
-                                >
-                                    <Input
-                                        aria-label="Language"
-                                        className="max-w-40"
-                                        placeholder="Auto (e.g. en)"
-                                        value={language}
-                                        onChange={(event) =>
-                                            setLanguage(event.target.value)
-                                        }
-                                    />
-                                </FieldStack>
-                            )}
-
-                            {showsAudioLength && (
-                                <FieldStack
-                                    label="Length (seconds)"
-                                    orientation="inline"
-                                    className="min-w-0"
-                                >
-                                    <Input
-                                        aria-label="Length in seconds"
-                                        className="max-w-40"
-                                        type="number"
-                                        hideNumberSteppers
-                                        min={0}
-                                        step="any"
-                                        placeholder="Model default"
-                                        value={audioLength}
-                                        onChange={(event) =>
-                                            setAudioLength(event.target.value)
-                                        }
-                                    />
-                                </FieldStack>
-                            )}
-
-                            {isReferenceImageListMode && (
-                                <div className="min-w-0">
-                                    <FieldStack
-                                        orientation="inline"
-                                        className="min-w-0"
-                                        label={
-                                            <span className="inline-flex flex-wrap items-center gap-2">
-                                                Reference images
-                                                <span
-                                                    role="img"
-                                                    aria-label={`${referenceImages.length} of ${maxReferenceImages} reference images`}
-                                                    className="inline-flex items-center gap-1.5 text-xs tabular-nums text-theme-text-muted"
+                    {/* The setup in one card: the model, then what goes into
+                        it. The action stays outside, below. */}
+                    <div className="flex min-w-0 flex-col gap-4 rounded-card bg-surface-opaque p-4">
+                        <section
+                            aria-label="Model"
+                            className="@container min-w-0"
+                        >
+                            <ModelPicker
+                                key={activeCategory}
+                                models={pickerModels}
+                                stats={stats ?? []}
+                                costByModel={costByModel}
+                                selectedModel={selectedModel}
+                                isLoading={isLoading || !isHydrated}
+                                onSelectModel={selectModel}
+                                details={
+                                    currentModel && (
+                                        <>
+                                            {/* What the model does, then what
+                                            else it can do. Its price sits by
+                                            the button that spends it. */}
+                                            {currentModel.description && (
+                                                <Text
+                                                    as="div"
+                                                    size="sm"
+                                                    data-theme="neutral"
+                                                    className="w-fit max-w-full rounded-lg bg-theme-bg-active px-2.5 py-0.5 leading-5! text-theme-text-strong"
                                                 >
-                                                    <ImageIcon
-                                                        aria-hidden="true"
-                                                        className="h-3.5 w-3.5"
-                                                    />
-                                                    <span aria-hidden="true">
-                                                        {referenceImages.length}
-                                                        /{maxReferenceImages}
-                                                    </span>
-                                                </span>
-                                            </span>
+                                                    {currentModel.description}
+                                                </Text>
+                                            )}
+                                            <div className="flex flex-wrap items-start gap-2 empty:hidden">
+                                                {modelAbilities(
+                                                    currentModel,
+                                                ).some(
+                                                    (ability) =>
+                                                        !ability.shownByInputs,
+                                                ) && (
+                                                    <ul
+                                                        aria-label="Abilities"
+                                                        className="contents list-none"
+                                                    >
+                                                        {modelAbilities(
+                                                            currentModel,
+                                                        )
+                                                            .filter(
+                                                                (ability) =>
+                                                                    !ability.shownByInputs,
+                                                            )
+                                                            .map(
+                                                                ({
+                                                                    label,
+                                                                    Icon,
+                                                                }) => (
+                                                                    <li
+                                                                        key={
+                                                                            label
+                                                                        }
+                                                                        className="flex"
+                                                                    >
+                                                                        <Chip
+                                                                            size="md"
+                                                                            data-theme="neutral"
+                                                                            className="gap-1"
+                                                                        >
+                                                                            <Icon
+                                                                                aria-hidden="true"
+                                                                                className="size-3.5 text-intent-info-text"
+                                                                            />
+                                                                            {
+                                                                                label
+                                                                            }
+                                                                        </Chip>
+                                                                    </li>
+                                                                ),
+                                                            )}
+                                                    </ul>
+                                                )}
+                                            </div>
+                                        </>
+                                    )
+                                }
+                            />
+                        </section>
+                        <section
+                            aria-label="Generation inputs"
+                            className="play-inputs @container/play-inputs flex min-w-0 flex-col gap-5"
+                        >
+                            <fieldset
+                                aria-label="Model input"
+                                className="flex min-w-0 flex-col gap-3"
+                            >
+                                {isAgent && currentModel && (
+                                    <AgentChat
+                                        key={currentModel.id}
+                                        agentTitle={currentModel.title}
+                                        turns={agentChat.turns}
+                                        draft={agentChat.draft}
+                                        onDraftChange={agentChat.setDraft}
+                                        onSubmit={() => {
+                                            if (
+                                                !blockedReason &&
+                                                !agentChat.busy
+                                            )
+                                                run();
+                                        }}
+                                        onRetry={agentChat.retry}
+                                        renderMedia={(url) => (
+                                            <AgentMedia url={url} />
+                                        )}
+                                        attachments={
+                                            agentKinds.length > 0 && (
+                                                <div className="flex flex-col gap-2">
+                                                    <div className="flex flex-wrap items-start gap-3">
+                                                        {agentKinds.includes(
+                                                            "image",
+                                                        ) && (
+                                                            <FileUpload
+                                                                value={
+                                                                    referenceImages
+                                                                }
+                                                                onChange={
+                                                                    setReferenceImages
+                                                                }
+                                                                maxFiles={
+                                                                    maxReferenceImages
+                                                                }
+                                                                disabled={
+                                                                    agentChat.busy
+                                                                }
+                                                                {...uploadProps(
+                                                                    ["image"],
+                                                                    `Use up to ${maxReferenceImages} images.`,
+                                                                )}
+                                                                label="Image"
+                                                            />
+                                                        )}
+                                                        {queuedTiles}
+                                                        {mediaTiles}
+                                                    </div>
+                                                    {(referenceImages.length >
+                                                        0 ||
+                                                        referenceQueue.length >
+                                                            0) && (
+                                                        <UploadPrivacyNote />
+                                                    )}
+                                                </div>
+                                            )
+                                        }
+                                    />
+                                )}
+                                {showPromptInput && (
+                                    <FieldStack
+                                        label={isDecide ? "Context" : undefined}
+                                        orientation={
+                                            isDecide ? "inline" : "stacked"
+                                        }
+                                        className={
+                                            isDecide
+                                                ? "[&>div:first-child]:self-start [&>div:first-child]:pt-2"
+                                                : undefined
                                         }
                                     >
-                                        <FileUpload
-                                            value={referenceImages}
-                                            onChange={setReferenceImages}
-                                            maxFiles={maxReferenceImages}
-                                            {...uploadProps(
-                                                ["image"],
-                                                `Use up to ${maxReferenceImages === 1 ? "1 image" : `${maxReferenceImages} images`}.`,
+                                        <Textarea
+                                            aria-label={
+                                                isAudioTranscription
+                                                    ? "Instructions (optional)"
+                                                    : promptLabel
+                                            }
+                                            value={prompt}
+                                            rows={
+                                                isAudioTranscription || isDecide
+                                                    ? 3
+                                                    : 7
+                                            }
+                                            onChange={(event) =>
+                                                setParam(
+                                                    "prompt",
+                                                    event.target.value,
+                                                )
+                                            }
+                                            onKeyDown={(event) => {
+                                                if (
+                                                    event.key === "Enter" &&
+                                                    (event.metaKey ||
+                                                        event.ctrlKey)
+                                                ) {
+                                                    event.preventDefault();
+                                                    run();
+                                                }
+                                            }}
+                                            placeholder={
+                                                input3d?.promptOptional
+                                                    ? "Optional: describe details to guide the model…"
+                                                    : promptPlaceholder(
+                                                          task,
+                                                          editsImage,
+                                                          format,
+                                                      )
+                                            }
+                                            className={cn(
+                                                !isDecide && "lg:min-h-56",
+                                                isAudioTranscription || isDecide
+                                                    ? "min-h-24"
+                                                    : "min-h-44",
                                             )}
-                                            label="Add images"
                                         />
+                                    </FieldStack>
+                                )}
+                                {decision && (
+                                    <>
+                                        <OptionField
+                                            label="Question type"
+                                            options={decision.types}
+                                            value={decision.type}
+                                            onChange={(type) =>
+                                                setParam("questionType", type)
+                                            }
+                                            format={questionTypeLabel}
+                                        />
+                                        <FieldStack
+                                            label="Question"
+                                            orientation="inline"
+                                        >
+                                            <Input
+                                                aria-label="Question"
+                                                value={decision.instructions}
+                                                onChange={(event) =>
+                                                    setParam(
+                                                        "question",
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </FieldStack>
+                                        {(decision.type === "choice" ||
+                                            decision.type === "score") && (
+                                            <DecisionCriteriaFields
+                                                type={decision.type}
+                                                values={decision.criteria}
+                                                onChange={(values) =>
+                                                    setParam(
+                                                        decision.type ===
+                                                            "score"
+                                                            ? "levels"
+                                                            : "choices",
+                                                        values.join("\n"),
+                                                    )
+                                                }
+                                            />
+                                        )}
+                                    </>
+                                )}
+                                {audioInput}
+                                {isReferenceImageListMode && (
+                                    <fieldset
+                                        aria-label={
+                                            requiresImage
+                                                ? "Required image"
+                                                : "Reference images"
+                                        }
+                                        className="flex min-w-0 flex-col gap-2"
+                                    >
+                                        <div className="flex flex-wrap items-end gap-2">
+                                            <FileUpload
+                                                value={referenceImages}
+                                                onChange={setReferenceImages}
+                                                maxFiles={maxReferenceImages}
+                                                {...uploadProps(
+                                                    ["image"],
+                                                    `Use up to ${maxReferenceImages === 1 ? "1 image" : `${maxReferenceImages} images`}.`,
+                                                )}
+                                                label={
+                                                    requiresImage
+                                                        ? "Image (required)"
+                                                        : "Image"
+                                                }
+                                            />
+                                            {maxReferenceImages > 1 &&
+                                                referenceImages.length > 0 && (
+                                                    <Text
+                                                        size="xs"
+                                                        tone="muted"
+                                                        aria-label={`${referenceImages.length} of ${maxReferenceImages} reference images`}
+                                                    >
+                                                        {referenceImages.length}
+                                                        /{maxReferenceImages}
+                                                    </Text>
+                                                )}
+                                        </div>
+                                        {input3d?.imageReplacesPrompt && (
+                                            <Text size="xs" tone="muted">
+                                                This model builds from the image
+                                                alone. Remove it to describe the
+                                                object instead.
+                                            </Text>
+                                        )}
                                         {referenceImages.length > 0 && (
                                             <UploadPrivacyNote />
                                         )}
-                                    </FieldStack>
-                                </div>
-                            )}
+                                    </fieldset>
+                                )}
 
-                            {currentModel?.category === "video" &&
-                                videoConfig.exclusiveReferences && (
+                                {(supportsFrames ||
+                                    videoReferenceMedia.length > 0) && (
+                                    <fieldset
+                                        aria-label="Video references"
+                                        className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0"
+                                    >
+                                        <div
+                                            className={cn(
+                                                "flex flex-wrap items-start gap-3",
+                                                hasFrames &&
+                                                    "[&_button:disabled]:grayscale [&_label:has(input:disabled)]:grayscale",
+                                            )}
+                                        >
+                                            {queuedTiles}
+                                            {frameTiles}
+                                            {mediaTiles}
+                                        </div>
+                                        {clipStatus && (
+                                            <Text size="xs" tone="muted">
+                                                {clipStatus}
+                                            </Text>
+                                        )}
+                                        {((supportsFrames &&
+                                            referenceImages.length > 0) ||
+                                            hasReferenceMedia) && (
+                                            <UploadPrivacyNote />
+                                        )}
+                                    </fieldset>
+                                )}
+                            </fieldset>
+                            <div className="play-parameter-grid">
+                                {currentModel &&
+                                    currentModel.voices.length > 0 && (
+                                        <VoicePicker
+                                            key={currentModel.id}
+                                            voices={currentModel.voices}
+                                            value={selectedVoice}
+                                            onChange={(value) =>
+                                                setParam("voice", value)
+                                            }
+                                        />
+                                    )}
+
+                                {isStemSeparation && (
                                     <OptionField
-                                        label="Guidance"
-                                        options={["frames", "references"]}
-                                        value={referenceMode}
-                                        onChange={setReferenceMode}
-                                        format={(mode) =>
-                                            mode === "frames"
-                                                ? "Frames"
-                                                : "References"
+                                        label="Stems"
+                                        options={["2", "6"]}
+                                        value={
+                                            stemVariationId === "two_stems_v1"
+                                                ? "2"
+                                                : "6"
+                                        }
+                                        onChange={(value) =>
+                                            setParam("stems", value)
                                         }
                                     />
                                 )}
-                            {currentModel?.category === "video" &&
-                                (!videoConfig.exclusiveReferences ||
-                                    usesReferences) &&
-                                UPLOAD_MEDIA_ORDER.filter((media) =>
-                                    currentModel.videoCapabilities.includes(
-                                        REFERENCE_CAPABILITY[media],
-                                    ),
-                                ).map((media) => {
-                                    const Icon = CATEGORY_ICON[media];
-                                    return (
-                                        <FieldStack
-                                            key={media}
-                                            label={`Reference ${MEDIA_PLURAL[media]}`}
-                                            orientation="inline"
-                                            className="min-w-0"
-                                        >
-                                            <FileUpload
-                                                value={videoReferences[media]}
-                                                onChange={(files) =>
-                                                    setVideoReferences(
-                                                        (previous) => ({
-                                                            ...previous,
-                                                            [media]: files,
-                                                        }),
-                                                    )
-                                                }
-                                                maxFiles={Infinity}
-                                                {...uploadProps(
-                                                    [media],
-                                                    "Too many files.",
-                                                )}
-                                                label={`Add ${MEDIA_PLURAL[media]}`}
-                                                icon={
-                                                    <Icon className="h-6 w-6 shrink-0" />
-                                                }
-                                                // Images preview as thumbnails.
-                                                previewIcon={
-                                                    media ===
-                                                    "image" ? undefined : (
-                                                        <Icon className="h-6 w-6" />
-                                                    )
-                                                }
-                                            />
-                                        </FieldStack>
-                                    );
-                                })}
-                            {Object.values(videoReferences).some(
-                                (files) => files.length > 0,
-                            ) && (
-                                <div className="col-span-full">
-                                    <UploadPrivacyNote />
-                                </div>
-                            )}
-                            {isVideoReferenceMode && (
-                                <FieldStack
-                                    label="Frame"
-                                    orientation="inline"
-                                    className="min-w-0"
-                                >
-                                    <div className="flex flex-wrap items-start gap-3">
-                                        {(supportsLastFrame
-                                            ? (["first", "last"] as const)
-                                            : (["first"] as const)
-                                        ).map((frame, index) => (
-                                            <fieldset
-                                                key={frame}
-                                                className="m-0 min-w-0 border-0 p-0"
-                                                aria-label={`${frame === "first" ? "First" : "Last"} image`}
-                                            >
-                                                <FileUpload
-                                                    value={referenceImages.slice(
-                                                        index,
-                                                        index + 1,
-                                                    )}
-                                                    onChange={(files) =>
-                                                        setFrameImage(
-                                                            index,
-                                                            files,
-                                                        )
-                                                    }
-                                                    maxFiles={1}
-                                                    {...uploadProps(
-                                                        ["image"],
-                                                        `Use one ${frame} frame.`,
-                                                    )}
-                                                    // The last frame needs a first.
-                                                    disabled={
-                                                        index > 0 &&
-                                                        !referenceImages[0]
-                                                    }
-                                                    label={`Add ${frame} image`}
-                                                />
-                                            </fieldset>
-                                        ))}
-                                    </div>
-                                </FieldStack>
-                            )}
-
-                            {isVideoReferenceMode &&
-                                referenceImages.length > 0 && (
-                                    <div className="col-span-full">
-                                        <UploadPrivacyNote />
-                                    </div>
-                                )}
-
-                            {isVisualModel && (
-                                <div className="contents">
-                                    <OptionField
-                                        label="Resolution"
-                                        options={currentModel.resolutions}
-                                        value={mediaSettings.resolution}
-                                        onChange={setSelectedResolution}
-                                        format={(resolution) =>
-                                            resolution.toUpperCase()
-                                        }
-                                    />
-
-                                    {currentModel.category === "video" && (
-                                        <>
-                                            <OptionField
-                                                label="Aspect ratio"
-                                                options={videoConfig.ratios}
-                                                value={videoAspectRatio}
-                                                onChange={setAspectRatio}
-                                                format={(ratio) =>
-                                                    ratio || "Auto"
-                                                }
-                                            />
-                                            <OptionField
-                                                label="Sound"
-                                                options={
-                                                    videoConfig.sound ===
-                                                    "optional"
-                                                        ? ["on", "off"]
-                                                        : [videoConfig.sound]
-                                                }
-                                                value={
-                                                    videoSound ? "on" : "off"
-                                                }
-                                                onChange={setSound}
-                                                format={(value) =>
-                                                    value === "on"
-                                                        ? "On"
-                                                        : "Off"
-                                                }
-                                            />
-                                        </>
-                                    )}
-                                    {videoDuration && (
-                                        <FieldStack
-                                            label="Duration"
-                                            orientation="inline"
-                                            className="min-w-0"
-                                        >
-                                            <div className="flex min-w-0 items-center gap-3">
-                                                <Slider
-                                                    aria-label="Video duration"
-                                                    disabled={
-                                                        videoDuration.min ===
-                                                        videoDuration.max
-                                                    }
-                                                    aria-valuetext={`${videoDuration.value} seconds`}
-                                                    min={
-                                                        videoDuration.options
-                                                            .length
-                                                            ? 0
-                                                            : videoDuration.min
-                                                    }
-                                                    max={
-                                                        videoDuration.options
-                                                            .length
-                                                            ? videoDuration
-                                                                  .options
-                                                                  .length - 1
-                                                            : videoDuration.max
-                                                    }
-                                                    step={
-                                                        videoDuration.options
-                                                            .length
-                                                            ? 1
-                                                            : videoDuration.step
-                                                    }
-                                                    value={
-                                                        videoDuration.options
-                                                            .length
-                                                            ? videoDuration.options.indexOf(
-                                                                  videoDuration.value,
-                                                              )
-                                                            : videoDuration.value
-                                                    }
-                                                    onChange={(event) => {
-                                                        const value = Number(
-                                                            event.target.value,
-                                                        );
-                                                        setDuration(
-                                                            videoDuration
-                                                                .options.length
-                                                                ? videoDuration
-                                                                      .options[
-                                                                      value
-                                                                  ]
-                                                                : value,
-                                                        );
-                                                    }}
-                                                />
-                                                {/* The slider's aria-valuetext already reads the value. */}
-                                                <span
-                                                    aria-hidden="true"
-                                                    className="text-xs tabular-nums text-theme-text-muted"
-                                                >
-                                                    {videoDuration.value}s
-                                                </span>
-                                            </div>
-                                        </FieldStack>
-                                    )}
-
-                                    {customSize && (
-                                        <FieldStack
-                                            label="Dimensions"
-                                            orientation="inline"
-                                            className="min-w-0"
-                                        >
-                                            <div className="flex min-w-0 items-center gap-2">
-                                                {(
-                                                    [
-                                                        [
-                                                            "Width",
-                                                            width,
-                                                            setWidth,
-                                                        ],
-                                                        [
-                                                            "Height",
-                                                            height,
-                                                            setHeight,
-                                                        ],
-                                                    ] as const
-                                                ).map(
-                                                    (
-                                                        [
-                                                            label,
-                                                            value,
-                                                            setValue,
-                                                        ],
-                                                        index,
-                                                    ) => (
-                                                        <Fragment key={label}>
-                                                            {index > 0 && (
-                                                                <span
-                                                                    aria-hidden="true"
-                                                                    className="text-theme-text-muted"
-                                                                >
-                                                                    ×
-                                                                </span>
-                                                            )}
-                                                            <Input
-                                                                aria-label={`${label} in pixels`}
-                                                                className="w-24 min-w-0 px-2"
-                                                                type="number"
-                                                                hideNumberSteppers
-                                                                min={1}
-                                                                step={1}
-                                                                placeholder="Auto"
-                                                                value={value}
-                                                                onChange={(
-                                                                    event,
-                                                                ) =>
-                                                                    setValue(
-                                                                        event
-                                                                            .target
-                                                                            .value,
-                                                                    )
-                                                                }
-                                                            />
-                                                        </Fragment>
-                                                    ),
-                                                )}
-                                                <span
-                                                    aria-hidden="true"
-                                                    className="text-sm text-theme-text-muted"
-                                                >
-                                                    px
-                                                </span>
-                                            </div>
-                                        </FieldStack>
-                                    )}
-
+                                {transcription?.language && (
                                     <FieldStack
-                                        label={
-                                            <span className="inline-flex items-center">
-                                                Seed
-                                                <InfoTip
-                                                    label="About seed"
-                                                    tapEnabled
-                                                    content="A positive integer up to 2,147,483,647 (10 digits). Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
-                                                />
-                                            </span>
-                                        }
+                                        label="Language"
                                         orientation="inline"
                                         className="min-w-0"
                                     >
                                         <Input
-                                            aria-label="Seed"
                                             className="max-w-40"
-                                            type="number"
-                                            hideNumberSteppers
-                                            min={1}
-                                            max={2147483647}
-                                            step={1}
-                                            placeholder="Random"
-                                            value={seed}
+                                            placeholder="Auto (e.g. en)"
+                                            value={language}
                                             onChange={(event) =>
-                                                setSeed(event.target.value)
+                                                setParam(
+                                                    "language",
+                                                    event.target.value,
+                                                )
                                             }
                                         />
                                     </FieldStack>
-                                </div>
-                            )}
-                        </div>
-                    </Surface>
+                                )}
 
-                    {error && <Alert intent="danger">{error}</Alert>}
+                                {showsAudioLength && (
+                                    <FieldStack
+                                        label={
+                                            <span className="font-normal">
+                                                Duration
+                                            </span>
+                                        }
+                                        orientation="inline"
+                                        className="min-w-0"
+                                    >
+                                        <div className="flex min-w-0 items-center gap-2">
+                                            <Input
+                                                className="w-24 min-w-0"
+                                                aria-label="Duration in seconds"
+                                                type="number"
+                                                hideNumberSteppers
+                                                min={audioDurationRange?.min}
+                                                max={audioDurationRange?.max}
+                                                step="any"
+                                                placeholder={
+                                                    currentModel.defaultDuration?.toString() ??
+                                                    "Auto"
+                                                }
+                                                value={audioLength}
+                                                onChange={(event) =>
+                                                    setParam(
+                                                        "length",
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                            <Text
+                                                as="span"
+                                                size="sm"
+                                                tone="muted"
+                                                aria-hidden="true"
+                                            >
+                                                seconds
+                                            </Text>
+                                        </div>
+                                    </FieldStack>
+                                )}
+                                {(isVisualModel || is3d) && (
+                                    <>
+                                        <OptionField
+                                            label="Output format"
+                                            options={formatOptions}
+                                            value={format ?? "still"}
+                                            onChange={(value) =>
+                                                setParam(
+                                                    "format",
+                                                    value === "still"
+                                                        ? ""
+                                                        : value,
+                                                )
+                                            }
+                                            format={imageFormatLabel}
+                                        />
+                                        <OptionField
+                                            label="Resolution"
+                                            options={currentModel.resolutions}
+                                            value={mediaSettings.resolution}
+                                            onChange={(value) =>
+                                                setParam("size", value)
+                                            }
+                                            format={
+                                                is3d
+                                                    ? capitalize
+                                                    : (resolution) =>
+                                                          resolution.toUpperCase()
+                                            }
+                                        />
+
+                                        {currentModel.category === "video" && (
+                                            <>
+                                                <OptionField
+                                                    label="Aspect ratio"
+                                                    options={videoConfig.ratios}
+                                                    value={videoAspectRatio}
+                                                    onChange={(ratio) =>
+                                                        setParam(
+                                                            "aspect",
+                                                            ratio || "auto",
+                                                        )
+                                                    }
+                                                    format={(ratio) =>
+                                                        ratio || "Auto"
+                                                    }
+                                                />
+                                                <OptionField
+                                                    label="Sound"
+                                                    options={
+                                                        videoConfig.sound ===
+                                                        "optional"
+                                                            ? ["on", "off"]
+                                                            : [
+                                                                  videoConfig.sound,
+                                                              ]
+                                                    }
+                                                    value={
+                                                        videoSound
+                                                            ? "on"
+                                                            : "off"
+                                                    }
+                                                    onChange={(value) =>
+                                                        setParam("sound", value)
+                                                    }
+                                                    format={(value) =>
+                                                        value === "on"
+                                                            ? "On"
+                                                            : "Off"
+                                                    }
+                                                />
+                                            </>
+                                        )}
+                                        {videoDuration && (
+                                            <VideoDurationField
+                                                duration={videoDuration}
+                                                onChange={(seconds) =>
+                                                    setParam(
+                                                        "duration",
+                                                        seconds,
+                                                    )
+                                                }
+                                            />
+                                        )}
+                                        {durationMode && (
+                                            <FieldStack
+                                                label="Duration"
+                                                orientation="inline"
+                                                className="min-w-0"
+                                            >
+                                                <Text size="sm" tone="muted">
+                                                    {durationMode === "input"
+                                                        ? "Length follows the uploaded media."
+                                                        : "The model chooses the length. Billing uses the output seconds."}
+                                                </Text>
+                                            </FieldStack>
+                                        )}
+
+                                        {customSize && (
+                                            <fieldset
+                                                aria-labelledby={
+                                                    dimensionsLabelId
+                                                }
+                                                className="grid min-w-0 grid-cols-[6.5rem_minmax(0,1fr)] items-center gap-x-4 gap-y-2 max-sm:grid-cols-[5.5rem_minmax(0,1fr)] max-sm:gap-x-2"
+                                            >
+                                                <Text
+                                                    as="span"
+                                                    id={dimensionsLabelId}
+                                                    className="min-h-8 content-center"
+                                                    size="sm"
+                                                    weight="semibold"
+                                                    tone="strong"
+                                                >
+                                                    Dimensions
+                                                </Text>
+                                                <div className="flex min-w-0 items-center gap-2">
+                                                    {(
+                                                        [
+                                                            [
+                                                                "Width",
+                                                                width,
+                                                                "width",
+                                                            ],
+                                                            [
+                                                                "Height",
+                                                                height,
+                                                                "height",
+                                                            ],
+                                                        ] as const
+                                                    ).map(
+                                                        (
+                                                            [label, value, key],
+                                                            index,
+                                                        ) => (
+                                                            <Fragment
+                                                                key={label}
+                                                            >
+                                                                {index > 0 && (
+                                                                    <span
+                                                                        aria-hidden="true"
+                                                                        className="text-theme-text-muted"
+                                                                    >
+                                                                        ×
+                                                                    </span>
+                                                                )}
+                                                                <Input
+                                                                    aria-label={`${label} in pixels`}
+                                                                    className="w-24 min-w-0 px-2"
+                                                                    type="number"
+                                                                    hideNumberSteppers
+                                                                    min={1}
+                                                                    step={1}
+                                                                    placeholder="Auto"
+                                                                    value={
+                                                                        value
+                                                                    }
+                                                                    onChange={(
+                                                                        event,
+                                                                    ) =>
+                                                                        setParam(
+                                                                            key,
+                                                                            event
+                                                                                .target
+                                                                                .value,
+                                                                        )
+                                                                    }
+                                                                />
+                                                            </Fragment>
+                                                        ),
+                                                    )}
+                                                    <span
+                                                        aria-hidden="true"
+                                                        className="text-sm text-theme-text-muted"
+                                                    >
+                                                        px
+                                                    </span>
+                                                </div>
+                                            </fieldset>
+                                        )}
+
+                                        <FieldStack
+                                            label={
+                                                <span className="inline-flex items-center">
+                                                    Seed
+                                                    <InfoTip
+                                                        label="About seed"
+                                                        tapEnabled
+                                                        content="A whole number from 0 to 2,147,483,647. Controls generation randomness. Reusing a seed can help reproduce a result with the same model and inputs."
+                                                    />
+                                                </span>
+                                            }
+                                            orientation="inline"
+                                            className="min-w-0"
+                                        >
+                                            <Input
+                                                aria-label="Seed"
+                                                className="max-w-40"
+                                                type="number"
+                                                hideNumberSteppers
+                                                min={0}
+                                                max={2147483647}
+                                                step={1}
+                                                placeholder={String(autoSeed)}
+                                                value={seed}
+                                                onChange={(event) =>
+                                                    setParam(
+                                                        "seed",
+                                                        event.target.value,
+                                                    )
+                                                }
+                                            />
+                                        </FieldStack>
+                                    </>
+                                )}
+                            </div>
+                        </section>
+                    </div>
 
                     {/* Not connected is not a broken state, so the button
-                            does not sit there disabled under a 🚫 cursor with
-                            no explanation — it becomes the connect action. The
-                            tooltip covers the cases that genuinely are blocked
-                            (nothing typed, model not on this key). */}
-                    {blockedReason ? (
-                        <Tooltip
-                            triggerAs="span"
-                            align="center"
-                            content={blockedReason}
-                            className="self-start"
-                        >
-                            <Button size="lg" disabled icon={<GenerateIcon />}>
-                                {generateText}
-                            </Button>
-                        </Tooltip>
-                    ) : (
+                        becomes the connect action. When it genuinely
+                        cannot fire, the line beside it says why. Set apart
+                        from the settings above, which sit closer together. */}
+                    <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-2">
                         <Button
                             size="lg"
-                            intent={needsSignIn ? "brand" : undefined}
-                            // Busy keeps full strength and swaps the icon for
-                            // a spinner. aria-disabled, not disabled, so focus
-                            // stays on the button; generate() ignores repeats.
-                            aria-disabled={isGenerating || undefined}
-                            aria-busy={isGenerating}
+                            intent="brand"
+                            // The page's main action: nectar whether it signs
+                            // in or generates. Loading fills with honey, shows
+                            // Polli and keeps focus on the button.
+                            disabled={!!blockedReason}
+                            loading={isGenerating}
+                            aria-describedby={
+                                clipError && blockedReason === clipError
+                                    ? clipStatusId
+                                    : statusId
+                            }
                             icon={needsSignIn ? undefined : <GenerateIcon />}
-                            // Wrapped: login() takes an optional request
-                            // object, so passing the ref directly would
-                            // hand it the click event.
-                            onClick={needsSignIn ? () => login() : generate}
+                            onClick={run}
                             className={cn(
-                                "self-start",
                                 needsSignIn && "h-12 gap-2 px-5 py-0",
                             )}
                         >
@@ -1801,31 +3375,133 @@ export function Playground() {
                                 generateText
                             )}
                         </Button>
-                    )}
+                        {isAgent &&
+                            currentModel &&
+                            agentChat.turns.length > 0 && (
+                                <NewChatButton
+                                    agentTitle={currentModel.title}
+                                    disabled={agentChat.busy}
+                                    onClear={agentChat.clear}
+                                />
+                            )}
+                        <Text
+                            id={statusId}
+                            size="xs"
+                            tone="muted"
+                            className="empty:hidden max-sm:w-full"
+                        >
+                            {(blockedReason !== clipError && blockedReason) ||
+                                notice}
+                        </Text>
+                        {/* Historical run statistics for the selected model. */}
+                        {currentModel && !blockedReason && (
+                            <Text as="div" size="sm" data-theme="neutral">
+                                <RunStatBadge
+                                    agentName={
+                                        isAgent ? currentModel.title : undefined
+                                    }
+                                    cost={cost}
+                                    time={time}
+                                    paidOnly={currentModel.paidOnly}
+                                    pricingHref={`${ENTER_URL}/models?${new URLSearchParams({ category: currentModel.category, q: currentModel.id })}`}
+                                />
+                            </Text>
+                        )}
+                    </div>
+                    {/* Said once per conversation: gone after the first message. */}
+                    {isAgent &&
+                        currentModel &&
+                        isCommunityRun(currentModel) &&
+                        agentChat.turns.length === 0 && (
+                            <Text
+                                size="xs"
+                                tone="muted"
+                                data-theme="neutral"
+                                className="-mt-2 flex items-start gap-2"
+                            >
+                                <WarningIcon
+                                    aria-hidden="true"
+                                    className="mt-0.5 size-3.5 shrink-0 text-intent-warning-text"
+                                />
+                                <span>
+                                    Made by a community member, not
+                                    Pollinations. Avoid sensitive data.{" "}
+                                    <InlineLink href="/privacy" tone="quiet">
+                                        Privacy Policy
+                                    </InlineLink>
+                                </span>
+                            </Text>
+                        )}
 
+                    <RunAnnouncement
+                        busyLabel={isGenerating ? busyLabel : null}
+                        hasResult={!!result && !error}
+                    />
                     {/* Holds the result's place while an image or video is
                         on its way, so the API card below moves once, not
                         twice. Audio keeps just the button's cue. */}
-                    {isGenerating && activeCategory !== "audio" && (
-                        <BusyPlaceholder category={activeCategory} />
+                    {(error ||
+                        authError ||
+                        result ||
+                        busyVisual === activeCategory) && (
+                        <div ref={responseRef} className="flex flex-col gap-4">
+                            {error && <Alert intent="danger">{error}</Alert>}
+                            {authError && (
+                                <Alert intent="danger">
+                                    Could not connect your account:{" "}
+                                    {authError.message}
+                                </Alert>
+                            )}
+                            {busyVisual === activeCategory && (
+                                <BusyPlaceholder category={busyVisual} />
+                            )}
+                            {!isGenerating && result && (
+                                <>
+                                    {error && (
+                                        <Text size="sm" tone="muted">
+                                            Last successful result
+                                        </Text>
+                                    )}
+                                    {result.type === "image" &&
+                                        result.notice && (
+                                            <Alert intent="advisory">
+                                                {result.notice}
+                                            </Alert>
+                                        )}
+                                    <ResultPanel
+                                        key={activeCategory}
+                                        result={result}
+                                    />
+                                </>
+                            )}
+                        </div>
                     )}
-                    {result && <ResultPanel result={result} />}
                     {apiUrl && (
                         <ApiUrlCard
-                            url={
-                                result && result.type !== "text"
-                                    ? (result.requestUrl ?? apiUrl)
-                                    : apiUrl
-                            }
-                            fields={
-                                result &&
-                                result.type !== "text" &&
-                                result.type !== "audio"
-                                    ? undefined
-                                    : apiFields
+                            url={apiUrl}
+                            fields={apiFields}
+                            pendingMessage={
+                                isDecide && !decisionRequest
+                                    ? "Complete the Decision form to see a copyable API request."
+                                    : undefined
                             }
                         />
                     )}
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        {needsSignIn && (
+                            <Button
+                                as="a"
+                                href={ENTER_URL}
+                                intent="brand"
+                                icon={<GitHubIcon />}
+                            >
+                                Sign in with GitHub
+                            </Button>
+                        )}
+                        <InlineLink href={`${API_BASE_URL}/docs`} tone="quiet">
+                            Read the API docs
+                        </InlineLink>
+                    </div>
                 </div>
             </div>
         </div>

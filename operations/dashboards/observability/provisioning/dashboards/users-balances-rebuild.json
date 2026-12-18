@@ -1,0 +1,880 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": {
+          "type": "datasource",
+          "uid": "grafana"
+        },
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "target": {
+          "limit": 100,
+          "matchAny": false,
+          "tags": [],
+          "type": "dashboard"
+        },
+        "type": "dashboard"
+      }
+    ]
+  },
+  "description": "Current credit balances and overdrafts, recent holder activity, reward claims and daily spending. Snapshot panels are independent of the selected date range.",
+  "editable": true,
+  "fiscalYearStartMonth": 0,
+  "graphTooltip": 1,
+  "id": null,
+  "links": [],
+  "liveNow": false,
+  "panels": [
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Latest complete snapshot of non-banned accounts from the past 48 hours, independent of the date picker. Positive credit excludes overdrafts. Net credit includes them. Both rows cover the same accounts.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "balance"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Balance"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "holders"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Positive holders"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "positive"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Positive credit"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "below_zero"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Below zero"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "overdraft"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Overdraft"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "net"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Net credit"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "accounts"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Total users"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "snapshot"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Snapshot UTC"
+              },
+              {
+                "id": "custom.width",
+                "value": 185
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 6,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "id": 1,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 1,
+          "range": true,
+          "rawSql": "SELECT\n  wallet.1 AS balance,\n  countIf(wallet.2 > 0) AS holders,\n  sumIf(wallet.2, wallet.2 > 0) AS positive,\n  countIf(wallet.2 < 0) AS below_zero,\n  sumIf(wallet.2, wallet.2 < 0) AS overdraft,\n  sum(wallet.2) AS net,\n  count() AS accounts,\n  toString(max(synced_at)) AS snapshot\nFROM current_d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE banned = 0\nGROUP BY balance\nORDER BY balance DESC",
+          "refId": "A"
+        }
+      ],
+      "title": "Current balances and overdrafts",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Daily successful billed consumption by funding bucket and by who serves the model. Community models are hosted by their owners, and 75% of their price is credited back to the owner in the payer's bucket (Paid to Paid, Quest to Quest). BYOP app markup is also credited to app owners. Paid is therefore consumed value, not cash or Pollinations revenue; Quest is subsidized usage. Regular traffic only; excludes legacy, operations and dev.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "stacking": {
+              "group": "A",
+              "mode": "normal"
+            }
+          },
+          "decimals": 2,
+          "min": 0,
+          "unit": "suffix: USD"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_pollinations"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid · Pollinations models"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "paid_community"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Paid · Community models"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "super-light-blue",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "quest_pollinations"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Quest · Pollinations models"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "quest_community"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Quest · Community models"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "super-light-orange",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 24,
+        "x": 0,
+        "y": 6
+      },
+      "id": 4,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 0,
+          "range": true,
+          "rawSql": "SELECT\n  toStartOfDay(hour) AS time,\n  sumMergeIf(gross_consumption, funding_source = 'paid' AND is_community = 0) AS paid_pollinations,\n  sumMergeIf(gross_consumption, funding_source = 'paid' AND is_community = 1) AS paid_community,\n  sumMergeIf(gross_consumption, funding_source = 'quest' AND is_community = 0) AS quest_pollinations,\n  sumMergeIf(gross_consumption, funding_source = 'quest' AND is_community = 1) AS quest_community\nFROM generation_usage_hourly\nWHERE $__timeFilter(hour)\n  AND environment IN ('production', 'debug-prod-copy')\n  AND traffic_group = 'regular'\n  AND funding_source IN ('paid', 'quest')\nGROUP BY time\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Quest vs Paid spending",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Top 10 in each direction per balance, excluding banned accounts. Last success is the latest authenticated, uncached generation in the 30 days before the snapshot.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "balance"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Balance"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "side"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Group"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "account"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Account"
+              },
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "amount"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Credit"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_seen"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Last success UTC"
+              },
+              {
+                "id": "custom.width",
+                "value": 200
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 10,
+        "w": 24,
+        "x": 0,
+        "y": 14
+      },
+      "id": 6,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 1,
+          "range": true,
+          "rawSql": "SELECT\n  ranked.balance AS balance,\n  ranked.side AS side,\n  ranked.account AS account,\n  ranked.amount AS amount,\n  if(last_success > toDateTime(0), toString(last_success), 'None in 30 days') AS last_seen\nFROM (\n  SELECT\n    id,\n    wallet.1 AS balance,\n    if(wallet.2 > 0, 'Positive', 'Overdraft') AS side,\n    coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS account,\n    wallet.2 AS amount\n  FROM current_d1_user\n  ARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\n  WHERE banned = 0\n    AND wallet.2 != 0\n  ORDER BY abs(amount) DESC, id\n  LIMIT 10 BY balance, side\n) AS ranked\nLEFT JOIN (\n  SELECT user_id, max(start_time) AS last_success\n  FROM generation_event_v2\n  WHERE environment IN ('production', 'debug-prod-copy')\n    AND start_time >= (SELECT max(synced_at) FROM current_d1_user) - INTERVAL 30 DAY\n    AND start_time < (SELECT max(synced_at) FROM current_d1_user)\n    AND is_final AND response_status >= 200 AND response_status < 300\n  GROUP BY user_id\n) AS activity ON activity.user_id = ranked.id\nORDER BY balance DESC, side DESC, abs(amount) DESC, ranked.id",
+          "refId": "A"
+        }
+      ],
+      "title": "Largest balances and overdrafts by wallet",
+      "type": "table"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Daily registrations for non-banned accounts in the latest complete snapshot. The last bar can be partial until the next four-hour sync. The legend totals the selected period.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed"
+          },
+          "custom": {
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 24
+      },
+      "id": 7,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 0,
+          "range": true,
+          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM current_d1_user\nWHERE banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Registrations",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Rewards by claim date in UTC. Includes all reward destinations because the claims feed does not identify the credited balance. Excludes unclaimed rewards.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "fixed"
+          },
+          "custom": {
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 85,
+            "lineWidth": 0,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "unit": "currencyUSD",
+          "decimals": 2
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "claimed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Claimed credit"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 24
+      },
+      "id": 8,
+      "options": {
+        "legend": {
+          "calcs": [
+            "sum"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 0,
+          "range": true,
+          "rawSql": "SELECT\n  toStartOfDay(assumeNotNull(claimed_at)) AS time,\n  sum(pollen_amount) AS claimed\nFROM quest_reward FINAL\nWHERE environment = 'production'\n  AND claimed_at IS NOT NULL\n  AND $__timeFilter(claimed_at)\nGROUP BY time\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "Daily reward credit claimed",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Daily active users and trailing-seven-day active users from merged generation_usage_hourly unique-user states. WAU is recalculated for every displayed day and includes that day plus the six preceding days. Users count when at least one request passed the balance check; users whose only requests got a 402 are excluded, as in the KPI app's WAU.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "palette-classic-by-name"
+          },
+          "custom": {
+            "barAlignment": 0,
+            "drawStyle": "bars",
+            "fillOpacity": 75,
+            "lineWidth": 0,
+            "stacking": {
+              "group": "A",
+              "mode": "none"
+            }
+          },
+          "min": 0,
+          "unit": "short"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "dau"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "DAU"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "green",
+                  "mode": "fixed"
+                }
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "wau"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "WAU (trailing 7d)"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "fixedColor": "yellow",
+                  "mode": "fixed"
+                }
+              },
+              {
+                "id": "custom.drawStyle",
+                "value": "line"
+              },
+              {
+                "id": "custom.fillOpacity",
+                "value": 0
+              },
+              {
+                "id": "custom.lineWidth",
+                "value": 2
+              },
+              {
+                "id": "custom.showPoints",
+                "value": "auto"
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "id": 9,
+      "options": {
+        "legend": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "displayMode": "table",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 0,
+          "range": true,
+          "rawSql": "SELECT time, dau, wau\nFROM (\n  SELECT\n    day AS time,\n    finalizeAggregation(day_users) AS dau,\n    uniqMerge(day_users) OVER (\n      ORDER BY toUInt32(toDate(day)) RANGE BETWEEN 6 PRECEDING AND CURRENT ROW\n    ) AS wau\n  FROM (\n    SELECT\n      toStartOfDay(hour) AS day,\n      uniqMergeStateIf(users, funding_source != 'unfunded') AS day_users\n    FROM generation_usage_hourly\n    WHERE hour >= toStartOfDay($__fromTime) - INTERVAL 6 DAY\n      AND hour < toStartOfDay($__toTime) + INTERVAL 1 DAY\n      AND environment IN ('production', 'debug-prod-copy')\n      AND traffic_group = 'regular'\n    GROUP BY day\n  )\n)\nWHERE time >= toStartOfDay($__fromTime)\nORDER BY time",
+          "refId": "A"
+        }
+      ],
+      "title": "DAU and WAU",
+      "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Active holders had a successful authenticated, uncached generation in the 30 days before the snapshot. Share is the fraction of each wallet’s positive credit. An account can hold both balances.",
+      "fieldConfig": {
+        "defaults": {
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
+          },
+          "noValue": "—"
+        },
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "balance"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Balance"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "activity"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Activity"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "holders"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Holders"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "positive"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Credit"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "share"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Share"
+              },
+              {
+                "id": "unit",
+                "value": "percentunit"
+              },
+              {
+                "id": "min",
+                "value": 0
+              },
+              {
+                "id": "max",
+                "value": 1
+              },
+              {
+                "id": "decimals",
+                "value": 1
+              }
+            ]
+          }
+        ]
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "id": 10,
+      "options": {
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 1,
+          "range": true,
+          "rawSql": "SELECT\n  wallet.1 AS balance,\n  if(id IN (\n    SELECT user_id\n    FROM generation_event_v2\n    WHERE environment IN ('production', 'debug-prod-copy')\n      AND start_time >= (SELECT max(synced_at) FROM current_d1_user) - INTERVAL 30 DAY\n      AND start_time < (SELECT max(synced_at) FROM current_d1_user)\n      AND is_final AND response_status >= 200 AND response_status < 300\n  ), 'Active', 'No success') AS activity,\n  count() AS holders,\n  sum(wallet.2) AS positive,\n  positive / nullIf(sum(positive) OVER (PARTITION BY balance), 0) AS share\nFROM current_d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE banned = 0\n  AND wallet.2 > 0\nGROUP BY balance, activity\nORDER BY balance DESC, activity",
+          "refId": "A"
+        }
+      ],
+      "title": "Positive balances by 30-day activity",
+      "type": "table"
+    }
+  ],
+  "refresh": "1h",
+  "schemaVersion": 41,
+  "tags": [
+    "observability-rebuild",
+    "users",
+    "balances"
+  ],
+  "templating": {
+    "list": []
+  },
+  "time": {
+    "from": "now-30d/d",
+    "to": "now-1d/d"
+  },
+  "timepicker": {},
+  "timezone": "utc",
+  "title": "Users & Balances",
+  "uid": "users-balances-rebuild",
+  "version": 1,
+  "weekStart": "monday"
+}

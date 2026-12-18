@@ -1,21 +1,23 @@
 name: Deploy / pollinations.ai
 
 on:
-  # Paused while the website v2 pages land on main (#14472): production keeps
-  # the old site until all pages are ready. Uncomment to resume deploys.
-  # push:
-  #   branches:
-  #     - production
-  #   paths:
-  #     - 'pollinations.ai/**'
-  #     - 'shared/**'
-  #     - 'packages/sdk/**'
-  #     - 'packages/ui/**'
-  #     - '.github/workflows/deploy-website-cloudflare.yml'
+  push:
+    branches:
+      - production
+    paths:
+      - 'pollinations.ai/**'
+      - 'shared/**'
+      - 'packages/sdk/**'
+      - 'packages/ui/**'
+      - '.github/workflows/deploy-website-cloudflare.yml'
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -25,6 +27,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
 
       - name: Install dependencies
         run: |

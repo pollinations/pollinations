@@ -22,12 +22,12 @@ const intentHoverClasses: Record<IconButtonIntent, string> = {
 };
 
 const variantClasses: Record<IconButtonVariant, string> = {
-    tile: "polli:bg-theme-bg-active polli:text-theme-text-soft",
+    tile: "polli:bg-theme-fill polli:text-theme-on-fill",
     ghost: "polli:bg-transparent polli:text-theme-text-muted",
 };
 
 const variantHoverClasses: Record<IconButtonVariant, string> = {
-    tile: "polli:hover:bg-theme-bg-hover polli:hover:text-theme-text-hover",
+    tile: "polli:hover:bg-theme-fill-hover",
     ghost: "polli:hover:bg-transparent polli:hover:text-theme-text-soft",
 };
 
@@ -98,9 +98,18 @@ export const IconButton = forwardRef<HTMLButtonElement, IconButtonProps>(
             <a
                 {...(buttonProps as AnchorHTMLAttributes<HTMLAnchorElement>)}
                 {...shared}
-                href={href}
+                href={disabled ? undefined : href}
                 target={target}
                 rel={rel}
+                {...(disabled && {
+                    role: buttonProps.role ?? "link",
+                    "aria-disabled": true,
+                    tabIndex: -1,
+                    onClick: (event: React.MouseEvent<HTMLAnchorElement>) => {
+                        event.preventDefault();
+                        event.stopPropagation();
+                    },
+                })}
             >
                 {children}
             </a>

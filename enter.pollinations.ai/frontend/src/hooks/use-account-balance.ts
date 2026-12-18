@@ -4,16 +4,27 @@ import { accountClient } from "../api.ts";
 export type AccountBalance = {
     tierBalance: number;
     packBalance: number;
+    questPollenRestricted: boolean;
+    /** Requests the account can run at once, until it tops up. */
+    requestLimit?: number;
 };
+
+/** The balance request's path, for outage checks. */
+export const BALANCE_PATH = "/account/balance";
 
 export async function fetchAccountBalance(): Promise<AccountBalance> {
     const response = await accountClient.balance.$get();
-    if (!response.ok) throw new Error("Failed to load wallet");
+    if (!response.ok) throw new Error("Couldn’t load your balance.");
     const data = await response.json();
-    if (!("accountBalance" in data)) throw new Error("Failed to load wallet");
+    if (!("accountBalance" in data))
+        throw new Error("Couldn’t load your balance.");
     return {
-        tierBalance: data.accountBalance.tier,
+        tierBalance:
+            data.accountBalance.tier + (data.accountBalance.heldTier ?? 0),
         packBalance: data.accountBalance.paid,
+        questPollenRestricted:
+            data.accountBalance.questPollenRestricted ?? false,
+        requestLimit: data.accountBalance.requestLimit,
     };
 }
 

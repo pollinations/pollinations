@@ -7,7 +7,11 @@ import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
-import { createApiKeyViaApi, test } from "../fixtures.ts";
+import {
+    createApiKeyViaApi,
+    expireKeyCreationCooldown,
+    test,
+} from "../fixtures.ts";
 
 type ListedApiKey = {
     id: string;
@@ -117,6 +121,7 @@ describe("API Key Management", () => {
             accountToken,
         }) => {
             for (const pollenBudget of [undefined, null, 0]) {
+                await expireKeyCreationCooldown();
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
                     {
@@ -170,9 +175,62 @@ describe("API Key Management", () => {
             expect(response.status).toBe(400);
             await expect(response.json()).resolves.toMatchObject({
                 error: {
-                    message: "Publishable keys must have a pollen budget of 0",
+                    message: "Publishable keys must have a budget of 0",
                 },
             });
+        });
+
+        test("rejects non-zero budgets when updating publishable keys", async ({
+            accountToken,
+        }) => {
+            const headers = {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            };
+            const response = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({
+                        name: "update-budget-publishable",
+                        type: "publishable",
+                    }),
+                },
+            );
+            expect(response.status).toBe(200);
+            const created = await response.json();
+
+            const update = await SELF.fetch(
+                `http://localhost:3000/api/account/keys/${created.id}`,
+                {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ pollenBudget: 5 }),
+                },
+            );
+            expect(update.status).toBe(400);
+            await expect(update.json()).resolves.toMatchObject({
+                error: {
+                    message: "Publishable keys must have a budget of 0",
+                },
+            });
+
+            const db = drizzle(env.DB, { schema });
+            const stored = await db.query.apikey.findFirst({
+                where: (apikey, { eq }) => eq(apikey.id, created.id),
+            });
+            expect(stored?.pollenBalance).toBe(0);
+
+            const zero = await SELF.fetch(
+                `http://localhost:3000/api/account/keys/${created.id}`,
+                {
+                    method: "PATCH",
+                    headers,
+                    body: JSON.stringify({ pollenBudget: 0 }),
+                },
+            );
+            expect(zero.status).toBe(200);
         });
 
         test("should create publishable key metadata in one step", async ({
@@ -424,6 +482,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
 
             const response = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
@@ -447,6 +506,7 @@ describe("API Key Management", () => {
 
             expect(response.status).toBe(400);
 
+            await expireKeyCreationCooldown();
             const matchingResponse = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -501,6 +561,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
 
             const response = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
@@ -549,6 +610,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
             const db = drizzle(env.DB, { schema });
             const userCode = crypto
                 .randomUUID()
@@ -664,6 +726,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
             const db = drizzle(env.DB, { schema });
             const userCode = crypto
                 .randomUUID()
@@ -811,6 +874,7 @@ describe("API Key Management", () => {
             );
             expect(appResponse.status).toBe(200);
             const appKey = await appResponse.json();
+            await expireKeyCreationCooldown();
 
             // sk_ minting must accept query + trailing slash on the redirect
             // (matches what /authorize forwards from a browser address bar).
@@ -836,6 +900,7 @@ describe("API Key Management", () => {
             expect(mint.status).toBe(200);
 
             // But mismatching host still fails.
+            await expireKeyCreationCooldown();
             const evil = await SELF.fetch(
                 "http://localhost:3000/api/account/keys",
                 {
@@ -903,7 +968,7 @@ describe("API Key Management", () => {
             });
         });
 
-        test("widens model IDs and aliases to categories and rejects unknown values without changing permissions", async ({
+        test("saves model IDs and aliases as canonical IDs and rejects unknown values without changing permissions", async ({
             accountToken,
         }) => {
             const created = await createApiKeyViaApi(accountToken, {
@@ -919,6 +984,7 @@ describe("API Key Management", () => {
                     ["POST", "/api/account/keys"],
                     ["PATCH", `/api/account/keys/${created.id}`],
                 ]) {
+                    await expireKeyCreationCooldown();
                     const response = await SELF.fetch(
                         `http://localhost:3000${path}`,
                         {
@@ -942,11 +1008,12 @@ describe("API Key Management", () => {
                 where: (apikey, { eq }) => eq(apikey.id, created.id),
             });
             expect(JSON.parse(stored?.permissions ?? "{}").models).toEqual([
-                "image",
+                "black-forest-labs/flux.1-schnell",
+                "google/gemini-3.1-flash-image",
             ]);
         });
 
-        test("widens community model IDs to their modality's category", async ({
+        test("saves community model IDs and legacy aliases as canonical IDs", async ({
             accountToken,
         }) => {
             const created = await createApiKeyViaApi(accountToken, {
@@ -1009,7 +1076,9 @@ describe("API Key Management", () => {
             expect(response.status).toBe(200);
             const body = (await response.json()) as ApiKeyListResponse;
             const listed = body.data.find((item) => item.id === created.id);
-            expect(listed?.permissions?.models).toEqual(["image"]);
+            expect(listed?.permissions?.models).toEqual([
+                communityModelId("model-owner", "private-model"),
+            ]);
         });
 
         test("should require authentication", async () => {
@@ -1111,7 +1180,10 @@ describe("API Key Management", () => {
             expect(updateResponse.status).toBe(200);
             const result = await updateResponse.json();
             expect(result.permissions).toEqual({
-                models: ["image"],
+                models: [
+                    "black-forest-labs/flux.1-schnell",
+                    "google/gemini-3.1-flash-image",
+                ],
                 account: ["profile", "usage"],
             });
 
@@ -1127,7 +1199,10 @@ describe("API Key Management", () => {
             const keys = (await listResponse.json()) as ApiKeyListResponse;
             const updatedKey = keys.data.find((k) => k.id === keyId);
             expect(updatedKey.permissions).toEqual({
-                models: ["image"],
+                models: [
+                    "black-forest-labs/flux.1-schnell",
+                    "google/gemini-3.1-flash-image",
+                ],
                 account: ["profile", "usage"],
             });
         });
@@ -1167,7 +1242,9 @@ describe("API Key Management", () => {
             const keyInfo = (await accountKeyResponse.json()) as {
                 permissions?: { models?: string[] };
             };
-            expect(keyInfo.permissions?.models).toEqual(["image"]);
+            expect(keyInfo.permissions?.models).toEqual([
+                "black-forest-labs/flux.1-schnell",
+            ]);
         });
 
         test("should reflect updated metadata immediately after update", async ({
@@ -1279,7 +1356,7 @@ describe("API Key Management", () => {
             expect(updated.metadata.earningsEnabled).toBe(true);
         });
 
-        test("should update pollen budget", async ({ accountToken }) => {
+        test("should update credit budget", async ({ accountToken }) => {
             // Create a new key
             const createdKey = await createApiKeyViaApi(accountToken, {
                 name: "budget-test",
@@ -1549,7 +1626,9 @@ describe("API Key Management", () => {
 
             expect(finalKey.name).toBe("final-name");
             expect(finalKey.pollenBalance).toBe(25);
-            expect(finalKey.permissions.models).toEqual(["text"]);
+            expect(finalKey.permissions.models).toEqual([
+                "openai/gpt-5.4-nano",
+            ]);
             expect(finalKey.expiresAt).toBeTruthy();
         });
     });

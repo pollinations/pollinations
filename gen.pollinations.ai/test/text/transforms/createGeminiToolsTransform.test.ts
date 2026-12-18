@@ -41,122 +41,130 @@ describe("Vertex Gemini routing with OpenRouter fallback", () => {
         ],
     ] as const;
 
-    it.each(
-        routes,
-    )("routes %s directly to Vertex %s", (model, upstreamModel) => {
-        const { options } = resolveModelConfig([], { model });
+    it.each(routes)(
+        "routes %s directly to Vertex %s",
+        (model, upstreamModel) => {
+            const { options } = resolveModelConfig([], { model });
 
-        expect(options.model).toBe(upstreamModel);
-        expect(options.provider).toBeUndefined();
-        expect(options.modelConfig).toMatchObject({
-            provider: "vertex-ai",
-            "vertex-region": "global",
-            "vertex-model-id": upstreamModel,
-            "strict-openai-compliance": "false",
-        });
-    });
+            expect(options.model).toBe(upstreamModel);
+            expect(options.provider).toBeUndefined();
+            expect(options.modelConfig).toMatchObject({
+                provider: "vertex-ai",
+                "vertex-region": "global",
+                "vertex-model-id": upstreamModel,
+                "strict-openai-compliance": "false",
+            });
+        },
+    );
 
-    it.each(
-        routes,
-    )("pins the %s fallback to %s", (_model, upstreamModel, fallback, providerTag) => {
-        const { options } = resolveModelConfig([], { model: fallback });
+    it.each(routes)(
+        "pins the %s fallback to %s",
+        (_model, upstreamModel, fallback, providerTag) => {
+            const { options } = resolveModelConfig([], { model: fallback });
 
-        expect(options.model).toBe(`google/${upstreamModel}`);
-        expect(options.provider).toEqual({
-            only: [providerTag],
-            allow_fallbacks: false,
-        });
-        expect(options.modelConfig).toMatchObject({
-            provider: "openrouter",
-            directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
-        });
-    });
+            expect(options.model).toBe(`google/${upstreamModel}`);
+            expect(options.provider).toEqual({
+                only: [providerTag],
+                allow_fallbacks: false,
+            });
+            expect(options.modelConfig).toMatchObject({
+                provider: "openrouter",
+                directEndpoint: "https://openrouter.ai/api/v1/chat/completions",
+            });
+        },
+    );
 
-    it.each(
-        routes,
-    )("publishes direct Vertex parameters for %s and OpenRouter parameters for its fallback", (_model, _upstreamModel, fallback) => {
-        const primary = fallback.split(
-            ":openrouter:",
-        )[0] as keyof typeof TEXT_SERVICES;
-        const direct = TEXT_SERVICES[primary].supportedParameters ?? [];
-        const openRouter = TEXT_SERVICES[fallback].supportedParameters ?? [];
+    it.each(routes)(
+        "publishes direct Vertex parameters for %s and OpenRouter parameters for its fallback",
+        (_model, _upstreamModel, fallback) => {
+            const primary = fallback.split(
+                ":openrouter:",
+            )[0] as keyof typeof TEXT_SERVICES;
+            const direct = TEXT_SERVICES[primary].supportedParameters ?? [];
+            const openRouter =
+                TEXT_SERVICES[fallback].supportedParameters ?? [];
 
-        expect(direct).toContain("reasoning_effort");
-        expect(direct).not.toContain("reasoning");
-        expect(direct).not.toContain("include_reasoning");
-        expect(openRouter).toContain("reasoning");
-        expect(openRouter).toContain("include_reasoning");
-    });
+            expect(direct).toContain("reasoning_effort");
+            expect(direct).not.toContain("reasoning");
+            expect(direct).not.toContain("include_reasoning");
+            expect(openRouter).toContain("reasoning");
+            expect(openRouter).toContain("include_reasoning");
+        },
+    );
 
-    it.each(
-        routes.map(([model]) => model),
-    )("does not inject code execution for %s", async (model) => {
-        const transform = findModelByName(model)?.transform;
-        if (!transform) throw new Error(`${model} transform missing`);
+    it.each(routes.map(([model]) => model))(
+        "does not inject code execution for %s",
+        async (model) => {
+            const transform = findModelByName(model)?.transform;
+            if (!transform) throw new Error(`${model} transform missing`);
 
-        const { options } = await transform([], { model });
+            const { options } = await transform([], { model });
 
-        expect(options.tools).toBeUndefined();
-    });
+            expect(options.tools).toBeUndefined();
+        },
+    );
 
-    it.each(
-        routes.map(([model]) => model),
-    )("adapts explicit Google Search for direct %s", async (model) => {
-        const transform = findModelByName(model)?.transform;
-        if (!transform) throw new Error(`${model} transform missing`);
+    it.each(routes.map(([model]) => model))(
+        "adapts explicit Google Search for direct %s",
+        async (model) => {
+            const transform = findModelByName(model)?.transform;
+            if (!transform) throw new Error(`${model} transform missing`);
 
-        const { options } = await transform([], {
-            tools: [{ type: "google_search" }],
-        });
+            const { options } = await transform([], {
+                tools: [{ type: "google_search" }],
+            });
 
-        expect(options.tools).toEqual([
-            {
-                type: "function",
-                function: { name: "google_search" },
-            },
-        ]);
-    });
-
-    it.each(
-        routes.map(([, , fallback]) => fallback),
-    )("adapts Google Search for OpenRouter fallback %s", async (fallback) => {
-        const transform = findModelByName(fallback)?.transform;
-        if (!transform) throw new Error(`${fallback} transform missing`);
-
-        const { options } = await transform([], {
-            tools: [{ type: "google_search" }],
-        });
-
-        expect(options.tools).toEqual([
-            {
-                type: "openrouter:web_search",
-                parameters: { engine: "native" },
-            },
-        ]);
-    });
-
-    it.each(
-        routes.map(([model]) => model),
-    )("preserves tools with structured output for %s", async (model) => {
-        const transform = findModelByName(model)?.transform;
-        if (!transform) throw new Error(`${model} transform missing`);
-        const tools = [
-            {
-                type: "function",
-                function: {
-                    name: "lookup",
-                    parameters: { type: "object", properties: {} },
+            expect(options.tools).toEqual([
+                {
+                    type: "function",
+                    function: { name: "google_search" },
                 },
-            },
-        ];
+            ]);
+        },
+    );
 
-        const { options } = await transform([], {
-            tools,
-            response_format: { type: "json_object" },
-        });
+    it.each(routes.map(([, , fallback]) => fallback))(
+        "adapts Google Search for OpenRouter fallback %s",
+        async (fallback) => {
+            const transform = findModelByName(fallback)?.transform;
+            if (!transform) throw new Error(`${fallback} transform missing`);
 
-        expect(options.tools).toEqual(tools);
-    });
+            const { options } = await transform([], {
+                tools: [{ type: "google_search" }],
+            });
+
+            expect(options.tools).toEqual([
+                {
+                    type: "openrouter:web_search",
+                    parameters: { engine: "native" },
+                },
+            ]);
+        },
+    );
+
+    it.each(routes.map(([model]) => model))(
+        "preserves tools with structured output for %s",
+        async (model) => {
+            const transform = findModelByName(model)?.transform;
+            if (!transform) throw new Error(`${model} transform missing`);
+            const tools = [
+                {
+                    type: "function",
+                    function: {
+                        name: "lookup",
+                        parameters: { type: "object", properties: {} },
+                    },
+                },
+            ];
+
+            const { options } = await transform([], {
+                tools,
+                response_format: { type: "json_object" },
+            });
+
+            expect(options.tools).toEqual(tools);
+        },
+    );
 });
 
 describe("OpenRouter Gemini Search routing", () => {
@@ -195,15 +203,15 @@ describe("OpenRouter Gemini Search routing", () => {
         ]);
     });
 
-    it.each([
-        { tools: [] },
-        { tool_choice: "none" },
-    ])("preserves explicit search opt-out %j", async (disabled) => {
-        const transform = findModelByName("gemini-search")?.transform;
-        if (!transform) throw new Error("search transform missing");
-        const result = await transform([], disabled);
-        expect(result.options.plugins).toEqual([]);
-    });
+    it.each([{ tools: [] }, { tool_choice: "none" }])(
+        "preserves explicit search opt-out %j",
+        async (disabled) => {
+            const transform = findModelByName("gemini-search")?.transform;
+            if (!transform) throw new Error("search transform missing");
+            const result = await transform([], disabled);
+            expect(result.options.plugins).toEqual([]);
+        },
+    );
     it.each([
         "google/gemini-2.5-flash-lite:search",
         "google/gemini-2.5-flash-lite:search:vercel",
@@ -282,65 +290,71 @@ describe("Flash Lite Vercel routing", () => {
         "google/gemini-2.5-flash-lite",
         "gemini-2.5-flash-lite",
         "gemini-fast",
-    ])("routes %s to Vercel pinned to Google", (model) => {
+    ])("lets Vercel route %s between Vertex and Google", (model) => {
         const { options } = resolveModelConfig([], { model });
         expect(options.model).toBe("google/gemini-2.5-flash-lite");
         expect(options.providerOptions).toEqual({
-            gateway: { only: ["google"] },
+            gateway: { only: ["vertex", "google"] },
         });
         expect(options.modelConfig).toMatchObject({
             directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
         });
     });
-    it("converts audio and video to Vercel files while preserving images and text", async () => {
-        const transform = findModelByName("gemini-fast")?.transform;
-        if (!transform) throw new Error("gemini-fast transform missing");
-        const image = {
-            type: "image_url",
-            image_url: { url: "data:image/png;base64,aW1hZ2U=" },
-        };
-        const text = { type: "text", text: "Describe these inputs" };
-        const { messages } = await transform(
-            [
-                {
-                    role: "user",
-                    content: [
-                        text,
-                        image,
-                        {
-                            type: "input_audio",
-                            input_audio: { format: "wav", data: "YXVkaW8=" },
-                        },
-                        {
-                            type: "video_url",
-                            video_url: {
-                                url: "data:video/mp4;base64,dmlkZW8=",
+    it.each(["gemini-fast"])(
+        "converts audio and video to Vercel files for %s while preserving images and text",
+        async (model) => {
+            const transform = findModelByName(model)?.transform;
+            if (!transform) throw new Error(`${model} transform missing`);
+            const image = {
+                type: "image_url",
+                image_url: { url: "data:image/png;base64,aW1hZ2U=" },
+            };
+            const text = { type: "text", text: "Describe these inputs" };
+            const { messages } = await transform(
+                [
+                    {
+                        role: "user",
+                        content: [
+                            text,
+                            image,
+                            {
+                                type: "input_audio",
+                                input_audio: {
+                                    format: "wav",
+                                    data: "YXVkaW8=",
+                                },
                             },
-                        },
-                    ],
+                            {
+                                type: "video_url",
+                                video_url: {
+                                    url: "data:video/mp4;base64,dmlkZW8=",
+                                },
+                            },
+                        ],
+                    },
+                ],
+                {},
+            );
+            expect(messages[0].content).toEqual([
+                text,
+                image,
+                {
+                    type: "file",
+                    file: {
+                        filename: "audio.wav",
+                        file_data: "data:audio/wav;base64,YXVkaW8=",
+                    },
                 },
-            ],
-            {},
-        );
-        expect(messages[0].content).toEqual([
-            text,
-            image,
-            {
-                type: "file",
-                file: {
-                    filename: "audio.wav",
-                    file_data: "data:audio/wav;base64,YXVkaW8=",
+                {
+                    type: "file",
+                    file: {
+                        filename: "video.mp4",
+                        file_data: "data:video/mp4;base64,dmlkZW8=",
+                    },
                 },
-            },
-            {
-                type: "file",
-                file: {
-                    filename: "video.mp4",
-                    file_data: "data:video/mp4;base64,dmlkZW8=",
-                },
-            },
-        ]);
-    });
+            ]);
+        },
+    );
     it("preserves the existing public endpoint capabilities", () => {
         expect(supportsDirectResponses("google/gemini-2.5-flash-lite")).toBe(
             false,
@@ -358,5 +372,23 @@ describe("Flash Lite Vercel routing", () => {
             only: ["google-ai-studio"],
             allow_fallbacks: false,
         });
+    });
+});
+
+it("uses Exa for Carbon fallback search and preserves caller tools", async () => {
+    const model = "google/gemini-4-carbon:openrouter:ai-studio";
+    const route = findModelByName(model);
+    if (!route?.transform) throw new Error("Missing Carbon fallback transform");
+    const custom = { type: "function", function: { name: "lookup" } };
+    const { options } = await route.transform([], {
+        tools: [{ type: "google_search" }, custom],
+    });
+    expect(options.tools).toEqual([
+        { type: "openrouter:web_search", parameters: { engine: "exa" } },
+        custom,
+    ]);
+    expect(resolveModelConfig([], { model }).options.provider).toEqual({
+        only: ["google-ai-studio"],
+        allow_fallbacks: false,
     });
 });

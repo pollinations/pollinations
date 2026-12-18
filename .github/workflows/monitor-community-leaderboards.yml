@@ -1,0 +1,56 @@
+name: Monitor / community leaderboards
+
+on:
+  schedule:
+    # The day's community text and image leaderboards in
+    # #dev-community-models, as the EC2 community monitor posted them.
+    - cron: "0 12 * * *"
+  workflow_dispatch:
+    inputs:
+      boards:
+        description: Boards to post (rerun only the one that failed)
+        type: choice
+        options:
+          - text image
+          - text
+          - image
+        default: text image
+
+permissions:
+  contents: read
+
+concurrency:
+  group: community-leaderboards
+  cancel-in-progress: false
+
+jobs:
+  post:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment:
+      name: community-leaderboards
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: operations/monitoring/community-leaderboards
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: production
+          persist-credentials: false
+          sparse-checkout: operations/monitoring/community-leaderboards
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Post the leaderboards
+        env:
+          TINYBIRD_TOKEN: ${{ secrets.TINYBIRD_LEADERBOARDS_READ_TOKEN }}
+          COMMUNITY_WEBHOOK_URL: ${{ secrets.COMMUNITY_WEBHOOK_URL }}
+          BOARDS: ${{ inputs.boards || 'text image' }}
+        run: |
+          : "${TINYBIRD_TOKEN:?TINYBIRD_LEADERBOARDS_READ_TOKEN is required}"
+          : "${COMMUNITY_WEBHOOK_URL:?COMMUNITY_WEBHOOK_URL is required}"
+          read -ra boards <<< "$BOARDS"
+          node post.mjs "${boards[@]}"

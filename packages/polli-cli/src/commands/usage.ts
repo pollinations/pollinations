@@ -2,9 +2,11 @@ import chalk from "chalk";
 import { Command } from "commander";
 import { gen, genText, requireKey } from "../lib/api.js";
 import { setKeyOverride } from "../lib/config.js";
+import { numberOption } from "../lib/number-option.js";
 import {
     ExitSignal,
     fail,
+    formatDollars,
     getOutputMode,
     printError,
     printResult,
@@ -80,8 +82,13 @@ export function resolveKeyIds(
     return requested.map((want) => {
         const byId = keys.find((k) => k.id === want);
         if (byId) return byId.id;
-        const byName = keys.find((k) => k.name === want);
-        if (byName) return byName.id;
+        const matches = keys.filter((k) => k.name === want);
+        if (matches.length > 1) {
+            throw new Error(
+                `Multiple keys named "${want}". Use --key with an id from polli keys list --verbose.`,
+            );
+        }
+        if (matches.length === 1) return matches[0].id;
         const needle = want.toLowerCase();
         const near = keys
             .filter((k) => k.name?.toLowerCase().includes(needle))
@@ -97,7 +104,7 @@ export function resolveKeyIds(
     });
 }
 
-export function tokensIn(r: UsageRecord): number {
+export function tokensIn(r: Partial<UsageRecord>): number {
     return (
         (r.input_text_tokens ?? 0) +
         (r.input_cached_tokens ?? 0) +
@@ -123,7 +130,7 @@ export function filterDailyRows(
     return out;
 }
 
-export function tokensOut(r: UsageRecord): number {
+export function tokensOut(r: Partial<UsageRecord>): number {
     return (
         (r.output_text_tokens ?? 0) +
         (r.output_reasoning_tokens ?? 0) +
@@ -182,9 +189,7 @@ export function splitKeyArgs(argv: string[], command = "usage"): UsageKeyArgs {
 }
 
 export const usageCommand = new Command("usage")
-    .description(
-        "Show pollen balance (default), usage history, or daily summary",
-    )
+    .description("Show balance (default), usage history, or daily summary")
     .option("--limit <n>", "Number of records", "20")
     .option("--history", "Show individual request history")
     .option("--daily", "Show daily summary instead of individual requests")
@@ -202,7 +207,7 @@ export const usageCommand = new Command("usage")
             '\nKey filter:\n  --key <name-or-id>   Filter by API key name or id (repeatable, resolves\n                       names via /account/keys). Placed after "usage" it filters;\n                       before "usage" it stays the global auth override.',
         ),
     )
-    .action(async (opts) => {
+    .action(async (opts, command: Command) => {
         // Fix up the auth override before requireKey(): commander routes a
         // post-subcommand `--key` into the global option (and the preAction
         // hook), so restore the intended auth key here.
@@ -262,10 +267,10 @@ export const usageCommand = new Command("usage")
                     let color = chalk.green;
                     if (bal <= 0) color = chalk.red;
                     else if (bal < 1) color = chalk.yellow;
-                    return color(String(bal));
+                    return color(formatDollars(bal));
                 };
                 printResult({
-                    pollen: colorize(wallet) ?? "unknown",
+                    balance: colorize(wallet) ?? "unknown",
                     key_budget: colorize(keyBudget),
                 });
                 return;
@@ -276,6 +281,19 @@ export const usageCommand = new Command("usage")
                 throw new ExitSignal(1);
             }
         }
+
+        // The daily endpoint's 90-day default times out on heavy accounts
+        // (#16560), so --daily asks for a week unless --days is given.
+        const rawDays = opts.days ?? (opts.daily ? "7" : undefined);
+        const days =
+            rawDays !== undefined
+                ? numberOption("--days", rawDays, 1, 90, true)
+                : undefined;
+        const limit = opts.daily
+            ? command.getOptionValueSource("limit") === "cli"
+                ? numberOption("--limit", opts.limit, 1, 100_000, true)
+                : undefined
+            : numberOption("--limit", opts.limit, 1, 50_000, true);
 
         let keyIds: string[] = [];
         if (filterKeys.length > 0) {
@@ -301,10 +319,7 @@ export const usageCommand = new Command("usage")
         }
 
         const params = new URLSearchParams();
-        // The daily endpoint's 90-day default times out on heavy accounts
-        // (#16560), so --daily asks for a week unless --days is given.
-        const days = opts.days ?? (opts.daily ? "7" : undefined);
-        if (days !== undefined) params.set("days", days);
+        if (days !== undefined) params.set("days", String(days));
 
         try {
             if (opts.daily) {
@@ -325,7 +340,9 @@ export const usageCommand = new Command("usage")
                 const data = await gen<DailyUsageResponse>(path, {
                     apiKey: key,
                 });
-                const rows = filterDailyRows(data.usage, keyIds, models);
+                let rows = filterDailyRows(data.usage, keyIds, models);
+                // --daily prints every row unless --limit is passed (#16947).
+                if (limit !== undefined) rows = rows.slice(0, limit);
                 // JSON keeps the API records: numeric cost_usd, no rounding.
                 if (getOutputMode() !== "human") {
                     printResult(rows);
@@ -347,7 +364,7 @@ export const usageCommand = new Command("usage")
                 return;
             }
 
-            params.set("limit", opts.limit);
+            if (limit !== undefined) params.set("limit", String(limit));
             if (keyIds.length > 0) params.set("api_key_ids", keyIds.join(","));
             if (models.length > 0) params.set("models", models.join(","));
             if (opts.csv) params.set("format", "csv");

@@ -26,7 +26,7 @@ const baseParams: ImageParams = {
 
 function mockXai(
     requests: Record<string, unknown>[],
-    done: Record<string, unknown> = {
+    done: Record<string, unknown> | Response = {
         status: "done",
         video: { url: VIDEO_URL, duration: 5, respect_moderation: true },
     },
@@ -43,7 +43,9 @@ function mockXai(
                 headers.push(new Headers(init?.headers).get("Authorization"));
                 return Response.json({ request_id: "req-lite-test" });
             }
-            if (href === POLL_URL) return Response.json(done);
+            if (href === POLL_URL) {
+                return done instanceof Response ? done : Response.json(done);
+            }
             if (href === VIDEO_URL) {
                 return new Response(new Uint8Array([0, 0, 0, 24]), {
                     headers: { "Content-Type": "video/mp4" },
@@ -69,35 +71,42 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
         [undefined, "720p"],
         ["480p", "480p"],
         ["1080p", "1080p"],
-    ] as const)("sends resolution %s as %s with an aspect ratio for text-to-video", async (resolution, expected) => {
-        setXaiEnv();
-        const requests: Record<string, unknown>[] = [];
-        const headers: Array<string | null> = [];
-        mockXai(requests, undefined, headers);
+    ] as const)(
+        "sends resolution %s as %s with an aspect ratio for text-to-video",
+        async (resolution, expected) => {
+            setXaiEnv();
+            const requests: Record<string, unknown>[] = [];
+            const headers: Array<string | null> = [];
+            mockXai(requests, undefined, headers);
 
-        const result = await createAndReturnVideo("a calm ocean", {
-            ...baseParams,
-            resolution,
-        });
+            const result = await createAndReturnVideo("a calm ocean", {
+                ...baseParams,
+                resolution,
+            });
 
-        expect(headers[0]).toBe("Bearer xai-test-key");
-        expect(requests[0]).toEqual({
-            model: "grok-imagine-video-1.5-lite",
-            prompt: "a calm ocean",
-            duration: 5,
-            resolution: expected,
-            aspect_ratio: "16:9",
-        });
-        expect(result).toMatchObject({
-            buffer: Buffer.from([0, 0, 0, 24]),
-            mimeType: "video/mp4",
-            durationSeconds: 5,
-            trackingData: {
-                actualModel: "x-ai/grok-imagine-video-1.5-lite",
-                usage: { completionVideoSeconds: 5 },
-            },
-        });
-    });
+            expect(headers[0]).toBe("Bearer xai-test-key");
+            expect(requests[0]).toEqual({
+                model: "grok-imagine-video-1.5-lite",
+                prompt: "a calm ocean",
+                duration: 5,
+                resolution: expected,
+                aspect_ratio: "16:9",
+            });
+            if (!("stream" in result))
+                throw new Error("Expected streamed video");
+            expect(await new Response(result.stream).bytes()).toEqual(
+                Uint8Array.of(0, 0, 0, 24),
+            );
+            expect(result).toMatchObject({
+                mimeType: "video/mp4",
+                durationSeconds: 5,
+                trackingData: {
+                    actualModel: "x-ai/grok-imagine-video-1.5-lite",
+                    usage: { completionVideoSeconds: 5 },
+                },
+            });
+        },
+    );
 
     it("forwards one start frame without an aspect ratio and bills the image", async () => {
         setXaiEnv();
@@ -120,6 +129,27 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
             promptImageTokens: 1,
             completionVideoSeconds: 5,
         });
+    });
+
+    it("sends Grok Imagine Video 1.5 to its own xAI model at xAI rates", async () => {
+        setXaiEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockXai(requests);
+
+        const result = await createAndReturnVideo("a calm ocean", {
+            ...baseParams,
+            model: "x-ai/grok-imagine-video-1.5",
+            resolution: "480p",
+        });
+
+        expect(requests[0].model).toBe("grok-imagine-video-1.5");
+        const billing = calculateUsageBilling({
+            model: "x-ai/grok-imagine-video-1.5",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["x-ai/grok-imagine-video-1.5"],
+            input: { resolution: "480p" },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(5 * 0.08, 10);
     });
 
     it("bills the duration xAI reports and prices it per resolution", async () => {
@@ -156,7 +186,81 @@ describe("xAI Grok Imagine Video 1.5 Lite", () => {
 
         await expect(
             createAndReturnVideo("a calm ocean", baseParams),
-        ).rejects.toMatchObject({ status: 400 });
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
+    });
+
+    it("bills a video xAI charged for before moderation rejected it", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", duration: 4, respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({
+            status: 400,
+            billedUsage: { completionVideoSeconds: 4 },
+        });
+    });
+
+    it("does not bill a moderated video without a reported duration", async () => {
+        setXaiEnv();
+        mockXai([], {
+            status: "done",
+            video: { url: "", respect_moderation: false },
+            usage: { cost_in_usd_ticks: 3_200_000_000 },
+        });
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
+    });
+
+    it("bills a render xAI charged for when the poll reports moderation", async () => {
+        setXaiEnv();
+        mockXai(
+            [],
+            Response.json(
+                {
+                    code: "imagine:content-moderated",
+                    error: "Generated video rejected by content moderation.",
+                    usage: { cost_in_usd_ticks: 200_000_000 },
+                },
+                { status: 400 },
+            ),
+        );
+
+        await expect(
+            createAndReturnVideo("a calm ocean", {
+                ...baseParams,
+                duration: 1,
+                resolution: "480p",
+            }),
+        ).rejects.toMatchObject({
+            status: 400,
+            billedUsage: { completionVideoSeconds: 1 },
+        });
+    });
+
+    it("does not bill a charged poll failure that is not moderation", async () => {
+        setXaiEnv();
+        mockXai(
+            [],
+            Response.json(
+                {
+                    code: "invalid_argument",
+                    error: "bad request",
+                    usage: { cost_in_usd_ticks: 200_000_000 },
+                },
+                { status: 400 },
+            ),
+        );
+
+        await expect(
+            createAndReturnVideo("a calm ocean", baseParams),
+        ).rejects.toMatchObject({ status: 400, billedUsage: undefined });
     });
 
     it("maps an invalid_argument failure to a 400", async () => {

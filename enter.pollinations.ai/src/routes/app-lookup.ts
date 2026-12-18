@@ -1,37 +1,28 @@
+import { type ClientKey, findClientKey } from "@shared/auth/api-key.ts";
 import {
     getRedirectUris,
     parseMetadata,
+    redirectUrisOf,
 } from "@shared/auth/api-key-metadata.ts";
-import { isUserBanned } from "@shared/auth/ban.ts";
-import * as schema from "@shared/db/better-auth.ts";
+import { isClientMetadataUrl } from "@shared/auth/authorize-config.ts";
+import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { eq } from "drizzle-orm";
-import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
-import { createAuth } from "../auth.ts";
 import type { Env } from "../env.ts";
-import { redirectUriMatchesAllowlist } from "./url-utils.ts";
+import { fetchClientMetadata } from "../services/client-metadata.ts";
 
-async function resolveAttribution(
-    db: ReturnType<typeof drizzle<typeof schema>>,
-    keyRow: typeof schema.apikey.$inferSelect,
-) {
-    const meta = parseMetadata(keyRow.metadata);
-    const user = await db.query.user.findFirst({
-        where: eq(schema.user.id, keyRow.referenceId),
-    });
-    const redirectUris = getRedirectUris(meta);
-    if (!user || isUserBanned(user)) return { found: false as const };
+function attributionOf(client: ClientKey) {
+    const meta = parseMetadata(client.key.metadata);
     return {
         found: true as const,
-        clientId: keyRow.id,
-        userId: keyRow.referenceId,
-        userName: user?.name,
-        githubUsername: user?.githubUsername || undefined,
-        appName: keyRow.name,
-        redirectUris,
+        clientId: client.key.id,
+        userId: client.key.referenceId,
+        userName: client.owner.name,
+        githubUsername: client.owner.githubUsername || undefined,
+        appName: client.key.name,
+        redirectUris: getRedirectUris(meta),
         earningsEnabled: meta.earningsEnabled === true,
     };
 }
@@ -47,10 +38,10 @@ async function resolveAttribution(
 const AppLookupQuerySchema = z.object({
     client_id: z
         .string()
-        .startsWith("pk_")
+        .regex(/^(pk_|https:\/\/)/)
         .optional()
         .describe(
-            "Your publishable App Key (pk_...). When provided, the consent screen shows your app name and GitHub username. Canonical OAuth name.",
+            "Your publishable App Key (pk_...), or the https URL of a Client ID Metadata Document. When provided, the consent screen shows your app name and GitHub username (or the document's host). Canonical OAuth name.",
         ),
     app_key: z
         .string()
@@ -72,7 +63,7 @@ export const appLookupRoutes = new Hono<Env>().get(
     describeRoute({
         tags: ["👤 Account"],
         description:
-            "Look up app attribution by client_id. No auth required. Used during the /authorize BYOP flow to resolve the app name and author shown on the consent screen. Without a client_id the consent screen falls back to a hostname-only display.",
+            "Look up app attribution by client_id. No auth required. Used during app authorization to resolve the app name and author shown on the consent screen. Without a client_id the consent screen falls back to a hostname-only display.",
         hide: ({ c }) => c?.env.ENVIRONMENT !== "development",
     }),
     validator("query", AppLookupQuerySchema),
@@ -86,36 +77,38 @@ export const appLookupRoutes = new Hono<Env>().get(
         if (!resolvedAppKey) {
             return c.json({ found: false });
         }
-
-        const db = drizzle(c.env.DB, { schema });
-        const auth = createAuth(c.env);
-        const result = await auth.api.verifyApiKey({
-            body: { key: resolvedAppKey },
-        });
-        if (result.valid && result.key) {
-            const keyRow = await db.query.apikey.findFirst({
-                where: eq(schema.apikey.id, result.key.id),
+        if (isClientMetadataUrl(resolvedAppKey)) {
+            // A metadata-document client has no pk_ owner: the host serving
+            // the document vouches for it. The document is public, so no
+            // redirect check here; the consent page and POST /api/oauth/code
+            // match the redirect exactly.
+            const metadata = await fetchClientMetadata(resolvedAppKey);
+            if (!metadata) return c.json({ found: false });
+            return c.json({
+                found: true,
+                clientHost: new URL(resolvedAppKey).hostname,
+                appName: metadata.clientName,
+                redirectUris: metadata.redirectUris,
             });
-            if (keyRow) {
-                // Bind client_id to redirect_uri before delivering attribution.
-                // Without this, a stolen client_id could be paired with any
-                // redirect: the consent screen would brand the legitimate app
-                // (confused-deputy) and the minted sk_ would land at the
-                // attacker's URL. RFC 6749 §3.1.2 / RFC 8252 §7.3.
-                if (redirectUri) {
-                    const meta = parseMetadata(keyRow.metadata);
-                    const allowlist = getRedirectUris(meta);
-                    if (!redirectUriMatchesAllowlist(redirectUri, allowlist)) {
-                        return c.json({
-                            found: false as const,
-                            error: "redirect_uri_mismatch" as const,
-                        });
-                    }
-                }
-                return c.json(await resolveAttribution(db, keyRow));
-            }
         }
 
-        return c.json({ found: false });
+        const client = await findClientKey(c.env, resolvedAppKey);
+        if (!client) return c.json({ found: false });
+
+        // Bind client_id to redirect_uri before delivering attribution.
+        // Without this, a stolen client_id could be paired with any
+        // redirect: the consent screen would brand the legitimate app
+        // (confused-deputy) and the minted sk_ would land at the
+        // attacker's URL. RFC 6749 §3.1.2 / RFC 8252 §7.3.
+        if (redirectUri) {
+            const allowlist = redirectUrisOf(client.key);
+            if (!redirectUriMatchesAllowlist(redirectUri, allowlist)) {
+                return c.json({
+                    found: false as const,
+                    error: "redirect_uri_mismatch" as const,
+                });
+            }
+        }
+        return c.json(attributionOf(client));
     },
 );

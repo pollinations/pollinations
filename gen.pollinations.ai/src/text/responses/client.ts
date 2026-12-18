@@ -1,11 +1,24 @@
-import { collectUpstreamHeaders, remapUpstreamStatus } from "@shared/error.ts";
+import {
+    collectUpstreamHeaders,
+    remapUpstreamStatus,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
+import { createParser } from "eventsource-parser";
+import {
+    type BedrockCredentials,
+    bedrockCredentials,
+    signBedrockHeaders,
+} from "../auth/bedrock.js";
 import { findModelByName } from "../availableModels.js";
+import { textProviderRejection } from "../errors.js";
 import { imageUrlToBase64Transform } from "../transforms/imageUrlToBase64Transform.js";
 import type { ChatMessage, ServiceError, TransformOptions } from "../types.js";
 import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
+import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -16,9 +29,19 @@ export type DirectResponsesTarget = {
     disableReasoningForForcedTools?: true;
     endpoint: string;
     headers: Record<string, string>;
+    aws?: BedrockCredentials;
     model: string;
     defaults: JsonObject;
+    minOutputTokens?: number;
+    serviceTier?: string;
     imageConversionModel?: string;
+    reasoningEffortOverride?: string;
+    /**
+     * Ask for a stream even when the caller wants JSON. Cloudflare ends a
+     * subrequest to Azure that has no response headers after ~125 s, and a
+     * long JSON answer only sends them at the end.
+     */
+    streamUpstream?: true;
 };
 
 /** Build a Responses target from an already-resolved model configuration. */
@@ -30,6 +53,7 @@ export function responsesTargetFromConfig(
     if (typeof endpoint !== "string") return null;
 
     const authKey = config.authKey;
+    const aws = bedrockCredentials(config);
     const authHeader: Record<string, string> =
         typeof authKey !== "string" || !authKey
             ? {}
@@ -41,15 +65,26 @@ export function responsesTargetFromConfig(
         : {};
 
     return {
-        authConfigured: typeof authKey === "string" && authKey.length > 0,
+        authConfigured:
+            !!aws || (typeof authKey === "string" && authKey.length > 0),
+        ...(aws ? { aws } : {}),
         ...(config.responsesDisableReasoningForForcedTools === true
             ? { disableReasoningForForcedTools: true as const }
             : {}),
         endpoint,
+        ...(typeof config.minOutputTokens === "number"
+            ? { minOutputTokens: config.minOutputTokens }
+            : {}),
+        ...(typeof config.serviceTier === "string"
+            ? { serviceTier: config.serviceTier }
+            : {}),
         headers: authHeader,
         model,
         ...(config.requiresBase64ImageUrls === true
             ? { imageConversionModel: model }
+            : {}),
+        ...(config.responsesStreamUpstream === true
+            ? { streamUpstream: true as const }
             : {}),
         defaults: {
             // Request fields the route always sends unless the caller sets them.
@@ -82,16 +117,20 @@ export function resolveDirectResponsesTarget(
     const modelDef = findModelByName(modelId);
     if (!modelDef) return null;
 
+    const effort = reasoningEffort(request);
     const options: TransformOptions = {
         model: modelId,
-        reasoning_effort: reasoningEffort(request),
+        reasoning_effort: effort,
     };
     const resolved = resolveModelConfig([], options).options;
     const config = resolved.modelConfig ?? {};
     const target = responsesTargetFromConfig(String(resolved.model), config);
-    return target?.imageConversionModel
-        ? { ...target, imageConversionModel: modelId }
-        : target;
+    if (!target) return null;
+    if (target.imageConversionModel) target.imageConversionModel = modelId;
+    if (effort !== undefined && resolved.reasoning_effort !== effort) {
+        target.reasoningEffortOverride = resolved.reasoning_effort;
+    }
+    return target;
 }
 
 function parseJson(text: string): unknown {
@@ -116,11 +155,66 @@ function errorMessage(details: unknown, response: Response): string {
     return `${response.status} ${response.statusText}`;
 }
 
+/** The response object carried by a Responses stream's terminal event. */
+async function finalStreamResponse(
+    response: Response,
+    requestUrl: URL,
+): Promise<unknown> {
+    let final: unknown;
+    let failure: Record<string, unknown> | undefined;
+    const parser = createParser({
+        onEvent(message) {
+            const event = parseJson(message.data);
+            if (!isPlainObject(event)) return;
+            const type = event.type ?? message.event;
+            if (type === "error") failure = event;
+            if (RESPONSE_TERMINAL_EVENT_TYPES.has(String(type))) {
+                final = event.response;
+            }
+        },
+    });
+    // Match the streaming adapter: accept a final event closed by EOF.
+    parser.feed(`${await response.text()}\n\n`);
+    parser.reset({ consume: true });
+    if (final !== undefined) return final;
+    const error = new Error(
+        failure
+            ? errorMessage(failure, response)
+            : "Responses provider stream ended without a final response",
+    ) as ServiceError;
+    error.status = 502;
+    error.requestUrl = requestUrl;
+    error.details = failure;
+    error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+    throw Object.assign(error, textProviderRejection(failure));
+}
+
 export async function callDirectResponses(
     request: CreateResponseRequest,
     target: DirectResponsesTarget,
     fetcher: typeof fetch = fetch,
-): Promise<{ response: Response; requestUrl: URL }> {
+): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
+    if (
+        target.minOutputTokens !== undefined &&
+        request.max_output_tokens != null &&
+        request.max_output_tokens < target.minOutputTokens
+    ) {
+        throw new UpstreamError(400, {
+            message: `This route requires an output token limit of at least ${target.minOutputTokens}`,
+        });
+    }
+    if (target.streamUpstream && !request.stream) {
+        const result = await callDirectResponses(
+            { ...request, stream: true },
+            target,
+            fetcher,
+        );
+        const final = await finalStreamResponse(
+            result.response,
+            result.requestUrl,
+        );
+        return { ...result, response: Response.json(final) };
+    }
     const requestUrl = new URL(target.endpoint);
     if (!target.authConfigured) {
         const error = new Error(
@@ -150,16 +244,26 @@ export async function callDirectResponses(
 
     let response: Response;
     try {
+        const body = JSON.stringify(
+            buildDirectResponsesRequestBody(request, target),
+        );
+        let headers: Record<string, string> = {
+            "Content-Type": "application/json",
+            ...target.headers,
+        };
+        if (target.aws) {
+            headers = await signBedrockHeaders(
+                requestUrl,
+                body,
+                headers,
+                target.aws,
+            );
+        }
         response = await fetcher(target.endpoint, {
             method: "POST",
             redirect: "manual",
-            headers: {
-                "Content-Type": "application/json",
-                ...target.headers,
-            },
-            body: JSON.stringify(
-                buildDirectResponsesRequestBody(request, target),
-            ),
+            headers,
+            body,
         });
     } catch (thrown) {
         const error =
@@ -185,6 +289,8 @@ export async function callDirectResponses(
         error.responseBody = text;
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+        if (!target.callerFacingStatus)
+            Object.assign(error, textProviderRejection(details));
         throw error;
     }
     if (request.stream && !response.body) {
@@ -195,5 +301,9 @@ export async function callDirectResponses(
         error.requestUrl = requestUrl;
         throw error;
     }
-    return { response, requestUrl };
+    return {
+        response,
+        requestUrl,
+        requestId: upstreamRequestId(response.headers),
+    };
 }

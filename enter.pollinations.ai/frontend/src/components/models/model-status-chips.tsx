@@ -1,5 +1,17 @@
-import { Chip, SparklesIcon, Tooltip } from "@pollinations/ui";
+import {
+    CardIcon,
+    Chip,
+    ShieldCheckIcon,
+    SparklesIcon,
+    SproutIcon,
+    Tooltip,
+} from "@pollinations/ui";
 import { PaidChip, TierChip, WalletKindIcon } from "@pollinations/ui/wallet";
+import {
+    FREE_MODEL_LIMITS,
+    FREE_MODEL_RPM,
+    freeModelAccess,
+} from "@shared/registry/free-model-limits.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { FC } from "react";
 
@@ -11,11 +23,14 @@ type ModelStatusChipsProps = {
     alphaTooltip?: boolean;
     health?: ModelHealth;
     communityProxy?: boolean;
+    verified?: boolean;
 };
 
 type BalanceAccessChipProps = {
     access: BalanceAccess;
+    freeModel?: boolean;
     className?: string;
+    explanation?: string;
 };
 
 const healthStyles = {
@@ -75,27 +90,59 @@ const healthNumber = new Intl.NumberFormat("en", {
 export function ModelHealthIndicator({
     health,
     communityProxy,
+    showLabel = false,
 }: {
     health: ModelHealth;
     communityProxy: boolean;
+    /** The state's name beside the bars, in its colour, where there is room
+     * for it. */
+    showLabel?: boolean;
 }) {
     const { className, label } = healthStyles[health.status];
     const sample = communityProxy
         ? `last ${health.requests} eligible requests · up to 7 days`
         : "last 24 hours";
-    const detail =
+    // The label already names the state; the tooltip then adds only the rest.
+    const facts =
         health.status === "unknown" || health.success_rate == null
-            ? `No data · ${communityProxy ? "last 7 days" : "last 24 hours"}`
-            : `${label} · ${healthNumber.format(health.success_rate)}% success · ${sample}`;
+            ? communityProxy
+                ? "last 7 days"
+                : "last 24 hours"
+            : `${healthNumber.format(health.success_rate)}% success · ${sample}`;
+    const shownLabel =
+        health.status === "unknown" || health.success_rate == null
+            ? "No data"
+            : label;
+    const detail = showLabel ? facts : `${shownLabel} · ${facts}`;
 
     return (
-        <Tooltip content={detail} ariaLabel={detail} tapEnabled displayContents>
-            <span
-                aria-hidden="true"
-                className={`inline-flex h-5 w-5 items-center justify-center ${className}`}
-            >
-                <ModelHealthIcon status={health.status} />
-            </span>
+        <Tooltip
+            content={detail}
+            ariaLabel={`${shownLabel} · ${facts}`}
+            tapEnabled
+            displayContents
+        >
+            {showLabel ? (
+                // A reading, not a tag: no badge behind it, the bars (lit by
+                // state) and the state's name in its colour.
+                <span
+                    aria-hidden="true"
+                    className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${className}`}
+                >
+                    <ModelHealthIcon
+                        status={health.status}
+                        className="h-4 w-4 shrink-0"
+                    />
+                    {shownLabel}
+                </span>
+            ) : (
+                <span
+                    aria-hidden="true"
+                    className={`inline-flex h-5 w-5 items-center justify-center ${className}`}
+                >
+                    <ModelHealthIcon status={health.status} />
+                </span>
+            )}
         </Tooltip>
     );
 }
@@ -106,10 +153,11 @@ export const ModelStatusChips: FC<ModelStatusChipsProps> = ({
     alphaTooltip = true,
     health,
     communityProxy = false,
+    verified = false,
 }) => {
-    if (!showNew && !showAlpha && !health) return null;
+    if (!showNew && !showAlpha && !health && !verified) return null;
 
-    const alphaTooltipLabel = "Alpha model — experimental, may be unstable";
+    const alphaTooltipLabel = "Alpha model. Experimental and may be unstable.";
 
     return (
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
@@ -119,8 +167,25 @@ export const ModelStatusChips: FC<ModelStatusChipsProps> = ({
                     communityProxy={communityProxy}
                 />
             )}
+            {verified && (
+                <Tooltip
+                    triggerAs="span"
+                    content="Published and run by Pollinations"
+                    ariaLabel="Verified: published and run by Pollinations"
+                    tapEnabled
+                    displayContents
+                >
+                    <Chip size="sm" data-theme="accent">
+                        <ShieldCheckIcon
+                            aria-hidden="true"
+                            className="size-3"
+                        />
+                        Verified
+                    </Chip>
+                </Tooltip>
+            )}
             {showNew && (
-                <Chip intent="new" size="sm">
+                <Chip intent="info" size="sm">
                     New
                 </Chip>
             )}
@@ -132,8 +197,8 @@ export const ModelStatusChips: FC<ModelStatusChipsProps> = ({
                             <span>
                                 <strong className="font-semibold text-theme-text-strong">
                                     Alpha model
-                                </strong>{" "}
-                                — experimental, may be unstable
+                                </strong>
+                                . Experimental and may be unstable.
                             </span>
                         }
                         ariaLabel={alphaTooltipLabel}
@@ -167,22 +232,20 @@ export const ModelRateValue: FC<{
     </span>
 );
 
-export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
-    if (value == null) return null;
-
-    const tooltipLabel = `Limit per user: ${value} requests per minute.`;
+export const PerUserRateLimit: FC<{ value: number; shared?: boolean }> = ({
+    value,
+    shared,
+}) => {
+    const modelLimit = `This model allows ${value} requests per minute per account.`;
+    const tooltipLabel = shared
+        ? value < FREE_MODEL_RPM
+            ? `${modelLimit} ${FREE_MODEL_LIMITS}`
+            : FREE_MODEL_LIMITS
+        : modelLimit;
     return (
         <Tooltip
             triggerAs="span"
-            content={
-                <span>
-                    Limit per user:{" "}
-                    <strong className="font-semibold text-theme-text-strong">
-                        {value} requests per minute
-                    </strong>
-                    .
-                </span>
-            }
+            content={tooltipLabel}
             ariaLabel={tooltipLabel}
             className="pointer-events-auto shrink-0"
             tapEnabled
@@ -193,22 +256,25 @@ export const PerUserRateLimit: FC<{ value?: number | null }> = ({ value }) => {
     );
 };
 
+const freeIcons = { quest: SproutIcon, paid: CardIcon, free: SparklesIcon };
+
 export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
     access,
     className,
+    freeModel,
+    explanation = freeModel ? freeModelAccess(access === "paid") : undefined,
 }) => {
     const tooltipLabel =
         access === "free"
-            ? "This model is free to use."
+            ? "Free to use."
             : access === "paid"
-              ? "Paid pollen only."
-              : "Uses Quest pollen first, then Paid pollen if needed.";
+              ? "Uses paid balance only."
+              : "Uses Quest balance first, then paid balance if needed.";
     const tooltipContent =
         access === "free" ? (
             <span>
-                This model is{" "}
                 <strong className="font-semibold text-theme-text-strong">
-                    free
+                    Free
                 </strong>{" "}
                 to use.
             </span>
@@ -216,7 +282,7 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
             <span className="inline-flex flex-wrap items-center gap-1">
                 <WalletKindIcon kind="paid" />
                 <strong className="font-semibold text-theme-text-strong">
-                    Paid pollen
+                    Paid balance
                 </strong>{" "}
                 only.
             </span>
@@ -224,20 +290,21 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
             <span className="inline-flex flex-wrap items-center gap-1">
                 Uses <WalletKindIcon kind="tier" />
                 <strong className="font-semibold text-theme-text-strong">
-                    Quest pollen
+                    Quest balance
                 </strong>{" "}
                 first, then <WalletKindIcon kind="paid" />
                 <strong className="font-semibold text-theme-text-strong">
-                    Paid pollen
+                    paid balance
                 </strong>{" "}
                 if needed.
             </span>
         );
 
+    const FreeIcon = freeIcons[access];
     const chip =
-        access === "free" ? (
+        freeModel || access === "free" ? (
             <Chip intent="free" size="sm" className={className}>
-                <SparklesIcon className="h-3.5 w-3.5 shrink-0" />
+                <FreeIcon className="h-3.5 w-3.5 shrink-0" />
                 Free
             </Chip>
         ) : access === "paid" ? (
@@ -255,8 +322,8 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
     return (
         <Tooltip
             triggerAs="span"
-            content={tooltipContent}
-            ariaLabel={tooltipLabel}
+            content={explanation ?? tooltipContent}
+            ariaLabel={explanation ?? tooltipLabel}
             maxWidth={340}
             className="pointer-events-auto shrink-0"
             tapEnabled

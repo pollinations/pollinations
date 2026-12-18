@@ -4,23 +4,32 @@ import {
     type AuthUser,
     authenticateApiKeyRequest,
     BannedAccountError,
+    extractApiKey,
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
+import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
-import { PUBLIC_URLS } from "@shared/public-urls.ts";
-import { keyAllowsCategory } from "@shared/registry/model-permissions.ts";
+import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
+import { permissionRequired } from "@shared/http/permission-required-error.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
+import {
+    isModelCategory,
+    keyAllowsModel,
+} from "@shared/registry/model-permissions.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
+import { appOrigin } from "../utils/refusals.ts";
 import type { LoggerVariables } from "./logger.ts";
 
 type ModelVariables = {
     model: {
         requested: string;
         resolved: string;
-        definition: Pick<ModelDefinition, "category">;
+        definition: Pick<ModelDefinition, "category" | "aliases">;
         communityEndpoint?: CommunityEndpointRuntime;
+        endpoint?: string;
     };
 };
 
@@ -31,6 +40,8 @@ export type AuthVariables = {
         requireUser: () => AuthUser;
         requireModelAccess: () => void;
         agentRun?: AgentRunClaims;
+        /** Where links that fix a refusal send the owner back to. */
+        appOrigin?: string;
     };
 };
 
@@ -44,20 +55,6 @@ export type AuthEnv = {
     Bindings: CloudflareBindings;
     Variables: LoggerVariables & AuthVariables & Partial<ModelVariables>;
 };
-
-const AUTHENTICATION_REQUIRED_MESSAGE =
-    "A valid API key is required. Get one at https://enter.pollinations.ai/keys";
-
-export function keyPermissionsLink(
-    apiKeyId: string,
-    environment?: string,
-): string {
-    const enterBase =
-        environment === "staging"
-            ? PUBLIC_URLS.enter.staging
-            : PUBLIC_URLS.enter.production;
-    return `${enterBase}/edit-key?id=${apiKeyId}`;
-}
 
 function installAuth(
     c: Context<AuthEnv>,
@@ -84,12 +81,28 @@ function installAuth(
 
         if (!apiKey) return;
 
-        const { category } = model.definition;
-        if (!keyAllowsCategory(apiKey.permissions?.models, category)) {
-            const link = keyPermissionsLink(apiKey.id, c.env?.ENVIRONMENT);
-            throw new HTTPException(403, {
-                message: `Model '${model.requested}' is not allowed for this API key, which does not allow ${category} models. Manage key permissions at ${link}`,
-            });
+        const models = apiKey.permissions?.models;
+        if (
+            !keyAllowsModel(
+                models,
+                model.resolved,
+                model.definition,
+                model.endpoint,
+            )
+        ) {
+            // A key limited to specific models asks for this one model; a key
+            // limited to categories asks for the model's category.
+            const grant = models?.some((value) => !isModelCategory(value))
+                ? { model: model.resolved }
+                : { category: model.definition.category };
+            const allowed = models?.length
+                ? `is limited to ${models.join(", ")}`
+                : "allows no models";
+            throw permissionRequired(
+                c,
+                grant,
+                `Model '${model.requested}' is not allowed for this API key, which ${allowed}.`,
+            );
         }
     }
 
@@ -99,14 +112,30 @@ function installAuth(
         requireUser,
         requireModelAccess,
         ...(agentRun && { agentRun }),
+        appOrigin: appOrigin(apiKey, c.req.header("referer")),
     });
 }
 
-export const auth = () =>
+// The dashboard calls gen with its session token only for sandboxes; the
+// account API forwards to Enter unauthenticated. Elsewhere a session token is
+// refused before D1, so a flood of them cannot read the user table.
+export const auth = ({ allowSessionToken = false } = {}) =>
     createMiddleware<AuthEnv>(async (c, next) => {
+        if (
+            !allowSessionToken &&
+            extractApiKey(c.req.raw)?.startsWith(SESSION_TOKEN_PREFIX)
+        ) {
+            throw new HTTPException(401, {
+                message:
+                    "Dashboard session tokens don't work here. Use an API key from https://enter.pollinations.ai/keys.",
+            });
+        }
         let authResult: Awaited<ReturnType<typeof authenticateApiKeyRequest>>;
         try {
             authResult = await authenticateApiKeyRequest({
+                onKeyGuessingBlock: () =>
+                    recordRateLimitRefusal(c, "INVALID_KEY_RATE_LIMITER"),
+                rememberValid: true,
                 request: c.req.raw,
                 env: c.env,
                 ctx: c.executionCtx,

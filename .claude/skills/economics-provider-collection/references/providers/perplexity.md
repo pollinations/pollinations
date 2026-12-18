@@ -31,13 +31,18 @@ Collection steps:
    otherwise use the Economics meter and show its source.
 3. Ask the operator for dashboard evidence when balance, auto-top-up, or grant
    status matters. Save evidence to `<collection-dir>/evidence/`.
-4. For a closed month, open **Invoice history** and download the original PDF.
-   The invoice subtotal is the authoritative provider total and its SKU lines
-   are the strongest model/request/token detail.
+4. For closed-month service invoices, open **Payment method → Manage** and
+   use the linked Stripe portal's invoice history. The console's own
+   **Invoice history** lists credit purchases and can omit service invoices.
+   Download each missing original PDF once, after checking the Drive register.
+   Inspect its line items before classifying it: the `RC9JSEWU-` series
+   contains both credit purchases and model/SKU usage invoices.
+   Only a usage invoice's subtotal and SKU lines establish provider usage;
+   a manual credit purchase is wallet funding, including any separate tax.
 5. Use this skill to extract or reconcile it.
 6. For model attribution, retain Paid/Quest usage from
    `economics_pollen_usage_api` separately. Join exact provider lines through
-   the reviewed registry; never distribute an invoice total by Pollen ratios.
+   the reviewed registry; never distribute an invoice total by usage ratios.
 
 ## Verified — 2026-09-05
 
@@ -57,14 +62,26 @@ Collection steps:
   the raw JSON to `<collection-dir>/evidence/perplexity/` and Drive.
 - Days that have already left the trailing-month window cannot be recovered
   at daily grain; a weekly bucket that straddles a month boundary cannot be
-  split. Record what is exact and flag the rest; do not fill it from Pollen.
+  split. Reuse archived daily exports when available: an exact month can be
+  assembled from daily edge days and complete non-overlapping weekly buckets.
+  Check every source epoch boundary in UTC, retain all meter dimensions, and
+  match each invoice line's quantity and rounded cost before using its billed
+  amount. Preserve the provider's unrounded API total separately; do not rebuild
+  prices or allocate a rounding residual. Record what is exact and flag the
+  rest; do not fill it from credit usage.
+  Use only completed weekly buckets: an incomplete bucket can carry a future
+  end date. Refresh YTD evidence because later-arriving product lines can be
+  absent from an older export. Retain `response_api_model` and other raw
+  dimensions; exact invoice quantities can identify a legacy-family aggregate,
+  but tool lines without a model must remain unattributed.
 - No public usage or billing API exists; the console routes are limited to
   `usage-analytics`, `invoices` (credit purchases) and a Stripe portal session.
 
-- Closed months in the current billing group produce a monthly invoice in the
-  `RC9JSEWU-` series (period runs from the last day of the previous month);
-  its lines carry model, SKU (requests by search context size, input, output,
-  citation and reasoning tokens) and amount. Book one row per line with the
+- Usage invoices in the current billing group use the `RC9JSEWU-` series
+  (period runs from the last day of the previous month), which also contains
+  credit-purchase invoices. Identify usage from lines carrying model, SKU
+  (requests by search context size, input, output, citation and reasoning
+  tokens) and amount; the series or date alone does not identify usage. Book one row per line with the
   model as the label and the SKU as `resource_sku` (`api_requests high`,
   `api_requests low`, `input_tokens`, `output_tokens`, …) so the same labels
   serve the console analytics rows.
@@ -79,9 +96,9 @@ Known traps:
 - Do not maintain a local balance cache or forecast from the partial month.
 - A credit purchase invoice is cash evidence, not model usage; do not add the
   purchase to `economics_vendor_ledger` usage.
-- Perplexity per-request search fees were absent from the retained Pollen meter
+- Perplexity per-request search fees were absent from the retained internal meter
   until commit `0aa5fb55ef6030493fd4884f209d17fb58737b04` shipped on
-  2026-07-03. January–June provider/Pollen drift is therefore historical
+  2026-07-03. January–June provider/usage drift is therefore historical
   under-metering; July is the partial rollout month. Preserve both source
   ledgers and record the reviewed limitation in the authenticated Economics
   private configuration instead of fabricating a Paid/Quest allocation for the
@@ -92,6 +109,8 @@ Known traps:
   invoice series; do not compare the current-group YTD card with January–July
   invoices as though they had the same scope.
 - Timestamp each balance check and record auto-reload settings in its evidence.
+- Perplexity Computer renewal and expiry emails concern a separate product;
+  do not apply those terms to the API group's credit pool.
 
 Official reference:
 

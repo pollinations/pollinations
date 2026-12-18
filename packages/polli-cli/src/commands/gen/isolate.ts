@@ -1,13 +1,15 @@
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { basename, dirname } from "node:path";
+import { readFileSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { requireFile } from "../../lib/input-file.js";
 import { mimeTypeFor } from "../../lib/mime.js";
 import { getOutputMode, printInfo, printMeta } from "../../lib/output.js";
+import { prepareOutputPath } from "../../lib/output-file.js";
 
 export function createIsolateCommand() {
-    return new Command("isolate")
+    return new Command("audio-isolate")
+        .alias("isolate")
         .description(
             "Remove music and background noise from a local audio or video file",
         )
@@ -28,7 +30,7 @@ export function createIsolateCommand() {
             if (opts.model) formData.append("model", opts.model);
 
             // Before the paid request, so a bad --output folder costs nothing.
-            mkdirSync(dirname(opts.output), { recursive: true });
+            prepareOutputPath(opts.output);
             if (isHuman) printInfo("Isolating speech...");
 
             try {

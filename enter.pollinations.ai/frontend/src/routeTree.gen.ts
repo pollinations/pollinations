@@ -13,6 +13,7 @@ import { Route as TopUpRouteImport } from './routes/top-up'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as RefundsRouteImport } from './routes/refunds'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as GrantRouteImport } from './routes/grant'
 import { Route as ErrorRouteImport } from './routes/error'
 import { Route as EditKeyRouteImport } from './routes/edit-key'
 import { Route as DeviceRouteImport } from './routes/device'
@@ -21,12 +22,17 @@ import { Route as DashboardRouteImport } from './routes/_dashboard'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppSignInRouteImport } from './routes/app.sign-in'
 import { Route as DashboardSignInRouteImport } from './routes/_dashboard.sign-in'
+import { Route as DashboardSandboxesRouteImport } from './routes/_dashboard.sandboxes'
 import { Route as DashboardQuestsRouteImport } from './routes/_dashboard.quests'
 import { Route as DashboardPollenRouteImport } from './routes/_dashboard.pollen'
 import { Route as DashboardNewsRouteImport } from './routes/_dashboard.news'
 import { Route as DashboardMyModelsRouteImport } from './routes/_dashboard.my-models'
+import { Route as DashboardMyAppsRouteImport } from './routes/_dashboard.my-apps'
 import { Route as DashboardModelsRouteImport } from './routes/_dashboard.models'
+import { Route as DashboardMediaRouteImport } from './routes/_dashboard.media'
 import { Route as DashboardKeysRouteImport } from './routes/_dashboard.keys'
+import { Route as DashboardHelpRouteImport } from './routes/_dashboard.help'
+import { Route as DashboardAgentsRouteImport } from './routes/_dashboard.agents'
 import { Route as DashboardActivityRouteImport } from './routes/_dashboard.activity'
 import { Route as DashboardAccountRouteImport } from './routes/_dashboard.account'
 
@@ -48,6 +54,11 @@ const RefundsRoute = RefundsRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GrantRoute = GrantRouteImport.update({
+  id: '/grant',
+  path: '/grant',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ErrorRoute = ErrorRouteImport.update({
@@ -89,6 +100,11 @@ const DashboardSignInRoute = DashboardSignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardSandboxesRoute = DashboardSandboxesRouteImport.update({
+  id: '/sandboxes',
+  path: '/sandboxes',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardQuestsRoute = DashboardQuestsRouteImport.update({
   id: '/quests',
   path: '/quests',
@@ -109,14 +125,34 @@ const DashboardMyModelsRoute = DashboardMyModelsRouteImport.update({
   path: '/my-models',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardMyAppsRoute = DashboardMyAppsRouteImport.update({
+  id: '/my-apps',
+  path: '/my-apps',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardModelsRoute = DashboardModelsRouteImport.update({
   id: '/models',
   path: '/models',
   getParentRoute: () => DashboardRoute,
 } as any)
+const DashboardMediaRoute = DashboardMediaRouteImport.update({
+  id: '/media',
+  path: '/media',
+  getParentRoute: () => DashboardRoute,
+} as any)
 const DashboardKeysRoute = DashboardKeysRouteImport.update({
   id: '/keys',
   path: '/keys',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardHelpRoute = DashboardHelpRouteImport.update({
+  id: '/help',
+  path: '/help',
+  getParentRoute: () => DashboardRoute,
+} as any)
+const DashboardAgentsRoute = DashboardAgentsRouteImport.update({
+  id: '/agents',
+  path: '/agents',
   getParentRoute: () => DashboardRoute,
 } as any)
 const DashboardActivityRoute = DashboardActivityRouteImport.update({
@@ -136,18 +172,24 @@ export interface FileRoutesByFullPath {
   '/device': typeof DeviceRoute
   '/edit-key': typeof EditKeyRoute
   '/error': typeof ErrorRoute
+  '/grant': typeof GrantRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
   '/terms': typeof TermsRoute
   '/top-up': typeof TopUpRoute
   '/account': typeof DashboardAccountRoute
   '/activity': typeof DashboardActivityRoute
+  '/agents': typeof DashboardAgentsRoute
+  '/help': typeof DashboardHelpRoute
   '/keys': typeof DashboardKeysRoute
+  '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
+  '/my-apps': typeof DashboardMyAppsRoute
   '/my-models': typeof DashboardMyModelsRoute
   '/news': typeof DashboardNewsRoute
   '/pollen': typeof DashboardPollenRoute
   '/quests': typeof DashboardQuestsRoute
+  '/sandboxes': typeof DashboardSandboxesRoute
   '/sign-in': typeof DashboardSignInRoute
   '/app/sign-in': typeof AppSignInRoute
 }
@@ -157,18 +199,24 @@ export interface FileRoutesByTo {
   '/device': typeof DeviceRoute
   '/edit-key': typeof EditKeyRoute
   '/error': typeof ErrorRoute
+  '/grant': typeof GrantRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
   '/terms': typeof TermsRoute
   '/top-up': typeof TopUpRoute
   '/account': typeof DashboardAccountRoute
   '/activity': typeof DashboardActivityRoute
+  '/agents': typeof DashboardAgentsRoute
+  '/help': typeof DashboardHelpRoute
   '/keys': typeof DashboardKeysRoute
+  '/media': typeof DashboardMediaRoute
   '/models': typeof DashboardModelsRoute
+  '/my-apps': typeof DashboardMyAppsRoute
   '/my-models': typeof DashboardMyModelsRoute
   '/news': typeof DashboardNewsRoute
   '/pollen': typeof DashboardPollenRoute
   '/quests': typeof DashboardQuestsRoute
+  '/sandboxes': typeof DashboardSandboxesRoute
   '/sign-in': typeof DashboardSignInRoute
   '/app/sign-in': typeof AppSignInRoute
 }
@@ -180,18 +228,24 @@ export interface FileRoutesById {
   '/device': typeof DeviceRoute
   '/edit-key': typeof EditKeyRoute
   '/error': typeof ErrorRoute
+  '/grant': typeof GrantRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
   '/terms': typeof TermsRoute
   '/top-up': typeof TopUpRoute
   '/_dashboard/account': typeof DashboardAccountRoute
   '/_dashboard/activity': typeof DashboardActivityRoute
+  '/_dashboard/agents': typeof DashboardAgentsRoute
+  '/_dashboard/help': typeof DashboardHelpRoute
   '/_dashboard/keys': typeof DashboardKeysRoute
+  '/_dashboard/media': typeof DashboardMediaRoute
   '/_dashboard/models': typeof DashboardModelsRoute
+  '/_dashboard/my-apps': typeof DashboardMyAppsRoute
   '/_dashboard/my-models': typeof DashboardMyModelsRoute
   '/_dashboard/news': typeof DashboardNewsRoute
   '/_dashboard/pollen': typeof DashboardPollenRoute
   '/_dashboard/quests': typeof DashboardQuestsRoute
+  '/_dashboard/sandboxes': typeof DashboardSandboxesRoute
   '/_dashboard/sign-in': typeof DashboardSignInRoute
   '/app/sign-in': typeof AppSignInRoute
 }
@@ -203,18 +257,24 @@ export interface FileRouteTypes {
     | '/device'
     | '/edit-key'
     | '/error'
+    | '/grant'
     | '/privacy'
     | '/refunds'
     | '/terms'
     | '/top-up'
     | '/account'
     | '/activity'
+    | '/agents'
+    | '/help'
     | '/keys'
+    | '/media'
     | '/models'
+    | '/my-apps'
     | '/my-models'
     | '/news'
     | '/pollen'
     | '/quests'
+    | '/sandboxes'
     | '/sign-in'
     | '/app/sign-in'
   fileRoutesByTo: FileRoutesByTo
@@ -224,18 +284,24 @@ export interface FileRouteTypes {
     | '/device'
     | '/edit-key'
     | '/error'
+    | '/grant'
     | '/privacy'
     | '/refunds'
     | '/terms'
     | '/top-up'
     | '/account'
     | '/activity'
+    | '/agents'
+    | '/help'
     | '/keys'
+    | '/media'
     | '/models'
+    | '/my-apps'
     | '/my-models'
     | '/news'
     | '/pollen'
     | '/quests'
+    | '/sandboxes'
     | '/sign-in'
     | '/app/sign-in'
   id:
@@ -246,18 +312,24 @@ export interface FileRouteTypes {
     | '/device'
     | '/edit-key'
     | '/error'
+    | '/grant'
     | '/privacy'
     | '/refunds'
     | '/terms'
     | '/top-up'
     | '/_dashboard/account'
     | '/_dashboard/activity'
+    | '/_dashboard/agents'
+    | '/_dashboard/help'
     | '/_dashboard/keys'
+    | '/_dashboard/media'
     | '/_dashboard/models'
+    | '/_dashboard/my-apps'
     | '/_dashboard/my-models'
     | '/_dashboard/news'
     | '/_dashboard/pollen'
     | '/_dashboard/quests'
+    | '/_dashboard/sandboxes'
     | '/_dashboard/sign-in'
     | '/app/sign-in'
   fileRoutesById: FileRoutesById
@@ -269,6 +341,7 @@ export interface RootRouteChildren {
   DeviceRoute: typeof DeviceRoute
   EditKeyRoute: typeof EditKeyRoute
   ErrorRoute: typeof ErrorRoute
+  GrantRoute: typeof GrantRoute
   PrivacyRoute: typeof PrivacyRoute
   RefundsRoute: typeof RefundsRoute
   TermsRoute: typeof TermsRoute
@@ -304,6 +377,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/grant': {
+      id: '/grant'
+      path: '/grant'
+      fullPath: '/grant'
+      preLoaderRoute: typeof GrantRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/error': {
@@ -362,6 +442,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardSignInRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/sandboxes': {
+      id: '/_dashboard/sandboxes'
+      path: '/sandboxes'
+      fullPath: '/sandboxes'
+      preLoaderRoute: typeof DashboardSandboxesRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/quests': {
       id: '/_dashboard/quests'
       path: '/quests'
@@ -390,6 +477,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardMyModelsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/my-apps': {
+      id: '/_dashboard/my-apps'
+      path: '/my-apps'
+      fullPath: '/my-apps'
+      preLoaderRoute: typeof DashboardMyAppsRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/models': {
       id: '/_dashboard/models'
       path: '/models'
@@ -397,11 +491,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof DashboardModelsRouteImport
       parentRoute: typeof DashboardRoute
     }
+    '/_dashboard/media': {
+      id: '/_dashboard/media'
+      path: '/media'
+      fullPath: '/media'
+      preLoaderRoute: typeof DashboardMediaRouteImport
+      parentRoute: typeof DashboardRoute
+    }
     '/_dashboard/keys': {
       id: '/_dashboard/keys'
       path: '/keys'
       fullPath: '/keys'
       preLoaderRoute: typeof DashboardKeysRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/help': {
+      id: '/_dashboard/help'
+      path: '/help'
+      fullPath: '/help'
+      preLoaderRoute: typeof DashboardHelpRouteImport
+      parentRoute: typeof DashboardRoute
+    }
+    '/_dashboard/agents': {
+      id: '/_dashboard/agents'
+      path: '/agents'
+      fullPath: '/agents'
+      preLoaderRoute: typeof DashboardAgentsRouteImport
       parentRoute: typeof DashboardRoute
     }
     '/_dashboard/activity': {
@@ -424,24 +539,34 @@ declare module '@tanstack/react-router' {
 interface DashboardRouteChildren {
   DashboardAccountRoute: typeof DashboardAccountRoute
   DashboardActivityRoute: typeof DashboardActivityRoute
+  DashboardAgentsRoute: typeof DashboardAgentsRoute
+  DashboardHelpRoute: typeof DashboardHelpRoute
   DashboardKeysRoute: typeof DashboardKeysRoute
+  DashboardMediaRoute: typeof DashboardMediaRoute
   DashboardModelsRoute: typeof DashboardModelsRoute
+  DashboardMyAppsRoute: typeof DashboardMyAppsRoute
   DashboardMyModelsRoute: typeof DashboardMyModelsRoute
   DashboardNewsRoute: typeof DashboardNewsRoute
   DashboardPollenRoute: typeof DashboardPollenRoute
   DashboardQuestsRoute: typeof DashboardQuestsRoute
+  DashboardSandboxesRoute: typeof DashboardSandboxesRoute
   DashboardSignInRoute: typeof DashboardSignInRoute
 }
 
 const DashboardRouteChildren: DashboardRouteChildren = {
   DashboardAccountRoute: DashboardAccountRoute,
   DashboardActivityRoute: DashboardActivityRoute,
+  DashboardAgentsRoute: DashboardAgentsRoute,
+  DashboardHelpRoute: DashboardHelpRoute,
   DashboardKeysRoute: DashboardKeysRoute,
+  DashboardMediaRoute: DashboardMediaRoute,
   DashboardModelsRoute: DashboardModelsRoute,
+  DashboardMyAppsRoute: DashboardMyAppsRoute,
   DashboardMyModelsRoute: DashboardMyModelsRoute,
   DashboardNewsRoute: DashboardNewsRoute,
   DashboardPollenRoute: DashboardPollenRoute,
   DashboardQuestsRoute: DashboardQuestsRoute,
+  DashboardSandboxesRoute: DashboardSandboxesRoute,
   DashboardSignInRoute: DashboardSignInRoute,
 }
 
@@ -456,6 +581,7 @@ const rootRouteChildren: RootRouteChildren = {
   DeviceRoute: DeviceRoute,
   EditKeyRoute: EditKeyRoute,
   ErrorRoute: ErrorRoute,
+  GrantRoute: GrantRoute,
   PrivacyRoute: PrivacyRoute,
   RefundsRoute: RefundsRoute,
   TermsRoute: TermsRoute,

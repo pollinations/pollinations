@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useMediaPlayback } from "../hooks/use-media-playback.ts";
 import { audioTime } from "../lib/audio-time.ts";
 import { Button } from "../primitives/Button.tsx";
 import { ExpandIcon, PauseIcon, PlayIcon } from "../primitives/icons/index.tsx";
@@ -8,17 +8,15 @@ const control =
     "polli:size-8! polli:min-h-0! polli:shrink-0 polli:bg-transparent! polli:p-0!";
 
 export function VideoPlayer({ src }: { src: string }) {
-    const video = useRef<HTMLVideoElement>(null);
-    const [playing, setPlaying] = useState(false);
-    const [position, setPosition] = useState(0);
-    const [duration, setDuration] = useState(0);
-
-    function toggle() {
-        const clip = video.current;
-        if (!clip) return;
-        if (clip.paused) void clip.play().catch(() => {});
-        else clip.pause();
-    }
+    const {
+        mediaRef: video,
+        playing,
+        position,
+        duration,
+        toggle,
+        seek,
+        handlers,
+    } = useMediaPlayback({ src });
 
     function fullscreen() {
         const clip = video.current;
@@ -36,21 +34,15 @@ export function VideoPlayer({ src }: { src: string }) {
     return (
         <div className="polli:relative polli:[&:fullscreen>video]:size-full polli:[&:fullscreen>video]:max-h-none">
             <video
-                ref={video}
+                {...handlers}
+                ref={(element) => {
+                    video.current = element;
+                }}
                 src={src}
                 playsInline
                 // WebKit can leave paused clips blank with metadata alone. Blobs are already local.
                 preload={src.startsWith("blob:") ? "auto" : "metadata"}
                 onClick={toggle}
-                onPlay={() => setPlaying(true)}
-                onPause={() => setPlaying(false)}
-                onTimeUpdate={(event) =>
-                    setPosition(event.currentTarget.currentTime)
-                }
-                onDurationChange={(event) => {
-                    const seconds = event.currentTarget.duration;
-                    setDuration(Number.isFinite(seconds) ? seconds : 0);
-                }}
                 className="polli:block polli:h-auto polli:max-h-[min(70dvh,640px)] polli:w-auto polli:max-w-full polli:cursor-pointer polli:object-contain"
             >
                 <track kind="captions" />
@@ -79,13 +71,9 @@ export function VideoPlayer({ src }: { src: string }) {
                             step={0.1}
                             value={position}
                             disabled={!duration}
-                            onChange={(event) => {
-                                const seconds =
-                                    event.currentTarget.valueAsNumber;
-                                setPosition(seconds);
-                                if (video.current)
-                                    video.current.currentTime = seconds;
-                            }}
+                            onChange={(event) =>
+                                seek(event.currentTarget.valueAsNumber)
+                            }
                             className="polli:min-w-0 polli:flex-1 polli:[&::-webkit-slider-thumb]:scale-65 polli:[&::-moz-range-thumb]:scale-65"
                         />
                         <span className="polli:shrink-0 polli:text-sm polli:tabular-nums">

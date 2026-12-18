@@ -28,7 +28,7 @@ test("follows system color-mode changes unless an override is saved", async () =
     let renderer: ReturnType<typeof create> | undefined;
     try {
         const { useColorMode, setColorMode } = await import(
-            "./ColorModeToggle.tsx"
+            "../hooks/use-color-mode.ts"
         );
         function DisplayMode() {
             return <span>{useColorMode().mode}</span>;

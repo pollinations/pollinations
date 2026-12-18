@@ -3334,7 +3334,7 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         title: "Muse Video 2",
         description:
-            "Create a video up to thirty seconds long, with sound and dialogue, from text, an opening image or reference media; edits a source video or extends it, returning only the new part.",
+            "Create a video up to thirty seconds long, with sound and dialogue, from text, an opening image or reference media; edits a source video (5 seconds unless duration is set) or extends it, returning only the new part.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [

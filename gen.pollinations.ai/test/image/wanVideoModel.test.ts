@@ -428,6 +428,18 @@ describe("wanVideoModel task_type", () => {
         });
     });
 
+    it("refuses to bill an edit whose receipt has no output length", async () => {
+        setReplicateEnv();
+        mockReplicateFetch([], undefined);
+        await expect(
+            callWanProAPI("make it snow", {
+                ...baseParams,
+                task_type: "edit",
+                reference_videos: [REF_VIDEO_URL],
+            }),
+        ).rejects.toThrow(/no output length/);
+    });
+
     it("extend continues the source on wan-2.7-i2v at the I2V rate", async () => {
         setReplicateEnv();
         const calls: ReplicateCall[] = [];

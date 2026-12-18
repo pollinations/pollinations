@@ -189,6 +189,13 @@ function flashMediaRequest(prompt: string, params: ImageParams) {
         };
     }
     if (!videos.length && !images.length) return undefined;
+    // fal counts the start frame toward the 10-image limit.
+    if (params.image[0] && images.length >= 10) {
+        throw UpstreamError.fromProvider(400, {
+            message:
+                "Kling 4.0 Flash takes at most 10 images, start frame included.",
+        });
+    }
     return {
         endpointId: "kling/v4/flash/reference-to-video",
         body: {

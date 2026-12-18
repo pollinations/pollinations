@@ -177,7 +177,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
     }),
     task_type: z.enum(VIDEO_TASK_TYPES).optional().meta({
         description:
-            "How to use the reference media. Each model lists the values it accepts in `video_tasks` on `/video/models`; other values and models are rejected. `auto` (default) lets the model decide. `reference` makes a new clip guided by the media and needs at least one `reference_images`, `reference_videos` or `reference_audios` URL. `edit` changes the first reference video and keeps its length and motion. `extend` continues the first reference video. Some models read `duration` as the length of the new part, others as the total length; the model description says which, and whether extend returns the whole clip or only the new part. Input video seconds are billed where the provider bills them.",
+            "How to use the reference media. Each model lists the values it accepts in `video_tasks` on `/video/models`; other values and models are rejected. `auto` (default) lets the model decide. `reference` makes a new clip guided by the media and needs at least one `reference_images`, `reference_videos` or `reference_audios` URL. `edit` changes the first reference video and follows its motion; the model description says how long the output is. `extend` continues the first reference video. Some models read `duration` as the length of the new part, others as the total length; the model description says which, and whether extend returns the whole clip or only the new part. Input video seconds are billed where the provider bills them.",
     }),
     audio: BooleanQueryParamSchema.optional().meta({
         description:

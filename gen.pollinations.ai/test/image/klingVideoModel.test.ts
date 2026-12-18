@@ -263,6 +263,27 @@ describe("callKlingVideoAPI", () => {
         expect(result.trackingData.usage.completionVideoSeconds).toBe(5);
     });
 
+    it("refuses a start frame plus 10 reference images before calling fal", async () => {
+        const requests: ProviderRequest[] = [];
+        mockKlingFetch(requests, "COMPLETED", "5");
+        await expect(
+            callKlingVideoAPI(
+                "a crowd",
+                {
+                    ...baseParams,
+                    model: "kwaivgi/kling-v4.0-flash",
+                    image: ["https://media.pollinations.ai/start.png"],
+                    reference_images: Array.from(
+                        { length: 10 },
+                        (_, i) => `https://media.pollinations.ai/${i}.png`,
+                    ),
+                },
+                "kwaivgi/kling-v4.0-flash",
+            ),
+        ).rejects.toThrow(/at most 10 images/);
+        expect(requests).toHaveLength(0);
+    });
+
     it("routes Kling 4.0 Flash image-to-video without end frame", async () => {
         const requests: ProviderRequest[] = [];
         mockKlingFetch(requests, "COMPLETED", "4");

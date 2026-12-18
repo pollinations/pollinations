@@ -7,6 +7,7 @@ import {
     EditableComboboxToken,
     EmptyState,
     ExternalLinkButton,
+    IconButton,
     LoadingStatus,
     PlusIcon,
     SearchIcon,
@@ -16,6 +17,7 @@ import {
     Surface,
     TabButton,
     TrendUpIcon,
+    XIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { type KeyboardEvent, useMemo, useState } from "react";
@@ -125,7 +127,41 @@ const APP_FILTER_LABELS: Record<AppFilterKey, string> = {
     "pollinations-pay": "Pollinations Pay",
 };
 
-function AppSearchInput({
+function AppSearchToken({
+    label,
+    value,
+    highlighted,
+    onEdit,
+    onRemove,
+}: {
+    label: string;
+    value: string;
+    highlighted: boolean;
+    onEdit: () => void;
+    onRemove: () => void;
+}) {
+    return (
+        <span className="inline-flex max-w-full shrink-0 items-center gap-0.5">
+            <EditableComboboxToken
+                label={label}
+                value={value}
+                highlighted={highlighted}
+                aria-label={`Change ${label} filter: ${value}`}
+                onClick={onEdit}
+            />
+            <IconButton
+                variant="ghost"
+                size="sm"
+                aria-label={`Remove ${label} filter: ${value}`}
+                onClick={onRemove}
+            >
+                <XIcon />
+            </IconButton>
+        </span>
+    );
+}
+
+export function AppSearchInput({
     query,
     platforms,
     pollenPay,
@@ -246,6 +282,7 @@ function AppSearchInput({
     };
 
     const removeFilter = (id: string) => {
+        setPendingRemoval(undefined);
         if (id === "pollinations-pay") {
             onPollenPayChange(undefined);
         } else {
@@ -287,7 +324,6 @@ function AppSearchInput({
         if (!lastToken) return;
         if (pendingRemoval === lastToken) {
             removeFilter(lastToken);
-            setPendingRemoval(undefined);
         } else {
             setPendingRemoval(lastToken);
         }
@@ -319,26 +355,30 @@ function AppSearchInput({
                 ) : (
                     <>
                         {visiblePlatforms.map((platform) => (
-                            <EditableComboboxToken
+                            <AppSearchToken
                                 key={platform}
                                 label="Platform"
                                 value={PLATFORM_LABELS[platform]}
                                 highlighted={
                                     pendingRemoval === `platform:${platform}`
                                 }
-                                aria-label={`Change Platform filter: ${PLATFORM_LABELS[platform]}`}
-                                onClick={() => editPlatform(platform)}
+                                onEdit={() => editPlatform(platform)}
+                                onRemove={() =>
+                                    removeFilter(`platform:${platform}`)
+                                }
                             />
                         ))}
                         {showPollenToken && (
-                            <EditableComboboxToken
+                            <AppSearchToken
                                 label="Pollinations Pay"
                                 value={pollenLabel}
                                 highlighted={
                                     pendingRemoval === "pollinations-pay"
                                 }
-                                aria-label={`Change Pollinations Pay filter: ${pollenLabel}`}
-                                onClick={editPollenPay}
+                                onEdit={editPollenPay}
+                                onRemove={() =>
+                                    removeFilter("pollinations-pay")
+                                }
                             />
                         )}
                         {draft && (

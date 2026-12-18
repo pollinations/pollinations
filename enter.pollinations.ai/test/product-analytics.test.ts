@@ -6,6 +6,7 @@ import {
 } from "cloudflare:test";
 import { productPageViewSchema } from "@shared/product-analytics.ts";
 import { afterEach, expect, vi } from "vitest";
+import { signInFailureReason } from "../src/auth.ts";
 import { productAnalyticsRoutes } from "../src/routes/product-analytics.ts";
 import { signupEmailDomain } from "../src/services/signup-domains.ts";
 import { captureProductEvent } from "../src/utils/product-analytics.ts";
@@ -322,6 +323,29 @@ test("signing in records the request to GitHub and the resulting session", async
     expect(signIn.every((row) => row.email_domain === undefined)).toBe(true);
 });
 
+test("a stale callback records why it failed, so Infra Watch can tell it from ours", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    // A refreshed or replayed callback: its state was already used.
+    const callback = await SELF.fetch(
+        "http://localhost:3000/api/auth/callback/github?code=test-code&state=used",
+        { redirect: "manual" },
+    );
+    expect(callback.status).toBe(302);
+    expect(callback.headers.get("Location")).toContain("error=state_mismatch");
+    await callback.text();
+
+    const signIn = mocks.tinybird.state.productEvents.filter((row) =>
+        String(row.event).startsWith("sign_in_"),
+    );
+    expect(signIn.map((row) => [row.event, row.reason])).toEqual([
+        ["sign_in_returned", undefined],
+        ["sign_in_failed", "state_mismatch"],
+    ]);
+    expect(signIn[1]?.provider).toBe("github");
+});
+
 test("a callback from a start the browser already replaced is not a return", async ({
     mocks,
 }) => {
@@ -348,19 +372,73 @@ test("a callback from a start the browser already replaced is not a return", asy
         );
         await response.text();
     };
-    const returned = () =>
-        mocks.tinybird.state.productEvents.filter(
-            (row) => row.event === "sign_in_returned",
-        ).length;
+    const returns = () =>
+        mocks.tinybird.state.productEvents
+            .filter((row) =>
+                ["sign_in_returned", "sign_in_failed"].includes(
+                    String(row.event),
+                ),
+            )
+            .map((row) => [row.event, row.reason]);
 
     const first = await start();
     // The second start overwrites the browser's state cookie.
     const second = await start();
     await callback(first.state, second.cookie);
-    expect(returned()).toBe(0);
-    // A callback without the cookie still counts: that loss is ours to find.
+    // Neither a return nor a failure, so it can't count as user-side either.
+    expect(returns()).toEqual([]);
+    // A callback without the cookie still counts. Better Auth reports it as
+    // state_mismatch, so Infra Watch's floor on all returns still sees it.
     await callback(first.state, "");
-    expect(returned()).toBe(1);
+    expect(returns()).toEqual([
+        ["sign_in_returned", undefined],
+        ["sign_in_failed", "state_mismatch"],
+    ]);
+});
+
+test("a sign-in whose destination carries ?error= is not a failure", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const started = await SELF.fetch(
+        "http://localhost:3000/api/auth/sign-in/social",
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                provider: "github",
+                callbackURL: "/?error=from-the-app",
+            }),
+        },
+    );
+    const state = new URL(
+        ((await started.json()) as { url: string }).url,
+    ).searchParams.get("state");
+    const callback = await SELF.fetch(
+        `http://localhost:3000/api/auth/callback/github?code=test-code&state=${state}`,
+        {
+            headers: { Cookie: started.headers.get("Set-Cookie") ?? "" },
+            redirect: "manual",
+        },
+    );
+    expect(callback.headers.get("Location")).toContain("error=from-the-app");
+    await callback.text();
+
+    expect(
+        mocks.tinybird.state.productEvents
+            .filter((row) => String(row.event).startsWith("sign_in_"))
+            .map((row) => row.event),
+    ).toEqual(["sign_in_started", "sign_in_returned", "sign_in_completed"]);
+});
+
+test("a sign-in failure reason outside the known codes is recorded as other", () => {
+    expect(signInFailureReason("state_mismatch")).toBe("state_mismatch");
+    expect(signInFailureReason("BANNED_USER")).toBe("BANNED_USER");
+    // A provider's redirect can echo an identifier or a token.
+    expect(
+        signInFailureReason("gho_16C7e42F292c6912E7710c838347Ae178B4a"),
+    ).toBe("other");
+    expect(signInFailureReason("user@example.com")).toBe("other");
 });
 
 test("a sign-up records only a private registrable email domain", () => {

@@ -56,3 +56,20 @@ test("the staging router owns only .dev and serves the isolated website", async 
     assert.equal(rawConfig.services[0].binding, "WEBSITE");
     assert.equal(rawConfig.services[0].service, "website");
 });
+
+test("a targeted staging publish stops before building or applying migrations", () => {
+    const { spawnSync } = require("node:child_process");
+    const { resolve } = require("node:path");
+    const result = spawnSync(
+        process.execPath,
+        [
+            resolve(__dirname, "deploy-isolated-staging.mjs"),
+            "--service",
+            "enter",
+            "--publish",
+        ],
+        { encoding: "utf8", env: { GITHUB_ACTIONS: "true" } },
+    );
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /Publish all staging services together/);
+});

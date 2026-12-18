@@ -5272,10 +5272,10 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
-        paidOnly: false,
+        paidOnly: true,
         cost: {
-            // OVHcloud lists this moderation endpoint as free (2026-10-12).
-            promptTextTokens: perMillion(0),
+            // OVHcloud Kepler catalog lists USD 0.12/M input, free output (2026-12-18).
+            promptTextTokens: perMillion(0.12),
             completionTextTokens: perMillion(0),
         },
         title: "Qwen3Guard 8B",

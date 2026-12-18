@@ -338,7 +338,10 @@ export function createAuth(
                 // The path is the route pattern, not the resolved URL, so the
                 // provider comes from params. Only with a code: a denial at
                 // GitHub comes back without one and is a loss on their side,
-                // not a failure of our callback.
+                // not a failure of our callback. Nor is a callback from a
+                // start this browser already replaced: Better Auth keeps one
+                // state cookie and rejects the older callback by design.
+                // A missing cookie still counts.
                 if (
                     authContext.path === "/callback/:id" &&
                     ["github", "google"].includes(
@@ -346,12 +349,17 @@ export function createAuth(
                     ) &&
                     authContext.query?.code
                 ) {
-                    ctx?.waitUntil(
-                        captureProductEvent(env, "sign_in_returned", "", {
-                            ...visitorCountry(authContext.headers),
-                            provider: authContext.params?.id,
-                        }),
+                    const latest = await authContext.getSignedCookie(
+                        authContext.context.createAuthCookie("state").name,
+                        authContext.context.secret,
                     );
+                    if (!latest || latest === authContext.query.state)
+                        ctx?.waitUntil(
+                            captureProductEvent(env, "sign_in_returned", "", {
+                                ...visitorCountry(authContext.headers),
+                                provider: authContext.params?.id,
+                            }),
+                        );
                 }
                 const linkProvider = authContext.body?.provider;
                 if (

@@ -1,7 +1,7 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import { sqliteTable, text } from "drizzle-orm/sqlite-core";
-import { user } from "../db/better-auth.ts";
+import { apikey, user } from "../db/better-auth.ts";
 import { POLLEN_BILLING_PRECISION } from "./precision.ts";
 
 const walletHold = sqliteTable("wallet_hold", {
@@ -12,11 +12,11 @@ const walletHold = sqliteTable("wallet_hold", {
 export type HoldBucket = "tier" | "pack";
 
 /**
- * A hold outlives its request only when the Worker or the database fails
- * mid-request. After this long it stops counting, so that money is not locked
- * forever.
+ * A hold its request never releases stops counting after this long, so that
+ * money and request slots come back on their own. A request that runs longer
+ * still settles its hold.
  */
-export const HOLD_TTL_SECONDS = 3600;
+export const HOLD_TTL_SECONDS = 1200;
 
 /**
  * Requests an account that has never bought a pack can run at once, across
@@ -41,6 +41,17 @@ const balanceColumn = {
     tier: sql.raw("tier_balance"),
     pack: sql.raw("pack_balance"),
 } as const;
+
+/**
+ * What running holds set aside from a finite API-key budget, which stops
+ * counting with the hold. The key's `pollen_balance` drops only at settlement.
+ */
+export const heldFromKey = (apiKeyId: string, exceptHoldId = "") =>
+    sql`COALESCE((
+    SELECT SUM(key_amount) FROM wallet_hold
+    WHERE api_key_id = ${apiKeyId} AND id != ${exceptHoldId}
+        AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+), 0)`;
 
 const held = (userId: string, bucket: HoldBucket) => sql`COALESCE((
     SELECT SUM(amount) FROM wallet_hold
@@ -79,7 +90,9 @@ export async function reserveWalletHold(
 /**
  * Raises a running hold to `amount` if its bucket still has that much after
  * every other hold, for a session that spends as it goes. Raising restarts the
- * hold's hour, so a long session keeps counting.
+ * hold's HOLD_TTL_SECONDS, so a long session keeps counting. The key budget
+ * the hold set aside must still be there too: once the hold stopped counting,
+ * other requests may have taken it.
  */
 export async function raiseWalletHold(
     db: DrizzleD1Database,
@@ -99,8 +112,58 @@ export async function raiseWalletHold(
             ), 0), ${POLLEN_BILLING_PRECISION})
             FROM user WHERE user.id = ${userId}
         ) >= ${amount}
+        AND COALESCE((
+            SELECT ROUND(pollen_balance - COALESCE((
+                SELECT SUM(other.key_amount) FROM wallet_hold other
+                WHERE other.api_key_id = wallet_hold.api_key_id
+                    AND other.id != ${id}
+                    AND other.created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            ), 0), ${POLLEN_BILLING_PRECISION})
+            FROM apikey WHERE apikey.id = wallet_hold.api_key_id
+                AND pollen_balance IS NOT NULL
+        ), key_amount) >= key_amount
         RETURNING id`);
     return row?.id === id;
+}
+
+/**
+ * Sets up to `amount` of the key's budget aside on a running hold, replacing
+ * what it set aside before: all the key has left after every other hold, if
+ * that is more than nothing and at least `atLeast`. One statement, so
+ * requests running at once cannot spend more than the key has. Returns what
+ * it set aside, or undefined when the key has too little left or no budget.
+ */
+export async function reserveKeyHold(
+    db: DrizzleD1Database,
+    hold: { id: string; apiKeyId: string; amount: number; atLeast: number },
+): Promise<number | undefined> {
+    const { id, apiKeyId, amount, atLeast } = hold;
+    if (!(atLeast >= 0 && atLeast <= amount && Number.isFinite(amount)))
+        throw new RangeError(`Invalid key hold ${atLeast} to ${amount}`);
+    const left = sql`(
+        SELECT ROUND(pollen_balance - ${heldFromKey(apiKeyId, id)}, ${POLLEN_BILLING_PRECISION})
+        FROM apikey WHERE apikey.id = ${apiKeyId} AND pollen_balance IS NOT NULL
+    )`;
+    const row = await db.get<{ keyAmount: number }>(sql`
+        UPDATE wallet_hold
+        SET api_key_id = ${apiKeyId}, key_amount = MIN(${amount}, ${left})
+        WHERE id = ${id} AND ${left} >= ${atLeast} AND ${left} > 0
+        RETURNING key_amount AS keyAmount`);
+    return row?.keyAmount;
+}
+
+/**
+ * A finite key budget and what it has left after every running hold, or
+ * undefined when the key has no budget.
+ */
+export async function keyBudgetLeft(
+    db: DrizzleD1Database,
+    apiKeyId: string,
+): Promise<{ budget: number; left: number } | undefined> {
+    return await db.get<{ budget: number; left: number }>(sql`
+        SELECT pollen_balance AS budget,
+            ROUND(pollen_balance - ${heldFromKey(apiKeyId)}, ${POLLEN_BILLING_PRECISION}) AS left
+        FROM apikey WHERE id = ${apiKeyId} AND pollen_balance IS NOT NULL`);
 }
 
 /** Whether a refused hold hit the request limit rather than the balance. */
@@ -125,7 +188,10 @@ export async function hasBoughtPack(
     return Boolean(row?.bought);
 }
 
-/** Gives a hold's money back. A hold already settled or released is a no-op. */
+/**
+ * Gives a hold's money and key budget back. A hold already settled or released
+ * is a no-op.
+ */
 export async function releaseWalletHold(
     db: DrizzleD1Database,
     userId: string,
@@ -137,8 +203,9 @@ export async function releaseWalletHold(
 }
 
 /**
- * Debits the actual charge from the hold's bucket and removes the hold in one
- * transaction. A repeated settlement finds no hold and debits nothing.
+ * Debits the actual charge from the hold's bucket, and from the budget of the
+ * key it set aside budget from, and removes the hold in one transaction. A
+ * repeated settlement finds no hold and debits nothing.
  */
 export async function settleWalletHold(
     db: DrizzleD1Database,
@@ -157,7 +224,7 @@ export async function settleWalletHold(
 > {
     if (!Number.isFinite(actual) || actual < 0)
         throw new RangeError(`Invalid wallet hold charge ${actual}`);
-    const hold = (column: "bucket" | "amount") =>
+    const hold = (column: "bucket" | "amount" | "api_key_id") =>
         sql`SELECT ${sql.raw(column)} FROM wallet_hold
             WHERE id = ${id} AND user_id = ${userId}`;
     const debit = (
@@ -177,6 +244,17 @@ export async function settleWalletHold(
                 packBalance: user.packBalance,
                 lastPackPollen: user.lastPackPollen,
             }),
+        db
+            .update(apikey)
+            .set({
+                pollenBalance: sql`ROUND(${apikey.pollenBalance} - ${actual}, ${POLLEN_BILLING_PRECISION})`,
+            })
+            .where(
+                and(
+                    eq(apikey.id, sql`(${hold("api_key_id")})`),
+                    isNotNull(apikey.pollenBalance),
+                ),
+            ),
         db
             .delete(walletHold)
             .where(and(eq(walletHold.id, id), eq(walletHold.userId, userId))),

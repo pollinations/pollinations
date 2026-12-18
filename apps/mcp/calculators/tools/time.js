@@ -63,7 +63,7 @@ export const timeTools = [
         {
             start: timestamp,
             changes: z
-                .object(
+                .strictObject(
                     Object.fromEntries(
                         [
                             "years",

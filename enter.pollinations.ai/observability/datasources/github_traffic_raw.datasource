@@ -1,4 +1,5 @@
 TOKEN tinybird_read READ
+TOKEN tinybird_traffic_append APPEND
 
 DESCRIPTION >
     Raw GitHub traffic API responses for pollinations/pollinations, appended daily by

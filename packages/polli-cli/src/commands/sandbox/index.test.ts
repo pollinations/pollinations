@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import {
     fstatSync,
     mkdirSync,
@@ -154,6 +155,26 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
         if (mode === "json")
             expect(JSON.parse(stdout)).toMatchObject({ notice });
         else expect(stdout).toContain(`notice: ${notice}`);
+    });
+
+    it("asks for E2B's auto-resume with --auto-resume", async () => {
+        const command = await prepare(
+            Response.json({ sandboxID: "created123" }),
+        );
+
+        await command.run("--auto-resume");
+
+        expect(command.fetch).toHaveBeenCalledWith(
+            expect.stringContaining("/alpha/e2b/sandboxes"),
+            expect.objectContaining({
+                body: JSON.stringify({
+                    templateID: "pollinations",
+                    timeout: 600,
+                    autoPause: true,
+                    autoResume: { enabled: true },
+                }),
+            }),
+        );
     });
 
     it("asks for E2B's largest timeout with --timeout 0", async () => {
@@ -343,6 +364,8 @@ describe("ssh connections", () => {
             "utf8",
         );
         expect(config).toContain("ServerAliveInterval 30");
+        // ssh skips the block for names that could break the quoting.
+        expect(config).toContain(`Host *.polli "!*'*" !*!*`);
         // SHARES_CONNECTIONS is false on win32: Windows' ssh cannot reuse one
         // connection between ssh, scp and rsync, so the file must not offer it.
         if (process.platform === "win32") {
@@ -350,6 +373,24 @@ describe("ssh connections", () => {
         } else {
             expect(config).toContain("ControlMaster auto");
             expect(config).toContain("ControlPersist 10m");
+            // The shell that runs ProxyCommand passes a host name with shell
+            // syntax to the proxy unchanged.
+            const host = '$(echo a)`echo b`;echo c|"\\x.polli';
+            const command = config
+                .match(/ProxyCommand (.*)/)?.[1]
+                .replace("%h", () => host);
+            const args = execFileSync(
+                "sh",
+                ["-c", `exec printf '%s\\n' ${command}`],
+                { encoding: "utf8" },
+            );
+            expect(args.split("\n").slice(-5)).toEqual([
+                "sandbox",
+                "proxy",
+                "--",
+                host,
+                "",
+            ]);
         }
     });
 
@@ -430,7 +471,9 @@ describe("ssh connections", () => {
         vi.spyOn(process.stdin, "destroy").mockReturnValue(process.stdin);
         const { proxy } = await import("./ssh.js");
 
-        await proxy("box1.polli");
+        // Windows' own ssh runs ProxyCommand without a shell, which leaves
+        // the quotes around %h in place.
+        await proxy("'box1.polli'");
 
         expect(calls).toEqual([
             "https://gen.pollinations.ai/alpha/e2b/sandboxes/box1/connect",
@@ -442,6 +485,84 @@ describe("ssh connections", () => {
                 { "e2b-traffic-access-token": "traffic" },
             ],
         ]);
+    });
+
+    it("clears the backpressure drain interval on disconnect and avoids duplicate timers", async () => {
+        vi.useFakeTimers();
+        try {
+            const { setKeyOverride } = await import("../../lib/config.js");
+            setKeyOverride("sk_test");
+            writeFileSync(
+                join(home, ".pollinations", "ssh", "id_ed25519.pub"),
+                "ssh-ed25519 AAAA polli-sandbox\n",
+            );
+            const exit = Buffer.from(JSON.stringify({ event: { end: {} } }));
+            const frame = Buffer.concat([Buffer.alloc(5), exit]);
+            frame.writeUInt32BE(exit.length, 1);
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async (url: string) =>
+                    url.endsWith("/connect")
+                        ? Response.json({
+                              sandboxID: "box1",
+                              envdAccessToken: "envd",
+                              trafficAccessToken: "traffic",
+                              domain: "pollinations.app",
+                          })
+                        : new Response(frame),
+                ),
+            );
+            let socket:
+                | {
+                      bufferedAmount: number;
+                      onopen?: () => void;
+                      onclose?: () => void;
+                      send: ReturnType<typeof vi.fn>;
+                  }
+                | undefined;
+            vi.stubGlobal(
+                "WebSocket",
+                class {
+                    bufferedAmount = 5_000_000;
+                    onopen?: () => void;
+                    onclose?: () => void;
+                    send = vi.fn();
+                    constructor() {
+                        socket = this;
+                    }
+                },
+            );
+            const pauseSpy = vi
+                .spyOn(process.stdin, "pause")
+                .mockReturnValue(process.stdin);
+            const resumeSpy = vi
+                .spyOn(process.stdin, "resume")
+                .mockReturnValue(process.stdin);
+            vi.spyOn(process.stdin, "destroy").mockReturnValue(process.stdin);
+            const { proxy } = await import("./ssh.js");
+
+            const done = proxy("box1.polli");
+            await vi.waitFor(() => expect(socket?.onopen).toBeDefined());
+            socket?.onopen?.();
+
+            // Two chunks above the high-water mark should create only one drain interval.
+            process.stdin.emit("data", Buffer.from("chunk1"));
+            process.stdin.emit("data", Buffer.from("chunk2"));
+            expect(pauseSpy).toHaveBeenCalledTimes(1);
+            // 1 renew interval + 1 drain interval
+            expect(vi.getTimerCount()).toBe(2);
+
+            // Disconnect before the buffer drains; all timers must be cleared.
+            resumeSpy.mockClear();
+            socket?.onclose?.();
+            await done;
+
+            expect(vi.getTimerCount()).toBe(0);
+            vi.advanceTimersByTime(100);
+            expect(resumeSpy).not.toHaveBeenCalled();
+        } finally {
+            vi.useRealTimers();
+        }
     });
 
     it("prints Gen's refusal as a sentence on the terminal, where ssh doesn't hide it", async () => {

@@ -9,7 +9,8 @@ bot=${1:-}
 case "$bot" in
   polli)
     git -C "$root" diff --quiet HEAD -- apps/discord-bots/polli || { echo "Commit Polli changes first" >&2; exit 1; }
-    exec bash "$here/polli-sandbox-deploy.sh" "$sha" ;;
+    printf -v deploy 'bash %q %q' "$here/polli-sandbox-deploy.sh" "$sha"
+    exec sops exec-env "$root/apps/discord-bots/polli/secrets/env.json" "$deploy" ;;
   catgpt) port=8090 ;;
   opposite-prompt) port=8091 ;;
   *) echo "Usage: $0 polli|catgpt|opposite-prompt" >&2; exit 2 ;;

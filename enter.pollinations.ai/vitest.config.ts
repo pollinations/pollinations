@@ -99,11 +99,6 @@ export default defineConfig(async ({ mode }) => {
         resolve: {
             dedupe: ["zod"],
             alias: [
-                // Match the staging Worker's Wrangler Text rule for the inline mark.
-                {
-                    find: "../../../packages/ui/src/brand/mark.svg",
-                    replacement: `${path.resolve(__dirname, "../packages/ui/src/brand/mark.svg")}?raw`,
-                },
                 { find: /^@\/(.*)$/, replacement: `${enterSrc}$1` },
                 { find: /^@shared\/(.*)$/, replacement: `${sharedSrc}$1` },
                 { find: /^@frontend\/(.*)$/, replacement: `${frontendSrc}$1` },

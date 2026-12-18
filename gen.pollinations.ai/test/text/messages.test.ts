@@ -121,6 +121,16 @@ describe("Messages request translation", () => {
         });
     });
 
+    it("forwards stop sequences to the chat request", () => {
+        const chat = messagesToChatRequest(
+            request({
+                stop_sequences: ["STOP"],
+                messages: [{ role: "user", content: "hi" }],
+            }),
+        );
+        expect(chat.stop).toEqual(["STOP"]);
+    });
+
     it("turns tool use into tool calls and tool results into tool messages", () => {
         const chat = messagesToChatRequest(
             request({

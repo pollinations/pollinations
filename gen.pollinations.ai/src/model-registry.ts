@@ -34,6 +34,21 @@ import {
 import { linkFallbackEntries } from "./fallback.ts";
 import { mediaPromptRoute } from "./media/prompt-route.ts";
 
+const RETIRED_QWEN_THINKING_IDS = new Set([
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "qwen3-vl-pro",
+    "qwen3-vl-235b",
+    "qwen3-vl-235b-a22b-thinking",
+    "qwen-vl-pro",
+    "qwen-vision-pro",
+]);
+
+export function getRetiredModelMessage(model: string): string | undefined {
+    if (RETIRED_QWEN_THINKING_IDS.has(model)) {
+        return `Model "${model}" has been retired. Use "qwen/qwen3.7-plus" instead.`;
+    }
+}
+
 const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
 // seconds after the shared snapshot recovers, instead of being missing for a full TTL.
@@ -299,7 +314,7 @@ async function loadGenerationModelRegistry(
         }
     } catch (error) {
         // Community models are additive: every request that resolves a model
-        // goes through this registry, so letting a D1 failure escape turns a
+        // goes through this registry, so letting a catalog failure escape turns a
         // community-catalog problem into a total gen outage. The realistic
         // trigger is schema skew — a migration lands before the Worker that
         // understands it — which is exactly when the static models are still
@@ -326,7 +341,7 @@ export async function getGenerationModelRegistry(
     // Deliberately no in-flight promise cache: sharing one pending promise
     // across requests hands request A's D1 I/O to requests B..N, and if A is
     // cancelled the promise can never settle, wedging the isolate for good.
-    // The shared catalog refresh permit bounds D1 work across requests.
+    // Requests only read the cron's KV snapshot, never D1.
     const dbBinding = env.DB;
     const { registry, expiresAt } = await loadGenerationModelRegistry(env);
     cachedRegistry = {

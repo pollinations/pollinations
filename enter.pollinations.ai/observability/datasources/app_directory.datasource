@@ -1,9 +1,12 @@
 TOKEN tinybird_read READ
+TOKEN tinybird_catalog_append APPEND
 
 DESCRIPTION >
-    app.json directory synced daily — all community apps with categories, platforms, and metadata
+    Public app.json snapshots. Read current_app_directory for the latest complete catalog.
 
 SCHEMA >
+    `snapshot_id` UInt64 `json:$.snapshot_id`,
+    `snapshot_rows` UInt32 `json:$.snapshot_rows`,
     `emoji` String `json:$.emoji`,
     `name` String `json:$.name`,
     `web_url` String `json:$.web_url`,
@@ -26,3 +29,8 @@ SCHEMA >
 
 ENGINE "MergeTree"
 ENGINE_SORTING_KEY "github_user_id, category"
+ENGINE_TTL "toDateTime(intDiv(snapshot_id, 1000)) + toIntervalDay(30)"
+
+FORWARD_QUERY >
+    SELECT toUInt64(toUnixTimestamp(now())) * 1000 AS snapshot_id,
+           toUInt32(count() OVER ()) AS snapshot_rows, *

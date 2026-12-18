@@ -12,6 +12,7 @@ from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import requests
+import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 import common

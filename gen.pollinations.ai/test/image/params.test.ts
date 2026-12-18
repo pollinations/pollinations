@@ -385,6 +385,47 @@ describe("ImageParamsSchema", () => {
         }
     });
 
+    it("checks task_type against the model and its source video", () => {
+        const video = "https://media.example/source.mp4";
+        const ok = (params: Record<string, unknown>) =>
+            ImageParamsSchema.safeParse({
+                model: "alibaba/happywan-prime",
+                ...params,
+            }).success;
+
+        expect(ok({ task_type: "edit", reference_videos: video })).toBe(true);
+        expect(ok({ task_type: "extend", reference_videos: video })).toBe(true);
+        expect(ok({ task_type: "edit" })).toBe(false);
+        expect(ok({ task_type: "reference" })).toBe(false);
+        expect(
+            ok({
+                task_type: "reference",
+                reference_images: "https://media.example/style.png",
+            }),
+        ).toBe(true);
+        expect(
+            ok({
+                task_type: "extend",
+                reference_videos: video,
+                reference_images: "https://media.example/style.png",
+            }),
+        ).toBe(false);
+        expect(
+            ok({
+                model: "bytedance/seedance-2.0",
+                task_type: "edit",
+                reference_videos: video,
+            }),
+        ).toBe(false);
+        expect(
+            CreateImageRequestSchema.safeParse({
+                model: "alibaba/happywan",
+                prompt: "a paper boat",
+                task_type: "edit",
+            }).success,
+        ).toBe(false);
+    });
+
     it("rejects reference media on unsupported models", () => {
         expect(
             ImageParamsSchema.safeParse({

@@ -8,6 +8,7 @@ import {
     durationError,
     type ModelDefinition,
     type PricingInput,
+    VIDEO_TASK_TYPES,
 } from "@shared/registry/registry.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { z } from "zod";
@@ -148,6 +149,7 @@ export const ImageParamsSchema = z
             .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
             .optional(),
         aspectRatio: z.enum(ASPECT_RATIOS).optional(),
+        task_type: z.enum(VIDEO_TASK_TYPES).optional(),
         // Unset when omitted, so each model applies its own audio default.
         audio: sanitizedBoolean.optional().catch(undefined),
     })
@@ -399,6 +401,33 @@ export const ImageParamsSchema = z
                     path: ["duration"],
                     message:
                         "Avatar 6 duration is determined by the supplied audio.",
+                });
+            }
+        }
+        if (data.task_type) {
+            const task = data.task_type;
+            let issue: string | undefined;
+            if (!definition.videoTasks?.includes(task)) {
+                issue = `${data.model} does not support task_type=${task}.`;
+            } else if (task === "reference" && !referenceCount) {
+                issue =
+                    "task_type=reference needs reference_images, reference_videos or reference_audios.";
+            } else if (
+                (task === "edit" || task === "extend") &&
+                !data.reference_videos?.length
+            ) {
+                issue = `task_type=${task} needs the source video as the first reference_videos URL.`;
+            } else if (
+                task === "extend" &&
+                (data.reference_images?.length || data.reference_audios?.length)
+            ) {
+                issue = "task_type=extend accepts only reference_videos.";
+            }
+            if (issue) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["task_type"],
+                    message: issue,
                 });
             }
         }

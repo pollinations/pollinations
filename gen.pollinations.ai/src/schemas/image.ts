@@ -1,4 +1,5 @@
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
+import { VIDEO_TASK_TYPES } from "@shared/registry/registry.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
 import { z } from "zod";
 import { BooleanQueryParamSchema } from "./text.ts";
@@ -173,6 +174,10 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
     aspectRatio: z.string().optional().meta({
         description:
             "Aspect ratio. For `bytedance/seedream-5.0-flash`, overrides width/height; `adaptive` lets the provider choose. For video models, if not set, determined by explicit width/height; `veo`, `google/gemini-omni-1.2-flash`, `seedance-2.5`, `minimax/minimax-h3-max`, and `minimax/minimax-h3-max-turbo` otherwise default to `16:9`. With `reference_videos`, `seedance-2.0` defaults to `adaptive` when `aspectRatio`, `width`, `height`, and `duration` are all omitted. With `reference_videos`, `seedance-2.5` defaults to `adaptive` to edit or extend the video, and the model picks the length (see `duration`). Most video models support `16:9` or `9:16`; `minimax-h3` supports only `16:9`, while `minimax/minimax-h3-max` and `minimax/minimax-h3-max-turbo` also support `21:9`, `4:3`, `1:1`, and `3:4`. `black-forest-labs/flux-3-max` supports `21:9`, `16:9`, `4:3`, `1:1`, `3:4`, and `9:16`; `meta/muse-video-2` supports the same ratios; `black-forest-labs/flux-3.1-video` also supports `2:1` and `9:21`. `kwaivgi/kling-v4.0-flash` supports the same ratios for text-to-video. Image-to-video follows the aspect ratio of the start frame.",
+    }),
+    task_type: z.enum(VIDEO_TASK_TYPES).optional().meta({
+        description:
+            "How to use the reference media. Each model lists the values it accepts in `video_tasks` on `/video/models`; other values and models are rejected. `auto` (default) lets the model decide. `reference` uses the media as references for a new clip and needs at least one `reference_images`, `reference_videos` or `reference_audios` URL. `edit` restyles the first reference video at its own length and shape and follows its motion; `duration` and `aspectRatio` are ignored. `extend` continues the first reference video and accepts no reference images or audio; `duration` sets the length of the new segment, and the output contains only that segment in the source shape. Input video seconds are billed in all modes.",
     }),
     audio: BooleanQueryParamSchema.optional().meta({
         description:

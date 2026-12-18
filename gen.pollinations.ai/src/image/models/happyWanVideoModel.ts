@@ -34,7 +34,8 @@ function happyWanAspect(safeParams: ImageParams): string | undefined {
     ) {
         return requested;
     }
-    if (safeParams.width && safeParams.height) {
+    // Default dimensions are not a request: leave the provider's adaptive shape.
+    if (safeParams.dimensionsExplicit) {
         return closestRatioLogSpace(
             safeParams.width,
             safeParams.height,
@@ -65,15 +66,20 @@ export async function callHappyWanAPI(
     const frames =
         images.length > 0 ? await Promise.all(images.map(toDataUri)) : [];
     const requestedDuration = safeParams.duration ?? 5;
-    const aspect = happyWanAspect(safeParams);
+    const taskType = safeParams.task_type;
+    // Edit and extend need "adaptive"; edit also needs -1 to keep the
+    // source video's length.
+    const followsSource = taskType === "edit" || taskType === "extend";
+    const aspect = followsSource ? "adaptive" : happyWanAspect(safeParams);
 
     const input = {
         prompt,
-        duration: requestedDuration,
+        duration: taskType === "edit" ? -1 : requestedDuration,
         // 480p is the cheapest tier and the registry's base rate.
         resolution: safeParams.resolution ?? "480p",
         generate_audio: safeParams.audio ?? true,
         ...(aspect ? { aspect_ratio: aspect } : {}),
+        ...(taskType ? { task_type: taskType } : {}),
         ...(frames[0] ? { first_frame_image: frames[0] } : {}),
         ...(frames[1] ? { last_frame_image: frames[1] } : {}),
         ...(safeParams.reference_images?.length
@@ -152,32 +158,57 @@ export async function callHappyWanFalAPI(
         });
     }
 
-    const mode = hasReferences
-        ? "reference-to-video"
-        : first
-          ? "image-to-video"
-          : "text-to-video";
+    // fal serves edit and extend as their own endpoints. The first reference
+    // video is the source; any others stay references.
+    const taskType = params.task_type;
+    const sourceTask =
+        taskType === "edit" || taskType === "extend" ? taskType : undefined;
+    const [source, ...otherVideos] = params.reference_videos ?? [];
+    const mode = sourceTask
+        ? `${sourceTask}-video`
+        : hasReferences
+          ? "reference-to-video"
+          : first
+            ? "image-to-video"
+            : "text-to-video";
     const endpoint = `alibaba/happy-wan/${variant === "prime" ? "prime/" : ""}${mode}`;
     const headers = { Authorization: `Key ${key}` };
     const resolution = params.resolution ?? "480p";
+    const duration = params.duration ?? 5;
+    const audio = params.audio ?? true;
+    const body = sourceTask
+        ? {
+              prompt,
+              resolution,
+              audio,
+              video_url: source,
+              reference_video_urls: otherVideos,
+              ...(sourceTask === "extend"
+                  ? { duration }
+                  : {
+                        reference_image_urls: params.reference_images,
+                        reference_audio_urls: params.reference_audios,
+                    }),
+          }
+        : {
+              prompt,
+              resolution,
+              aspect_ratio: happyWanAspect(params),
+              duration,
+              audio,
+              ...(first ? { start_image_url: first } : {}),
+              ...(last ? { end_image_url: last } : {}),
+              reference_image_urls: params.reference_images,
+              reference_video_urls: params.reference_videos,
+              reference_audio_urls: params.reference_audios,
+          };
     const unitCost = await falUnitPrice(endpoint, key);
     const submission = await fetchUpstream(
         `https://queue.fal.run/${endpoint}`,
         {
             method: "POST",
             headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify({
-                prompt,
-                resolution,
-                aspect_ratio: happyWanAspect(params),
-                duration: params.duration ?? 5,
-                audio: params.audio ?? true,
-                ...(first ? { start_image_url: first } : {}),
-                ...(last ? { end_image_url: last } : {}),
-                reference_image_urls: params.reference_images,
-                reference_video_urls: params.reference_videos,
-                reference_audio_urls: params.reference_audios,
-            }),
+            body: JSON.stringify(body),
             errorLabel: "HappyWan fal submission failed",
         },
     );

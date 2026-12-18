@@ -378,6 +378,7 @@ binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
 
 [env.production.vars]
+GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai" }
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"

@@ -55,6 +55,7 @@ let dashboardSessionExpiresAt = 0;
 type DashboardSession = {
     user: User | null;
     signInProvider?: string | null;
+    signInAccountId?: string | null;
     signInName?: string;
     signInImage?: string | null;
     sessionUnavailable?: boolean;
@@ -104,7 +105,11 @@ export const Route = createFileRoute("/_dashboard")({
         }
         if (result.data) rememberSignIn(result.data);
         lastDashboardSession = result.data
-            ? { user, ...sessionIdentity(result.data) }
+            ? {
+                  user,
+                  ...sessionIdentity(result.data),
+                  signInAccountId: result.data.session.signInAccountId ?? null,
+              }
             : { user: null };
         return lastDashboardSession;
     },
@@ -131,6 +136,7 @@ export const Route = createFileRoute("/_dashboard")({
         return {
             user,
             signInProvider: context.signInProvider,
+            signInAccountId: context.signInAccountId,
             signInName: context.signInName,
             signInImage: context.signInImage,
             sessionUnavailable: context.sessionUnavailable ?? false,

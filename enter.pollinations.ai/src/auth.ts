@@ -82,6 +82,7 @@ export function createAuth(
     let verifiedGoogleEmail: string | undefined;
     let signInName: string | undefined;
     let signInImage: string | undefined;
+    let signInAccountId: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
 
     /** The unbanned owner of the invite link's GitHub id. */
@@ -103,17 +104,16 @@ export function createAuth(
         return referrer.id;
     };
 
-    // Connected accounts are one per provider: quests key their rewards on
-    // the Discord, GitHub and Google ids, so a second link would earn them
-    // again.
-    const connectableProviders: Record<string, string> = {
+    // GitHub and Discord are one per account: users.github_id holds the one
+    // GitHub, and Discord quests pay per Discord id. Google is a sign-in
+    // only; quests check every connected Google id, so more can be added.
+    const singleProviders: Record<string, string> = {
         discord: "Discord",
         github: "GitHub",
-        google: "Google",
     };
 
-    const hasAccount = async (userId: string, providerId: string) => {
-        const [account] = await db
+    const countAccounts = async (userId: string, providerId: string) => {
+        const accounts = await db
             .select({ id: accountTable.id })
             .from(accountTable)
             .where(
@@ -122,9 +122,11 @@ export function createAuth(
                     eq(accountTable.providerId, providerId),
                 ),
             )
-            .limit(1);
-        return Boolean(account);
+            .limit(2);
+        return accounts.length;
     };
+    const hasAccount = async (userId: string, providerId: string) =>
+        (await countAccounts(userId, providerId)) > 0;
 
     const discordConnectOnly = () =>
         new APIError("BAD_REQUEST", {
@@ -135,7 +137,7 @@ export function createAuth(
     const accountAlreadyConnected = (providerId: string) =>
         new APIError("BAD_REQUEST", {
             code: `${providerId.toUpperCase()}_ACCOUNT_ALREADY_CONNECTED`,
-            message: `Only one ${connectableProviders[providerId]} account can be connected.`,
+            message: `Only one ${singleProviders[providerId]} account can be connected.`,
         });
 
     const assertStagingSignIn = (
@@ -235,6 +237,7 @@ export function createAuth(
         assertStagingSignIn({ githubId: id, email }, isolatedStaging);
         signInName = profile.name?.trim() || profile.login;
         signInImage = profile.avatar_url;
+        signInAccountId = String(id);
         githubProfile = { id, username: profile.login };
     }
 
@@ -356,11 +359,12 @@ export function createAuth(
                 const linkProvider = authContext.body?.provider;
                 if (
                     authContext.path === "/link-social" &&
-                    Object.hasOwn(connectableProviders, linkProvider)
+                    ["discord", "github", "google"].includes(linkProvider)
                 ) {
                     const session = await getSessionFromCtx(authContext);
                     if (
                         session &&
+                        Object.hasOwn(singleProviders, linkProvider) &&
                         (await hasAccount(session.user.id, linkProvider))
                     ) {
                         throw accountAlreadyConnected(linkProvider);
@@ -399,7 +403,12 @@ export function createAuth(
                                 message:
                                     "GitHub can't be disconnected once connected.",
                             });
-                        if (account?.providerId === "google") {
+                        // Another Google login keeps a way to sign in. Its
+                        // owner proved it when connecting it.
+                        if (
+                            account?.providerId === "google" &&
+                            (await countAccounts(session.user.id, "google")) < 2
+                        ) {
                             // Discord counts as an account but cannot sign in.
                             if (!(await hasAccount(session.user.id, "github")))
                                 throw new APIError("BAD_REQUEST", {
@@ -486,6 +495,7 @@ export function createAuth(
                             signInProvider,
                             signInName,
                             signInImage,
+                            signInAccountId,
                         };
                         if (signInProvider !== "google" || !verifiedGoogleEmail)
                             return { data };
@@ -567,7 +577,7 @@ export function createAuth(
                     before: async (account) => {
                         if (
                             Object.hasOwn(
-                                connectableProviders,
+                                singleProviders,
                                 account.providerId,
                             ) &&
                             (await hasAccount(
@@ -693,6 +703,7 @@ export function createAuth(
                     }
                     signInName = profile.name?.trim() || undefined;
                     signInImage = profile.picture;
+                    signInAccountId = profile.sub;
                     verifiedGoogleEmail =
                         profile.email_verified === true
                             ? profile.email.toLowerCase()

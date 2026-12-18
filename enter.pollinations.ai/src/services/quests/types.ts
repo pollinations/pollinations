@@ -19,8 +19,10 @@ export type QuestUser = {
     id: string;
     githubId: number | null;
     githubUsername: string | null;
-    /** Google account id (`sub`) for users who signed in with Google. */
+    /** The first connected Google account id (`sub`): keys new rewards. */
     googleId?: string | null;
+    /** Every connected Google account id, oldest first. */
+    googleIds?: string[];
 };
 
 export type QuestGroup = {

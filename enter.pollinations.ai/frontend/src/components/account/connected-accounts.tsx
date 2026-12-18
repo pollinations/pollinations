@@ -54,6 +54,7 @@ type ConnectionProps = {
     discordAvailable: boolean;
     signOut: ReactNode;
     signInProvider?: string | null;
+    signInAccountId?: string | null;
     signInImage?: string | null;
 };
 
@@ -61,7 +62,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
     const [accounts, setAccounts] = useState<Account[]>();
     const [pending, setPending] = useState<Provider>();
     const [error, setError] = useState<string>();
-    const [confirmGoogle, setConfirmGoogle] = useState(false);
+    const [confirmGoogle, setConfirmGoogle] = useState<Account>();
 
     useEffect(() => {
         let cancelled = false;
@@ -80,7 +81,12 @@ export function ConnectedAccounts(props: ConnectionProps) {
         };
     }, []);
 
-    const active = accounts?.find((a) => a.providerId === props.signInProvider);
+    // Older sessions don't record the login; they match its provider.
+    const active = accounts?.find(
+        (a) =>
+            a.providerId === props.signInProvider &&
+            (!props.signInAccountId || a.accountId === props.signInAccountId),
+    );
     if (!accounts)
         return (
             <>
@@ -93,7 +99,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
             </>
         );
 
-    const google = accounts.find((a) => a.providerId === "google");
+    const googles = accounts.filter((a) => a.providerId === "google");
     const github = accounts.find((a) => a.providerId === "github");
     const discord = accounts.find((a) => a.providerId === "discord");
 
@@ -139,7 +145,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                       : "Couldn’t disconnect Google. Please try again.",
             );
         } finally {
-            setConfirmGoogle(false);
+            setConfirmGoogle(undefined);
             setPending(undefined);
         }
     }
@@ -147,12 +153,17 @@ export function ConnectedAccounts(props: ConnectionProps) {
     function card(provider: Provider, account?: Account) {
         const { name, Icon, description } = providers[provider];
         const current = account && account === active;
+        // Another Google login always keeps a way to sign in.
+        const onlyGoogle = googles.length < 2;
         const reason =
             account && provider === "github"
                 ? "GitHub stays connected because quests and community models use your GitHub ID."
-                : account && provider === "google" && !github
+                : account && provider === "google" && onlyGoogle && !github
                   ? "Google is your only sign-in method."
-                  : account && provider === "google" && active !== github
+                  : account &&
+                      provider === "google" &&
+                      onlyGoogle &&
+                      active !== github
                     ? "Sign in with GitHub first to disconnect Google."
                     : undefined;
         const unavailable =
@@ -217,7 +228,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                             onClick={() => {
                                 if (!account) void connect(provider);
                                 else if (provider === "google")
-                                    setConfirmGoogle(true);
+                                    setConfirmGoogle(account);
                                 else void disconnect(account);
                             }}
                         >
@@ -245,7 +256,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     </>
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
-                        {description}
+                        {provider === "google" && googles.length
+                            ? "Add another Google account to sign in with."
+                            : description}
                     </Text>
                 )}
             </AccountCard>
@@ -256,28 +269,35 @@ export function ConnectedAccounts(props: ConnectionProps) {
         <>
             {!active && <div className="flex justify-end">{props.signOut}</div>}
             {error && <Alert intent="danger">{error}</Alert>}
-            {card("google", google)}
+            {googles.map((google) => (
+                <div key={google.id} className="contents">
+                    {card("google", google)}
+                </div>
+            ))}
+            {card("google")}
             {card("github", github)}
             {card("discord", discord)}
-            {google && (
-                <ConfirmationDialog
-                    open={confirmGoogle}
-                    title="Disconnect Google?"
-                    confirmLabel="Disconnect Google"
-                    onCancel={() => setConfirmGoogle(false)}
-                    onConfirm={() => void disconnect(google)}
-                    confirmDisabled={!!pending}
-                    cancelDisabled={!!pending}
-                >
-                    <Text>
-                        Use GitHub to sign in afterwards. Your account, balance
-                        and existing sessions stay active. A future Google
-                        sign-in may reconnect this account if the verified
-                        emails match, or create a separate account if they
-                        differ.
-                    </Text>
-                </ConfirmationDialog>
-            )}
+            <ConfirmationDialog
+                open={Boolean(confirmGoogle)}
+                title="Disconnect Google?"
+                confirmLabel="Disconnect Google"
+                onCancel={() => setConfirmGoogle(undefined)}
+                onConfirm={() =>
+                    confirmGoogle && void disconnect(confirmGoogle)
+                }
+                confirmDisabled={!!pending}
+                cancelDisabled={!!pending}
+            >
+                <Text>
+                    {googles.length > 1
+                        ? "Use your other Google account"
+                        : "Use GitHub"}{" "}
+                    to sign in afterwards. Your account, balance and existing
+                    sessions stay active. A future sign-in with this Google
+                    account may reconnect it if the verified emails match, or
+                    create a separate account if they differ.
+                </Text>
+            </ConfirmationDialog>
         </>
     );
 }

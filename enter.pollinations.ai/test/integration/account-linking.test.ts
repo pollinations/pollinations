@@ -236,6 +236,52 @@ test("an older Google session never borrows the linked GitHub name or photo", as
     });
 });
 
+test("connects a second Google login and disconnects either one", async ({
+    mocks,
+}) => {
+    await mocks.enable("google", "tinybird");
+    const cookie = sessionCookieFrom(await signIn("google"));
+    const db = drizzle(env.DB);
+    const [session] = await db
+        .select({ signInAccountId: sessionTable.signInAccountId })
+        .from(sessionTable);
+    expect(session.signInAccountId).toBe("google-user-1");
+
+    mocks.google.state.user = {
+        ...mocks.google.state.user,
+        sub: "google-user-2",
+        email: "work@example.org",
+    };
+    const callback = await finishOAuth(
+        await postWithSession(cookie, "/link-social", {
+            provider: "google",
+            callbackURL: "/account",
+        }),
+        "google",
+        cookie,
+    );
+    expect(callback.headers.get("Location")).toBe("/account");
+    const googles = await db
+        .select({ id: accountTable.id, accountId: accountTable.accountId })
+        .from(accountTable)
+        .where(eq(accountTable.providerId, "google"))
+        .orderBy(accountTable.accountId);
+    expect(googles.map((g) => g.accountId)).toEqual([
+        "google-user-1",
+        "google-user-2",
+    ]);
+
+    // The other Google keeps a way in, even without GitHub.
+    const unlink = await postWithSession(cookie, "/unlink-account", {
+        accountId: googles[0].id,
+    });
+    expect(unlink.status).toBe(200);
+    const last = await postWithSession(cookie, "/unlink-account", {
+        accountId: googles[1].id,
+    });
+    expect(last.status).toBe(400);
+});
+
 test("Discord cannot be the only account left after disconnecting Google", async ({
     mocks,
 }) => {
@@ -377,15 +423,6 @@ test("connects one GitHub account to a Google account", async ({ mocks }) => {
     expect(secondLink.status).toBe(400);
     await expect(secondLink.json()).resolves.toMatchObject({
         code: "GITHUB_ACCOUNT_ALREADY_CONNECTED",
-    });
-
-    const secondGoogle = await postWithSession(sessionCookie, "/link-social", {
-        provider: "google",
-        callbackURL: "/account",
-    });
-    expect(secondGoogle.status).toBe(400);
-    await expect(secondGoogle.json()).resolves.toMatchObject({
-        code: "GOOGLE_ACCOUNT_ALREADY_CONNECTED",
     });
 
     const [githubAccount] = await drizzle(env.DB)

@@ -61,10 +61,10 @@ export async function checkQuestsForUser(
         groups.map((group) => evaluateGroup(ctx, group, user)),
     );
     const candidates = sourceResults.flatMap((entry) => entry.proposals);
-    // The unique key covers the primary sign-in. A linked Google account
-    // may also have earned the quest before the original account was deleted.
+    // The unique key covers the primary sign-in. Another linked Google
+    // account may also have earned the quest before its account was deleted.
     let linked: SQL | undefined;
-    if (user.githubId != null && user.googleId) {
+    if (identityCount(user) > 1) {
         const ids = candidates
             .filter(
                 ({ quest, idempotencyKey }) =>
@@ -136,12 +136,17 @@ export async function checkQuestsForUser(
     return result;
 }
 
+function identityCount(user: QuestUser) {
+    return (user.githubId != null ? 1 : 0) + (user.googleIds?.length ?? 0);
+}
+
 function matchesRewardKeys(user: QuestUser, ids: string[]) {
-    const keys = ids.map((id) => rewardKey(id, user));
-    if (user.githubId != null && user.googleId) {
-        for (const id of ids)
-            keys.push(rewardKey(id, { googleId: user.googleId }));
-    }
+    const keys = ids.flatMap((id) => [
+        rewardKey(id, user),
+        ...(user.googleIds ?? []).map((googleId) =>
+            rewardKey(id, { googleId }),
+        ),
+    ]);
     // One bound parameter even for a long list of GitHub issues.
     return sql`${schema.rewards.idempotencyKey} IN (SELECT value FROM json_each(${JSON.stringify(keys)}))`;
 }
@@ -185,25 +190,30 @@ async function loadQuestUser(
     db: QuestEvaluationContext["db"],
     userId: string,
 ): Promise<QuestUser | null> {
-    const rows = await db
-        .select({
-            id: schema.user.id,
-            githubId: schema.user.githubId,
-            githubUsername: schema.user.githubUsername,
-            googleId: schema.account.accountId,
-        })
-        .from(schema.user)
-        .leftJoin(
-            schema.account,
-            and(
-                eq(schema.account.userId, schema.user.id),
-                eq(schema.account.providerId, "google"),
-            ),
-        )
-        .where(eq(schema.user.id, userId))
-        .limit(1);
-
-    return rows[0] ?? null;
+    const [user, google] = await Promise.all([
+        db
+            .select({
+                id: schema.user.id,
+                githubId: schema.user.githubId,
+                githubUsername: schema.user.githubUsername,
+            })
+            .from(schema.user)
+            .where(eq(schema.user.id, userId))
+            .get(),
+        db
+            .select({ accountId: schema.account.accountId })
+            .from(schema.account)
+            .where(
+                and(
+                    eq(schema.account.userId, userId),
+                    eq(schema.account.providerId, "google"),
+                ),
+            )
+            .orderBy(schema.account.createdAt, schema.account.id),
+    ]);
+    if (!user) return null;
+    const googleIds = google.map((row) => row.accountId);
+    return { ...user, googleId: googleIds[0] ?? null, googleIds };
 }
 
 async function evaluateGroup(

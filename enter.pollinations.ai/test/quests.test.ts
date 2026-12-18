@@ -1391,6 +1391,29 @@ test("a returning Google identity cannot earn the first-key reward again after l
     expect(await previousQuestClaims({ db, env }, other)).toEqual({});
 });
 
+test("a second Google login brings its deleted account's claims", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [old] = await seedSetupAccounts("first", 1, "example.com");
+    await earnFirstKey(env, old);
+    await db.delete(schema.user).where(eq(schema.user.id, old));
+
+    // Google-only, so its own first Google keys new rewards.
+    const [current] = await seedSetupAccounts("current", 1, "example.org");
+    await db.insert(schema.account).values({
+        id: "second-google",
+        accountId: `google-${old}`,
+        providerId: "google",
+        userId: current,
+        createdAt: new Date(Date.now() + 60_000),
+        updatedAt: new Date(),
+    });
+    expect((await earnFirstKey(env, current)).recorded).toBe(0);
+    expect(await tierBalanceOf(current)).toBe(0);
+    expect(await previousQuestClaims({ db, env }, current)).toEqual({
+        first_api_key: "claimed",
+    });
+});
+
 test("a pending Google reward blocks only that quest on a linked replacement", async () => {
     const db = drizzle(env.DB, { schema });
     const [userId] = await seedSetupAccounts("pending", 1, "example.com");

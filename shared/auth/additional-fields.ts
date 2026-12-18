@@ -19,6 +19,11 @@ export const authAdditionalFields = {
             required: false,
             input: false,
         },
+        signInAccountId: {
+            type: "string",
+            required: false,
+            input: false,
+        },
         googleVerified: {
             type: "boolean",
             input: false,

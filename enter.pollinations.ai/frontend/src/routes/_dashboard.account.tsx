@@ -52,8 +52,14 @@ export const Route = createFileRoute("/_dashboard/account")({
 
 function AccountPage() {
     const retry = useDashboardRetry("profile");
-    const { user, githubUsername, profile, signInProvider, signInImage } =
-        useDeferredValue(DashboardRoute.useLoaderData());
+    const {
+        user,
+        githubUsername,
+        profile,
+        signInProvider,
+        signInAccountId,
+        signInImage,
+    } = useDeferredValue(DashboardRoute.useLoaderData());
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
     const [isSigningOut, setIsSigningOut] = useState(false);
     const [signOutError, setSignOutError] = useState<string | null>(null);
@@ -121,6 +127,7 @@ function AccountPage() {
                                 discordAvailable={details.discordAvailable}
                                 githubUsername={githubUsername}
                                 signInProvider={signInProvider}
+                                signInAccountId={signInAccountId}
                                 signInImage={signInImage}
                                 signOut={signOut}
                             />

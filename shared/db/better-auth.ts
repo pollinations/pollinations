@@ -87,6 +87,8 @@ export const session = sqliteTable("session", {
   impersonatedBy: text("impersonated_by"),
   signInProvider: text("sign_in_provider"),
   signInName: text("sign_in_name"),
+  // The provider account id (GitHub id, Google sub) that opened the session.
+  signInAccountId: text("sign_in_account_id"),
   signInImage: text("sign_in_image"),
   googleVerified: integer("google_verified", { mode: "boolean" }).notNull().default(false),
 }, (table) => [

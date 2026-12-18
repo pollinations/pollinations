@@ -10,7 +10,7 @@ import {
     Text,
     Tooltip,
 } from "@pollinations/ui";
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 import { authClient } from "../../auth.ts";
 import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
@@ -53,6 +53,8 @@ type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
     signInProvider?: string | null;
+    // Shown on the card of the login in use.
+    signOut: ReactNode;
     signInImage?: string | null;
 };
 
@@ -186,7 +188,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     )
                 }
                 action={
-                    permanent ? null : reason ? (
+                    current ? (
+                        props.signOut
+                    ) : permanent ? null : reason ? (
                         <Tooltip
                             ariaLabel={`Disconnect ${name} — unavailable`}
                             content={reason}

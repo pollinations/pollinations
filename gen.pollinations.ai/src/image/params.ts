@@ -372,6 +372,19 @@ export const ImageParamsSchema = z
                     "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
             });
         }
+        // Google limits first-and-last-frame output to 3-10 seconds.
+        if (
+            data.model === "google/gemini-omni-1.2-flash" &&
+            data.image.length > 1 &&
+            (data.duration ?? 0) > 10
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["duration"],
+                message:
+                    "Gemini Omni 1.2 Flash accepts 3-10 seconds with a start and end frame.",
+            });
+        }
         if (
             data.model === "heygen/heygen-avatar-6" ||
             data.model === "heygen/heygen-avatar-6:openrouter" ||

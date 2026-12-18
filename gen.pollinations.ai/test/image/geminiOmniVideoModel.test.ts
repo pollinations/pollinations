@@ -101,6 +101,7 @@ describe("geminiOmniVideoModel", () => {
             model: "gemini-omni-1.2-flash",
             store: false,
             generation_config: {
+                seed: 42,
                 video_config: { task: "text_to_video" },
             },
             response_format: [

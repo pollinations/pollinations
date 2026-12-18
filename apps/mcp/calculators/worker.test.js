@@ -2352,12 +2352,26 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     );
 
     for (const color of [
+        "hsl(180deg, 100%, 50%)",
+        "hsl(200grad, 100%, 50%)",
+        "hsl(.5turn, 100%, 50%)",
+        "hsl(3.141592653589793rad, 100%, 50%)",
+    ]) {
+        assert.equal(
+            (await call(client, "convert_color", { color })).hex,
+            "#00ffff",
+            color,
+        );
+    }
+
+    for (const color of [
         "#12",
         "#fffff",
         "rgb(256, 0, 0)",
         "rgb(0, 0)",
         "hsl(0, 101%, 50%)",
         "hsl(0, 50%, 101%)",
+        "hsl(180px, 100%, 50%)",
         "blue",
     ]) {
         assert.equal(

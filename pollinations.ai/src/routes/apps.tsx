@@ -18,7 +18,14 @@ import {
     TrendUpIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import {
+    type KeyboardEvent,
+    type MouseEvent,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+    useState,
+} from "react";
 import {
     appIdentity,
     compareAppUsage,
@@ -414,6 +421,23 @@ function AppsPage() {
     const PAGE = 18;
     const [shown, setShown] = useState(PAGE);
     const visible = filtered.slice(0, shown);
+    const rows = useRef<HTMLDivElement>(null);
+    const firstAddedIndex = useRef<number>(null);
+
+    useLayoutEffect(() => {
+        const index = firstAddedIndex.current;
+        firstAddedIndex.current = null;
+        if (index === null) return;
+        const row = rows.current?.children[index];
+        if (row instanceof HTMLElement) row.focus();
+    }, [visible.length]);
+
+    function showMore(event: MouseEvent) {
+        // Keyboard and assistive-technology clicks have no click count.
+        // The new rows precede this button, so move the sequential focus point.
+        if (event.detail === 0) firstAddedIndex.current = visible.length;
+        setShown((n) => n + PAGE);
+    }
 
     return (
         <>
@@ -593,7 +617,7 @@ function AppsPage() {
                     <EmptyState>No apps match that combination yet.</EmptyState>
                 ) : (
                     <>
-                        <div className="border-t border-transparent">
+                        <div ref={rows} className="border-t border-transparent">
                             {visible.map((app) => (
                                 <AppRow key={appIdentity(app)} app={app} />
                             ))}
@@ -603,7 +627,7 @@ function AppsPage() {
                                 <Button
                                     intent="neutral"
                                     size="lg"
-                                    onClick={() => setShown((n) => n + PAGE)}
+                                    onClick={showMore}
                                 >
                                     Show more
                                 </Button>

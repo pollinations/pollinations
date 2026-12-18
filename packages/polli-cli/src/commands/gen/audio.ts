@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
+import { numberOption } from "../../lib/number-option.js";
 import {
     ExitSignal,
     fail,
@@ -20,6 +21,7 @@ interface AudioOptions {
     duration?: string;
     instrumental?: boolean;
     seed?: string;
+    speed?: string;
 }
 
 async function generateSimple(
@@ -35,6 +37,26 @@ async function generateSimple(
     if (opts.seed) params.set("seed", opts.seed);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
+}
+
+async function generateWithSpeed(
+    text: string,
+    opts: AudioOptions,
+    speed: number,
+): Promise<Response> {
+    const body: Record<string, unknown> = { input: text, speed };
+    if (opts.voice) body.voice = opts.voice;
+    if (opts.format !== undefined) body.response_format = opts.format;
+    if (opts.model) body.model = opts.model;
+    if (opts.duration) body.duration = Number(opts.duration);
+    if (opts.instrumental) body.instrumental = true;
+    if (opts.seed) body.seed = Number(opts.seed);
+
+    return fetchGen("/v1/audio/speech", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+    });
 }
 
 /** Character-level timing needs the JSON+base64 endpoint; writes the
@@ -90,6 +112,10 @@ export function createAudioCommand() {
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
         .option("--seed <n>", "Seed for deterministic output")
+        .option(
+            "--speed <n>",
+            "Speech speed, 0.25-4 (openai/tts-1 and openai/tts-1-hd only)",
+        )
         .option("--output <path>", "Save to file")
         .option("--play", "Play the audio after saving (platform player)")
         .option(
@@ -97,9 +123,16 @@ export function createAudioCommand() {
             "Also save character-level timing as JSON next to the audio",
         )
         .action(async (textArg, opts) => {
-            if (opts.timestamps && (opts.duration || opts.instrumental)) {
+            const speed =
+                opts.speed === undefined
+                    ? undefined
+                    : numberOption("--speed", opts.speed, 0.25, 4);
+            if (
+                opts.timestamps &&
+                (opts.duration || opts.instrumental || speed !== undefined)
+            ) {
                 printError(
-                    "--timestamps cannot be combined with --duration or --instrumental (timestamps are only available for speech models)",
+                    "--timestamps cannot be combined with --duration, --instrumental or --speed (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
             }
@@ -132,7 +165,10 @@ export function createAudioCommand() {
                         alignmentPath,
                     );
                 } else {
-                    const res = await generateSimple(inputText, opts);
+                    const res =
+                        speed === undefined
+                            ? await generateSimple(inputText, opts)
+                            : await generateWithSpeed(inputText, opts, speed);
                     const contentType = (res.headers.get("content-type") ?? "")
                         .split(";")[0]
                         .trim()

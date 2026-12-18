@@ -567,6 +567,34 @@ class ContributorsTest(unittest.TestCase):
             api.return_value.status_code = 404
             self.assertIsNone(github_account("user/404-test", "test"))
 
+    def test_id_mismatch_ignores_login_registered_after_pr_merge(self):
+        user = lambda user_id, login, kind="User", created="2020-01-01T00:00:00Z": {
+            "id": user_id, "login": login, "type": kind, "created_at": created,
+            "avatar_url": f"av{user_id}", "html_url": f"gh/{login}"}
+        github = {
+            "user/808": user(808, "TechMitten"),
+            "users/techcow2": user(9999, "techcow2", created="2026-08-17T00:00:00Z"),
+            "user/555": user(555, "art-otakus", "Organization"),
+            "users/pixArt": user(4040, "pixArt", created="2026-08-17T00:00:00Z"),
+        }
+        prs = [
+            {
+                "author": None,
+                "mergedAt": "2026-01-15T10:00:00Z",
+                "mergeCommit": {
+                    "message": (
+                        "Co-authored-by: Tech <808+techcow2@users.noreply.github.com>\n"
+                        "Co-authored-by: Pix <555+pixArt@users.noreply.github.com>\n"
+                    )
+                },
+            }
+        ]
+        with patch("contributors.github_account", side_effect=lambda path, _token: github.get(path)):
+            ranked = rank_contributors(prs, "test")
+        # Renamed author keeps credit when a new account takes their old login later;
+        # a mismatched org id paired with a post-merge login credits no one.
+        self.assertEqual([(p["id"], p["login"], p["prs"]) for p in ranked], [(808, "TechMitten", 1)])
+
 
 class ModelCardsTest(unittest.TestCase):
     def test_each_model_keeps_all_changes_and_its_access(self):

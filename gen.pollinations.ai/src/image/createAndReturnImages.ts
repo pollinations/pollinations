@@ -241,7 +241,7 @@ export const callSelfHostedServer = async (
             steps: steps,
         };
 
-        const { response, serverUrl, startedAt } =
+        const { response, serverUrl, routeUrl, startedAt } =
             await fetchFromWeightedServer(poolType, {
                 method: "POST",
                 headers: {
@@ -294,7 +294,7 @@ export const callSelfHostedServer = async (
             // retrying another pool worker after a failed response-body read.
             throw new UpstreamError(502, {
                 message: `Image backend response failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-                requestUrl: new URL(`${serverUrl}/generate`),
+                requestUrl: new URL(`${routeUrl}/generate`),
                 upstreamStatus: response.status,
                 cause,
             });

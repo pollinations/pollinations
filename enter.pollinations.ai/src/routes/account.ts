@@ -2298,6 +2298,10 @@ export const accountRoutes = new Hono<Env>()
                     message: "Publishable keys must have a budget of 0",
                 });
             }
+            // As on creation, a publishable key's budget is always 0, so null
+            // (unlimited) is stored as 0 rather than clearing the budget.
+            const nextPollenBudget =
+                key.prefix === "pk" && pollenBudget === null ? 0 : pollenBudget;
             for (const uri of redirectUris ?? []) {
                 validateRedirectUriFormat(uri);
             }
@@ -2359,13 +2363,13 @@ export const accountRoutes = new Hono<Env>()
                 // Raising a budget takes the difference; an unlimited key
                 // counts as having none.
                 const budgetChange =
-                    pollenBudget != null
-                        ? pollenBudget - (key.pollenBalance ?? 0)
+                    nextPollenBudget != null
+                        ? nextPollenBudget - (key.pollenBalance ?? 0)
                         : 0;
                 const updatedBudget =
-                    pollenBudget === undefined
+                    nextPollenBudget === undefined
                         ? key.pollenBalance
-                        : pollenBudget;
+                        : nextPollenBudget;
                 // Renewing a grant authorizes all its remaining spending
                 // again, even when its budget is unchanged or reduced.
                 const extendsExpiry =
@@ -2404,8 +2408,8 @@ export const accountRoutes = new Hono<Env>()
                     .update(apikeyTable)
                     .set({
                         ...(name !== undefined && { name }),
-                        ...(pollenBudget !== undefined && {
-                            pollenBalance: pollenBudget,
+                        ...(nextPollenBudget !== undefined && {
+                            pollenBalance: nextPollenBudget,
                         }),
                         ...(questPollenOnly !== undefined && {
                             questPollenOnly,

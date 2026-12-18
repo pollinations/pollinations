@@ -51,13 +51,10 @@ function tokensFor(
     return total && total > 0 ? total : undefined;
 }
 
-async function imageInput(url: string) {
+// Vertex fetches only gs:// URIs, so media goes inline.
+async function mediaInput(type: "image" | "video", url: string) {
     const { buffer, mimeType } = await downloadUserImage(url);
-    return {
-        type: "image" as const,
-        data: buffer.toString("base64"),
-        mime_type: mimeType,
-    };
+    return { type, data: buffer.toString("base64"), mime_type: mimeType };
 }
 
 export async function callGeminiOmniAPI(
@@ -96,9 +93,31 @@ export async function callGeminiOmniAPI(
         });
     }
 
+    // Edit and extend change the first reference video, which Gemini Omni
+    // takes as the only video; other modes use references as guidance.
+    const referenceImages = safeParams.reference_images ?? [];
+    const referenceVideos = safeParams.reference_videos ?? [];
+    const taskType = safeParams.task_type;
+    const followsSource = taskType === "edit" || taskType === "extend";
+    if (followsSource && referenceVideos.length > 1) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${publicModel} ${taskType} takes one video: pass only the source as reference_videos.`,
+        });
+    }
+    const task = followsSource
+        ? taskType
+        : referenceImages.length || referenceVideos.length
+          ? "reference_to_video"
+          : safeParams.image.length
+            ? "image_to_video"
+            : "text_to_video";
     const input = [
         { type: "text" as const, text: prompt },
-        ...(await Promise.all(safeParams.image.map(imageInput))),
+        ...(await Promise.all([
+            ...safeParams.image.map((url) => mediaInput("image", url)),
+            ...referenceVideos.map((url) => mediaInput("video", url)),
+            ...referenceImages.map((url) => mediaInput("image", url)),
+        ])),
     ];
     const endpoint = `https://aiplatform.googleapis.com/v1beta1/projects/${projectId}/locations/global/interactions`;
     const response = await fetchUpstream(endpoint, {
@@ -114,18 +133,18 @@ export async function callGeminiOmniAPI(
             response_format: [
                 {
                     type: "video",
-                    aspect_ratio: aspectRatio,
                     resolution,
-                    duration: `${duration}s`,
+                    // The source sets the shape; an edit also keeps its length,
+                    // and Vertex rejects an aspect ratio for edits.
+                    ...(followsSource ? {} : { aspect_ratio: aspectRatio }),
+                    ...(taskType === "edit"
+                        ? {}
+                        : { duration: `${duration}s` }),
                 },
             ],
             generation_config: {
-                video_config: {
-                    task:
-                        safeParams.image.length > 0
-                            ? "image_to_video"
-                            : "text_to_video",
-                },
+                seed: safeParams.seed,
+                video_config: { task },
             },
         }),
         errorLabel: "Gemini Omni API request failed",
@@ -147,6 +166,8 @@ export async function callGeminiOmniAPI(
     const outputUsage = data.usage?.output_tokens_by_modality;
     const promptTextTokens = tokensFor(inputUsage, "text");
     const promptImageTokens = tokensFor(inputUsage, "image");
+    const promptVideoTokens = tokensFor(inputUsage, "video");
+    const promptAudioTokens = tokensFor(inputUsage, "audio");
     const completionTextTokens = tokensFor(outputUsage, "text");
     const completionVideoTokens = tokensFor(outputUsage, "video");
     const completionReasoningTokens = data.usage?.total_thought_tokens;
@@ -159,6 +180,8 @@ export async function callGeminiOmniAPI(
     const usage = {
         ...(promptTextTokens ? { promptTextTokens } : {}),
         ...(promptImageTokens ? { promptImageTokens } : {}),
+        ...(promptVideoTokens ? { promptVideoTokens } : {}),
+        ...(promptAudioTokens ? { promptAudioTokens } : {}),
         ...(completionTextTokens ? { completionTextTokens } : {}),
         completionVideoTokens,
         ...(completionReasoningTokens ? { completionReasoningTokens } : {}),
@@ -168,6 +191,7 @@ export async function callGeminiOmniAPI(
     };
 
     logOps("Gemini Omni generation complete", {
+        task,
         duration,
         resolution,
         aspectRatio,

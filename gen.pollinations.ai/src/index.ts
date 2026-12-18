@@ -39,6 +39,7 @@ import {
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { refreshCommunityCatalog } from "./community-models.ts";
+import { checkGpuBackups } from "./image/gpuBackup.ts";
 import {
     ingestMediaReceipts,
     type MediaLibraryReceipt,
@@ -444,6 +445,11 @@ async function runScheduled(
         });
         return;
     }
+    ctx.waitUntil(
+        checkGpuBackups(env, controller.scheduledTime).catch(() => {
+            console.error("GPU backup health snapshot failed");
+        }),
+    );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.

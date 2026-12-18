@@ -27,7 +27,7 @@ describe("financial source reconciliation", () => {
         expect(salesSourceIssues(rows, row.month, now)).toEqual([
             {
                 message:
-                    "1 recorded Pollen payment(s) have no matching Enter charge event. Financial amounts are included; check Enter event coverage.",
+                    "1 recorded API credit payment(s) have no matching Enter charge event. Financial amounts are included; check Enter event coverage.",
                 financial: false,
             },
         ]);

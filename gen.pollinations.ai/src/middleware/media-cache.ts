@@ -4,9 +4,10 @@ import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { SAFETY_HEADER_NAME } from "@shared/schemas/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
+import { recordMediaDelivery } from "../media/library-receipts.ts";
 import type { AuthVariables } from "./auth.ts";
 import {
-    callerCacheScope,
+    callerListCacheScope,
     createGenerationCache,
     createGenerationExecutionCache,
     type GenerationCacheAdapter,
@@ -38,6 +39,8 @@ const CACHED_HEADERS = new Set([
     "x-voice-changer-voice",
 ]);
 
+const MAX_RPC_BYTES = 16 * 1024 * 1024;
+
 function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
     return {
         storage: "media",
@@ -46,12 +49,25 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const variables = c.var as typeof c.var &
                 Partial<ModelVariables & AuthVariables>;
             const cacheUrl = new URL(c.var.generationRequestUrl ?? c.req.url);
-            if (variables.model?.requested.includes(",")) {
+            // Only the server may supply these cache identity fields.
+            for (const field of [
+                "__caller_list_key",
+                "__request_body",
+                "__flux_png",
+                "__safe_header",
+                "__required_safety",
+                "__safety",
+                "__model_cache",
+            ]) {
+                cacheUrl.searchParams.delete(field);
+            }
+            const listScope = callerListCacheScope(
+                variables.auth,
+                variables.model,
+            );
+            if (listScope) {
                 c.set("generationCachePrivate", true);
-                cacheUrl.searchParams.set(
-                    "__caller_list_key",
-                    callerCacheScope(variables.auth),
-                );
+                cacheUrl.searchParams.set("__caller_list_key", listScope);
             }
             if (c.var.generationCacheBody) {
                 cacheUrl.searchParams.set(
@@ -86,6 +102,9 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
         async get(c, cacheKey) {
             const response = await c.env.MEDIA.get(cacheKey);
             if (!response) return null;
+            if (!c.var.generationExecution) {
+                recordMediaDelivery(c, cacheKey, response);
+            }
             response.headers.set(
                 "Cache-Control",
                 c.var.generationCachePrivate
@@ -99,38 +118,62 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const contentType = response.headers.get("content-type");
             return (
                 response.ok &&
-                response.headers.get("x-cache") !== "HIT" &&
                 config.mediaTypes.some((type) => contentType?.includes(type))
             );
         },
         capture(c, cacheKey, response) {
-            const captured = new Response(response.body, response);
+            const captured = c.var.generationExecution
+                ? new Response(null, response)
+                : response.clone();
             captured.headers.set("X-Cache", "MISS");
             if (c.var.generationCachePrivate) {
                 captured.headers.set("Cache-Control", "private, no-store");
             }
-            const stored = new Response(captured.clone().body, captured);
-            for (const name of [...stored.headers.keys()]) {
+            const headers = new Headers(response.headers);
+            for (const name of [...headers.keys()]) {
                 if (
                     !CACHED_HEADERS.has(name) &&
                     !name.startsWith("x-safety-") &&
                     !name.startsWith("x-usage-")
                 ) {
-                    stored.headers.delete(name);
+                    headers.delete(name);
                 }
             }
-            const stream = c.var.generationMediaStream;
-            return {
-                response: captured,
-                write: stream
-                    ? c.env.MEDIA.putStream(
+            // Bytes cross RPC as one value: Media reading a streamed body in
+            // JavaScript sometimes got the call killed as hung. RPC caps a call
+            // at 32 MiB, so larger outputs still go as a known-length stream.
+            const bytes = c.var.generationMediaBytes;
+            const stream =
+                bytes && bytes.byteLength > MAX_RPC_BYTES
+                    ? {
+                          body: new Response(bytes)
+                              .body as ReadableStream<Uint8Array>,
+                          length: bytes.byteLength,
+                      }
+                    : c.var.generationMediaStream;
+            const write =
+                bytes && bytes.byteLength <= MAX_RPC_BYTES
+                    ? c.env.MEDIA.putBytes(
                           cacheKey,
-                          stream.body,
-                          stream.length,
-                          stored.headers,
+                          bytes,
+                          headers,
+                          c.var.requestId,
                       )
-                    : c.env.MEDIA.put(cacheKey, stored, c.var.requestId),
-            };
+                    : stream?.length !== undefined
+                      ? c.env.MEDIA.putStream(
+                            cacheKey,
+                            stream.body,
+                            stream.length,
+                            headers,
+                        )
+                      : c.env.MEDIA.put(
+                            cacheKey,
+                            new Response(stream?.body ?? response.body, {
+                                headers,
+                            }),
+                            c.var.requestId,
+                        );
+            return { response: captured, write };
         },
     };
 }

@@ -72,6 +72,14 @@ async function optionsWorker(
 }
 
 describe("gen worker routing", () => {
+    it("redirects the old Connect script URL to the pinned CDN bundle", async () => {
+        const response = await fetchWorker("/connect.js");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+        );
+    });
+
     it("returns 401 for unauthenticated generation cache misses", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -151,6 +159,28 @@ describe("gen worker routing", () => {
         );
     });
 
+    it("accepts either GPU token during a rotation", async () => {
+        const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
+        const status = async (token: string) =>
+            (
+                await fetchWorker("/register", rotating, {
+                    headers: { authorization: `Bearer ${token}` },
+                })
+            ).status;
+
+        expect(await status("new-token")).toBe(200);
+        expect(await status("old-token")).toBe(200);
+        expect(await status("new-token, old-token")).toBe(401);
+        expect(await status(env.PLN_GPU_TOKEN)).toBe(401);
+
+        const blank = await fetchWorker("/register", rotating, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", token: " " }),
+        });
+        expect(blank.status).toBe(401);
+    });
+
     it("accepts a 28 MiB inline-image chat body before authentication", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",
@@ -177,7 +207,7 @@ describe("gen worker routing", () => {
         expect(response.status).toBe(401);
     });
 
-    it("reports the 32 MiB limit for oversized chat bodies", async () => {
+    it("reports the compact-body limit for oversized chat bodies", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",
             messages: [{ role: "user", content: "A".repeat(33 * 1024 * 1024) }],
@@ -193,8 +223,55 @@ describe("gen worker routing", () => {
 
         expect(response.status).toBe(413);
         await expect(response.json()).resolves.toMatchObject({
-            error: { message: "Request body exceeds the 32 MiB limit" },
+            error: {
+                message: expect.stringContaining(
+                    "Request body exceeds the 16 MiB limit after media offload.",
+                ),
+            },
         });
+    });
+
+    // These routes read the body before authentication, so an anonymous
+    // caller must not be able to make the isolate buffer an oversized one.
+    // Each refusal says what to do instead.
+    it.for([
+        ["/v1/audio/voice-changer", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/voice-isolator", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/speech", 1024 * 1024, "polli upload"],
+        ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
+        ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
+        ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
+        ["/3d/cube", 1024 * 1024, "polli upload"],
+        ["/register", 64 * 1024, "Send only the url and type fields"],
+    ] as const)(
+        "refuses an oversized anonymous body on %s",
+        async ([path, limit, hint]) => {
+            const post = (length: number) =>
+                fetchWorker(path, env, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Content-Length": String(length),
+                    },
+                    body: "{",
+                });
+
+            expect((await post(limit)).status).not.toBe(413);
+            const refused = await post(limit + 1);
+            expect(refused.status).toBe(413);
+            expect(await refused.text()).toContain(hint);
+        },
+    );
+
+    it("refuses an oversized upload streamed without Content-Length", async () => {
+        const response = await fetchWorker("/v1/images/edits", env, {
+            method: "POST",
+            headers: { "Content-Type": "multipart/form-data; boundary=x" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+
+        expect(response.status).toBe(413);
     });
 
     it("serves root metadata for social previews", async () => {
@@ -205,7 +282,9 @@ describe("gen worker routing", () => {
         expect(response.headers.get("X-Robots-Tag")).toBeNull();
 
         const html = await response.text();
-        expect(html).toContain("<title>Docs | pollinations.ai</title>");
+        expect(html).toContain(
+            "<title>AI API Docs for Images, Text, Video and Audio | pollinations.ai</title>",
+        );
         expect(html).toContain('http-equiv="refresh" content="0;url=/docs"');
         expect(html).toContain(
             'property="og:image" content="https://staging.gen.pollinations.ai/og-image.png"',
@@ -288,7 +367,7 @@ describe("gen worker routing", () => {
             icons: { src: string; purpose?: string }[];
         };
         expect(manifest).toMatchObject({
-            name: "Docs | pollinations.ai",
+            name: "AI API Docs for Images, Text, Video and Audio | pollinations.ai",
             short_name: "Docs",
             start_url: "/docs",
         });
@@ -363,7 +442,7 @@ describe("gen worker routing", () => {
         );
     });
 
-    it("serves a minimal sitemap for the public pages", async () => {
+    it("lists the docs home and every docs section in the sitemap", async () => {
         const response = await fetchWorker("/sitemap.xml");
 
         expect(response.status).toBe(200);
@@ -381,7 +460,13 @@ describe("gen worker routing", () => {
         const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
             (match) => match[1],
         );
-        expect(locs).toEqual(["https://staging.gen.pollinations.ai/docs"]);
+        expect(locs[0]).toBe("https://staging.gen.pollinations.ai/docs");
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/pollinations-pay",
+        );
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/image",
+        );
     });
 
     it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {
@@ -401,6 +486,33 @@ describe("gen worker routing", () => {
         const llms = await fetchWorker("/llms.txt");
         expect(await llms.text()).toContain("/llms-full.txt");
     });
+
+    it.each([
+        ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
+        ["https://gen.pollinations.dev", "https://enter.pollinations.dev"],
+        [
+            "https://dev.gen.pollinations.ai",
+            "https://dev.enter.pollinations.ai",
+        ],
+    ])(
+        "keeps agent index account links on the same tier as %s",
+        async (origin, enterOrigin) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`${origin}/llms.txt`),
+                envWithEnter(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            expect(body).toContain(
+                `[Create a secret key](${enterOrigin}/keys)`,
+            );
+            expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
+            expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+        },
+    );
 
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");
@@ -510,6 +622,22 @@ describe("gen worker routing", () => {
         ]) {
             expect(llms).toContain(`/.well-known/agent-skills/${path}`);
         }
+    });
+
+    it("points agents at a first call that needs no account", async () => {
+        // The published skill promised a keyless image on gen.pollinations.ai.
+        // A fresh prompt there needs a key, so an agent following the skill
+        // got a 401 on its first call. These documents must point at the Free
+        // API Classic route, which answers without one.
+        const classicRoute = "https://image.pollinations.ai/prompt/";
+        const llms = await (await fetchWorker("/llms.txt")).text();
+        expect(llms).toContain(classicRoute);
+        const skill = await fetchWorker(
+            "/.well-known/agent-skills/pollinations-api/SKILL.md",
+        );
+        expect(await skill.text()).toContain(classicRoute);
+        const quickStart = await (await fetchWorker("/docs/llm.txt")).text();
+        expect(quickStart).toContain(classicRoute);
     });
 
     it("publishes an RFC 9727 API catalog and links it from llms.txt", async () => {
@@ -820,6 +948,32 @@ describe("gen worker routing", () => {
         expect(await retrieved.json()).toMatchObject({ paid_only: true });
     });
 
+    it("marks flat-rate billing on the OpenAI-compatible model list", async () => {
+        const response = await fetchWorker("/v1/models", envWithEnter());
+        const models = (await response.json()) as {
+            data: { id: string; flat_rate?: boolean }[];
+        };
+        // Flat-rate services bill per request, not per token; the richer
+        // `/models` listing already exposes this and callers picking between
+        // per-token and per-request pricing need it on this endpoint too.
+        const flatRateModel = models.data.find(
+            (model) => model.id === "google/lyria-3.5",
+        );
+        expect(flatRateModel?.flat_rate).toBe(true);
+        // Token-billed models omit the flag entirely.
+        const tokenModel = models.data.find(
+            (model) => model.id === "openai/gpt-5-nano",
+        );
+        expect(tokenModel).toBeDefined();
+        expect(tokenModel).not.toHaveProperty("flat_rate");
+
+        const retrieved = await fetchWorker(
+            "/v1/models/google/lyria-3.5",
+            envWithEnter(),
+        );
+        expect(await retrieved.json()).toMatchObject({ flat_rate: true });
+    });
+
     it.each(["/models", "/audio/models"] as const)(
         "advertises transcription endpoints on %s",
         async (path) => {
@@ -1104,6 +1258,59 @@ describe("model status", () => {
         expect(await response.json()).toEqual({ error: "upstream exploded" });
     });
 
+    it("proxies allowlisted public stats pipes with only their declared params", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ data: [{ app: "a" }] }));
+
+        const response = await fetchWorker(
+            "/stats/app_top_weekly?limit=5&token=x&offset=9",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual({ data: [{ app: "a" }] });
+
+        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
+        expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
+        expect(url.searchParams.get("limit")).toBe("5");
+        expect(url.searchParams.get("offset")).toBeNull();
+        expect(url.searchParams.get("token")).not.toBe("x");
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
+    });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects pipes outside the public stats allowlist", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const pipe of ["generation_event_v2", "constructor", "toString"]) {
+            const response = await fetchWorker(`/stats/${pipe}`);
+            expect(response.status).toBe(404);
+        }
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
     it("serves the 7-day model usage stats the dashboard prices models with", async () => {
         await env.KV.delete("model-stats-v3");
         const stats = { data: [{ model: "test", avg_cost_usd: 0.001 }] };
@@ -1120,6 +1327,28 @@ describe("model status", () => {
         expect(String(upstream.mock.calls[0]?.[0])).toContain(
             "/v0/pipes/public_model_stats.json",
         );
+    });
+
+    it("retries model usage stats after a failed read instead of caching it", async () => {
+        await env.KV.delete("model-stats-v3");
+        // A successful empty result is still cacheable.
+        const stats = { data: [], rows: 0 };
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(Response.json(stats));
+
+        const bindings = { ...envWithEnter(), KV: env.KV };
+
+        const failed = await fetchWorker("/models/stats", bindings);
+        expect(failed.headers.get("Cache-Control")).toBe("no-store");
+        expect(await failed.json()).toEqual({ data: [] });
+        expect(await env.KV.get("model-stats-v3")).toBeNull();
+
+        const retried = await fetchWorker("/models/stats", bindings);
+        expect(retried.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await retried.json()).toEqual(stats);
     });
 });
 

@@ -30,7 +30,8 @@ export interface PolliProviderProps {
     /**
      * Publishable key (`pk_...`): the app identifier, not a user's API key.
      * Optional: without one, the consent screen shows the page's hostname
-     * and usage isn't attributed to an app.
+     * and usage isn't attributed to an app. Changing it resets auth and
+     * remounts children.
      */
     appKey?: string;
     children: ReactNode;
@@ -197,7 +198,17 @@ function warnAuthSetup(appKey: string, redirectUrl: string | null): void {
 /**
  * Wrap your app to share login state. Account hooks fetch data separately.
  */
-export function PolliProvider({
+export function PolliProvider(props: PolliProviderProps) {
+    return <AppPolliProvider key={props.appKey} {...props} />;
+}
+
+function trimTrailingSlashes(value: string): string {
+    let end = value.length;
+    while (end > 0 && value.charCodeAt(end - 1) === 47) end -= 1;
+    return value.slice(0, end);
+}
+
+function AppPolliProvider({
     appKey = "",
     children,
     storage: storageOption,
@@ -205,9 +216,10 @@ export function PolliProvider({
     models: defaultModels,
     budget: defaultBudget,
     expiry: defaultExpiry,
-    enterUrl = DEFAULT_ENTER_URL,
+    enterUrl: rawEnterUrl = DEFAULT_ENTER_URL,
     apiBaseUrl,
 }: PolliProviderProps) {
+    const enterUrl = trimTrailingSlashes(rawEnterUrl);
     const storage = useMemo<StorageAdapter>(
         () => resolveStorage(storageOption),
         [storageOption],

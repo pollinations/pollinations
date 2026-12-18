@@ -379,6 +379,62 @@ describe("community endpoint configuration policy", () => {
         expect(await response.json()).toMatchObject({ type: "prompt_agent" });
     });
 
+    test("answers a taken agent or model name with 409 and the existing id", async ({
+        accountToken,
+    }) => {
+        const post = (url: string, body: Record<string, unknown>) =>
+            SELF.fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify(body),
+            });
+        const agentsUrl = "http://localhost:3000/api/account/agents";
+        const agent = {
+            name: "taken-agent",
+            title: "Taken agent",
+            systemPrompt: "Answer briefly.",
+            baseModel: "openai",
+        };
+        const created = await post(agentsUrl, agent);
+        expect(created.status, await created.clone().text()).toBe(200);
+        const { id } = await created.json<{ id: string }>();
+
+        const duplicate = await post(agentsUrl, agent);
+        expect(duplicate.status).toBe(409);
+        const body = await duplicate.json<{
+            error: { code: string; message: string };
+        }>();
+        expect(body.error.code).toBe("CONFLICT");
+        expect(body.error.message).toContain("already registered");
+        expect(body.error.message).toContain(id);
+
+        const other = await post(agentsUrl, { ...agent, name: "other-agent" });
+        expect(other.status, await other.clone().text()).toBe(200);
+        const { id: otherId } = await other.json<{ id: string }>();
+        const renamed = await SELF.fetch(`${agentsUrl}/${otherId}`, {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({ name: "taken-agent" }),
+        });
+        expect(renamed.status).toBe(409);
+        expect(await renamed.text()).toContain(id);
+
+        const endpointAgent = await post(`${endpointUrl}/endpoint-agents`, {
+            name: "taken-agent",
+            title: "Taken agent",
+            api: "responses",
+            url: "https://agent.example.com/responses",
+        });
+        expect(endpointAgent.status).toBe(409);
+        expect(await endpointAgent.text()).toContain(id);
+    });
+
     test("accepts descriptions up to the limit and names it when rejecting", async ({
         accountToken,
     }) => {

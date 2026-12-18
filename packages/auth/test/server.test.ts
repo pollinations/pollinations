@@ -35,14 +35,14 @@ async function begin(auth: ReturnType<typeof createPollinationsAuth>) {
     return { response, location, flow };
 }
 
-function userUpstream() {
+function userUpstream(role = "admin") {
     return vi.fn(async (input: RequestInfo | URL) =>
         String(input).endsWith("/api/auth/oauth2/token")
             ? Response.json({ access_token: "oauth_login" })
             : Response.json({
                   sub: "user-1",
                   email: "alice@example.com",
-                  role: "admin",
+                  role,
                   preferred_username: "alice",
               }),
     );
@@ -454,6 +454,16 @@ describe("Pollinations OAuth", () => {
         expect(response?.status).toBe(401);
         expect(await response?.json()).toEqual({ user: null });
     });
+});
+
+it("denies team members access to admin dashboards", async () => {
+    const dashboard = createPollinationsAuth({
+        ...config,
+        fetch: userUpstream("team"),
+    });
+    await expect(authenticatedSession(dashboard)).rejects.toThrow(
+        "Expected session cookie",
+    );
 });
 
 it("encrypts the identity token and rejects a session after admin access is revoked", async () => {

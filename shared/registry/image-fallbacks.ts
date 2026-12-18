@@ -9,6 +9,21 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "meta/muse-image-2": {
+        "meta/muse-image-2:vercel": { provider: "vercel" },
+    },
+    "meta/muse-video-2": {
+        "meta/muse-video-2:vercel": {
+            provider: "vercel",
+            cost: { completionVideoSeconds: 0.08 },
+        },
+    },
+    "alibaba/happywan": {
+        "alibaba/happywan:fal": { provider: "fal" },
+    },
+    "alibaba/happywan-prime": {
+        "alibaba/happywan-prime:fal": { provider: "fal" },
+    },
     "prunaai/p-video": {
         "prunaai/p-video:replicate": { provider: "replicate" },
     },
@@ -24,6 +39,19 @@ export const IMAGE_FALLBACKS = {
                 video_in_720p: {
                     completionVideoTokens: perMillion(4.3 * 1.055),
                 },
+            },
+        },
+    },
+    "black-forest-labs/flux-3.1-video": {
+        // OpenRouter high-tier launch rates plus its 5.5% fee (2026-12-09);
+        // list is double.
+        "black-forest-labs/flux-3.1-video:openrouter": {
+            provider: "openrouter",
+            cost: { completionVideoSeconds: 0.06 * 1.055 },
+            costVariants: {
+                "1080p": { completionVideoSeconds: 0.11 * 1.055 },
+                reference: { completionVideoSeconds: 0.065 * 1.055 },
+                "1080p_reference": { completionVideoSeconds: 0.115 * 1.055 },
             },
         },
     },
@@ -48,11 +76,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "kwaivgi/kling-v3.0-pro": {
-        "kwaivgi/kling-v3.0-pro:azure": {
-            provider: "azure",
+        "kwaivgi/kling-v3.0-pro:fal": {
+            provider: "fal",
+            priceMultiplier: 1,
             cost: {
-                completionVideoSeconds: 0.1232,
-                completionAudioSeconds: 0.0616,
+                completionVideoSeconds: 0.112,
+                completionAudioSeconds: 0.056,
             },
         },
     },
@@ -381,6 +410,15 @@ export const IMAGE_FALLBACKS = {
             provider: "fal",
             addedDate: new Date("2026-09-01").getTime(),
             maxReferenceImages: 10,
+        },
+    },
+    "black-forest-labs/flux.2-klein-4b": {
+        "black-forest-labs/flux.2-klein-4b:fal": {
+            provider: "fal",
+            addedDate: new Date("2026-12-05").getTime(),
+            // fal bills $0.005/MP (edit $0.01/MP); larger and edited images
+            // cost more than the caller's $0.005 and are absorbed.
+            maxReferenceImages: 4,
         },
     },
     "heygen/heygen-avatar-6": {

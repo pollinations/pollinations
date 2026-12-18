@@ -22,6 +22,8 @@ export type PricingInput = {
     quality?: string;
     hasImage?: boolean;
     hasReferenceVideo?: boolean;
+    /** Any reference image, video or audio clip. */
+    hasReferences?: boolean;
     maxImageDimension?: number;
     megapixels?: number;
     searchContextSize?: "low" | "medium" | "high";

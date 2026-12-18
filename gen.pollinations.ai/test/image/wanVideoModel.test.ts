@@ -46,10 +46,12 @@ const baseParams: ImageParams = {
  * status inline, so no polling). Captures each call's model slug + input.
  * `metricsDuration` is echoed as the reported output length; pass undefined to
  * exercise the requested-duration fallback (per-video models like wan-fast).
+ * `video` replaces the downloaded output.
  */
 function mockReplicateFetch(
     calls: ReplicateCall[],
-    metricsDuration: number | undefined = 5,
+    metricsDuration: number | undefined,
+    video?: Response,
 ) {
     return vi
         .spyOn(globalThis, "fetch")
@@ -82,6 +84,7 @@ function mockReplicateFetch(
                 );
             }
             if (href === VIDEO_URL) {
+                if (video) return video;
                 return new Response(new Uint8Array([0, 0, 0, 24]), {
                     status: 200,
                     headers: { "Content-Type": "video/mp4" },
@@ -109,6 +112,36 @@ afterEach(() => {
 });
 
 describe("wanVideoModel billing usage", () => {
+    it.each([undefined, "4"])(
+        "streams before the download ends (length %s)",
+        async (length) => {
+            setReplicateEnv();
+            let source!: ReadableStreamDefaultController<Uint8Array>;
+            const video = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    source = controller;
+                    source.enqueue(Uint8Array.of(1, 2));
+                },
+            });
+            mockReplicateFetch(
+                [],
+                7,
+                new Response(video, {
+                    headers: length ? { "content-length": length } : {},
+                }),
+            );
+            const result = await callWanProAPI("a wave", baseParams);
+            expect(result.length).toBe(length ? 4 : undefined);
+            expect(result.trackingData.usage?.completionVideoSeconds).toBe(7);
+            const reader = result.stream.getReader();
+            expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2));
+            source.enqueue(Uint8Array.of(3, 4));
+            source.close();
+            expect((await reader.read()).value).toEqual(Uint8Array.of(3, 4));
+            expect((await reader.read()).done).toBe(true);
+        },
+    );
+
     it("bills video seconds only (audio bundled) for wan-pro at locked 720p", async () => {
         setReplicateEnv();
         const calls: ReplicateCall[] = [];

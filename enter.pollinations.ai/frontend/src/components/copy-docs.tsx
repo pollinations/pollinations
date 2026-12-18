@@ -21,6 +21,7 @@ const DOCS = {
         tag: "publish-an-agent",
     },
     mcp: { label: "MCP docs", tag: "mcp-servers" },
+    "media-storage": { label: "Media Storage docs", tag: "media-storage" },
     sandboxes: { label: "Sandbox docs", tag: "sandboxes" },
 } as const;
 
@@ -41,7 +42,7 @@ export const CopyDocs: FC<{ section: DocsSection }> = ({ section }) => {
         <span className="inline-flex">
             <Button
                 as="a"
-                href={genDocsUrl(`#tag/${tag}`)}
+                href={genDocsUrl(`/tag/${tag}`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 intent="neutral"

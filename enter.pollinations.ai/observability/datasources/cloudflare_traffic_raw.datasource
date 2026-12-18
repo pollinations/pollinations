@@ -1,4 +1,5 @@
 TOKEN tinybird_read READ
+TOKEN tinybird_traffic_append APPEND
 
 DESCRIPTION >
     Cloudflare GraphQL analytics responses for every *.pollinations.ai host, appended daily by

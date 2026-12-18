@@ -4,7 +4,8 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import worker from "./worker.js";
+import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
+import worker, { cut } from "./worker.js";
 
 // Keep E2B's runtime fetcher on globalThis.fetch even when undici is present
 // in a parent node_modules on Node >= 22.19.
@@ -165,6 +166,20 @@ test("rejects JSON-RPC batches", async () => {
         }),
     );
     assert.equal(response.status, 400);
+});
+
+test("rejects POST bodies over the 4 MiB cap before parsing", async () => {
+    const response = await worker.fetch(
+        new Request("https://machines-mcp.pollinations.ai", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${TOKEN}`,
+                "Content-Type": "application/json",
+            },
+            body: `[${" ".repeat(MCP_MAX_BODY_BYTES - 1)}]`,
+        }),
+    );
+    assert.equal(response.status, 413);
 });
 
 test("creates a sandbox, runs node --version, pauses it, runs another command in it, and kills it", async (t) => {
@@ -600,4 +615,15 @@ test("connects to an existing sandbox and formats non-zero command exits as tool
         );
         assert.equal(output.stderr, commandOutput.stderr);
     }
+});
+
+test("output cutting counts characters and never splits a surrogate pair", () => {
+    const atLimit = `${"a".repeat(99_999)}😀`;
+    assert.equal(cut(atLimit), atLimit);
+
+    const long = "😀".repeat(120_000);
+    const result = cut(long);
+    assert.ok(result.isWellFormed());
+    assert.ok(result.startsWith("😀".repeat(100_000)));
+    assert.ok(result.endsWith("\n[cut at 100000 characters]"));
 });

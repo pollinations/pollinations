@@ -25,7 +25,8 @@ SERVICE_TYPE="${SERVICE_TYPE:-zimage}"
 PORT="${PORT:-10002}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
-QUEUE_LIMIT="${QUEUE_LIMIT:-3}"
+QUEUE_LIMIT="${QUEUE_LIMIT:-5}"
+COMPILE_TRANSFORMER="${COMPILE_TRANSFORMER:-false}"
 SUDO=""
 [ "$(id -u)" != "0" ] && SUDO="sudo"
 
@@ -45,7 +46,8 @@ esac
 
 log "Installing system packages"
 $SUDO apt-get update -qq
-$SUDO apt-get install -y -qq curl dnsutils git screen python3.12-venv python3.12-dev
+# Triton needs gcc to build its launcher when COMPILE_TRANSFORMER=true.
+$SUDO apt-get install -y -qq curl dnsutils git screen build-essential python3.12-venv python3.12-dev
 
 # CUDA forward-compat libraries can fail on GeForce when the host driver is
 # older than the container toolkit. Use the host driver, as on the Flux Vast
@@ -95,7 +97,7 @@ fi
 bash "$WORK_DIR/operations/infrastructure/gpu/install-cloudflared.sh"
 
 ZIMAGE_DIR="$WORK_DIR/operations/infrastructure/gpu/zimage"
-mkdir -p "$MODEL_CACHE/span"
+mkdir -p "$MODEL_CACHE"
 
 if [ ! -d "$VENV" ]; then
     log "Creating Python environment"
@@ -124,37 +126,6 @@ assert "sm_120" in torch.cuda.get_arch_list(), "PyTorch build lacks RTX 5090 sup
 print("CUDA OK:", torch.__version__, torch.version.cuda, torch.cuda.get_device_name(0))
 PY
 
-log "Downloading SPAN upscaler"
-SPAN_MODEL_PATH="$MODEL_CACHE/span/2xNomosUni_span_multijpg.safetensors"
-span_ready=false
-if [ -s "$SPAN_MODEL_PATH" ]; then
-    span_ready=true
-fi
-for attempt in $(seq 1 10); do
-    [ "$span_ready" = true ] && break
-    if MODEL_CACHE="$MODEL_CACHE" HF_HUB_DISABLE_XET="$HF_HUB_DISABLE_XET" \
-        "$VENV/bin/python" - <<'PY'
-import os
-from huggingface_hub import hf_hub_download
-
-hf_hub_download(
-    repo_id="Phips/2xNomosUni_span_multijpg",
-    filename="2xNomosUni_span_multijpg.safetensors",
-    local_dir=os.path.join(os.environ["MODEL_CACHE"], "span"),
-)
-PY
-    then
-        span_ready=true
-        break
-    fi
-    log "SPAN download attempt $attempt failed; retrying with the partial cache"
-    sleep 5
-done
-if [ "$span_ready" != true ] || [ ! -s "$SPAN_MODEL_PATH" ]; then
-    echo "SPAN download failed after 10 resumable attempts" >&2
-    exit 1
-fi
-
 ENV_FILE="$ZIMAGE_DIR/.env.zimage"
 log "Writing runtime environment to $ENV_FILE"
 {
@@ -166,16 +137,15 @@ log "Writing runtime environment to $ENV_FILE"
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
     printf 'export VENV=%q\n' "$VENV"
     printf 'export MODEL_CACHE=%q\n' "$MODEL_CACHE"
-    printf 'export SPAN_MODEL_PATH=%q\n' "$SPAN_MODEL_PATH"
     printf 'export HF_HUB_CACHE=%q\n' "$MODEL_CACHE/hub"
     printf 'export HF_HUB_DISABLE_XET=%q\n' "$HF_HUB_DISABLE_XET"
     printf 'export QUEUE_LIMIT=%q\n' "$QUEUE_LIMIT"
+    printf 'export COMPILE_TRANSFORMER=%q\n' "$COMPILE_TRANSFORMER"
     printf 'export CUDA_VISIBLE_DEVICES=0\n'
     # cuDNN v8's VAE convolution path segfaults with exit 139 on the tested
     # RTX 5090 / driver 570 / cu128 stack. The legacy API remains GPU-backed
     # and completes the same decode successfully.
     printf 'export TORCH_CUDNN_V8_API_DISABLED=1\n'
-    printf 'export SPAN_DISABLE_CUDNN=1\n'
 } > "$ENV_FILE"
 chmod 600 "$ENV_FILE"
 unset PLN_GPU_TOKEN

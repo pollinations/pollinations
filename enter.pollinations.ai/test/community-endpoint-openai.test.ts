@@ -541,6 +541,9 @@ describe("community endpoint OpenAI service", () => {
                 const form = await request.formData();
                 expect(form.get("model")).toBe("gpt-image-1");
                 expect(form.get("image")).toBeInstanceOf(File);
+                // n is optional and defaults to one; some edit endpoints
+                // reject it (reported for Azure MAI-Image-2.7).
+                expect(form.get("n")).toBeNull();
                 return Response.json({
                     data: [{ b64_json: "iVBORw0KGgo=" }],
                 });

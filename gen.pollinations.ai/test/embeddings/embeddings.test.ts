@@ -232,6 +232,7 @@ function createOpenAIMock(host = AZURE_HOST): MockAPI<{
 function createCohereAzureMock(): MockAPI<{
     requests: unknown[];
     urls: string[];
+    omitNativeBilledUnits?: boolean;
     failPrimary?: boolean | "network";
     apiKeys: (string | null)[];
     bedrockRequests: unknown[];
@@ -240,6 +241,7 @@ function createCohereAzureMock(): MockAPI<{
     const state: {
         requests: unknown[];
         urls: string[];
+        omitNativeBilledUnits?: boolean;
         failPrimary?: boolean | "network";
         apiKeys: (string | null)[];
         bedrockRequests: unknown[];
@@ -256,6 +258,9 @@ function createCohereAzureMock(): MockAPI<{
             input_type?: string;
             dimensions?: number;
             model?: string;
+            texts?: string[];
+            inputs?: unknown[];
+            output_dimension?: number;
         };
         state.urls.push(request.url);
         state.requests.push(body);
@@ -267,6 +272,35 @@ function createCohereAzureMock(): MockAPI<{
                 { error: { message: "Primary unavailable" } },
                 { status: 503 },
             );
+        }
+
+        if (new URL(request.url).pathname === "/providers/cohere/v2/embed") {
+            const count = (body.texts ?? body.inputs ?? []).length;
+            return Response.json({
+                embeddings: {
+                    float: Array.from({ length: count }, () =>
+                        Array.from(
+                            { length: body.output_dimension ?? 2048 },
+                            () => 0.1,
+                        ),
+                    ),
+                },
+                meta: {
+                    billed_units: state.omitNativeBilledUnits
+                        ? { input_tokens: 140 }
+                        : body.inputs
+                          ? {
+                                input_tokens: 140,
+                                text_tokens: 7,
+                                image_tokens: 34,
+                            }
+                          : {
+                                input_tokens: 9,
+                                text_tokens: 9,
+                                image_tokens: 0,
+                            },
+                },
+            });
         }
 
         const inputs = body.input ?? [];
@@ -1206,6 +1240,120 @@ describe("POST /v1/embeddings", () => {
             isBilledUsage: true,
         });
     });
+
+    test.for([
+        ["cohere/embed-v5.0-fast", "Cohere-Embed-V5-Fast"],
+        ["cohere/embed-v5.0-pro", "Cohere-Embed-V5-Pro"],
+    ])(
+        "routes %s to Azure with v5 dimensions",
+        async ([model, upstreamModel], { paidApiKey: apiKey, mocks }) => {
+            await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
+            for (const dimensions of [768, 2048]) {
+                const { response, wait } = await fetchWorker("/v1/embeddings", {
+                    method: "POST",
+                    headers: {
+                        "content-type": "application/json",
+                        authorization: `Bearer ${apiKey}`,
+                    },
+                    body: buildEmbeddingsBody({
+                        model,
+                        input: ["Hello", "World"],
+                        dimensions,
+                        input_type: "query",
+                    }),
+                });
+                expect(response.status).toBe(200);
+                const data = await response.json<{
+                    model: string;
+                    data: { embedding: number[] }[];
+                }>();
+                expect(data.model).toBe(model);
+                expect(data.data[0].embedding).toHaveLength(dimensions);
+                expect(mocks.cohereAzure.state.requests.at(-1)).toEqual({
+                    model: upstreamModel,
+                    texts: ["Hello", "World"],
+                    output_dimension: dimensions,
+                    input_type: "search_query",
+                    embedding_types: ["float"],
+                });
+                expect(mocks.cohereAzure.state.urls.at(-1)).toBe(
+                    `https://${AZURE_HOST}/providers/cohere/v2/embed`,
+                );
+                await wait();
+            }
+        },
+    );
+
+    test.for([false, true])(
+        "Embed 5 Fast bills separate modality counts and rejects aggregate-only usage (missing split: %s)",
+        async (omitUsage, { paidApiKey: apiKey, mocks }) => {
+            await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
+            mocks.cohereAzure.state.omitNativeBilledUnits = omitUsage;
+            const imageUrl = "data:image/png;base64,aGVsbG8=";
+            const { response, wait } = await fetchWorker("/v1/embeddings", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${apiKey}`,
+                },
+                body: buildEmbeddingsBody({
+                    model: "cohere/embed-v5.0-fast",
+                    input: [
+                        { type: "text", text: "A caption" },
+                        { type: "image_url", image_url: { url: imageUrl } },
+                    ],
+                    dimensions: 256,
+                }),
+            });
+            await wait();
+            const billed = mocks.tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            if (omitUsage) {
+                expect(response.status).toBe(502);
+                expect(billed).toHaveLength(0);
+                return;
+            }
+
+            expect(response.status).toBe(200);
+            expect(response.headers.get("x-usage-prompt-text-tokens")).toBe(
+                "7",
+            );
+            expect(response.headers.get("x-usage-prompt-image-tokens")).toBe(
+                "34",
+            );
+            expect(await response.json()).toMatchObject({
+                usage: { prompt_tokens: 41, total_tokens: 41 },
+            });
+            expect(mocks.cohereAzure.state.requests).toEqual([
+                {
+                    model: "Cohere-Embed-V5-Fast",
+                    inputs: [
+                        {
+                            content: [
+                                { type: "text", text: "A caption" },
+                                {
+                                    type: "image_url",
+                                    image_url: { url: imageUrl },
+                                },
+                            ],
+                        },
+                    ],
+                    output_dimension: 256,
+                    input_type: "search_document",
+                    embedding_types: ["float"],
+                },
+            ]);
+            expect(billed).toHaveLength(1);
+            expect(billed[0]).toMatchObject({
+                modelProviderUsed: "azure",
+                tokenCountPromptText: 7,
+                tokenCountPromptImage: 34,
+            });
+            expect(billed[0].totalCost).toBeCloseTo(0.00001416, 12);
+            expect(billed[0].totalPrice).toBeCloseTo(0.00001062, 12);
+        },
+    );
 
     test("supports DeepInfra Qwen3 embeddings at 4096 dimensions", async ({
         paidApiKey: apiKey,

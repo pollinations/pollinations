@@ -82,7 +82,7 @@ test("read_file returns a line range from main", async (t) => {
             "https://raw.githubusercontent.com/pollinations/pollinations/main/apps/my%20app/a.js",
         );
         assert.equal(init, undefined);
-        return new Response("one\ntwo\nthree\nfour");
+        return new Response("one\ntwo\nthree\nfour\n");
     });
     const c = await client(t, {});
     assert.deepEqual(
@@ -105,6 +105,22 @@ test("read_file returns a line range from main", async (t) => {
             content: "two\nthree\nfour",
         },
     );
+});
+
+test("read_file caps the response in bytes, not UTF-16 units", async (t) => {
+    // 3,000,000 emoji are 6,000,000 UTF-16 units but 12,000,000 UTF-8 bytes.
+    mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("😀".repeat(3_000_000)),
+    );
+    const c = await client(t, {});
+    const result = await c.callTool({
+        name: "read_file",
+        arguments: { path: "a.js" },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /a\.js is larger than 10 MiB/);
 });
 
 test("read_file rejects paths outside the repository", async (t) => {

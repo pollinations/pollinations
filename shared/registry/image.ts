@@ -2549,16 +2549,47 @@ const IMAGE_BASE_SERVICES = {
             promptImageTokens: 0, // included in output-video price
             completionVideoSeconds: 0.07, // per reported output second at 720p
         },
+        ...defineCostVariants(
+            {
+                // Replicate meters an edit by output seconds at its untiered
+                // rate and lists no source-video fee.
+                edit: {
+                    completionVideoSeconds: 0.05,
+                },
+            },
+            ({ input }) => (input?.hasReferenceVideo ? "edit" : undefined),
+            {
+                edit: {
+                    label: "Video edit",
+                    description:
+                        "Applies when task_type=edit changes a source video.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "task",
+                    "label": "Task",
+                    "values": {
+                        "": "Generate",
+                        "edit": "Edit",
+                    },
+                },
+            ],
+        ),
         resolutions: ["720p"],
         title: "Grok Video Pro",
         description:
-            "Turn a prompt or starting image into a 720p video up to fifteen seconds long.",
-        inputModalities: ["text", "image"],
+            "Turn a prompt or starting image into a 720p video up to fifteen seconds long, or edit a clip of up to 8.7 seconds at its own length.",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
-        videoCapabilities: ["start_frame"],
+        videoCapabilities: ["start_frame", "reference_videos"],
+        frameConflicts: "all",
+        maxReferenceVideos: 1,
         minDuration: 1,
         maxDuration: 15,
         defaultDuration: 5,
+        videoTasks: ["edit"],
     },
     "x-ai/grok-imagine-video-1.5": {
         aliases: ["grok-imagine-video-1.5"],

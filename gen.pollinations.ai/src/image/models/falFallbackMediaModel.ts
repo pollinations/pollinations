@@ -274,7 +274,11 @@ type FalVideoConfig = {
     mediaRequest?: (params: ImageParams) => FalMediaRequest | undefined;
 };
 
-type FalMediaRequest = { endpoint: string; input: Record<string, unknown> };
+type FalMediaRequest = {
+    endpoint: string;
+    input: Record<string, unknown>;
+    noSeed?: boolean;
+};
 
 const MUSE_VIDEO = "meta/muse-video-2";
 
@@ -341,6 +345,15 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "x-ai/grok-imagine-video:fal": {
         textEndpoint: "xai/grok-imagine-video/text-to-video",
         imageEndpoint: "xai/grok-imagine-video/image-to-video",
+        // An edit keeps the source's length and shape: send only the source.
+        mediaRequest: (params) =>
+            params.task_type === "edit" && params.reference_videos?.[0]
+                ? {
+                      endpoint: "xai/grok-imagine-video/edit-video",
+                      input: { video_url: params.reference_videos[0] },
+                      noSeed: true,
+                  }
+                : undefined,
         input: (params, duration) => ({
             duration,
             resolution: "720p",
@@ -491,6 +504,13 @@ export async function callFalFallbackVideo(
             message: `Unsupported Fal video fallback: ${params.model}`,
         });
     }
+    const media = config.mediaRequest?.(params);
+    // Never drop a task or source video the route has no endpoint for.
+    if (!media && (params.task_type || params.reference_videos?.length)) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${params.model} cannot serve ${params.task_type ? `task_type=${params.task_type}` : "reference_videos"}.`,
+        });
+    }
     const image = params.image[0];
     const duration = params.duration ?? 5;
     const usage = {
@@ -498,7 +518,6 @@ export async function callFalFallbackVideo(
         completionVideoSeconds: duration,
     };
     try {
-        const media = config.mediaRequest?.(params);
         const endpoint =
             media?.endpoint ??
             (image ? config.imageEndpoint : config.textEndpoint);
@@ -522,7 +541,10 @@ export async function callFalFallbackVideo(
         const response = await runFalJobResponse(
             {
                 endpoint,
-                input: config.noSeed ? input : withSeed(input, params),
+                input:
+                    config.noSeed || media?.noSeed
+                        ? input
+                        : withSeed(input, params),
             },
             apiKey,
         );

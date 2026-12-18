@@ -12,7 +12,10 @@ import {
 } from "../../src/image/models/falFallbackMediaModel.ts";
 import { callFluxKleinAPI } from "../../src/image/models/fluxKleinModel.ts";
 import { callMuseVideoVercelAPI } from "../../src/image/models/museVideoVercelModel.ts";
-import type { ImageParams } from "../../src/image/params.ts";
+import {
+    type ImageParams,
+    pricingInputFromParams,
+} from "../../src/image/params.ts";
 
 const STATUS_URL = "https://queue.fal.run/requests/test/status";
 const RESULT_URL = "https://queue.fal.run/requests/test";
@@ -1232,6 +1235,108 @@ describe("Grok Replicate primary", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.07, 12);
         expect(billing.price.totalPrice).toBe(0.07291669);
+    });
+
+    const SOURCE_URL = "https://media.example/source";
+    const editParams: ImageParams = {
+        ...baseParams,
+        model: "x-ai/grok-imagine-video",
+        duration: 5,
+        task_type: "edit",
+        reference_videos: [SOURCE_URL],
+    };
+
+    it("sends an edit's source video inline and bills its output at the edit rate", async () => {
+        const bodies: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            const href = url.toString();
+            if (href === SOURCE_URL || href === MEDIA_URL) {
+                return new Response(MEDIA_BYTES, {
+                    headers: { "content-type": "video/mp4" },
+                });
+            }
+            bodies.push(JSON.parse(init?.body as string));
+            return Response.json({
+                id: "grok",
+                status: "succeeded",
+                output: MEDIA_URL,
+                metrics: {
+                    predict_time: 32,
+                    video_output_duration_seconds: 2.708333,
+                },
+            });
+        });
+        const result = await createAndReturnVideo("make it red", editParams);
+
+        // Replicate refuses a video URL without a file extension; length,
+        // shape and resolution follow the source.
+        expect(bodies).toEqual([
+            {
+                input: {
+                    prompt: "make it red",
+                    video: `data:video/mp4;base64,${Buffer.from(MEDIA_BYTES).toString("base64")}`,
+                },
+            },
+        ]);
+        expect(result.durationSeconds).toBe(2.708333);
+        expect(result.trackingData.usage).toEqual({
+            completionVideoSeconds: 2.708333,
+        });
+        const billing = calculateUsageBilling({
+            model: "x-ai/grok-imagine-video",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["x-ai/grok-imagine-video"],
+            input: pricingInputFromParams(editParams),
+        });
+        expect(billing.costVariant).toBe("edit");
+        expect(billing.price.totalPrice).toBeCloseTo(0.05 * 2.708333, 8);
+    });
+
+    it("refuses reference_videos without task_type=edit on either route", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+        const params = { ...editParams, task_type: undefined };
+        for (const model of [
+            "x-ai/grok-imagine-video",
+            "x-ai/grok-imagine-video:fal",
+        ] as const) {
+            await expect(
+                createAndReturnVideo("make it red", { ...params, model }),
+            ).rejects.toMatchObject({ status: 400 });
+        }
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("edits on fal's edit-video endpoint at its live price", async () => {
+        const requests = mockFal(
+            { video: { url: MEDIA_URL, duration: 2.708333 } },
+            200,
+            7.2,
+            0.05,
+        );
+        const pending = createAndReturnVideo("make it red", {
+            ...editParams,
+            model: "x-ai/grok-imagine-video:fal",
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await pending;
+
+        expect(
+            requests
+                .filter(({ url }) => url.includes("/v1/models/pricing"))
+                .map(({ url }) => new URL(url).searchParams.get("endpoint_id")),
+        ).toEqual(["xai/grok-imagine-video/edit-video"]);
+        expect(
+            requests.find(
+                ({ url }) =>
+                    url ===
+                    "https://queue.fal.run/xai/grok-imagine-video/edit-video",
+            )?.body,
+        ).toEqual({ prompt: "make it red", video_url: SOURCE_URL });
+        expect(result.trackingData).toEqual({
+            actualModel: "x-ai/grok-imagine-video:fal",
+            usage: { completionVideoSeconds: 2.708333 },
+            providerBilling: { units: 7.2, unitCost: 0.05 },
+        });
     });
 });
 

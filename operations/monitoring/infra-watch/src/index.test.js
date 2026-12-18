@@ -185,7 +185,13 @@ async function fake(input, init = {}) {
         return Response.json({
             data: {
                 viewer: {
-                    accounts: [{ workersInvocationsAdaptive: world.memory }],
+                    accounts: [
+                        {
+                            workersInvocationsAdaptive: world.memory,
+                            durableObjectsInvocationsAdaptiveGroups:
+                                world.objectMemory,
+                        },
+                    ],
                 },
             },
         });
@@ -271,6 +277,7 @@ beforeEach(async () => {
         early: [],
         d1: [],
         memory: [],
+        objectMemory: [],
         refused: [],
         enter: 200,
         catalog: [{ name: "a/model" }, { name: "b/model" }],
@@ -2731,6 +2738,202 @@ it("opens a memory card on the first kill Cloudflare reports, keeps it while Clo
         /Recovered · 30 min clear.*Peak · 3 invocations killed.*Last failure/s,
     );
     expect(posts(INFRA)).toHaveLength(1);
+});
+
+it("opens its own card for a gen Durable Object killed at the memory limit, by namespace", async () => {
+    const stub = watch();
+    const NAMESPACE = "8d12def8358d47fdbae9f19b7fceed88";
+    world.objectMemory = [
+        {
+            sum: { requests: 54 },
+            dimensions: {
+                datetimeMinute: "2026-12-11T17:04:00Z",
+                namespaceId: NAMESPACE,
+                scriptName: "pollinations-gen-production",
+            },
+        },
+    ];
+    await stub.check();
+    expect(world.memoryQuery).toContain(
+        "durableObjectsInvocationsAdaptiveGroups",
+    );
+    const { open } = await stored(stub, "state");
+    expect(Object.keys(open).filter((k) => k.startsWith("memory:"))).toEqual([
+        `memory:${NAMESPACE}`,
+    ]);
+    const [post] = posts(INFRA);
+    expect(post.title).toBe(
+        "Gen Worker Durable Object · Memory limit exceeded",
+    );
+    expect(post.color).toBe(0xe24b4a);
+    expect(post.text).toContain("54 invocations killed in 30 min");
+    expect(post.text).toContain(NAMESPACE);
+});
+
+it("reads at most 5 accounts' holds a run, keeps unchecked card accounts and checks them next", async () => {
+    const stub = watch();
+    const lockout = async () => (await stored(stub, "state")).open?.lockout;
+    const now = Math.floor(Date.now() / 1000);
+    const users = ["u1", "u2", "u3", "u4", "u5", "u6", "u7"];
+    for (const user of [...users, "new"]) {
+        await env.DB.prepare(
+            "INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+        )
+            .bind(user, user, `${user}@test.example`)
+            .run();
+        if (user === "new") continue;
+        for (let i = 0; i < 5; i++)
+            await env.DB.prepare(
+                "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+            )
+                .bind(`${user}-${i}`, user, now - 15 * 60)
+                .run();
+    }
+    const ids = async () =>
+        (await lockout())?.info.accounts.map((a) => a.user_id).sort() ?? [];
+    // Seven refused accounts: five are read. With the card full, each run
+    // rereads four card accounts and one waiting account.
+    world.refused = users.map((user_id) => ({ user_id, refusals: 3 }));
+    await stub.check();
+    expect(await ids()).toHaveLength(5);
+    await stub.check();
+    expect(await ids()).toHaveLength(6);
+    await stub.check();
+    expect(await ids()).toEqual(users);
+    // All holds gone and a new account refused: four card accounts and the
+    // new one are read; the other three keep their last reading.
+    await env.DB.prepare("DELETE FROM wallet_hold").run();
+    world.refused = [{ user_id: "new", refusals: 9 }];
+    await stub.check();
+    expect(await ids()).toHaveLength(3);
+    await stub.check();
+    await settle(stub);
+    expect(await lockout()).toBeUndefined();
+});
+
+it("keeps the lockout card open after a capped run that left a waiting account unread", async () => {
+    const stub = watch();
+    const lockout = async () => (await stored(stub, "state")).open?.lockout;
+    const ids = async () =>
+        (await lockout())?.info.accounts.map((a) => a.user_id) ?? [];
+    const now = Math.floor(Date.now() / 1000);
+    const users = ["w1", "w2", "w3", "w4", "w5", "w6", "w7"];
+    for (const user of users) {
+        await env.DB.prepare(
+            "INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+        )
+            .bind(user, user, `${user}@test.example`)
+            .run();
+        if (user === "w5" || user === "w6") continue;
+        for (let i = 0; i < 5; i++)
+            await env.DB.prepare(
+                "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+            )
+                .bind(`${user}-${i}`, user, now - 15 * 60)
+                .run();
+    }
+    world.refused = users.map((user_id) => ({ user_id, refusals: 3 }));
+    // Reads w1-w5: w1-w4 are locked out.
+    await stub.check();
+    expect((await ids()).sort()).toEqual(["w1", "w2", "w3", "w4"]);
+    // w1-w4 recover. Reads w1-w4 and w6, none locked, but w7 is unread.
+    await env.DB.prepare(
+        "DELETE FROM wallet_hold WHERE user_id IN ('w1', 'w2', 'w3', 'w4')",
+    ).run();
+    await stub.check();
+    expect(await lockout()).toBeDefined();
+    // The slot reaches w7.
+    await stub.check();
+    expect(await ids()).toEqual(["w7"]);
+    // With every waiting account read and none locked, the card closes.
+    await env.DB.prepare("DELETE FROM wallet_hold").run();
+    world.refused = [];
+    await stub.check();
+    await settle(stub);
+    expect(await lockout()).toBeUndefined();
+});
+
+it("doesn't reread card accounts that read clear, so two busy accounts can't hold the card open", async () => {
+    const stub = watch();
+    const lockout = async () => (await stored(stub, "state")).open?.lockout;
+    const now = Math.floor(Date.now() / 1000);
+    const users = ["x1", "x2", "x3", "x4", "x5", "x6"];
+    for (const user of users) {
+        await env.DB.prepare(
+            "INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+        )
+            .bind(user, user, `${user}@test.example`)
+            .run();
+        if (user === "x5" || user === "x6") continue;
+        for (let i = 0; i < 5; i++)
+            await env.DB.prepare(
+                "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+            )
+                .bind(`${user}-${i}`, user, now - 15 * 60)
+                .run();
+    }
+    world.refused = users.map((user_id) => ({ user_id, refusals: 3 }));
+    await stub.check();
+    expect(await lockout()).toBeDefined();
+    // x1-x4 recover; x5 is left unread, so the card stays.
+    await env.DB.prepare("DELETE FROM wallet_hold").run();
+    await stub.check();
+    expect(await lockout()).toBeDefined();
+    // x1-x4 leave the feed; the two busy accounts left are both read.
+    world.refused = [
+        { user_id: "x5", refusals: 3 },
+        { user_id: "x6", refusals: 3 },
+    ];
+    await stub.check();
+    await settle(stub);
+    expect(await lockout()).toBeUndefined();
+});
+
+it("gives the slot for a new account to each waiting account in turn, however the top 10 change", async () => {
+    const stub = watch();
+    const card = ["c1", "c2", "c3", "c4"].map((user_id) => ({
+        user_id,
+        refusals: null,
+        holds: 5,
+        oldest: 1,
+    }));
+    // Card accounts still locked out, so no run reports a recovery.
+    const now = Math.floor(Date.now() / 1000);
+    for (const { user_id } of card) {
+        await env.DB.prepare(
+            "INSERT INTO user (id, name, email, created_at, updated_at) VALUES (?, ?, ?, 1, 1)",
+        )
+            .bind(user_id, user_id, `${user_id}@test.example`)
+            .run();
+        for (let i = 0; i < 5; i++)
+            await env.DB.prepare(
+                "INSERT INTO wallet_hold (id, user_id, bucket, amount, created_at) VALUES (?, ?, 'tier', 0.01, ?)",
+            )
+                .bind(`${user_id}-${i}`, user_id, now - 15 * 60)
+                .run();
+    }
+    const read = [];
+    for (let run = 0; run < 6; run++) {
+        // "m" stays refused while the ranking and the edge of the top 10
+        // change every run.
+        world.refused =
+            run % 2
+                ? [
+                      { user_id: "z", refusals: 9 },
+                      { user_id: "m", refusals: 6 },
+                      { user_id: "n", refusals: 5 },
+                  ]
+                : [
+                      { user_id: "a", refusals: 9 },
+                      { user_id: "m", refusals: 5 },
+                      { user_id: "n", refusals: 4 },
+                  ];
+        const { rows } = await stub.lockouts(card);
+        expect(rows).toHaveLength(5);
+        read.push(rows.find((r) => !r.user_id.startsWith("c")).user_id);
+    }
+    expect(read).toEqual(["a", "m", "n", "z", "a", "m"]);
+    await env.DB.prepare("DELETE FROM wallet_hold").run();
 });
 
 it("opens a lockout card for a refused account whose 5 holds are all old, never for a busy one, and closes it once the holds expire", async () => {

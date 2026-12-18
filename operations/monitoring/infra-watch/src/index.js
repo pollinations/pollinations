@@ -115,6 +115,8 @@ const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest
     FROM wallet_hold
     WHERE user_id = ? AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
         AND created_at <= unixepoch() - ${STRANDED_HOLD_SECONDS}`;
+// Production D1 lookups per run; see lockouts().
+const LOCKOUT_READS = 5;
 
 const getJson = (url) =>
     withTimeout(20_000, async (signal) => {
@@ -912,20 +914,26 @@ export class Watch extends DurableObject {
     }
 
     // Invocations Cloudflare ended for exceeding memory, per minute, Worker
-    // and version; null when they couldn't be read. A killed Worker reports
-    // nothing itself, so this is Cloudflare's own count.
+    // and version or Durable Object namespace; null when they couldn't be
+    // read. A killed Worker reports nothing itself, so this is Cloudflare's
+    // own count.
     async memory(now) {
         try {
             const token = this.env.CLOUDFLARE_ANALYTICS_TOKEN;
             if (!token) throw new Error("CLOUDFLARE_ANALYTICS_TOKEN missing");
+            const filter = `limit: 1000, filter: {
+                datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
+                status: "exceededMemory",
+                scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
+            }`;
             const query = `{ viewer { accounts(filter: { accountTag: "${CLOUDFLARE_ACCOUNT}" }) {
-                workersInvocationsAdaptive(limit: 1000, filter: {
-                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
-                    status: "exceededMemory",
-                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
-                }) {
+                workersInvocationsAdaptive(${filter}) {
                     sum { requests }
                     dimensions { datetimeMinute scriptName scriptVersion }
+                }
+                durableObjectsInvocationsAdaptiveGroups(${filter}) {
+                    sum { requests }
+                    dimensions { datetimeMinute namespaceId scriptName }
                 }
             } } }`;
             const body = await withTimeout(20_000, async (signal) => {
@@ -945,14 +953,27 @@ export class Watch extends DurableObject {
                 return res.json();
             });
             if (body.errors?.length) throw new Error(body.errors[0].message);
-            return body.data.viewer.accounts[0].workersInvocationsAdaptive.map(
-                ({ sum, dimensions }) => ({
-                    at: Date.parse(dimensions.datetimeMinute),
-                    worker: dimensions.scriptName,
-                    version: dimensions.scriptVersion,
-                    kills: sum.requests,
-                }),
-            );
+            const [account] = body.data.viewer.accounts;
+            return [
+                ...account.workersInvocationsAdaptive.map(
+                    ({ sum, dimensions }) => ({
+                        at: Date.parse(dimensions.datetimeMinute),
+                        worker: dimensions.scriptName,
+                        version: dimensions.scriptVersion,
+                        kills: sum.requests,
+                    }),
+                ),
+                // A Durable Object killed at the limit isn't counted with its
+                // Worker's invocations.
+                ...account.durableObjectsInvocationsAdaptiveGroups.map(
+                    ({ sum, dimensions }) => ({
+                        at: Date.parse(dimensions.datetimeMinute),
+                        worker: dimensions.namespaceId,
+                        script: dimensions.scriptName,
+                        kills: sum.requests,
+                    }),
+                ),
+            ];
         } catch (error) {
             console.error(`memory: ${error.message}`);
             return null;
@@ -963,22 +984,51 @@ export class Watch extends DurableObject {
     // plus accounts on the open card. An account can drop out of Tinybird's
     // top results while its holds still count, so check D1 before declaring a
     // quiet account recovered.
+    // At most LOCKOUT_READS lookups a run: a crash can put many accounts on
+    // the card just when D1 struggles. Card accounts not checked this run keep
+    // their last reading and come first next run; one slot stays for new
+    // accounts, taken in id order after the last one read (the top 10 change
+    // between runs, so a position in them would skip accounts). Only a run
+    // that read every waiting account can close the card; until then a card
+    // whose accounts all read clear stays, its accounts marked `cleared` so
+    // they aren't read again.
     async lockouts(previous = []) {
         const refused = await this.tinybird("infra_watch_request_limit");
         if (!refused) return { rows: null, source: "Tinybird" };
+        const refusals = (id) =>
+            refused.find((r) => r.user_id === id)?.refusals ?? null;
+        const pending = previous.filter((a) => !a.cleared);
+        const fresh = refused
+            .filter((r) => !pending.some((a) => a.user_id === r.user_id))
+            .sort((a, b) => a.user_id.localeCompare(b.user_id));
+        const last = (await this.ctx.storage.get("lockoutTurn")) ?? "";
+        const turn = Math.max(
+            0,
+            fresh.findIndex((r) => r.user_id.localeCompare(last) > 0),
+        );
+        const check = [
+            ...pending.slice(0, LOCKOUT_READS - (fresh.length ? 1 : 0)),
+            ...fresh.slice(turn),
+            ...fresh.slice(0, turn),
+        ].slice(0, LOCKOUT_READS);
         try {
-            const rows = [];
-            for (const { user_id } of previous)
-                if (!refused.some((r) => r.user_id === user_id))
-                    refused.push({ user_id, refusals: null });
-            for (const { user_id, refusals } of refused)
+            const rows = pending
+                .filter((a) => !check.includes(a))
+                .map((a) => ({ ...a, refusals: refusals(a.user_id) }));
+            for (const { user_id } of check)
                 rows.push({
                     user_id,
-                    refusals,
+                    refusals: refusals(user_id),
                     ...(await this.env.DB.prepare(STRANDED_HOLDS_SQL)
                         .bind(user_id)
                         .first()),
                 });
+            const read = check.filter((r) => fresh.includes(r)).at(-1);
+            if (read) await this.ctx.storage.put("lockoutTurn", read.user_id);
+            // An account left unread may still be locked out.
+            const unread = pending.length + fresh.length > check.length;
+            if (unread && !lockedOut(rows).lockout)
+                return { rows: previous.map((a) => ({ ...a, cleared: true })) };
             return { rows };
         } catch (error) {
             console.error(`lockouts: ${error.message}`);

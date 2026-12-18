@@ -466,3 +466,120 @@ test("Tripo P2 bills provider usage once across joined requests and cached retri
     expect(rejected.status).toBe(402);
     expect(mocks.fal.state.bodies).toHaveLength(1);
 }, 15000);
+
+test("refuses 3D generation before upstream when paid balance cannot cover the option price", async () => {
+    syncModel3dEnvironment({
+        ...env,
+        INFERENCEPORT_API_KEY: "ip_test_token",
+        FAL_KEY: "fal_test_token",
+    } as CloudflareBindings);
+    await mocks.enable("tinybird", "inferenceport", "fal");
+
+    const belowTripo = await createTestApiKey({
+        user: { packBalance: 1.09999999 },
+        allowedModels: ["tripo3d/p2"],
+    });
+    const tripoPost = await fetch3d(`/3d/${crypto.randomUUID()}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${belowTripo.key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ model: "tripo3d/p2", seed: 1 }),
+    });
+    expect(tripoPost.status).toBe(402);
+    const tripoGet = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=tripo3d%2Fp2`,
+        { headers: { Authorization: `Bearer ${belowTripo.key}` } },
+    );
+    expect(tripoGet.status).toBe(402);
+    expect(mocks.fal.state.bodies).toHaveLength(0);
+
+    const exactTripo = await createTestApiKey({
+        user: { packBalance: 1.1 },
+        allowedModels: ["tripo3d/p2"],
+    });
+    reportedFalUnits = 110;
+    const funded = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=tripo3d%2Fp2`,
+        { headers: { Authorization: `Bearer ${exactTripo.key}` } },
+        withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_token" }),
+    );
+    expect(funded.status).toBe(200);
+    expect(mocks.fal.state.bodies).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), exactTripo.userId)).packBalance,
+    ).toBe(0);
+
+    const quarterBalance = await createTestApiKey({
+        user: { packBalance: 0.25 },
+        allowedModels: ["microsoft/trellis-2"],
+    });
+    const highTrellis = await fetch3d(`/3d/${crypto.randomUUID()}`, {
+        method: "POST",
+        headers: {
+            Authorization: `Bearer ${quarterBalance.key}`,
+            "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+            model: "trellis-2",
+            resolution: "high",
+            image: ["https://example.com/ref.jpg"],
+        }),
+    });
+    expect(highTrellis.status).toBe(402);
+    expect(mocks.inferenceport.state.bodies).toHaveLength(0);
+
+    const lowTrellis = await fetch3d(
+        `/3d/${crypto.randomUUID()}?model=trellis-2&resolution=low&image=${encodeURIComponent("https://example.com/ref.jpg")}`,
+        { headers: { Authorization: `Bearer ${quarterBalance.key}` } },
+    );
+    expect(lowTrellis.status).toBe(200);
+    expect(mocks.inferenceport.state.bodies).toHaveLength(1);
+    expect(
+        (await getUserBalance(drizzle(env.DB), quarterBalance.userId))
+            .packBalance,
+    ).toBeCloseTo(0.01, 10);
+}, 15000);
+
+test("Meshy requests an untextured GLB and bills fal's reported units", async () => {
+    reportedFalUnits = 1.25;
+    await mocks.enable("tinybird", "fal");
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 2, packBalance: 2 },
+    });
+    const prompt = "A ceramic cup";
+    const response = await fetch3d(
+        `/3d/${encodeURIComponent(prompt)}`,
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ model: "meshy/meshy-7.5" }),
+        },
+        withInlineGenerationCoordinator({ ...env, FAL_KEY: "fal_test_key" }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe("model/gltf-binary");
+    expect(mocks.fal.state.bodies).toEqual([
+        { prompt, mode: "preview", target_formats: ["glb"] },
+    ]);
+    const billed = mocks.tinybird.state.events.filter(
+        (row) => row.isBilledUsage,
+    );
+    expect(billed).toEqual([
+        expect.objectContaining({
+            modelUsed: "meshy/meshy-7.5",
+            modelProviderUsed: "fal",
+            totalCost: 1,
+            totalPrice: 1,
+        }),
+    ]);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
+        tierBalance: 2,
+        packBalance: 1,
+    });
+}, 15000);

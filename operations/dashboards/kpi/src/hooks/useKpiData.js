@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import * as api from "../lib/api";
 import { buildDailyComparison } from "../lib/dailyComparison";
 import { currentWeekStart } from "../lib/format";
-import { buildStarWeeks } from "../lib/githubStars";
 import { OFFICIAL_APP_VIEWS } from "../lib/officialApps";
 import { DEFAULT_WEEKS } from "../lib/range";
+import { buildDiscordWeeks, buildStarWeeks } from "../lib/snapshotWeeks";
 
 const RETENTION_WEEKS = 8;
 
@@ -68,6 +68,7 @@ const SOURCES = [
         key: "appSubmissions",
         load: api.appSubmissions,
     },
+    { label: "Discord members", key: "discord", load: api.discord },
 ];
 
 export const SOURCE_LABELS = SOURCES.map((source) => source.label);
@@ -85,6 +86,7 @@ const REQUIRED = {
     // An empty list is indistinguishable from weeks with no submissions
     // unless we name it here.
     appSubmissions: "GitHub (app submissions)",
+    discord: "Discord (member snapshots)",
 };
 
 function mergeInto(weekMap, rows, project) {
@@ -152,11 +154,18 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                         githubStarGrowth: row.githubStarGrowth,
                     }),
                 );
+                mergeInto(
+                    weekMap,
+                    buildDiscordWeeks(raw.discord ?? []),
+                    (row) => row,
+                );
                 mergeInto(weekMap, raw.registrations, (row) => ({
                     registrations: row.registrations,
                     googleSignups: row.google,
+                    totalAccounts: row.total_accounts,
+                    unbannedAccounts: row.unbanned_accounts,
                 }));
-                // WAU counts users we actually served. A 402 is an out-of-Pollen
+                // WAU counts users we actually served. A 402 is an out-of-credit
                 // rejection — no provider ran, nothing was billed — so counting it
                 // as an active user overstated WAU by roughly half and hid the
                 // served base shrinking. The raw figure stays as wauAll, and
@@ -174,7 +183,7 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     textRequests: row.served_text_requests,
                     imageRequests: row.served_image_requests,
                     costUsd: row.cost_usd,
-                    // Pollen actually spent, in USD. Unlike Stripe cash this is
+                    // Credits actually spent, in USD. Unlike Stripe cash this is
                     // matched to the week's traffic, so it is the revenue side of
                     // gross margin.
                     pollenRevenue: row.revenue_usd,

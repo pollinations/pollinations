@@ -60,6 +60,10 @@ describe("content compositions", () => {
         );
 
         expect(html).toContain("<h1");
+        // Routers send keyboard focus here after a client-side navigation, so
+        // the heading must be programmatically focusable without being a tab
+        // stop of its own.
+        expect(html).toContain('tabindex="-1"');
         expect(html).toContain("Open infrastructure");
         expect(html).toContain('href="/start"');
     });

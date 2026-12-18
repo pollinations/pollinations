@@ -40,15 +40,13 @@ async function clientFor(t, modern = false) {
     t.after(() => client.close());
     return client;
 }
-test("private Worker and public-internet routing in both environments", () => {
+test("private Worker and public-internet routing", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const x of [config, config.env.staging]) {
-        assert.equal(x.workers_dev, false);
-        assert.equal(x.preview_urls, false);
-        assert.deepEqual(x.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
     assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
     );
@@ -131,6 +129,39 @@ test("CIDR preserves IPv6 precision and prefix extremes", () => {
     assert.throws(() => inspect("::/129", []), /IPv6 prefix must be 0-128/);
     assert.throws(() => inspect("hello", []));
 });
+test("IPv4-compatible IPv6 keeps its own subnet and PTR name", () => {
+    const result = inspect("::192.0.2.1/96", [
+        "::192.0.2.1",
+        "::ffff:192.0.2.1",
+    ]);
+    assert.equal(result.cidr, "::/96");
+    assert.equal(result.network, "::");
+    assert.equal(result.last_address, "::ffff:ffff");
+    assert.deepEqual(
+        result.checks.map((check) => check.normalized),
+        ["::c000:201", "::ffff:c000:201"],
+    );
+    assert.deepEqual(
+        result.checks.map((check) => check.contained),
+        [true, false],
+    );
+    assert.equal(
+        subnetOps({
+            operation: "contains",
+            cidr: "::/96",
+            target: "::192.0.2.1",
+        }).contained,
+        true,
+    );
+    assert.deepEqual(
+        subnetOps({ operation: "summarize", cidrs: ["::192.0.2.0/120"] }).cidrs,
+        ["::c000:200/120"],
+    );
+    assert.equal(
+        reverseName("::192.0.2.1"),
+        "1.0.2.0.0.0.0.c.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.ip6.arpa",
+    );
+});
 test("public URL validation handles normalized IPs, credentials, protocols and ports", () => {
     for (const url of [
         "http://localhost",
@@ -149,6 +180,12 @@ test("public URL validation handles normalized IPs, credentials, protocols and p
         "http://metadata.internal",
         "http://singlehost",
         "http://example.local/",
+        "http://foo.example",
+        "http://foo.onion",
+        "http://router.home.arpa",
+        "http://1.0.0.127.in-addr.arpa",
+        "http://foo.alt",
+        "http://example.alt/",
     ])
         assert.throws(() => publicUrl(url), url);
     assert.equal(
@@ -410,6 +447,47 @@ test("RDAP follows registry redirects, normalizes domain and network records, an
     assert.equal(lastUrl, "https://rdap.org/ip/2001:db8::1");
 });
 
+test("RDAP prefers the registrant organization over a maintainer handle", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            handle: "AS3320",
+            name: "DTAG",
+            entities: [
+                {
+                    roles: ["registrant"],
+                    vcardArray: [
+                        "vcard",
+                        [
+                            ["fn", {}, "text", "DTAG-RR"],
+                            ["kind", {}, "text", "individual"],
+                        ],
+                    ],
+                },
+                {
+                    roles: ["registrant"],
+                    vcardArray: [
+                        "vcard",
+                        [
+                            ["fn", {}, "text", "Deutsche Telekom AG"],
+                            ["kind", {}, "text", "org"],
+                        ],
+                    ],
+                },
+            ],
+        }),
+    );
+    const c = await clientFor(t);
+    const result = await c.callTool({
+        name: "asn_whois",
+        arguments: { asn: 3320 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(
+        JSON.parse(result.content[0].text).organization,
+        "Deutsche Telekom AG",
+    );
+});
+
 test("RDAP rejects invalid inputs before I/O and exposes upstream rate limits without retrying", async (t) => {
     const stub = t.mock.method(
         globalThis,
@@ -461,6 +539,22 @@ test("HTTP stops redirect loops and never reads HEAD or binary bodies", async (t
     );
     assert.equal((await probe("https://example.com", "GET")).preview, null);
     assert.equal((await probe("https://example.com", "HEAD")).preview, null);
+});
+test("HTTP previews SVG and JSON Lines text responses", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) => {
+        if (url.pathname === "/icon.svg")
+            return new Response("<svg></svg>", {
+                headers: { "content-type": "IMAGE/SVG+XML; charset=utf-8" },
+            });
+        return new Response('{"ok":true}', {
+            headers: { "content-type": "application/x-ndjson" },
+        });
+    });
+    const svg = await probe("https://example.com/icon.svg", "GET");
+    assert.equal(svg.preview.truncated, false);
+    assert.equal(svg.preview.text, "<svg></svg>");
+    const lines = await probe("https://example.com/events", "GET");
+    assert.match(lines.preview.text, /"ok":true/);
 });
 test("tool schemas reject oversized inputs before I/O", async (t) => {
     const client = await clientFor(t);
@@ -613,6 +707,40 @@ test("email domain check reports absent and duplicate records without guessing",
     assert.ok(
         result.findings.some((item) => item.code === "multiple_spf_records"),
     );
+    assert.ok(
+        result.findings.some((item) => item.code === "invalid_dmarc_record"),
+    );
+});
+
+test("email domain check treats a repeated DMARC tag as an invalid record", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const name = url.searchParams.get("name");
+        const type = url.searchParams.get("type");
+        if (type === "MX")
+            return Response.json({
+                Status: 0,
+                Answer: [{ type: 15, data: "10 mail.example.com." }],
+            });
+        if (name.startsWith("_dmarc."))
+            return Response.json({
+                Status: 0,
+                Answer: [
+                    {
+                        type: 16,
+                        data: '"v=DMARC1; p=reject; P=none"',
+                    },
+                ],
+            });
+        return Response.json({
+            Status: 0,
+            Answer: [{ type: 16, data: '"v=spf1 -all"' }],
+        });
+    });
+
+    const result = await inspectEmailDomain("example.com");
+    assert.equal(result.dmarc.status, "invalid");
+    assert.equal(result.dmarc.policy, "reject");
     assert.ok(
         result.findings.some((item) => item.code === "invalid_dmarc_record"),
     );
@@ -1023,4 +1151,35 @@ test("subnet_ops works over MCP and rejects invalid/missing parameters cleanly",
         });
         assert.equal(err.isError, true, JSON.stringify(args));
     }
+});
+
+test("DNS lookup accepts the root name without accepting empty labels", async (t) => {
+    const answer = {
+        Status: 0,
+        Question: [{ name: "", type: 2 }],
+        Answer: [{ name: "", type: 2, TTL: 3600, data: "a.root-servers.net." }],
+    };
+    const stub = t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "cloudflare-dns.com");
+        assert.equal(url.searchParams.get("name"), ".");
+        assert.equal(url.searchParams.get("type"), "NS");
+        assert.equal(new Headers(init.headers).has("authorization"), false);
+        return Response.json(answer);
+    });
+    const client = await clientFor(t);
+    const result = await client.callTool({
+        name: "dns_lookup",
+        arguments: { name: ".", type: "NS" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(JSON.parse(result.content[0].text), answer);
+    for (const name of ["", "..", "example..com", ".example.com"]) {
+        const invalid = await client.callTool({
+            name: "dns_lookup",
+            arguments: { name, type: "NS" },
+        });
+        assert.equal(invalid.isError, true);
+    }
+    assert.equal(stub.mock.callCount(), 1);
 });

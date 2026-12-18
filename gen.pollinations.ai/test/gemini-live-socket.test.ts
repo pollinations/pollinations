@@ -187,7 +187,7 @@ test.each(["fallback", "missing-usage", "disconnect", "spoken"])(
     },
 );
 
-test("Gemini Live rejects a Quest Pollen balance before upgrading", async () => {
+test("Gemini Live rejects a quest credit balance before upgrading", async () => {
     const { key } = await createTestApiKey({
         name: "gemini-live-quest-only",
         user: { packBalance: 0, tierBalance: 1 },

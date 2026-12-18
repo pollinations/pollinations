@@ -83,7 +83,11 @@ type BaseButtonProps = {
     appearance?: ButtonAppearance;
     size?: keyof typeof pillSizes;
     className?: string;
+    /** Unavailable: dimmed and skipped by the keyboard. */
     disabled?: boolean;
+    /** Working on the action: full strength, still focusable, Polli waggles,
+     * clicks are ignored. Not the same as unavailable, so it never dims. */
+    loading?: boolean;
     /** The action just succeeded; shown briefly before the flow moves on. */
     done?: boolean;
 };
@@ -94,15 +98,15 @@ const buttonClasses = ({
     size,
     className,
     disabled,
-    busy,
+    loading,
     done,
-}: BaseButtonProps & { busy?: boolean }) => {
+}: BaseButtonProps) => {
     const colorClasses = intent ? intentClasses[intent] : themeClasses;
     const sizeClasses = appearance === "raised" ? raisedSizes : pillSizes;
     return cn(
         "polli-control polli:inline-flex polli:items-center polli:justify-center polli:self-center polli:font-body polli:text-sm polli:font-medium polli:leading-normal polli:box-border polli:border polli:border-transparent",
-        // A busy or done button is not unavailable: it keeps its strength.
-        busy || done
+        // A loading or done button is not unavailable: it keeps its strength.
+        loading || done
             ? done
                 ? "polli:cursor-default"
                 : "polli:cursor-progress"
@@ -116,10 +120,23 @@ const buttonClasses = ({
     );
 };
 
+/** Busy and disabled state come from `loading` / `disabled`. Declared as
+ * `never` because TypeScript does not check unknown hyphenated JSX
+ * attributes, so omitting them alone would not reject them. Wrappers that
+ * pass their props through to Button intersect this too. */
+export type NoRawBusyProps = {
+    "aria-busy"?: never;
+    "aria-disabled"?: never;
+};
+
 export type ButtonProps<T extends React.ElementType = "button"> =
     PropsWithChildren<BaseButtonProps> & {
         as?: T;
-    } & Omit<React.ComponentPropsWithoutRef<T>, keyof BaseButtonProps | "as">;
+    } & NoRawBusyProps &
+        Omit<
+            React.ComponentPropsWithoutRef<T>,
+            keyof BaseButtonProps | "as" | "aria-busy" | "aria-disabled"
+        >;
 
 export function Button<T extends React.ElementType = "button">({
     as,
@@ -130,6 +147,7 @@ export function Button<T extends React.ElementType = "button">({
     size,
     className,
     disabled,
+    loading,
     done,
     ...buttonProps
 }: ButtonProps<T>) {
@@ -146,28 +164,36 @@ export function Button<T extends React.ElementType = "button">({
             onClick?: (event: ReactMouseEvent) => void;
         }
     ).onClick;
-    const ariaBusy = (
-        buttonProps as { "aria-busy"?: boolean | "true" | "false" }
-    )["aria-busy"];
-    const busy = ariaBusy === true || ariaBusy === "true";
     const nectar = intent !== undefined && nectarIntents.includes(intent);
-    const handleClick = disabled
-        ? (event: ReactMouseEvent) => {
-              event.preventDefault();
-              event.stopPropagation();
-          }
-        : onClick;
+    // Loading and done keep focus (no native `disabled`), so keyboard and
+    // screen-reader users stay on the button; clicks are dropped instead.
+    const working = Boolean(loading || done);
+    const unavailable = Boolean(disabled) && !working;
+    const handleClick =
+        disabled || working
+            ? (event: ReactMouseEvent) => {
+                  event.preventDefault();
+                  event.stopPropagation();
+              }
+            : onClick;
 
     return (
         <Component
             {...buttonProps}
             data-intent={intent}
             data-done={done || undefined}
-            {...(isButton ? { type: buttonType ?? "button", disabled } : {})}
-            {...(!isButton && disabled
-                ? { "aria-disabled": true, tabIndex: -1 }
+            aria-busy={loading || undefined}
+            aria-disabled={working || (!isButton && unavailable) || undefined}
+            {...(isButton
+                ? { type: buttonType ?? "button", disabled: unavailable }
                 : {})}
-            {...(isAnchor && disabled ? { href: undefined } : {})}
+            {...(!isButton && unavailable ? { tabIndex: -1 } : {})}
+            {...(isAnchor && unavailable ? { href: undefined } : {})}
+            // A working link drops its href so no click (middle-click
+            // included) can follow it, but stays a focusable link.
+            {...(isAnchor && working
+                ? { href: undefined, role: "link", tabIndex: 0 }
+                : {})}
             onClick={handleClick}
             className={buttonClasses({
                 intent,
@@ -175,21 +201,21 @@ export function Button<T extends React.ElementType = "button">({
                 size,
                 className,
                 disabled,
-                busy,
+                loading,
                 done,
             })}
         >
             {nectar && <span aria-hidden="true" className="polli-nectar-fx" />}
-            {(icon || (nectar && done)) && (
+            {(icon || loading || (nectar && done)) && (
                 <span
                     aria-hidden="true"
                     className="polli:relative polli:mr-2 polli:flex polli:size-4 polli:shrink-0 polli:[&>svg]:size-full"
                 >
                     {/* One loading sign everywhere: Polli waggles in the
-                        icon slot of any busy button. */}
+                        icon slot of any loading button, icon or not. */}
                     {done && nectar ? (
                         <CheckIcon />
-                    ) : busy ? (
+                    ) : loading ? (
                         <span className="polli-bee" />
                     ) : (
                         icon

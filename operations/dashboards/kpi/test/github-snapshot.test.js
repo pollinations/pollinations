@@ -14,9 +14,20 @@ const file = (data, sha) => ({
     ).toString("base64"),
 });
 
-function stubGitHub({ stars, starsFile, submissionsFile, issuePages = [] }) {
+function stubGitHub({
+    stars,
+    starsFile,
+    submissionsFile,
+    discordFile,
+    discord = {
+        approximate_member_count: 20664,
+        approximate_presence_count: 1254,
+    },
+    issuePages = [],
+}) {
     const fetch = vi.fn(async (url, options = {}) => {
-        const { pathname, searchParams } = new URL(url);
+        const { hostname, pathname, searchParams } = new URL(url);
+        if (hostname === "discord.com") return Response.json(discord);
         if (options.method === "PUT") return Response.json({});
         if (pathname.endsWith("/git/ref/heads/kpi-data"))
             return Response.json({ object: { sha: "branch" } });
@@ -25,6 +36,10 @@ function stubGitHub({ stars, starsFile, submissionsFile, issuePages = [] }) {
         if (pathname.endsWith("/contents/github-app-submissions.json"))
             return submissionsFile
                 ? Response.json(submissionsFile)
+                : new Response("Not found", { status: 404 });
+        if (pathname.endsWith("/contents/discord-members.json"))
+            return discordFile
+                ? Response.json(discordFile)
                 : new Response("Not found", { status: 404 });
         if (pathname.endsWith("/issues"))
             return Response.json(
@@ -72,7 +87,8 @@ it("appends an authenticated snapshot while preserving history and using the fil
             capturedAt: "2026-09-29T00:17:00.000Z",
         },
     ]);
-    for (const [, options] of fetch.mock.calls) {
+    for (const [url, options] of fetch.mock.calls) {
+        if (!url.startsWith("https://api.github.com/")) continue;
         expect(options.headers.Authorization).toBe("Bearer test-only-token");
     }
 });
@@ -119,4 +135,36 @@ it("leaves the submissions file alone when no count changed", async () => {
         issuePages: [[{ created_at: "2026-09-21T12:00:00Z" }]],
     });
     expect(puts(fetch, "github-app-submissions.json")).toEqual([]);
+});
+
+it("appends the day's first Discord member count and keeps it on a retry", async () => {
+    const fetch = await run("2026-12-10T00:17:00Z", {
+        stars: 98,
+        starsFile: file([{ date: "2026-12-10", stars: 98 }], "file"),
+    });
+    const [update] = puts(fetch, "discord-members.json");
+    expect(update).toMatchObject({ branch: "kpi-data" });
+    expect(update.sha).toBeUndefined();
+    expect(decode(update)).toEqual([
+        {
+            date: "2026-12-10",
+            members: 20664,
+            online: 1254,
+            capturedAt: "2026-12-10T00:17:00.000Z",
+        },
+    ]);
+    // The invite API needs no key; the Actions token stays on GitHub.
+    const [, invite] = fetch.mock.calls.find(([url]) =>
+        url.startsWith("https://discord.com/"),
+    );
+    expect(invite).toBeUndefined();
+
+    vi.resetModules();
+    const retry = await run("2026-12-10T04:00:00Z", {
+        stars: 98,
+        starsFile: file([{ date: "2026-12-10", stars: 98 }], "file"),
+        discordFile: file(decode(update), "discord"),
+        discord: { approximate_member_count: 1, approximate_presence_count: 1 },
+    });
+    expect(puts(retry, "discord-members.json")).toEqual([]);
 });

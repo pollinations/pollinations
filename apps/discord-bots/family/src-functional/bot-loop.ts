@@ -7,6 +7,7 @@ import {
     type Message,
     Partials,
 } from "discord.js";
+import { hourlyLimit } from "../../polli/context.js";
 import { FatalTokenError, handleDiscordError } from "./errors";
 import type { ApiMessage, BotConfig, GenerateTextWithHistory } from "./types";
 
@@ -17,6 +18,10 @@ const RATE_WINDOW_MS = 60_000; // 1 minute
 const PROACTIVE_MIN_MS = 600_000; // 10 minutes minimum
 const PROACTIVE_MAX_MS = 1_800_000; // 30 minutes maximum
 const PROACTIVE_CHANCE = 0.02; // 2% chance to post when channel is quiet
+// Each answer is a paid completion on the shared org key; cap how many one
+// person gets (polli's own control).
+const ANSWERS_PER_HOUR = 10;
+const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 
 function getSystemPrompt(
     config: BotConfig,
@@ -353,7 +358,11 @@ async function processMessage(
             return;
         }
     }
-    // Human mentions and DMs: always respond
+    // Human mentions and DMs: always respond, up to the hourly limit
+    if (!allowed(msg.author.id)) {
+        log("Hourly limit reached for %s", msg.author.username);
+        return;
+    }
 
     // Random delay in global channels to desynchronize bots (2-15s)
     if (isGlobalChannel && !isDirected) {

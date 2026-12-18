@@ -2,7 +2,7 @@
 
 Canonical vendor: `polar`
 
-Status: **retired from runtime.** Polar handled Pollen pack billing and free
+Status: **retired from runtime.** Polar handled credit pack billing and free
 daily tier subscriptions before the Stripe/D1 migration at the end of January
 2026. New Polar customer/subscription writes stopped 2026-01-27; the remaining
 webhook + SDK integration was removed 2026-05-02. Historical orders, customers,

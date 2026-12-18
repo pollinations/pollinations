@@ -2,8 +2,8 @@ DESCRIPTION >
     At most one row of agent and community model milestone flags for the
     requested user. Reads ingest-time aggregates, not raw generation events, for
     fast quest refreshes. createdUsedCommunityModel is 1 once other people have
-    spent more than 0.5 Paid Pollen in total across the user's community models.
-    The user's own calls, Quest Pollen spend and agents do not count toward it.
+    spent more than $0.50 in paid credit in total across the user's community models.
+    The user's own calls, quest credit spend and agents do not count toward it.
 
 TOKEN tinybird_read READ
 

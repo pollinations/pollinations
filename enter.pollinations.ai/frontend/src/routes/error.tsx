@@ -44,12 +44,15 @@ function ErrorPage() {
     const message = isBanned
         ? "Your Pollinations account is suspended."
         : isStagingInviteOnly
-          ? "Staging is invite-only. Use pollinations.ai to continue."
+          ? "This account doesn’t have access to staging. Try an invited Google or GitHub account."
           : linkError
             ? linkError
             : error === "account_not_linked"
               ? "This email already has a Pollinations account. Sign in with GitHub."
-              : "Couldn’t sign you in. Please try again.";
+              : // Better Auth's sign-in state cookie lasts 5 minutes.
+                error === "state_mismatch"
+                ? "Sign-in timed out. Please start again."
+                : "Couldn’t sign you in. Please try again.";
 
     return (
         <AuthFlowScreen
@@ -62,9 +65,15 @@ function ErrorPage() {
                     <Button
                         as="a"
                         icon={<ArrowRightIcon />}
-                        href={linkError ? "/account" : "/"}
+                        href={
+                            linkError || isStagingInviteOnly ? "/account" : "/"
+                        }
                     >
-                        {linkError ? "Back to account" : "Go to dashboard"}
+                        {linkError
+                            ? "Back to account"
+                            : isStagingInviteOnly
+                              ? "Try another account"
+                              : "Go to dashboard"}
                     </Button>
                 )
             }

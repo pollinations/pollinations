@@ -40,6 +40,7 @@ describe("client table", () => {
             "gemini",
             "copilot",
             "windsurf",
+            "antigravity",
             "cline",
             "amp",
             "kiro",
@@ -267,23 +268,33 @@ describe("json config clients", () => {
         });
     });
 
-    it("zed uses native authenticated HTTP", async () => {
+    // Zed's own config dir per platform (zed crates/paths config_dir).
+    it.each([
+        ["win32", ["Roaming", "Zed"]],
+        ["darwin", [".config", "zed"]],
+        ["linux", ["xdg", "zed"]],
+    ])("zed uses native authenticated HTTP on %s", async (platform, dir) => {
         const ctx = freshCtx();
-        const zed = findClient("zed");
-        await zed?.install(ctx, [SERVERS[1]], "sk-test");
-        const config = JSON.parse(
-            readFileSync(
-                join(ctx.home, ".config", "zed", "settings.json"),
-                "utf-8",
-            ),
-        );
-        expect(config.context_servers.ffmpeg).toEqual({
-            url: `${BASE_URL}/mcp/ffmpeg`,
-            headers: { Authorization: "Bearer sk-test" },
-        });
-        expect(zed?.status(ctx).installed).toEqual(["ffmpeg"]);
-        const removed = await zed?.remove(ctx);
-        expect(removed?.removed).toEqual(["ffmpeg"]);
+        ctx.env.APPDATA = join(ctx.home, "Roaming");
+        ctx.env.XDG_CONFIG_HOME = join(ctx.home, "xdg");
+        const original = Object.getOwnPropertyDescriptor(process, "platform");
+        Object.defineProperty(process, "platform", { value: platform });
+        try {
+            const zed = findClient("zed");
+            await zed?.install(ctx, [SERVERS[1]], "sk-test");
+            const config = JSON.parse(
+                readFileSync(join(ctx.home, ...dir, "settings.json"), "utf-8"),
+            );
+            expect(config.context_servers.ffmpeg).toEqual({
+                url: `${BASE_URL}/mcp/ffmpeg`,
+                headers: { Authorization: "Bearer sk-test" },
+            });
+            expect(zed?.status(ctx).installed).toEqual(["ffmpeg"]);
+            const removed = await zed?.remove(ctx);
+            expect(removed?.removed).toEqual(["ffmpeg"]);
+        } finally {
+            if (original) Object.defineProperty(process, "platform", original);
+        }
     });
 
     it("windsurf uses serverUrl; cline declares streamableHttp; kiro and warp use url", async () => {
@@ -555,5 +566,21 @@ value = 1
     it("handles quoted server names", () => {
         const toml = `[mcp_servers."ffmpeg"]\nurl = "${BASE_URL}/mcp/ffmpeg"\n`;
         expect(codexInstalledIds(toml, BASE_URL)).toEqual(["ffmpeg"]);
+    });
+});
+
+describe("antigravity adapter", () => {
+    it("installs, recovers key, and removes servers in ~/.gemini/config/mcp_config.json", async () => {
+        const ctx = freshCtx();
+        const client = findClient("antigravity");
+        expect(client).toBeDefined();
+        await client?.install(ctx, SERVERS, "sk-agy");
+        expect(client?.status(ctx).installed).toEqual([
+            "pollinations",
+            "ffmpeg",
+        ]);
+        expect(client?.existingKey?.(ctx)).toBe("sk-agy");
+        await client?.remove(ctx, ["ffmpeg"]);
+        expect(client?.status(ctx).installed).toEqual(["pollinations"]);
     });
 });

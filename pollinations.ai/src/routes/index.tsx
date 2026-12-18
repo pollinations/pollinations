@@ -45,7 +45,7 @@ function HelloPage() {
                         Get an API key
                     </ExternalLinkButton>
                     <InlineLink
-                        href="https://gen.pollinations.ai/docs#tag/quick-start"
+                        href="https://gen.pollinations.ai/docs/tag/quick-start"
                         className="inline-flex min-h-11 items-center gap-2"
                     >
                         <BookIcon

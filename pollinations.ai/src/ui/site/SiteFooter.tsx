@@ -9,6 +9,7 @@ const COLUMNS = [
             { href: DOCS_URL, label: "Docs" },
             { href: "https://enter.pollinations.ai/models", label: "Models" },
             { href: "https://enter.pollinations.ai", label: "Dashboard" },
+            { href: "https://enter.pollinations.ai/help", label: "Help" },
         ],
     },
     {

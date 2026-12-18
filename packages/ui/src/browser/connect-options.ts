@@ -15,6 +15,7 @@ export const CONNECT_ATTRIBUTES = [
     "enter-url",
     "hide-buy-pollen",
     "menu-links",
+    "label",
 ] as const;
 
 /**
@@ -51,7 +52,8 @@ export function connectOptions(
 /** Optional presentation settings; these never change the requested access. */
 export function connectMenuOptions(
     element: Pick<Element, "getAttribute">,
-): Pick<AppUserMenuProps, "showBuyPollen" | "menuLinks"> {
+): Pick<AppUserMenuProps, "showBuyPollen" | "menuLinks" | "labels"> {
+    const label = element.getAttribute("label")?.trim();
     let links: unknown = [];
     try {
         links = JSON.parse(element.getAttribute("menu-links") || "[]");
@@ -60,6 +62,8 @@ export function connectMenuOptions(
     }
     return {
         showBuyPollen: element.getAttribute("hide-buy-pollen") === null,
+        // The signed-out button text; blank keeps the default.
+        labels: label ? { authorize: label } : undefined,
         menuLinks: Array.isArray(links)
             ? links.filter(
                   (link) =>

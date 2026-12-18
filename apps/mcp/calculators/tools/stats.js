@@ -35,8 +35,8 @@ function mean(values) {
 //
 // Squaring tiny deviations underflows: (1e-300 - 1.5e-300)**2 is 0 in float64, so a plain
 // two-pass variance reports a spread of 0 for values that plainly differ. Multiplying back
-// a squared scale does not help either, because 4e-600 is 0 as well. Dividing each deviation
-// by the largest magnitude first keeps the squares near 1, and one multiplication by that
+// a squared scale does not help either, because 4e-600 is 0 as well. Normalizing offsets
+// before squaring keeps the squares in range, and one multiplication by the
 // scale at the very end — after the square root — keeps the result in range.
 function standardDeviation(values, sample) {
     // n - 1 for a sample, n for a population. With a single value a sample deviation is
@@ -46,11 +46,16 @@ function standardDeviation(values, sample) {
     // Identical values have no spread. Checked directly, because the rounded mean of
     // [1e170, 1e170] can differ from 1e170 and invent a deviation that overflows when squared.
     if (values.every((value) => value === values[0])) return 0;
-    const average = mean(values);
+    // Center before taking the mean: a rounded absolute mean can lose the
+    // entire spread when the values share a large offset.
+    const origin = values[0];
     let scale = 0;
-    for (const value of values) scale = Math.max(scale, Math.abs(value));
+    for (const value of values)
+        scale = Math.max(scale, Math.abs(value - origin));
+    const normalized = values.map((value) => (value - origin) / scale);
+    const average = mean(normalized);
     let total = 0;
-    for (const value of values) total += ((value - average) / scale) ** 2;
+    for (const value of normalized) total += (value - average) ** 2;
     return Math.sqrt(total / divisor) * scale;
 }
 

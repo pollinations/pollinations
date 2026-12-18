@@ -14,7 +14,7 @@ import {
     isRetryableFallbackError,
     withModelFallback,
 } from "../fallback.ts";
-import { UserImageError } from "../userImage.ts";
+import { fetchUserImage, UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import {
     getRegisteredServers,
@@ -39,7 +39,7 @@ import {
     type StreamedVideoGenerationResult,
     type VideoGenerationResult,
 } from "./createAndReturnVideos.ts";
-import { getImageEnv, syncImageEnv } from "./env.ts";
+import { getGpuTokens, syncImageEnv } from "./env.ts";
 import { setKleinVpcBinding } from "./models/fluxKleinModel.ts";
 import {
     CommunityReferenceParamsSchema,
@@ -57,7 +57,6 @@ import {
 import {
     bufferToUint8Array,
     detectMimeType,
-    downloadUserImage,
     readImageDimensions,
 } from "./utils/imageDownload.ts";
 import { setImagesBinding } from "./utils/imageTransform.ts";
@@ -67,6 +66,8 @@ type ImageContext = Context<Env>;
 type RuntimeImageParams = Omit<ImageParams, "model"> & { model: string };
 
 const EDIT_IMAGE_PROBE_TIMEOUT_MS = 10_000;
+// Room for a JPEG's EXIF and colour profile before its size marker.
+const EDIT_IMAGE_PROBE_BYTES = 256 * 1024;
 const EDIT_DIMENSION_STEP = 16;
 const MIN_EDIT_DIMENSION = 256;
 
@@ -90,6 +91,7 @@ const IMAGE_ENV_KEYS = [
     "DASHSCOPE_API_KEY",
     "DEEPINFRA_API_KEY",
     "DEEPINFRA_TEAM_API_KEY",
+    "GEMINI_API_KEY",
     "GOOGLE_CLIENT_EMAIL",
     "GOOGLE_PRIVATE_KEY",
     "GOOGLE_PRIVATE_KEY_ID",
@@ -190,7 +192,8 @@ export function parseImageParams(
     }
     // Community endpoints receive the flag and decide for themselves.
     if (
-        parseResult.data.transparent &&
+        (parseResult.data.transparent ||
+            parseResult.data.background === "transparent") &&
         !model.communityEndpoint &&
         !model.definition.supportsTransparency
     ) {
@@ -423,11 +426,19 @@ export async function resolveEditDimensionsForImage(
     const imageUrls = safeParams.image;
     if (!imageUrls?.length) return safeParams;
     try {
-        const { buffer, mimeType } = await downloadUserImage(
-            imageUrls[0],
-            AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS),
-        );
-        const source = readImageDimensions(buffer, mimeType);
+        // The header usually holds the size, so the rest of the file is not
+        // read. Large metadata can push a JPEG's size past the prefix; then
+        // the whole file is read, as before.
+        const signal = AbortSignal.timeout(EDIT_IMAGE_PROBE_TIMEOUT_MS);
+        const probe = await fetchUserImage(imageUrls[0], {
+            signal,
+            prefixBytes: EDIT_IMAGE_PROBE_BYTES,
+        });
+        let source = readImageDimensions(probe.bytes, probe.mimeType);
+        if (!source && probe.bytes.byteLength >= EDIT_IMAGE_PROBE_BYTES) {
+            const full = await fetchUserImage(imageUrls[0], { signal });
+            source = readImageDimensions(full.bytes, full.mimeType);
+        }
         if (!source) return safeParams;
 
         const targetLongEdge = Math.max(safeParams.width, safeParams.height);
@@ -473,6 +484,7 @@ export async function generateImageOrVideoResponse(
         if (result.trackingData.pricingInput) {
             c.var.track.setPricingInput(result.trackingData.pricingInput);
         }
+        c.set("upstreamRequestId", result.trackingData.upstreamRequestId);
         const contentType =
             "stream" in result
                 ? result.mimeType
@@ -515,7 +527,12 @@ export async function generateImageOrVideoResponse(
             });
             return new Response(null, { headers });
         }
-        return new Response(bufferToUint8Array(result.buffer), { headers });
+        const bytes = bufferToUint8Array(result.buffer);
+        if (c.var.generationExecution) {
+            c.set("generationMediaBytes", bytes);
+            return new Response(null, { headers });
+        }
+        return new Response(bytes, { headers });
     } catch (error) {
         throwImageError(error);
     }
@@ -539,8 +556,6 @@ function extractRegisterToken(
         const match = authz.match(/^Bearer\s+(.+)$/i);
         if (match) return match[1];
     }
-    const query = new URL(c.req.url).searchParams.get("token");
-    if (query) return query;
     if (typeof body.token === "string") return body.token;
     return null;
 }
@@ -549,10 +564,12 @@ async function isAuthorizedRegisterRequest(
     c: ImageContext,
     body: Record<string, unknown>,
 ): Promise<boolean> {
-    const expected = getImageEnv("PLN_GPU_TOKEN");
     const presented = extractRegisterToken(c, body);
-    if (!expected || !presented) return false;
-    return secretEquals(presented, expected);
+    if (!presented) return false;
+    const matches = await Promise.all(
+        getGpuTokens().map((token) => secretEquals(presented, token)),
+    );
+    return matches.includes(true);
 }
 
 export async function handleRegisterServer(c: ImageContext): Promise<Response> {

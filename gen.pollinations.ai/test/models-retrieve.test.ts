@@ -17,6 +17,10 @@ import {
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { getGenerationModelRegistry } from "../src/model-registry.ts";
+import {
+    HIDDEN_COMMUNITY_MODELS_KEY,
+    updateHiddenCommunityModels,
+} from "../src/routes/model-catalog.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 async function fetchWorker(path: string, init: RequestInit = {}) {
@@ -314,39 +318,42 @@ test("community reliability is discovery-only and legacy hide metadata no longer
     await drizzle(env.DB)
         .insert(communityEndpoint)
         .values(
-            ["public", "passing", "private", "hidden"].map((name) => ({
-                id: crypto.randomUUID(),
-                ownerUserId,
-                name,
-                title: name,
-                type: "proxy" as const,
-                baseUrl: "https://provider.example/v1/chat/completions",
-                upstreamModel: "test",
-                visibility:
-                    name === "private"
-                        ? ("private" as const)
-                        : ("public" as const),
-                hiddenAt: name === "hidden" ? new Date() : null,
-                hiddenBy: name === "hidden" ? "owner" : null,
-                payload: JSON.stringify({
-                    paidOnly: false,
-                    bearerTokenCiphertext:
-                        "test-placeholder-not-used-for-generation",
-                    api: "chat_completions",
-                    modality: "text",
-                    imagePricing: "request",
-                    inputModalities: ["text"],
-                    perUserRpm: null,
-                    fallbacks: [],
-                    prices: {},
+            ["public", "passing", "private", "hidden", "few-requests"].map(
+                (name) => ({
+                    id: crypto.randomUUID(),
+                    ownerUserId,
+                    name,
+                    title: name,
+                    type: "proxy" as const,
+                    baseUrl: "https://provider.example/v1/chat/completions",
+                    upstreamModel: "test",
+                    visibility:
+                        name === "private"
+                            ? ("private" as const)
+                            : ("public" as const),
+                    hiddenAt: name === "hidden" ? new Date() : null,
+                    hiddenBy: name === "hidden" ? "owner" : null,
+                    payload: JSON.stringify({
+                        paidOnly: false,
+                        bearerTokenCiphertext:
+                            "test-placeholder-not-used-for-generation",
+                        api: "chat_completions",
+                        modality: "text",
+                        imagePricing: "request",
+                        inputModalities: ["text"],
+                        perUserRpm: null,
+                        fallbacks: [],
+                        prices: {},
+                    }),
                 }),
-            })),
+            ),
         );
     await resetGenerationModelRegistryCache(env);
     const id = `community/${owner}/public`;
     const passingId = `community/${owner}/passing`;
     const privateId = `community/${owner}/private`;
     const legacyHiddenId = `community/${owner}/hidden`;
+    const fewRequestsId = `community/${owner}/few-requests`;
     mockCatalogHealth([
         {
             model: id,
@@ -369,12 +376,22 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             status_2xx: 0,
             errors_5xx: 10,
         },
+        {
+            model: fewRequestsId,
+            event_type: "generate.text",
+            is_rollup: 1,
+            status_2xx: 2,
+            errors_5xx: 1,
+        },
     ]);
     const normal = await fetchWorker("/models?source=community");
     const normalModels = (await normal.json()) as { name: string }[];
     expect(normalModels.some((model) => model.name === id)).toBe(false);
     expect(normalModels.some((model) => model.name === passingId)).toBe(true);
     expect(normalModels.some((model) => model.name === legacyHiddenId)).toBe(
+        true,
+    );
+    expect(normalModels.some((model) => model.name === fewRequestsId)).toBe(
         true,
     );
     const ownerList = await fetchWorker("/models?source=community", {
@@ -393,12 +410,117 @@ test("community reliability is discovery-only and legacy hide metadata no longer
             .filter((model) => model.name.startsWith(`community/${owner}/`))
             .map((model) => model.name)
             .sort(),
-    ).toEqual([passingId, id, legacyHiddenId].sort());
+    ).toEqual([passingId, id, legacyHiddenId, fewRequestsId].sort());
+    // An explicit cutoff replaces the default 80% one and drops unmeasured
+    // models, without needing reliability=all.
+    const namesAt = async (min: number) =>
+        (
+            (await (
+                await fetchWorker(
+                    `/models?source=community&min_success_rate=${min}`,
+                )
+            ).json()) as { name: string }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+    expect(await namesAt(50)).toEqual([passingId, id, fewRequestsId].sort());
+    expect(await namesAt(81)).toEqual([passingId]);
     expect(
         (await fetchWorker(`/v1/models/${encodeURIComponent(id)}`)).status,
     ).toBe(200);
     const registry = await getGenerationModelRegistry(env);
     expect(registry.resolve(id)?.visible).toBe(true);
+});
+
+test("a hidden community model is listed again only above 85%", async () => {
+    const owner = `relist-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const names = ["hidden-83", "hidden-86", "listed-79", "listed-83"];
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values(
+            names.map((name) => ({
+                id: crypto.randomUUID(),
+                ownerUserId,
+                name,
+                title: name,
+                type: "proxy" as const,
+                baseUrl: "https://provider.example/v1/chat/completions",
+                upstreamModel: "test",
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext:
+                        "test-placeholder-not-used-for-generation",
+                    api: "chat_completions",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+            })),
+        );
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    mockCatalogHealth(
+        names.map((name) => {
+            const percent = Number(name.split("-")[1]);
+            return {
+                model: id(name),
+                event_type: "generate.text",
+                is_rollup: 1,
+                status_2xx: percent,
+                errors_5xx: 100 - percent,
+            };
+        }),
+    );
+    const listed = async () =>
+        (
+            (await (await fetchWorker("/models?source=community")).json()) as {
+                name: string;
+            }[]
+        )
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    // Without listing memory, the stateless 80% rule applies.
+    expect(await listed()).toEqual(
+        [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+    );
+
+    // Once the cron has saved a set, lists follow it until its next run.
+    await env.KV.put(
+        HIDDEN_COMMUNITY_MODELS_KEY,
+        JSON.stringify([id("hidden-83"), id("hidden-86")]),
+    );
+    expect(await listed()).toEqual([id("listed-79"), id("listed-83")].sort());
+
+    // The cron keeps 83% hidden, relists 86% and hides 79%.
+    await updateHiddenCommunityModels(env);
+    expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
+        [id("hidden-83"), id("listed-79")].sort(),
+    );
+    expect(await listed()).toEqual([id("hidden-86"), id("listed-83")].sort());
+    const retrieved = (await (
+        await fetchWorker(`/v1/models/${encodeURIComponent(id("hidden-83"))}`)
+    ).json()) as { health: { listed: boolean } };
+    expect(retrieved.health.listed).toBe(false);
+
+    // A value that is not a string array fails open and the cron replaces it.
+    for (const bad of ["{}", "42", "not json"]) {
+        await env.KV.put(HIDDEN_COMMUNITY_MODELS_KEY, bad);
+        expect(await listed()).toEqual(
+            [id("hidden-83"), id("hidden-86"), id("listed-83")].sort(),
+        );
+        await updateHiddenCommunityModels(env);
+        expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual([
+            id("listed-79"),
+        ]);
+    }
 });
 
 test("agents follow the community reliability rule and a missing base model counts as down", async () => {
@@ -457,10 +579,96 @@ test("agents follow the community reliability rule and a missing base model coun
     expect(await names("&reliability=all")).toEqual(
         [id("flaky"), id("fresh"), id("orphan")].sort(),
     );
+    expect(await names("&min_success_rate=50")).toEqual([id("flaky")]);
+    // The orphan's 0% is synthetic, not measured, so even a zero cutoff drops it.
+    expect(await names("&min_success_rate=0")).toEqual([id("flaky")]);
     const orphan = (await (
         await fetchWorker(`/v1/models/${encodeURIComponent(id("orphan"))}`)
     ).json()) as { health: { status: string } };
     expect(orphan.health.status).toBe("down");
+});
+
+test("free=true lists only models that cannot cost credits", async () => {
+    const owner = `free-${crypto.randomUUID().slice(0, 8)}`;
+    const ownerUserId = await createTestUser({ githubUsername: owner });
+    const proxy = (
+        name: string,
+        prices: Record<string, number>,
+        paidOnly = false,
+    ) => ({
+        id: crypto.randomUUID(),
+        ownerUserId,
+        name,
+        title: name,
+        type: "proxy" as const,
+        baseUrl: "https://provider.example/v1/chat/completions",
+        upstreamModel: "test",
+        visibility: "public" as const,
+        payload: JSON.stringify({
+            paidOnly,
+            bearerTokenCiphertext: "test-placeholder-not-used-for-generation",
+            api: "chat_completions",
+            modality: "text",
+            imagePricing: "request",
+            inputModalities: ["text"],
+            perUserRpm: null,
+            fallbacks: [],
+            prices,
+        }),
+    });
+    const agentId = crypto.randomUUID();
+    await drizzle(env.DB)
+        .insert(communityEndpoint)
+        .values([
+            proxy("zero", {}),
+            proxy("restricted", {}, true),
+            proxy("priced", { promptTextPrice: 0.2 }),
+            {
+                id: agentId,
+                ownerUserId,
+                name: "agent",
+                title: "agent",
+                type: "prompt_agent" as const,
+                baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
+                upstreamModel: agentId,
+                visibility: "public" as const,
+                payload: JSON.stringify({
+                    systemPrompt: "Test",
+                    baseModel: "openai/gpt-5.4-nano",
+                    mcpServers: [],
+                }),
+            },
+        ]);
+    await resetGenerationModelRegistryCache(env);
+    const id = (name: string) => `community/${owner}/${name}`;
+    const list = async (free: string) =>
+        (await (
+            await fetchWorker(`/models?source=community&free=${free}`)
+        ).json()) as { name: string; pricing: Record<string, unknown> }[];
+    const ours = (models: { name: string }[]) =>
+        models
+            .map((model) => model.name)
+            .filter((name) => name.startsWith(`community/${owner}/`))
+            .sort();
+
+    const free = await list("true");
+    expect(ours(free)).toEqual([id("zero")]);
+    // The agent's own price is zero, but its generations bill the caller.
+    const rest = await list("false");
+    expect(ours(rest)).toEqual([id("agent"), id("priced"), id("restricted")]);
+    expect(rest.find((model) => model.name === id("restricted"))).toMatchObject(
+        {
+            paid_only: true,
+            per_user_rpm: 20,
+        },
+    );
+    expect(free.find((model) => model.name === id("zero"))?.pricing).toEqual({
+        currency: "pollen",
+    });
+    // Unlisted cached and cache-write prices are free here, not billed at input.
+    expect(
+        rest.find((model) => model.name === id("priced"))?.pricing,
+    ).toMatchObject({ promptCachedTokens: "0", promptCacheWriteTokens: "0" });
 });
 
 test("FLUX.3 launch pricing refreshes within the warm catalog cache TTL", async () => {
@@ -618,12 +826,53 @@ test("model listings expose pricing variants so agents can price long-context ca
     }
 });
 
-test("model listings expose reference media limits on /v1/models", async () => {
-    type ListedModel = {
-        id: string;
-        max_reference_images?: number;
-        max_reference_videos?: number;
-    };
+test("native catalogs separate video guidance limits from keyframes", async () => {
+    for (const path of ["/models", "/image/models", "/video/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status, path).toBe(200);
+        const models = (await response.json()) as ModelInfo[];
+        expect(
+            models.find((m) => m.name === "bytedance/seedance-2.0"),
+            path,
+        ).toMatchObject({
+            max_reference_images: 9,
+            video_capabilities: expect.arrayContaining([
+                "start_frame",
+                "end_frame",
+            ]),
+            max_reference_videos: 3,
+            frame_conflicts: "images",
+        });
+        expect(
+            models.find((m) => m.name === "bytedance/seedance-2.5"),
+            path,
+        ).toMatchObject({
+            max_reference_images: 30,
+            video_capabilities: expect.arrayContaining([
+                "start_frame",
+                "end_frame",
+            ]),
+            max_reference_videos: 10,
+            frame_conflicts: "all",
+        });
+        for (const name of ["alibaba/happywan", "alibaba/happywan-prime"]) {
+            expect(
+                models.find((m) => m.name === name)?.frame_conflicts,
+                name,
+            ).toBe("all");
+        }
+        const framesOnly = models.find((m) => m.name === "google/veo-3.1-fast");
+        expect(framesOnly, path).toBeDefined();
+        expect(framesOnly).not.toHaveProperty("frame_conflicts");
+        expect(framesOnly?.video_capabilities).toEqual(
+            expect.arrayContaining(["start_frame", "end_frame"]),
+        );
+        expect(framesOnly).not.toHaveProperty("max_reference_images");
+    }
+});
+
+test("lists and retrieves video guidance limits separately from frame capabilities on /v1/models", async () => {
+    type ListedModel = ModelInfo & { id: string };
     const list = (await (await fetchWorker("/v1/models")).json()) as {
         data: ListedModel[];
     };
@@ -632,14 +881,247 @@ test("model listings expose reference media limits on /v1/models", async () => {
 
     for (const model of list.data) {
         const info = registry.resolve(model.id)?.info;
+        expect(model).not.toHaveProperty("frame_conflicts");
         expect(model.max_reference_images, model.id).toEqual(
             info?.max_reference_images,
         );
         expect(model.max_reference_videos, model.id).toEqual(
             info?.max_reference_videos,
         );
+        if (info?.category !== "video") continue;
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(model.id)}`,
+        );
+        expect(response.status, model.id).toBe(200);
+        const retrieved = (await response.json()) as ListedModel;
+        expect(model.video_capabilities, model.id).toEqual(
+            info.video_capabilities,
+        );
+        expect(retrieved.video_capabilities, model.id).toEqual(
+            model.video_capabilities,
+        );
+        expect(retrieved.max_reference_images, model.id).toEqual(
+            model.max_reference_images,
+        );
+        expect(retrieved).not.toHaveProperty("frame_conflicts");
     }
-    expect(list.data.some((model) => model.max_reference_images)).toBe(true);
+    expect(
+        list.data.find((m) => m.id === "bytedance/seedance-2.0")
+            ?.max_reference_images,
+    ).toBe(9);
+    expect(
+        list.data.find((m) => m.id === "bytedance/seedance-2.5")
+            ?.max_reference_images,
+    ).toBe(30);
+    expect(
+        list.data.find((m) => m.id === "google/veo-3.1-fast"),
+    ).not.toHaveProperty("max_reference_images");
+});
+
+test("lists and retrieves the same image output format contracts", async () => {
+    const textAndImage = ["text", "image"];
+    const svg = { svg: { mode: "native", input_modalities: textAndImage } };
+    const gif = {
+        mode: "selectable",
+        input_modalities: ["text"],
+        frame_defaults: { frame_count: 8, frame_duration_ms: 120 },
+    };
+    const expected = [
+        ["recraft/recraft-v4.1-vector", svg],
+        ["ideogram-ai/ideogram-vector-1", svg],
+        ["quiverai/arrow-2", svg],
+        [
+            "recraft/recraft-v4.1-pro-vector",
+            { svg: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "hotshotco/hotshot-xl",
+            { gif: { mode: "native", input_modalities: ["text"] } },
+        ],
+        [
+            "openai/gpt-image-2.6-flare",
+            {
+                png: { mode: "default", input_modalities: textAndImage },
+                webp: { mode: "selectable", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+        [
+            "openai/gpt-image-2.6-sunburst",
+            {
+                jpeg: { mode: "default", input_modalities: textAndImage },
+                gif,
+            },
+        ],
+    ] as const;
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, formats] of expected) {
+            expect(
+                entries.find((m) => ("id" in m ? m.id : m.name) === id)
+                    ?.output_formats,
+                path,
+            ).toEqual(formats);
+        }
+    }
+    for (const [id, formats] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(((await response.json()) as ModelInfo).output_formats).toEqual(
+            formats,
+        );
+    }
+});
+
+test("lists and retrieves the same aspect ratio and size limits", async () => {
+    const kling = ["16:9", "9:16", "1:1"];
+    const wide = [...kling, "4:3", "3:4", "21:9"];
+    const expected = [
+        ["alibaba/happywan", { aspect_ratios: wide }],
+        ["alibaba/happywan-prime", { aspect_ratios: wide }],
+        ["bytedance/seedance-2.0", { aspect_ratios: wide }],
+        ["alibaba/happyhorse-1.1", { aspect_ratios: [...wide, "9:21"] }],
+        ["mirelo/sfx-2.0", { aspect_ratios: [] }],
+        ["heygen/heygen-avatar-6", { aspect_ratios: [] }],
+        ["heygen/heygen-avatar-6-turbo", { aspect_ratios: [] }],
+        ["kwaivgi/kling-v3.0-std", { aspect_ratios: kling }],
+        ["kwaivgi/kling-v3.0-pro", { aspect_ratios: kling }],
+        [
+            "kwaivgi/kling-v4.0-flash",
+            { aspect_ratios: [...kling, "4:3", "3:4", "21:9"] },
+        ],
+        ["prunaai/p-video-2-pro-replace", { aspect_ratios: [] }],
+        ["prunaai/p-video-2-pro-lipsync", { aspect_ratios: [] }],
+        ["prunaai/p-video-upscale", { aspect_ratios: [] }],
+        ["minimax/minimax-h3", { aspect_ratios: ["16:9"] }],
+        ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
+        ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
+        ["inferenceport-ai/lightning-image-turbo", { sizes: ["1024x1024"] }],
+    ] as const;
+    const limits = (model?: ModelInfo) => ({
+        aspect_ratios: model?.aspect_ratios,
+        sizes: model?.sizes,
+    });
+    for (const path of ["/models", "/image/models", "/v1/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        for (const [id, fields] of expected) {
+            expect(
+                limits(entries.find((m) => ("id" in m ? m.id : m.name) === id)),
+                path,
+            ).toEqual({
+                aspect_ratios: undefined,
+                sizes: undefined,
+                ...fields,
+            });
+        }
+    }
+    for (const [id, fields] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(limits((await response.json()) as ModelInfo)).toEqual({
+            aspect_ratios: undefined,
+            sizes: undefined,
+            ...fields,
+        });
+    }
+});
+
+test("lists and retrieves the same audio input contracts", async () => {
+    const audioFields = (model?: ModelInfo) => ({
+        max_reference_audios: model?.max_reference_audios,
+        audio_input_constraints: model?.audio_input_constraints,
+        transcription_options: model?.transcription_options,
+    });
+    const musicFields = {
+        ...audioFields(),
+        max_reference_audios: 1,
+        audio_input_constraints: { min_seconds: 10, max_seconds: 600 },
+    };
+    const audioModels = [
+        ["elevenlabs/music-v2", musicFields],
+        ["elevenlabs/music-v2.5", musicFields],
+        // The Voice Changer API accepted a clip over the documented five minutes.
+        ["elevenlabs/eleven-multilingual-sts-v2", audioFields()],
+        // Rejects language and prompt.
+        [
+            "microsoft/mai-transcribe-2",
+            { ...audioFields(), transcription_options: [] },
+        ],
+        [
+            "openai/gpt-transcribe",
+            { ...audioFields(), transcription_options: ["language", "prompt"] },
+        ],
+        [
+            "elevenlabs/scribe-v2",
+            { ...audioFields(), transcription_options: ["language"] },
+        ],
+        ["zyphra/zonos3-mini", { ...audioFields(), max_reference_audios: 1 }],
+    ] as const;
+    const expected = [
+        ...audioModels,
+        [
+            "bytedance/seedance-2.0",
+            {
+                ...audioFields(),
+                max_reference_audios: 3,
+                audio_input_constraints: {
+                    max_total_seconds: 15,
+                    requires_reference_visual: true,
+                },
+            },
+        ],
+        [
+            "minimax/minimax-h3-max",
+            {
+                ...audioFields(),
+                max_reference_audios: 3,
+                audio_input_constraints: {
+                    min_seconds: 2,
+                    max_seconds: 15,
+                    max_total_seconds: 15,
+                },
+            },
+        ],
+    ] as const;
+    for (const path of ["/models", "/v1/models", "/audio/models"]) {
+        const response = await fetchWorker(path);
+        expect(response.status).toBe(200);
+        const body = (await response.json()) as
+            | ModelInfo[]
+            | { data: (ModelInfo & { id: string })[] };
+        const entries = Array.isArray(body) ? body : body.data;
+        const listed = path === "/audio/models" ? audioModels : expected;
+        for (const [id, fields] of listed) {
+            const entry = entries.find(
+                (m) => ("id" in m ? m.id : m.name) === id,
+            );
+            expect(entry, `${path} ${id}`).toBeDefined();
+            expect(audioFields(entry), `${path} ${id}`).toEqual(fields);
+        }
+    }
+    for (const [id, fields] of expected) {
+        const response = await fetchWorker(
+            `/v1/models/${encodeURIComponent(id)}`,
+        );
+        expect(response.status).toBe(200);
+        expect(audioFields((await response.json()) as ModelInfo), id).toEqual(
+            fields,
+        );
+    }
 });
 
 test("retrieves a model by canonical ID", async () => {
@@ -922,22 +1404,26 @@ test("returns 404 when API key permissions exclude the model", async ({
     expect(allowed.status).toBe(200);
 });
 
-test("hides paid-only models from callers without paid balance", async ({
-    apiKey,
-    paidApiKey,
-}) => {
-    const withoutBalance = await fetchWorker("/v1/models/krea", {
-        headers: { Authorization: `Bearer ${apiKey}` },
-    });
-    expect(withoutBalance.status).toBe(404);
+test.for([
+    ["krea", "krea/krea-2-medium"],
+    ["gpt-5-nano", "openai/gpt-5-nano"],
+] as const)(
+    "hides paid-only model %s from callers without paid balance",
+    async ([alias, model], { apiKey, paidApiKey }) => {
+        const path = `/v1/models/${alias}`;
+        const withoutBalance = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+        });
+        expect(withoutBalance.status).toBe(404);
 
-    const withBalance = await fetchWorker("/v1/models/krea", {
-        headers: { Authorization: `Bearer ${paidApiKey}` },
-    });
-    expect(withBalance.status).toBe(200);
-    const body = (await withBalance.json()) as { id: string };
-    expect(body.id).toBe("krea/krea-2-medium");
-});
+        const withBalance = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${paidApiKey}` },
+        });
+        expect(withBalance.status).toBe(200);
+        const body = (await withBalance.json()) as { id: string };
+        expect(body.id).toBe(model);
+    },
+);
 
 test("shows Grok 4.6 to callers without paid balance", async ({ apiKey }) => {
     const response = await fetchWorker("/v1/models/grok-4.6", {

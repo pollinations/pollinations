@@ -88,7 +88,7 @@ it("pairs usage, funding and complete results in three cards without repeating Q
     );
     const cards = html.slice(0, html.indexOf("<table"));
     expect(cards.match(/<\/section>/g)).toHaveLength(3);
-    expect(cards).toContain('aria-label="Pollen used"');
+    expect(cards).toContain('aria-label="Credits used"');
     expect(cards).toContain('aria-label="Provider costs"');
     expect(cards).toContain('aria-label="Result"');
     expect(cards.match(/>Quest</g)).toHaveLength(1);

@@ -333,7 +333,7 @@ const TABS = [
     {
         id: "op-pollen",
         source: "opPollen",
-        label: "Pollen",
+        label: "Credits",
         detail: "Enter · stored usage",
         codes: ["TB"],
         pipe: "economics_pollen_usage_api",
@@ -823,7 +823,7 @@ function viewInfoContent(activeView: ActiveView) {
                     creator shares; Quest is free usage.
                 </InfoItem>
                 <InfoItem lead="Service costs">
-                    The vendor ledger supplies the service split. Pollen usage
+                    The vendor ledger supplies the service split. Credit usage
                     and retained value are shown at vendor level.
                 </InfoItem>
                 <InfoItem lead="Result">
@@ -859,7 +859,7 @@ function viewInfoContent(activeView: ActiveView) {
         return (
             <ViewInfo>
                 <InfoItem lead="Usage">
-                    Paid and Quest Pollen consumed by sandbox leases and
+                    Paid and quest credit consumed by sandbox leases and
                     receipt-billed MCP calls. Machines MCP adds no charge to the
                     sandbox lease.
                 </InfoItem>
@@ -951,7 +951,7 @@ function viewInfoContent(activeView: ActiveView) {
         return (
             <ul className="list-disc space-y-1 pl-4 text-left">
                 <li>
-                    Completed months · USD unless marked Pollen. Revenue is
+                    Completed months · USD unless marked Credits. Revenue is
                     after deductions.
                 </li>
                 <li>
@@ -970,7 +970,10 @@ function viewInfoContent(activeView: ActiveView) {
                     previous value is zero or missing.
                 </li>
                 <li>Sales: customer payments before and after deductions.</li>
-                <li>Pollen consumed is usage, not sales or provider cost.</li>
+                <li>
+                    Credits consumed measure customer usage. Sales and provider
+                    costs are tracked separately.
+                </li>
                 <li>
                     Quest costs: known allocation by metered usage; part of
                     Compute, not an extra expense. Unallocated and missing costs
@@ -1019,9 +1022,10 @@ function viewInfoContent(activeView: ActiveView) {
                     that result divided by retained.
                 </InfoItem>
                 <InfoItem lead="Limits">
-                    Pollen does not identify the serving replica, so efficiency
-                    stays at workload level. Unknown short-lived resources and
-                    shared overhead stay visible instead of being guessed.
+                    The usage ledger does not identify the serving replica, so
+                    efficiency stays at workload level. Unknown short-lived
+                    resources and shared overhead stay visible instead of being
+                    guessed.
                 </InfoItem>
             </ViewInfo>
         );
@@ -1298,8 +1302,7 @@ function Dashboard({ accountUser, planningDocument }: DashboardProps) {
                         intent="neutral"
                         icon={<DownloadIcon />}
                         className="polli:min-h-11 polli:w-full polli:justify-start polli:px-3"
-                        disabled={downloading}
-                        aria-busy={downloading}
+                        loading={downloading}
                     >
                         <span className="flex-1 text-left">
                             {downloading

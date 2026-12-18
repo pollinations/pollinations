@@ -4,8 +4,10 @@ import {
     type AuthUser,
     authenticateApiKeyRequest,
     BannedAccountError,
+    extractApiKey,
     StagingAccessDeniedError,
 } from "@shared/auth/api-key.ts";
+import { SESSION_TOKEN_PREFIX } from "@shared/auth/session-token.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { AUTHENTICATION_REQUIRED_MESSAGE } from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
@@ -114,8 +116,20 @@ function installAuth(
     });
 }
 
-export const auth = () =>
+// The dashboard calls gen with its session token only for sandboxes; the
+// account API forwards to Enter unauthenticated. Elsewhere a session token is
+// refused before D1, so a flood of them cannot read the user table.
+export const auth = ({ allowSessionToken = false } = {}) =>
     createMiddleware<AuthEnv>(async (c, next) => {
+        if (
+            !allowSessionToken &&
+            extractApiKey(c.req.raw)?.startsWith(SESSION_TOKEN_PREFIX)
+        ) {
+            throw new HTTPException(401, {
+                message:
+                    "Dashboard session tokens don't work here. Use an API key from https://enter.pollinations.ai/keys.",
+            });
+        }
         let authResult: Awaited<ReturnType<typeof authenticateApiKeyRequest>>;
         try {
             authResult = await authenticateApiKeyRequest({

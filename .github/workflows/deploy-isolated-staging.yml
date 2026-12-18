@@ -1,0 +1,47 @@
+name: Deploy / Isolated staging
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: "Target on pollinations.dev (api = Enter + Gen)"
+        type: choice
+        options: [api, enter, gen, mcp, media, website, staging-gate, composio, all]
+        default: api
+      dry_run:
+        description: Build and validate without migrations or publishing
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pollinations-isolated-staging
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref_type == 'branch'
+    runs-on: ubuntu-latest
+    environment: staging
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: npm ci
+      - if: inputs.service == 'website' || inputs.service == 'all'
+        run: npm ci --prefix pollinations.ai
+      - name: Deploy and check isolated staging
+        env:
+          SERVICE: ${{ inputs.service }}
+          CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ !inputs.dry_run && secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING || '' }}
+        run: npm run deploy:isolated-staging -- --service "$SERVICE" --generation ${{ !inputs.dry_run && '--publish' || '' }}
+      - name: Check invited staging access
+        if: ${{ !inputs.dry_run && (inputs.service == 'api' || inputs.service == 'gen' || inputs.service == 'all') }}
+        env:
+          STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
+        run: node operations/infrastructure/deployment/check-invited-staging.mjs

@@ -20,6 +20,7 @@ import {
 } from "@pollinations/ui";
 import { AuthInfoCard } from "@pollinations/ui/auth";
 import { MAX_FALLBACK_TARGETS } from "@shared/community-endpoints.ts";
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import type { ModelInputModality } from "@shared/registry/registry.ts";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -557,7 +558,7 @@ export function CommunityEndpointDialog({
                                         {" "}
                                         <InlineLink
                                             href={genDocsUrl(
-                                                "#tag/publish-a-model",
+                                                "/tag/publish-a-model",
                                             )}
                                         >
                                             Read the guide
@@ -924,8 +925,8 @@ export function CommunityEndpointDialog({
                                     label="Accepted balance"
                                     help={
                                         form.paidOnly
-                                            ? "Paid only: callers must spend from their paid balance. Use this when your upstream bills per use, so free Quest balance cannot cover the price."
-                                            : "Any: callers can pay from their Quest or paid balance."
+                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. No credit is deducted and shared limits still apply."
+                                            : "Callers can use their Quest or paid balance. At zero price, either balance must be positive."
                                     }
                                 >
                                     <ButtonGroup aria-label="Accepted balance">
@@ -966,14 +967,14 @@ export function CommunityEndpointDialog({
                             )}
                             <ModelFormRow
                                 label="Per-user RPM"
-                                help="Optional. Maximum requests each Pollinations user can send per minute. Decimals are supported (0.5 = one request every 2 minutes). Leave blank for no Pollinations-side limit."
+                                help={`Set a per-account limit for this model. ${FREE_MODEL_LIMITS} Lower limits still apply.`}
                             >
                                 <Input
                                     name="community-per-user-rpm"
                                     aria-label="Per-user RPM value"
                                     type="number"
                                     step="any"
-                                    placeholder="No limit"
+                                    placeholder="Optional"
                                     disabled={isSubmitting}
                                     value={form.perUserRpm}
                                     onChange={(event) =>

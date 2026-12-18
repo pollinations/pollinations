@@ -1,4 +1,4 @@
-import { ArrowRightIcon, Button, InlineLink } from "@pollinations/ui";
+import { ArrowLeftIcon, ArrowRightIcon, Button } from "@pollinations/ui";
 import { GitHubSignInButton, GoogleSignInButton } from "@pollinations/ui/auth";
 import { isBannedLoginError } from "@shared/auth/ban.ts";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
@@ -116,13 +116,14 @@ function AlreadyConnected({ provider }: { provider: string }) {
                             isSigningIn={signingInWith === "github"}
                         />
                     )}
-                    <InlineLink
+                    <Button
+                        as="a"
                         href="/account"
-                        tone="quiet"
-                        className="self-center"
+                        intent="neutral"
+                        icon={<ArrowLeftIcon />}
                     >
                         Back to my account
-                    </InlineLink>
+                    </Button>
                 </>
             }
         />
@@ -162,9 +163,14 @@ function OtherGitHub({ username }: { username: string }) {
                         isSigningIn={signingInWith === "github"}
                         disabled={signingInWith === "google"}
                     />
-                    <InlineLink href="/" tone="quiet" className="self-center">
+                    <Button
+                        as="a"
+                        href="/"
+                        intent="neutral"
+                        icon={<ArrowLeftIcon />}
+                    >
                         Back
-                    </InlineLink>
+                    </Button>
                 </>
             }
         />

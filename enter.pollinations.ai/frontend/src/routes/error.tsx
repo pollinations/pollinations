@@ -25,8 +25,6 @@ const linkErrors: Record<string, string> = {
         "Only one GitHub account can be connected.",
     GOOGLE_ACCOUNT_ALREADY_CONNECTED:
         "Only one Google account can be connected.",
-    GOOGLE_EMAIL_MISMATCH:
-        "Connect the Google account that uses your Pollinations account email.",
     DISCORD_ACCOUNT_ALREADY_CONNECTED:
         "Only one Discord account can be connected.",
     unable_to_link_account:

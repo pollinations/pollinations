@@ -653,25 +653,6 @@ export function createAuth(
               ],
         user: {
             additionalFields: authAdditionalFields.user,
-            // One email per account: Connect Google takes only a Google with
-            // the account's own verified email. Better Auth turns this into
-            // an error redirect, unlike a throw from an account hook.
-            validateUserInfo: async ({ user, source }) => {
-                const link = (await getOAuthState())?.link;
-                if (
-                    source.action === "link-account" &&
-                    source.oauth?.providerId === "google" &&
-                    link &&
-                    (!user.emailVerified ||
-                        user.email?.toLowerCase() !== link.email.toLowerCase())
-                )
-                    return {
-                        error: "GOOGLE_EMAIL_MISMATCH",
-                        errorDescription:
-                            "Connect the Google account that uses your account email.",
-                    };
-                return undefined;
-            },
             deleteUser: {
                 enabled: true,
                 // Runs before anything is deleted, so a Cloudflare failure

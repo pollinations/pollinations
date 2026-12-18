@@ -22,7 +22,7 @@ const providers = {
     google: {
         name: "Google",
         Icon: GoogleIcon,
-        description: "",
+        description: "Add Google as a sign-in method.",
     },
     github: {
         name: "GitHub",
@@ -52,8 +52,6 @@ type Account = NonNullable<
 type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
-    // Connect Google takes only a Google with this email.
-    email: string;
     signInProvider?: string | null;
     signInImage?: string | null;
 };
@@ -244,9 +242,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     </>
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
-                        {provider === "google"
-                            ? `Connect the Google account that uses ${props.email}.`
-                            : description}
+                        {description}
                     </Text>
                 )}
             </AccountCard>

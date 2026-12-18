@@ -129,7 +129,6 @@ function AccountPage() {
                                 githubUsername={githubUsername}
                                 signInProvider={signInProvider}
                                 signInImage={signInImage}
-                                email={user.email}
                             />
                         ) : (
                             <LoadError

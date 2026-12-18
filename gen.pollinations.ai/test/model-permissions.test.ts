@@ -541,11 +541,7 @@ test("filters paid-only text models by paid balance", async ({
         data: { id: string }[];
     };
     // Approved quest credit exceptions outside Azure and Fireworks.
-    const questExceptions = [
-        "qwen/qwen3guard-gen-8b",
-        "respan/span-01-lite",
-        "vllm-sr/d3",
-    ];
+    const questExceptions = ["qwen/qwen3guard-gen-8b", "respan/span-01-lite"];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
         return (

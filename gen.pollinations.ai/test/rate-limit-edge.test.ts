@@ -349,6 +349,7 @@ describe("hosted agent run tokens", () => {
             secret,
             parentApiKeyId: parentKeyId,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId: "agent-listing-id",
         });
 
     /** An `ag_` bearer that claims `parentKeyId` but whose signature no secret verifies. */

@@ -21,14 +21,16 @@ export const MCP_USER_ID_HEADER = "x-pollinations-user-id";
 
 /**
  * The MCP user id for a caller. Each agent and each app a user signed in to
- * gets its own connected accounts and Computer, apart from the owner's.
+ * gets its own connected accounts and Computer, apart from the owner's. An
+ * agent is keyed by its listing id, which never changes: a model name can be
+ * renamed away and taken by another agent.
  */
 export function mcpUserId(
     userId: string,
     apiKey: Parameters<typeof signInApp>[0],
-    agentModelId?: string,
+    managedAgentId?: string,
 ): string {
-    if (agentModelId) return `${userId}:agent:${agentModelId}`;
+    if (managedAgentId) return `${userId}:agent:${managedAgentId}`;
     const app = signInApp(apiKey);
     return app ? `${userId}:app:${app}` : userId;
 }
@@ -55,8 +57,6 @@ type McpServerDefinitionBase = {
     binding: McpBindingName;
     pricing: McpPricingDefinition;
     userScoped?: boolean;
-    /** Agents run code their author wrote, so their run tokens are refused. */
-    agents?: false;
     accountPath?: string;
     hasGuide?: true;
     /**
@@ -326,7 +326,6 @@ export const MCP_SERVERS = [
         },
         provider: "composio",
         userScoped: true,
-        agents: false,
         accountPath: "/account#connectors",
         pricing: COMPOSIO_MCP_PRICING,
     },
@@ -442,7 +441,6 @@ export const MCP_SERVERS = [
         id: "pollinations-code",
         alpha: true,
         forwardAuthorization: true,
-        agents: false,
         name: "Pollinations Code",
         description:
             "Run JavaScript that combines Pollinations discovery and generation tools.",
@@ -528,10 +526,10 @@ export const MCP_SERVERS = [
 
 export type McpServerId = (typeof MCP_SERVERS)[number]["id"];
 
-/** The servers a hosted agent can be given. */
-export const AGENT_MCP_SERVER_IDS = MCP_SERVERS.filter(
-    (server: McpServerDefinition) => server.agents !== false,
-).map(({ id }) => id) as [McpServerId, ...McpServerId[]];
+export const MCP_SERVER_IDS = MCP_SERVERS.map(({ id }) => id) as [
+    McpServerId,
+    ...McpServerId[],
+];
 
 export function getMcpServerDefinition(
     id: string,

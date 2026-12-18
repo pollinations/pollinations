@@ -107,7 +107,9 @@ are left untouched.
 ### Use with hosted agents
 
 Add MCP servers to an agent in
-[My listings](https://enter.pollinations.ai/my-models).
+[My listings](https://enter.pollinations.ai/my-models). Connectors and Computer
+keep separate state for each agent: a person running an agent connects
+accounts and keeps files for that agent only, apart from their own.
 
 ### Connect a client
 
@@ -226,7 +228,7 @@ of guessing them.
 The Connectors MCP uses Composio to discover and run tools in each user's own
 accounts. Connect the MCP endpoint, then ask for a specific task, such as
 “Summarize my unread Gmail”, “Find open issues in my GitHub repository” or
-“Commit this fix to a new branch in my fork.” Hosted agents can't use it. GitHub
+“Commit this fix to a new branch in my fork.” GitHub
 commits go through Composio's tools, such as `GITHUB_COMMIT_MULTIPLE_FILES`,
 which commits several files at once and can create the branch. `git` in the
 Computer shell can't use the connection.

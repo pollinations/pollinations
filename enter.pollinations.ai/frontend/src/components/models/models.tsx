@@ -1,6 +1,7 @@
 import {
     Alert,
     BotIcon,
+    Button,
     ClockIcon,
     EditableCombobox,
     ImageIcon,
@@ -37,6 +38,7 @@ import {
 } from "./model-filter-tokens.tsx";
 import {
     ensureModelQueryDefaults,
+    findModelsElsewhere,
     getExplicitModelQuerySource,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
@@ -51,6 +53,7 @@ import {
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    setModelQuerySource,
 } from "./model-query.ts";
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
@@ -325,6 +328,27 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 : [explicitModelSource, searchLabel, "models"]
                       .filter(Boolean)
                       .join(" ");
+
+    const nothingFound =
+        Boolean(query) && sectionModels[activeTab].length === 0;
+    const elsewhere =
+        kind === "models" && nothingFound
+            ? findModelsElsewhere(allModels, parsedQuery, activeTab)
+            : undefined;
+
+    const showElsewhere = () => {
+        if (!elsewhere) return;
+        const { source, category } = elsewhere;
+        // The URL effect below copies the new query into the search box.
+        void navigate({
+            to: ".",
+            search: (previous) => ({
+                ...previous,
+                q: source ? setModelQuerySource(query, source) : query,
+                category: category === "all" ? undefined : category,
+            }),
+        });
+    };
 
     const pushSearch = useCallback(
         (nextSearch: string) => {
@@ -633,14 +657,24 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         >
                             {catalogError}
                         </LoadError>
-                    ) : query && sectionModels[activeTab].length === 0 ? (
-                        <p className="py-8 text-center text-sm text-theme-text-muted">
-                            No {searchTarget.toLowerCase()} match{" "}
-                            {visibleSearch.trim()
-                                ? `“${visibleSearch.trim()}”`
-                                : "the selected filters"}
-                            .
-                        </p>
+                    ) : nothingFound ? (
+                        <div className="flex flex-col items-center gap-3 py-8 text-center">
+                            <p className="text-sm text-theme-text-muted">
+                                No {searchTarget.toLowerCase()} match{" "}
+                                {visibleSearch.trim()
+                                    ? `“${visibleSearch.trim()}”`
+                                    : "the selected filters"}
+                                .
+                            </p>
+                            {elsewhere && (
+                                <Button
+                                    intent="neutral"
+                                    onClick={showElsewhere}
+                                >
+                                    {`Show ${elsewhere.count} ${elsewhere.source === explicitModelSource ? "" : `${elsewhere.source} `}${elsewhere.count === 1 ? "model" : "models"}${elsewhere.category === "all" && activeTab !== "all" ? " in all categories" : ""}`}
+                                </Button>
+                            )}
+                        </div>
                     ) : (
                         <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
                             <UnifiedModelTable

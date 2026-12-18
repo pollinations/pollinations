@@ -4744,6 +4744,39 @@ test("malformed image edit multipart bodies return tracked 400", async ({
     });
 });
 
+test("image edit bodies that are neither JSON nor multipart return tracked 400", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: "prompt=cat&image=https%3A%2F%2Fexample.com%2Fcat.png",
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+        success: false,
+        error: {
+            code: "BAD_REQUEST",
+            message: "Send a JSON or multipart/form-data body",
+        },
+    });
+    await wait();
+
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        eventType: "generate.image",
+        responseStatus: 400,
+        modelRequested: "openai/gpt-image-1-mini",
+    });
+});
+
 test("malformed audio transcription multipart bodies return tracked 400", async ({
     paidApiKey,
     mocks,

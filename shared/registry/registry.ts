@@ -125,6 +125,14 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the video `task_type` parameter accepts (HappyWan). */
+export const VIDEO_TASK_TYPES = [
+    "auto",
+    "reference",
+    "edit",
+    "extend",
+] as const;
+
 /** Values the media `aspectRatio` parameter accepts. */
 export const ASPECT_RATIOS = [
     "16:9",
@@ -374,10 +382,7 @@ export function derivePrice(
 // misconfigured selector logs and falls back to base rates — a selector bug
 // must never drop the tracking event or bill zero.
 export type CostVariantSelectionStatus =
-    | "base"
-    | "selected"
-    | "unknown"
-    | "selector_error";
+    "base" | "selected" | "unknown" | "selector_error";
 
 type CostVariantSelection = {
     name?: string;

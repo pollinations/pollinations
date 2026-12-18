@@ -8,6 +8,7 @@ import {
     durationError,
     type ModelDefinition,
     type PricingInput,
+    VIDEO_TASK_TYPES,
 } from "@shared/registry/registry.ts";
 import { validateUserMediaUrl } from "@shared/user-media-url.ts";
 import { z } from "zod";
@@ -148,6 +149,7 @@ export const ImageParamsSchema = z
             .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
             .optional(),
         aspectRatio: z.enum(ASPECT_RATIOS).optional(),
+        task_type: z.enum(VIDEO_TASK_TYPES).optional(),
         // Unset when omitted, so each model applies its own audio default.
         audio: sanitizedBoolean.optional().catch(undefined),
     })

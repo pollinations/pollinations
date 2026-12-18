@@ -60,7 +60,8 @@ const VM_HOST_BYTES = 27;
 // cf-ipcountry, cf-ray (16 hex digits), cf-visitor, connection,
 // x-forwarded-proto and x-real-ip.
 const TUNNEL_HEAD_BYTES = 119;
-// openai-fast and its old registry aliases; gen serves them all as GPT-6 Luna
+// openai-fast and its old registry aliases; gen serves them all as Nemotron
+// 3.5 Lightning
 const MODELS = new Set([
     "openai-fast",
     "openai",
@@ -80,7 +81,7 @@ const DOCS_URL =
 // API host, not a website: only the root redirect may be crawled
 const ROBOTS = "User-agent: *\nAllow: /$\nDisallow: /\n";
 const MODELS_BODY =
-    '[{"name":"openai-fast","description":"GPT-6 Luna, no reasoning (Azure)","reasoning":true,"tier":"anonymous","community":false,"input_modalities":["text"],"output_modalities":["text"],"tools":true,"aliases":["openai","gpt-oss","gpt-oss-20b","ovh-reasoning"],"vision":false,"audio":false}]';
+    '[{"name":"openai-fast","description":"Nemotron 3.5 Lightning, no reasoning (Azure)","reasoning":true,"tier":"anonymous","community":false,"input_modalities":["text"],"output_modalities":["text"],"tools":true,"aliases":["openai","gpt-oss","gpt-oss-20b","ovh-reasoning"],"vision":false,"audio":false}]';
 const CROSSDOMAIN = `<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE cross-domain-policy SYSTEM "http://www.macromedia.com/xml/dtds/cross-domain-policy.dtd">
 <cross-domain-policy>
@@ -534,7 +535,8 @@ function readParams(data, prompt) {
         messages,
         options: {
             seed: toInt(data.seed),
-            temperature: clamp(toFloat(data.temperature), 0, 3),
+            // gen accepts 0 to 2
+            temperature: clamp(toFloat(data.temperature), 0, 2),
             top_p: clamp(toFloat(data.top_p), 0, 1),
             presence_penalty: clamp(toFloat(data.presence_penalty), -2, 2),
             frequency_penalty: clamp(toFloat(data.frequency_penalty), -2, 2),
@@ -640,8 +642,7 @@ async function generation(
             clean({
                 ...params.options,
                 messages: genMessages(params.messages),
-                // Classic uses its dedicated Azure deployment.
-                model: "openai/gpt-6-luna:classic",
+                model: "nvidia/nemotron-3.5-lightning:classic",
                 stream: params.stream,
                 max_tokens: MAX_TOKENS,
                 reasoning_effort: "none",

@@ -18,7 +18,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { deriveCreateProxyPolicy } from "../../src/routes/community-endpoints/proxy-policy.ts";
-import { test } from "../fixtures.ts";
+import { createApiKeyViaApi, test } from "../fixtures.ts";
 
 const endpointUrl = "http://localhost:3000/api/account/my-models";
 
@@ -906,6 +906,117 @@ describe("community endpoint configuration policy", () => {
             where: eq(schema.communityEndpoint.id, created.id as string),
         });
         expect(after?.payload).toBe(before?.payload);
+    });
+
+    test("lets a listings key manage models and agents but not keys", async ({
+        accountToken,
+    }) => {
+        const get = async (permissions: string[], path: string) => {
+            const { key } = await createApiKeyViaApi(accountToken, {
+                name: `scope-${permissions.join("-") || "none"}`,
+                accountPermissions: permissions,
+            });
+            return SELF.fetch(`http://localhost:3000/api/account/${path}`, {
+                headers: { Authorization: `Bearer ${key}` },
+            });
+        };
+
+        expect((await get(["listings"], "my-models")).status).toBe(200);
+        expect((await get(["listings"], "agents")).status).toBe(200);
+        expect((await get(["listings"], "keys")).status).toBe(403);
+        // `keys` can mint itself a listings key, so it includes listings.
+        expect((await get(["keys"], "my-models")).status).toBe(200);
+        const refused = await get(["usage"], "agents");
+        expect(refused.status).toBe(403);
+        expect(await refused.text()).toContain("'account:listings'");
+    });
+
+    test("needs the token again to move a model to another host", async ({
+        accountToken,
+    }) => {
+        const created = await postModel(accountToken, "", {
+            name: "host-move",
+            title: "Host move",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "saved-provider-token",
+            modality: "text",
+        });
+        const update = (body: Record<string, unknown>) =>
+            SELF.fetch(`${endpointUrl}/${created.id as string}/update`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify(body),
+            });
+
+        const moved = await update({
+            api: "chat_completions",
+            url: "https://elsewhere.example.net/v1/chat/completions",
+        });
+        expect(moved.status).toBe(400);
+        expect(await moved.text()).toContain("bearerToken");
+        expect(
+            (
+                await update({
+                    api: "chat_completions",
+                    url: "https://text.example.com/v2/chat/completions",
+                })
+            ).status,
+        ).toBe(200);
+        expect(
+            (
+                await update({
+                    api: "chat_completions",
+                    url: "https://elsewhere.example.net/v1/chat/completions",
+                    bearerToken: "new-provider-token",
+                })
+            ).status,
+        ).toBe(200);
+    });
+
+    test("never pairs a queued token with a moved host when going private", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "queued-token",
+            title: "Queued token",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "saved-provider-token",
+            modality: "text",
+        });
+        const id = created.id as string;
+        const db = drizzle(env.DB, { schema });
+        const storedToken = async () =>
+            parseListingPayload(
+                "proxy",
+                (
+                    await db.query.communityEndpoint.findFirst({
+                        where: eq(schema.communityEndpoint.id, id),
+                    })
+                )?.payload ?? null,
+            )?.bearerTokenCiphertext;
+
+        const original = await storedToken();
+        // Publishing queues a payload that holds the saved token.
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "public",
+        });
+        await postModel(accountToken, `/${id}/update`, {
+            api: "chat_completions",
+            url: "https://elsewhere.example.net/v1/chat/completions",
+            bearerToken: "new-provider-token",
+        });
+        const moved = await storedToken();
+        expect(moved).not.toBe(original);
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+        expect(await storedToken()).toBe(moved);
     });
 
     test("tests a saved model with its stored token and reports its health", async ({

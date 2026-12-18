@@ -1,6 +1,7 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validateCommunityEndpointUrl } from "@shared/community-endpoint-urls.ts";
 import {
+    applyPendingProxyPricing,
     type CommunityEndpointVisibility,
     communityModelId,
     type EndpointAgentListingPayload,
@@ -388,7 +389,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "List My Models",
             description:
-                "List private and public community models owned by the authenticated account. API keys require `account:keys`.",
+                "List private and public community models owned by the authenticated account. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Registered community models",
@@ -407,7 +408,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             const rows = await db
                 .select()
                 .from(schema.communityEndpoint)
@@ -453,7 +454,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Update Community Provider Profile",
             description:
-                "Set the public provider name, HTTPS service link, and optional media.pollinations.ai icon URL shared by all community models owned by the authenticated account. Publishing approval and `account:keys` are required.",
+                "Set the public provider name, HTTPS service link, and optional media.pollinations.ai icon URL shared by all community models owned by the authenticated account. Publishing approval and `account:listings` are required.",
             responses: {
                 200: {
                     description: "Updated community provider profile",
@@ -475,7 +476,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await requireCommunityEndpointPublishAccess(db, user.id);
 
             const name = input.name.trim();
@@ -545,7 +546,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             // Each call reads every community listing.
             await limitAccountAction(
                 c,
@@ -629,7 +630,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Create Endpoint Agent",
             description:
-                "Register an agent running on an external OpenAI-compatible endpoint. Pollinations sends a short-lived agent run token instead of a stored bearer credential. Private is the default; public agents require an allowlisted account and become public after 3 hours. API keys require `account:keys`.",
+                "Register an agent running on an external OpenAI-compatible endpoint. Pollinations sends a short-lived agent run token instead of a stored bearer credential. Private is the default; public agents require an allowlisted account and become public after 3 hours. API keys require `account:listings`.",
             responses: {
                 429: {
                     description:
@@ -654,7 +655,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await limitAccountAction(c, "community-create", user.id);
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
@@ -703,7 +704,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Create My Model",
             description:
-                "Register a private or public community text, image, video, transcription, speech, or embedding model. Private is the default. Public models require an allowlisted account and become public after 3 hours. API keys require `account:keys`. The upstream bearer token is encrypted and never returned.",
+                "Register a private or public community text, image, video, transcription, speech, or embedding model. Private is the default. Public models require an allowlisted account and become public after 3 hours. API keys require `account:listings`. The upstream bearer token is encrypted and never returned.",
             responses: {
                 429: {
                     description:
@@ -728,7 +729,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await limitAccountAction(c, "community-create", user.id);
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
@@ -800,7 +801,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "List Upstream Models",
             description:
-                "Fetch OpenAI-compatible upstream model IDs from a provider before registering a My Models endpoint. Limited to one probe every 30 seconds per account. API keys require `account:keys`.",
+                "Fetch OpenAI-compatible upstream model IDs from a provider before registering a My Models endpoint. Limited to one probe every 30 seconds per account. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Upstream model IDs",
@@ -822,7 +823,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await limitAccountAction(c, "community-probe", user.id);
             const throttled = await enforceEndpointProbeThrottle(
                 c,
@@ -844,7 +845,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Test My Model Endpoint",
             description:
-                "Test an upstream model before registering it. Text tests call the selected Chat Completions or Responses URL in JSON and streaming modes; both must return valid token usage, except that an endpoint without SSE (a JSON reply or a 400/422 to `stream: true`) passes with `streaming: false` and is registered with `advertised.streaming: false`. Image tests detect the image pricing mode and probe the derived `/images/edits` endpoint; video tests call the exact configured URL and validate completed MP4 data; speech tests send a short sample and accept a valid binary audio response. Limited to one probe every 30 seconds per account. API keys require `account:keys`.",
+                "Test an upstream model before registering it. Text tests call the selected Chat Completions or Responses URL in JSON and streaming modes; both must return valid token usage, except that an endpoint without SSE (a JSON reply or a 400/422 to `stream: true`) passes with `streaming: false` and is registered with `advertised.streaming: false`. Image tests detect the image pricing mode and probe the derived `/images/edits` endpoint; video tests call the exact configured URL and validate completed MP4 data; speech tests send a short sample and accept a valid binary audio response. Limited to one probe every 30 seconds per account. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Endpoint test result",
@@ -866,7 +867,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const input = c.req.valid("json");
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await limitAccountAction(c, "community-probe", user.id);
             const throttled = await enforceEndpointProbeThrottle(
                 c,
@@ -883,7 +884,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Test Saved Model",
             description:
-                "Run the same upstream test as `POST /test` against a saved model, using its stored endpoint, upstream model and API token. Shares the one-probe-every-30-seconds limit. API keys require `account:keys`.",
+                "Run the same upstream test as `POST /test` against a saved model, using its stored endpoint, upstream model and API token. Shares the one-probe-every-30-seconds limit. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Endpoint test result",
@@ -905,7 +906,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await limitAccountAction(c, "community-probe", user.id);
             const endpoint = await requireOwnedEndpoint(
                 db,
@@ -961,7 +962,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Get Model Health",
             description:
-                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:keys`.",
+                "Calls a model's own upstream answered in the last seven UTC days: 2xx and 5xx per day, and the 5xx grouped by status, error code and host, newest first, with the latest message of each group. Fallback attempts and caller identities are left out. For an agent, also lists your own recent runs with the generations and tool calls each made. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Model health",
@@ -981,7 +982,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             const endpoint = await requireOwnedEndpoint(
                 db,
                 c.req.param("id"),
@@ -1063,7 +1064,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Update My Model",
             description:
-                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.",
+                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. Moving a model to another host needs its `bearerToken` again. API keys require `account:listings`.",
             responses: {
                 200: {
                     description: "Updated community model",
@@ -1090,7 +1091,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const input = c.req.valid("json");
             const { id } = c.req.param();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -1223,10 +1224,13 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     pendingReady ? null : endpoint.pendingPayload,
                 );
                 const targetBase = queued ?? stored;
-                // Going private applies the latest queued configuration instead
-                // of discarding it with the publication delay.
+                // Going private applies the queued pricing instead of discarding
+                // it with the publication delay. The rest comes from the stored
+                // payload, whose token always matches the current host.
                 const base =
-                    input.visibility === "private" ? targetBase : stored;
+                    input.visibility === "private"
+                        ? applyPendingProxyPricing(stored, queued)
+                        : stored;
                 if (
                     (stored.modality === "text" &&
                         input.baseUrl !== undefined) ||
@@ -1277,6 +1281,19 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 const url = input.url ?? input.baseUrl;
                 if (url !== undefined) {
                     update.baseUrl = validateInputEndpointUrl(url);
+                    // The stored token belongs to the current host. Moving it
+                    // elsewhere needs the token again, or an app that may edit
+                    // listings could have it sent to a server of its own.
+                    if (
+                        input.bearerToken === undefined &&
+                        new URL(update.baseUrl).origin !==
+                            new URL(endpoint.baseUrl).origin
+                    ) {
+                        throw new HTTPException(400, {
+                            message:
+                                "Changing the endpoint's host needs its API token (bearerToken) again",
+                        });
+                    }
                 }
                 if (input.upstreamModel !== undefined) {
                     update.upstreamModel = input.upstreamModel;
@@ -1321,9 +1338,17 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     and(
                         eq(schema.communityEndpoint.id, id),
                         eq(schema.communityEndpoint.ownerUserId, user.id),
+                        // The payload was built from the token of the host
+                        // read above; never write it next to another host.
+                        eq(schema.communityEndpoint.baseUrl, endpoint.baseUrl),
                     ),
                 )
                 .returning();
+            if (!row) {
+                throw new HTTPException(409, {
+                    message: "The model changed during this update; try again",
+                });
+            }
             return c.json(
                 toCommunityEndpointResponse(row, ownerGithubUsername),
             );
@@ -1335,7 +1360,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Delete My Model",
             description:
-                "Delete a community model owned by the authenticated account. API keys require `account:keys`.",
+                "Delete a community model owned by the authenticated account. API keys require `account:listings`.",
             responses: {
                 429: {
                     description:
@@ -1360,7 +1385,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             const user = c.var.auth.requireUser();
             const { id } = c.req.param();
             const db = drizzle(c.env.DB, { schema });
-            requireAccountPermission(c, "keys");
+            requireAccountPermission(c, "listings");
             await limitAccountAction(c, "deployment-delete", user.id);
             const endpoint = await requireOwnedEndpoint(db, id, user.id);
             await db

@@ -14,6 +14,11 @@ export const accountPermissions = [
         label: "See balance, usage, earnings and quests",
     },
     {
+        id: "listings",
+        section: "account",
+        label: "Manage your models and agents",
+    },
+    {
         id: "keys",
         section: "account",
         label: "Manage keys, agents and models",
@@ -26,8 +31,9 @@ export const accountPermissions = [
 ] as const;
 
 /**
- * Shown wherever a key can get `keys`: keys it creates don't inherit its
- * budget, so it can spend the whole balance.
+ * Shown wherever a key can get `keys` or `listings`: keys it creates don't
+ * inherit its budget, so it can spend the whole balance, and listings decide
+ * what your agents do with their connected apps.
  */
 export function KeysPermissionWarning() {
     return (
@@ -66,7 +72,11 @@ export function AccountPermissionsInput({
                 key={id}
                 checked={value?.includes(id) ?? false}
                 disabled={disabled}
-                details={id === "keys" ? <KeysPermissionWarning /> : undefined}
+                details={
+                    id === "keys" || id === "listings" ? (
+                        <KeysPermissionWarning />
+                    ) : undefined
+                }
                 info={
                     id === "machines" ? (
                         <Tooltip

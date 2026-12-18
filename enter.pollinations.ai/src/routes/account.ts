@@ -188,7 +188,7 @@ const CreateKeySchema = z.object({
         .nullable()
         .optional()
         .describe(
-            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes.',
+            'Account permissions (e.g. ["usage"]). Include "listings" to let it manage the account’s models and agents, "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes.',
         ),
     redirectUris: z
         .array(z.string())
@@ -274,10 +274,9 @@ async function grantFromCallerKey(
         throw new HTTPException(403, { message });
     };
 
-    const accountPermissions = callerKey.permissions?.account ?? [];
     if (
         sanitizeAuthorizeAccountPermissions(grant.accountPermissions)?.some(
-            (permission) => !accountPermissions.includes(permission),
+            (permission) => !hasAccountPermission(callerKey, permission),
         )
     ) {
         deny("An API key can only grant account permissions it has");

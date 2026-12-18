@@ -35,10 +35,10 @@ describe("parseScopeList", () => {
 
 describe("getConsentPermissionChoices", () => {
     // A website never gets account admin; polli's device login and local MCP
-    // clients such as Claude Code still can.
-    const requested = new Set(["usage", "keys", "machines"]);
-    const withKeys = ["usage", "keys", "machines"];
-    const withoutKeys = ["usage", "machines"];
+    // clients such as Claude Code still can. Listings are offered everywhere.
+    const requested = new Set(["usage", "listings", "keys", "machines"]);
+    const withKeys = ["usage", "listings", "keys", "machines"];
+    const withoutKeys = ["usage", "listings", "machines"];
 
     it.each([
         {
@@ -171,12 +171,12 @@ describe("getAuthorizeInitialPermissions", () => {
         });
     });
 
-    // A link can ask for key management or sandboxes, but the user must tick
-    // them: people tend to click "Allow" without reading.
-    it("leaves keys and machines unticked when a link requests them", () => {
+    // A link can ask for listings, key management or sandboxes, but the user
+    // must tick them: people tend to click "Allow" without reading.
+    it("leaves listings, keys and machines unticked when a link requests them", () => {
         expect(
             getAuthorizeInitialPermissions({
-                permissions: ["usage", "keys", "machines"],
+                permissions: ["usage", "listings", "keys", "machines"],
             }).accountPermissions,
         ).toEqual(["usage"]);
         expect(

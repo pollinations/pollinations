@@ -40,6 +40,7 @@ const accountPermissionLabels: Record<string, string> = {
     profile: "Profile",
     usage: "Usage",
     keys: "Admin",
+    listings: "Listings",
     machines: "Machines",
 };
 

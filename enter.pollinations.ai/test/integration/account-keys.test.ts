@@ -306,6 +306,35 @@ describe("Account Key Management API", () => {
             expect(data.pollenBudget).toBe(50);
         });
 
+        // `keys` includes `listings`, so a key admin can delegate it.
+        test("lets a key with account:keys grant account:listings", async ({
+            accountToken,
+        }) => {
+            const parent = await createApiKeyViaApi(accountToken, {
+                name: "listings-parent",
+                accountPermissions: ["keys"],
+            });
+            const response = await SELF.fetch(
+                "http://localhost:3000/api/account/keys",
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: `Bearer ${parent.key}`,
+                    },
+                    body: JSON.stringify({
+                        name: "listings-child",
+                        accountPermissions: ["listings"],
+                    }),
+                },
+            );
+            expect(response.status, await response.clone().text()).toBe(200);
+            const child = await response.json<{
+                permissions: { account: string[] };
+            }>();
+            expect(child.permissions.account).toEqual(["listings"]);
+        });
+
         test("should let a key with account:keys create a child that can create keys", async ({
             accountToken,
         }) => {

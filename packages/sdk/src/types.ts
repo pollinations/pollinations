@@ -1060,7 +1060,12 @@ export interface DecisionResponse {
 // ============================================================================
 
 /** Account permission scopes */
-export type AccountPermission = "profile" | "usage" | "keys" | "machines";
+export type AccountPermission =
+    | "profile"
+    | "usage"
+    | "listings"
+    | "keys"
+    | "machines";
 
 /** Options for building a BYOP authorization URL */
 export interface AuthorizeOptions {
@@ -1306,7 +1311,12 @@ export interface AccountKey {
 }
 
 /** Key-scope permissions that can be granted on created keys. */
-export type KeyAccountPermission = "profile" | "usage" | "keys" | string;
+export type KeyAccountPermission =
+    | "profile"
+    | "usage"
+    | "listings"
+    | "keys"
+    | string;
 
 /** Options for POST /account/keys */
 export interface CreateKeyOptions {
@@ -1324,6 +1334,7 @@ export interface CreateKeyOptions {
      * Account permissions to grant (e.g. `["profile", "usage"]`).
      * Without this, scoped keys cannot read account state beyond their
      * own key metadata, budget, and per-key usage.
+     * `"listings"` lets it manage the account's models and agents.
      * `"keys"` lets the new key create, list, and revoke keys.
      */
     accountPermissions?: KeyAccountPermission[];

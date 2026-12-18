@@ -1,12 +1,10 @@
 import { env } from "cloudflare:test";
 import type { UpstreamError } from "@shared/error.ts";
-import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { syncImageEnvironment } from "../../src/image/handler.ts";
 import {
     callFluxSchnellDeepInfraAPI,
-    callPrunaEditAPI,
     callPrunaImageAPI,
     callPrunaImageEditAPI,
     callPrunaLipsyncAPI,
@@ -313,69 +311,6 @@ describe("prunaModel - p-video", () => {
         expect(input.image).toMatch(DATA_URI);
         // I2V derives dimensions from the image — no aspect_ratio sent.
         expect(input.aspect_ratio).toBeUndefined();
-    });
-});
-
-describe("prunaModel - p-video-edit", () => {
-    const editParams = {
-        ...baseParams,
-        model: "prunaai/p-video-edit",
-        duration: undefined,
-        audio: undefined,
-        reference_videos: ["https://example.com/in.mp4"],
-        reference_images: ["https://example.com/look.png"],
-    } as ImageParams;
-
-    it.each([
-        ["medium", true, "low", undefined],
-        ["high", false, "high", "full"],
-    ])(
-        "quality=%s sends draft=%s and bills Replicate's receipt",
-        async (quality, draft, billedQuality, rateSheet) => {
-            const requests: ProviderRequest[] = [];
-            mockPrunaFetch(requests, {
-                predict_time: 12,
-                billing: { draft, video_output_duration_seconds: 3 },
-            });
-
-            const result = await callPrunaEditAPI("make the square red", {
-                ...editParams,
-                quality: quality as ImageParams["quality"],
-            });
-
-            expect(requests[0].url).toBe(
-                "https://api.replicate.com/v1/models/prunaai/p-video-edit/predictions",
-            );
-            expect(inputOf(requests[0])).toEqual({
-                video: "https://example.com/in.mp4",
-                prompt: "make the square red",
-                images: ["https://example.com/look.png"],
-                draft,
-                save_audio: true,
-                enable_safety_filter: true,
-                seed: 42,
-            });
-            expect(result.trackingData).toEqual({
-                actualModel: "prunaai/p-video-edit",
-                usage: { completionVideoSeconds: 3 },
-                pricingInput: { quality: billedQuality },
-            });
-            expect(
-                IMAGE_SERVICES["prunaai/p-video-edit"].selectCostVariant?.({
-                    usage: {},
-                    input: { quality: billedQuality },
-                }),
-            ).toBe(rateSheet);
-        },
-    );
-
-    it("rejects a duration before submitting, since the source sets it", async () => {
-        const requests: ProviderRequest[] = [];
-        mockPrunaFetch(requests);
-        await expect(
-            callPrunaEditAPI("make it red", { ...editParams, duration: 5 }),
-        ).rejects.toMatchObject({ status: 400 });
-        expect(requests).toHaveLength(0);
     });
 });
 

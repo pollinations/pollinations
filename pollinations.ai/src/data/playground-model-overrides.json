@@ -147,11 +147,6 @@
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
         "soundToggleDefault": true
     },
-    "prunaai/p-video-edit": {
-        "reason": "Keep the source soundtrack by default.",
-        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "soundToggleDefault": true
-    },
     "respan/span-01-lite": {
         "reason": "Respan rejects choice and score questions on the pinned route.",
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",

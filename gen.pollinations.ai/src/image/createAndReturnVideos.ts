@@ -38,7 +38,6 @@ import {
     callOpenRouterSeedance25FlashAPI,
 } from "./models/openRouterVideoModel.ts";
 import {
-    callPrunaEditAPI,
     callPrunaLipsyncAPI,
     callPrunaReplaceAPI,
     callPrunaUpscaleTurboAPI,
@@ -157,9 +156,6 @@ export async function createAndReturnVideo(
             break;
         case "prunaai/p-video-2-pro-replace":
             result = await callPrunaReplaceAPI(prompt, safeParams);
-            break;
-        case "prunaai/p-video-edit":
-            result = await callPrunaEditAPI(prompt, safeParams);
             break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);

@@ -902,6 +902,67 @@ describe("error observability", () => {
         expect(errorCategory(new Error(message))).toBe(label);
     });
 
+    it.each([
+        [
+            "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            "output_limit_too_low",
+        ],
+        [
+            "400 Bad Request: azure-openai error: max_tokens must be at least 2 for this deployment.",
+            "output_limit_too_low",
+        ],
+        [
+            "400 Bad Request: azure-openai error: Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.",
+            "output_limit_too_low",
+        ],
+        [
+            "Unsupported parameter: 'stop' is not supported with this model.",
+            "unsupported_parameter",
+        ],
+        [
+            "Unsupported value: 'temperature' does not support 0.5 with this model.",
+            "unsupported_parameter",
+        ],
+        [
+            "Invalid 'temperature': integer below minimum value.",
+            "upstream_error",
+        ],
+    ])("labels the provider 400 %j", (message, label) => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({ error: { message } }),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it("labels Gen's own output-limit check without an upstream status", () => {
+        const error = new UpstreamError(400, {
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(errorCategory(error)).toBe("output_limit_too_low");
+    });
+
+    it("keeps a provider 5xx mentioning an unsupported parameter on its label", () => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 500,
+            responseBody: JSON.stringify({
+                error: { message: "Unsupported parameter: 'stop'" },
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it("ignores an output-limit phrase echoed outside the provider error fields", () => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({
+                error: { message: "Invalid request" },
+                input: "Tell me why max_tokens must be at least 2",
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
     it("asks clients to retry later when D1 is overloaded", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("ok"));
         const overloaded = new Error(

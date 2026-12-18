@@ -16,6 +16,7 @@ export type Env = {
         SITES_HOST_SUFFIX?: string;
         SANDBOX_DOMAIN?: string;
         DOCS_APP_KEY?: string;
+        MEDIA_SCHEMA?: Fetcher;
     };
     Variables: RequestIdVariables &
         LoggerVariables &

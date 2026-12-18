@@ -56,7 +56,11 @@ A realtime provider can return its own HTTP status and body when it refuses a We
 
 Non-streaming Chat Completions and Chat-adapted Responses return `400 output_token_limit_exceeded` when the caller supplied a token limit and every choice is empty with `finish_reason: "length"`. Messages returns the same guidance as `400 invalid_request_error`. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, or reduce reasoning effort before retrying.
 
-This error is billed from provider-reported usage, including input and reasoning tokens, even though no answer was produced. It does not trigger provider fallback and is not cached; a retry starts a new generation and can incur another charge. If the caller omitted the token limit, an empty response remains a retryable `502 empty_response`. Responses containing an answer, tool call, refusal, or media retain their normal response.
+The `400` output-limit error is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A non-streaming `502 empty_response` is retryable and carries no charge. If a fallback answers, only that answer is billed.
+
+When every Chat Completions stream choice ends with `finish_reason: "length"` before an answer, the error event carries `400 output_token_limit_exceeded` for a caller-supplied limit or `502 empty_response` for a provider default. The stream may already have HTTP status `200`. The error follows validated usage and replaces `[DONE]`.
+
+A streaming `502 empty_response` is billed from provider-reported usage only if the stream sent reasoning text. Hidden reasoning tokens and whitespace alone incur no charge on this error. Neither error is cached. A retry starts a new generation and can incur its own charge. Partial answers, tool calls, refusals and media retain their normal behavior.
 
 For non-streaming Gemini 3.8 Flash requests with an image in the last user message, an empty assistant completion with an explicit `stop` and valid usage is returned as an uncached `200` with empty text. This can occur when an image contains no text to transcribe. The request skips fallback. Retrying starts a new generation and bills its usage again.
 
@@ -84,5 +88,5 @@ curl 'https://gen.pollinations.ai/image/a%20red%20fox?model=black-forest-labs/fl
 curl https://gen.pollinations.ai/v1/chat/completions \
   -H "Content-Type: application/json" \
   -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
-  -d '{"model": "openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash", "messages": [{"role": "user", "content": "Say hello."}]}'
+  -d '{"model": "openai/gpt-5.4-nano,deepseek/deepseek-v4.1-flash-1017", "messages": [{"role": "user", "content": "Say hello."}]}'
 ```

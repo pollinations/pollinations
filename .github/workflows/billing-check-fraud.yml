@@ -19,29 +19,36 @@ concurrency:
 jobs:
   check:
     # Manual review during policy calibration; no automatic enforcement.
-    if: github.repository == 'pollinations/pollinations'
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: production-d1-fraud
     runs-on: ubuntu-latest
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@v5
         with:
           ref: production
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
           check-latest: true
           cache: npm
       - run: npm ci
-      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
       - name: Scan Stripe history for manual review
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          # Grant read only for the account, charges, disputes and Radar early fraud warnings.
+          STRIPE_FRAUD_READ_KEY: ${{ secrets.STRIPE_FRAUD_READ_KEY }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_D1_FRAUD }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          # Enabling enforcement also requires Stripe Checkout Sessions write access.
           FRAUD_BAN_APPLY: "false"
           FRAUD_BAN_EXCLUDED_USER_IDS: ${{ vars.FRAUD_BAN_EXCLUDED_USER_IDS }}
           # Private operators' channel; candidate identities never reach public logs.
           DISCORD_FRAUD_WEBHOOK_URL: ${{ secrets.DISCORD_FRAUD_WEBHOOK_URL }}
-        run: >-
-          sops exec-file --no-fifo enter.pollinations.ai/secrets/prod.vars.json
-          'node enter.pollinations.ai/scripts/check-fraud-bans.mjs --secrets-file {}'
+        run: |
+          if [[ ! "$STRIPE_FRAUD_READ_KEY" =~ ^rk_live_[^[:space:]]+$ ]]; then
+            echo "::error::STRIPE_FRAUD_READ_KEY must be a restricted live Stripe key"
+            exit 1
+          fi
+          jq -cn '{STRIPE_SECRET_KEY: env.STRIPE_FRAUD_READ_KEY}' |
+            node enter.pollinations.ai/scripts/check-fraud-bans.mjs --secrets-file /dev/stdin

@@ -6,12 +6,12 @@ const TEXT_TIMEOUT_MS = 45_000;
 const IMAGE_TIMEOUT_MS = 150_000;
 
 // Retry budget only: this state never decides model visibility or health.
-// A model is probed again 4 hours after its last probe, doubling with each
+// A model is probed again 12 hours after its last probe, doubling with each
 // server or protocol failure up to 6 days.
 export function nextProbeAt(previous) {
     if (!previous) return 0;
     return (
-        previous.lastAt + Math.min(4 * 2 ** previous.failures, 144) * HOUR_MS
+        previous.lastAt + Math.min(12 * 2 ** previous.failures, 144) * HOUR_MS
     );
 }
 

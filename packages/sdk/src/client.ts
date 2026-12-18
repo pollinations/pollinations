@@ -48,6 +48,9 @@ import type {
     ModelStatusResponse,
     PollinationsConfig,
     RequestOptions,
+    ResponsesEvent,
+    ResponsesOptions,
+    ResponsesResult,
     Site,
     SiteFile,
     SitesResponse,
@@ -55,6 +58,7 @@ import type {
     StemSeparationOptions,
     TextGenerateOptions,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionResponse,
     TranscriptionVerboseResponse,
     UploadOptions,
@@ -263,7 +267,13 @@ function parseChatStreamData(data: string): ChatStreamChunk {
         !parsed ||
         typeof parsed !== "object" ||
         !("choices" in parsed) ||
-        !Array.isArray((parsed as { choices: unknown }).choices)
+        !Array.isArray(parsed.choices) ||
+        parsed.choices.some(
+            (choice: unknown) =>
+                choice === null ||
+                typeof choice !== "object" ||
+                Array.isArray(choice),
+        )
     ) {
         throw new PollinationsError(
             "Invalid chat completion stream event",
@@ -272,6 +282,42 @@ function parseChatStreamData(data: string): ChatStreamChunk {
         );
     }
     return parsed as ChatStreamChunk;
+}
+
+function responsesError(
+    error?: { message?: string; code?: string | null } | null,
+): PollinationsError {
+    return new PollinationsError(
+        error?.message ?? "Response failed",
+        error?.code ?? "RESPONSE_FAILED",
+        502,
+    );
+}
+
+function parseResponsesEvent(data: string): ResponsesEvent {
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(data);
+    } catch {
+        throw new PollinationsError(
+            "Invalid JSON in Responses stream",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    if (
+        !parsed ||
+        typeof parsed !== "object" ||
+        !("type" in parsed) ||
+        typeof parsed.type !== "string"
+    ) {
+        throw new PollinationsError(
+            "Invalid Responses stream event",
+            "MALFORMED_STREAM",
+            502,
+        );
+    }
+    return parsed as ResponsesEvent;
 }
 
 /**
@@ -409,6 +455,23 @@ export class Pollinations {
         return body;
     }
 
+    private buildMediaUrl(
+        kind: "image" | "video" | "audio" | "3d",
+        input: string,
+        params: Record<string, unknown>,
+    ): string {
+        if (typeof input !== "string" || !input) {
+            const label = kind === "audio" ? "Text" : "Prompt";
+            throw new PollinationsError(
+                `${label} is required and must be a string`,
+                "INVALID_INPUT",
+                400,
+            );
+        }
+        const query = this.buildQueryParams(params);
+        return `${this.baseUrl}/${kind}/${encodeURIComponent(input)}${query ? `?${query}` : ""}`;
+    }
+
     // ============================================================================
     // Image Generation
     // ============================================================================
@@ -418,7 +481,7 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): string {
-        const params: Record<string, unknown> = {
+        return this.buildMediaUrl("image", prompt, {
             model: options.model,
             width: options.width,
             height: options.height,
@@ -433,12 +496,7 @@ export class Pollinations {
             frame_count: options.frameCount,
             frame_duration_ms: options.frameDurationMs,
             reasoning: options.reasoning,
-        };
-
-        const queryString = this.buildQueryParams(params);
-        const encodedPrompt = encodeURIComponent(prompt);
-
-        return `${this.baseUrl}/image/${encodedPrompt}${queryString ? `?${queryString}` : ""}`;
+        });
     }
 
     /**
@@ -456,15 +514,72 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<string> {
-        const response = await this.image(prompt, options);
-        if (!response.url) {
+        return this.fetchMediaUrl(
+            prompt,
+            () => this.buildImageUrl(prompt, options),
+            this.imageTimeout,
+            options.signal,
+            "Image",
+        );
+    }
+
+    private async fetchMedia<T>(
+        prompt: string,
+        buildUrl: () => string,
+        timeout: number,
+        signal: AbortSignal | undefined,
+        read: (
+            response: Response,
+            storedUrl: string | undefined,
+        ) => T | Promise<T>,
+    ): Promise<T> {
+        if (!prompt || typeof prompt !== "string") {
             throw new PollinationsError(
-                'Image response did not include a stored media URL (rel="enclosure" Link header)',
-                "NO_IMAGE_URL",
-                502,
+                "Prompt is required and must be a string",
+                "INVALID_INPUT",
+                400,
             );
         }
-        return response.url;
+
+        return fetchWithTimeout(
+            buildUrl(),
+            { headers: this.getHeaders() },
+            timeout,
+            signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                const storedUrl = response.headers
+                    .get("link")
+                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
+                return read(response, storedUrl);
+            },
+        );
+    }
+
+    private async fetchMediaUrl(
+        prompt: string,
+        buildUrl: () => string,
+        timeout: number,
+        signal: AbortSignal | undefined,
+        kind: "Image" | "Video",
+    ): Promise<string> {
+        return this.fetchMedia(
+            prompt,
+            buildUrl,
+            timeout,
+            signal,
+            (response, storedUrl) => {
+                void response.body?.cancel().catch(() => undefined);
+                if (!storedUrl) {
+                    throw new PollinationsError(
+                        `${kind} response did not include a stored media URL (rel="enclosure" Link header)`,
+                        kind === "Image" ? "NO_IMAGE_URL" : "NO_VIDEO_URL",
+                        502,
+                    );
+                }
+                return storedUrl;
+            },
+        );
     }
 
     /**
@@ -480,32 +595,15 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<ImageResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
-        const url = this.buildImageUrl(prompt, options);
-        return fetchWithTimeout(
-            url,
-            { headers: this.getHeaders() },
+        return this.fetchMedia(
+            prompt,
+            () => this.buildImageUrl(prompt, options),
             this.imageTimeout,
             options.signal,
-            async (response) => {
-                if (!response.ok) {
-                    await this.handleErrorResponse(response);
-                }
-
+            async (response, storedUrl) => {
                 const buffer = await response.arrayBuffer();
                 const contentType =
                     response.headers.get("content-type") || "image/jpeg";
-                const storedUrl = response.headers
-                    .get("link")
-                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
-
                 return { buffer, contentType, url: storedUrl ?? "" };
             },
         );
@@ -539,26 +637,34 @@ export class Pollinations {
             );
         }
 
-        const body: Record<string, unknown> = {
-            prompt,
-            model: options.model,
-        };
+        const { image, model } = options;
+        const images = Array.isArray(image) ? image : image ? [image] : [];
+        let body: BodyInit;
+        let headers: Record<string, string>;
 
-        if (options.image) {
-            // The JSON edits endpoint follows the OpenAI shape: a single URL
-            // string or an array of { image_url } objects.
-            body.image = Array.isArray(options.image)
-                ? options.image.map((image_url) => ({ image_url }))
-                : options.image;
+        if (images.some((entry) => typeof entry !== "string")) {
+            const form = new FormData();
+            form.append("prompt", prompt);
+            if (model !== undefined) form.append("model", model);
+            for (const entry of images) form.append("image", entry);
+            body = form;
+            // Let fetch set the multipart boundary.
+            headers = this.getHeaders();
+        } else {
+            // JSON edits use a single URL or an array of { image_url } objects.
+            body = JSON.stringify({
+                prompt,
+                model,
+                image: Array.isArray(image)
+                    ? image.map((image_url) => ({ image_url }))
+                    : image || undefined,
+            });
+            headers = this.getHeaders("application/json");
         }
 
         const json = await fetchWithTimeout(
             `${this.baseUrl}/v1/images/edits`,
-            {
-                method: "POST",
-                headers: this.getHeaders("application/json"),
-                body: JSON.stringify(body),
-            },
+            { method: "POST", headers, body },
             this.imageTimeout,
             options.signal,
             async (response) => {
@@ -714,7 +820,7 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): string {
-        const params: Record<string, unknown> = {
+        return this.buildMediaUrl("video", prompt, {
             model: options.model,
             duration: options.duration,
             aspectRatio: options.aspectRatio,
@@ -726,12 +832,7 @@ export class Pollinations {
             reference_videos: options.referenceVideos,
             reference_audios: options.referenceAudios,
             safe: options.safe,
-        };
-
-        const queryString = this.buildQueryParams(params);
-        const encodedPrompt = encodeURIComponent(prompt);
-
-        return `${this.baseUrl}/video/${encodedPrompt}${queryString ? `?${queryString}` : ""}`;
+        });
     }
 
     /**
@@ -748,15 +849,13 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<string> {
-        const response = await this.video(prompt, options);
-        if (response.url === undefined) {
-            throw new PollinationsError(
-                'Video response did not include a stored media URL (rel="enclosure" Link header)',
-                "NO_VIDEO_URL",
-                502,
-            );
-        }
-        return response.url;
+        return this.fetchMediaUrl(
+            prompt,
+            () => this.buildVideoUrl(prompt, options),
+            this.videoTimeout,
+            options.signal,
+            "Video",
+        );
     }
 
     /**
@@ -772,57 +871,38 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<VideoResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
-        const url = this.buildVideoUrl(prompt, options);
-        return fetchWithTimeout(
-            url,
-            { headers: this.getHeaders() },
+        return this.fetchMedia(
+            prompt,
+            () => this.buildVideoUrl(prompt, options),
             this.videoTimeout,
             options.signal,
-            async (response) => {
-                if (!response.ok) {
-                    await this.handleErrorResponse(response);
-                }
-
+            async (response, storedUrl) => {
                 const buffer = await response.arrayBuffer();
                 const contentType =
                     response.headers.get("content-type") || "video/mp4";
-
-                const storedUrl = response.headers
-                    .get("link")
-                    ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1];
-
                 return { buffer, contentType, url: storedUrl };
             },
         );
     }
 
-    async model3d(
+    private buildModel3dUrl(
         prompt: string,
-        options: Model3dGenerateOptions = {},
-    ): Promise<Model3dResponse> {
-        if (!prompt || typeof prompt !== "string") {
-            throw new PollinationsError(
-                "Prompt is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-        const query = this.buildQueryParams({
+        options: Model3dGenerateOptions,
+    ): string {
+        return this.buildMediaUrl("3d", prompt, {
             model: options.model,
             image: options.referenceImage,
             resolution: options.resolution,
             seed: options.seed,
             safe: options.safe,
         });
-        const url = `${this.baseUrl}/3d/${encodeURIComponent(prompt)}${query ? `?${query}` : ""}`;
+    }
+
+    async model3d(
+        prompt: string,
+        options: Model3dGenerateOptions = {},
+    ): Promise<Model3dResponse> {
+        const url = this.buildModel3dUrl(prompt, options);
         return fetchWithTimeout(
             url,
             { headers: this.getHeaders() },
@@ -835,7 +915,10 @@ export class Pollinations {
                     contentType:
                         response.headers.get("content-type") ||
                         "model/gltf-binary",
-                    url,
+                    url:
+                        response.headers
+                            .get("link")
+                            ?.match(/<([^>]+)>;\s*rel="enclosure"/)?.[1] ?? url,
                 };
             },
         );
@@ -903,12 +986,6 @@ export class Pollinations {
         prompt: string,
         options: ImageGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!prompt)
-            throw new PollinationsError(
-                "Prompt is required",
-                "INVALID_INPUT",
-                400,
-            );
         return this.submitMedia(
             this.buildImageUrl(prompt, options),
             options.signal,
@@ -919,12 +996,6 @@ export class Pollinations {
         prompt: string,
         options: VideoGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!prompt)
-            throw new PollinationsError(
-                "Prompt is required",
-                "INVALID_INPUT",
-                400,
-            );
         return this.submitMedia(
             this.buildVideoUrl(prompt, options),
             options.signal,
@@ -935,20 +1006,8 @@ export class Pollinations {
         text: string,
         options: AudioGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!text)
-            throw new PollinationsError(
-                "Text is required",
-                "INVALID_INPUT",
-                400,
-            );
-        const query = this.buildQueryParams({
-            voice: options.voice,
-            model: options.model,
-            duration: options.duration,
-            seed: options.seed,
-        });
         return this.submitMedia(
-            `${this.baseUrl}/audio/${encodeURIComponent(text)}${query ? `?${query}` : ""}`,
+            this.buildAudioUrl(text, options),
             options.signal,
         );
     }
@@ -957,21 +1016,8 @@ export class Pollinations {
         prompt: string,
         options: Model3dGenerateOptions = {},
     ): Promise<MediaJobSubmission> {
-        if (!prompt)
-            throw new PollinationsError(
-                "Prompt is required",
-                "INVALID_INPUT",
-                400,
-            );
-        const query = this.buildQueryParams({
-            model: options.model,
-            image: options.referenceImage,
-            resolution: options.resolution,
-            seed: options.seed,
-            safe: options.safe,
-        });
         return this.submitMedia(
-            `${this.baseUrl}/3d/${encodeURIComponent(prompt)}${query ? `?${query}` : ""}`,
+            this.buildModel3dUrl(prompt, options),
             options.signal,
         );
     }
@@ -1187,15 +1233,41 @@ export class Pollinations {
         }
 
         const body = this.buildChatBody(messages, options, true);
+        let completed = false;
+        for await (const data of this.streamEvents(
+            "/v1/chat/completions",
+            body,
+            options.signal,
+        )) {
+            if (data.trim() === "[DONE]") return;
+            const chunk = parseChatStreamData(data);
+            completed ||= chunk.choices.some((c) => c.finish_reason);
+            yield chunk;
+        }
+        if (!completed) {
+            throw new PollinationsError(
+                "Chat completion stream closed before completion",
+                "INCOMPLETE_STREAM",
+                502,
+            );
+        }
+    }
+
+    /** POST a streaming request and yield the data of each SSE event. */
+    private async *streamEvents(
+        path: string,
+        body: unknown,
+        signal?: AbortSignal,
+    ): AsyncGenerator<string> {
         const response = await fetchWithTimeout(
-            `${this.baseUrl}/v1/chat/completions`,
+            `${this.baseUrl}${path}`,
             {
                 method: "POST",
                 headers: this.getHeaders("application/json"),
                 body: JSON.stringify(body),
             },
             this.textTimeout,
-            options.signal,
+            signal,
             async (response) => {
                 if (!response.ok) {
                     await this.handleErrorResponse(response);
@@ -1211,7 +1283,6 @@ export class Pollinations {
         }
 
         const decoder = new TextDecoder();
-        let completed = false;
         let events: string[] = [];
         const parser = createParser({
             onEvent: ({ data }) => events.push(data),
@@ -1219,34 +1290,23 @@ export class Pollinations {
         const cancelReader = () => {
             void reader.cancel().catch(() => undefined);
         };
-        options.signal?.addEventListener("abort", cancelReader, { once: true });
+        signal?.addEventListener("abort", cancelReader, { once: true });
 
         try {
-            options.signal?.throwIfAborted();
+            signal?.throwIfAborted();
             while (true) {
                 const { done, value } = await reader.read();
-                options.signal?.throwIfAborted();
+                signal?.throwIfAborted();
                 parser.feed(decoder.decode(value, { stream: !done }));
                 for (const data of events) {
-                    options.signal?.throwIfAborted();
-                    if (data.trim() === "[DONE]") return;
-                    if (!data) continue;
-                    const chunk = parseChatStreamData(data);
-                    completed ||= chunk.choices.some((c) => c.finish_reason);
-                    yield chunk;
+                    signal?.throwIfAborted();
+                    if (data) yield data;
                 }
                 events = [];
-                if (done) {
-                    if (completed) return;
-                    throw new PollinationsError(
-                        "Chat completion stream closed before completion",
-                        "INCOMPLETE_STREAM",
-                        502,
-                    );
-                }
+                if (done) return;
             }
         } catch (error) {
-            if (options.signal?.aborted) {
+            if (signal?.aborted) {
                 throw new PollinationsError(
                     "Request was cancelled",
                     "CANCELLED",
@@ -1255,7 +1315,7 @@ export class Pollinations {
             }
             throw error;
         } finally {
-            options.signal?.removeEventListener("abort", cancelReader);
+            signal?.removeEventListener("abort", cancelReader);
             // Release the connection on [DONE], early exit, or error.
             await reader.cancel().catch(() => undefined);
             reader.releaseLock();
@@ -1263,8 +1323,126 @@ export class Pollinations {
     }
 
     // ============================================================================
+    // Responses (OpenAI-compatible, stateless)
+    // ============================================================================
+
+    private buildResponsesBody(
+        options: ResponsesOptions,
+        stream: boolean,
+    ): Record<string, unknown> {
+        return this.stripUndefined({
+            model: options.model,
+            input: options.input,
+            instructions: options.instructions,
+            tools: options.tools,
+            tool_choice: options.toolChoice,
+            parallel_tool_calls: options.parallelToolCalls,
+            reasoning: options.reasoning,
+            include: options.include,
+            text: options.text,
+            max_output_tokens: options.maxOutputTokens,
+            temperature: options.temperature,
+            top_p: options.topP,
+            stream,
+        });
+    }
+
+    /**
+     * Create a response with the Responses API. The API keeps no state, so send
+     * the whole conversation in `input`, including the items in `output`.
+     *
+     * @example
+     * ```ts
+     * const { output, usage } = await pollinations.responses({
+     *   input: 'What is the capital of France?',
+     * });
+     * ```
+     */
+    async responses(options: ResponsesOptions): Promise<ResponsesResult> {
+        return fetchWithTimeout(
+            `${this.baseUrl}/v1/responses`,
+            {
+                method: "POST",
+                headers: this.getHeaders("application/json"),
+                body: JSON.stringify(this.buildResponsesBody(options, false)),
+            },
+            this.textTimeout,
+            options.signal,
+            async (response) => {
+                if (!response.ok) await this.handleErrorResponse(response);
+                const result = (await response.json()) as ResponsesResult;
+                if (result.status === "failed")
+                    throw responsesError(result.error);
+                return result;
+            },
+        );
+    }
+
+    /**
+     * Stream a response as native Responses events. The last event,
+     * `response.completed` or `response.incomplete`, has the final response and
+     * its usage. A failed response throws after its last event.
+     *
+     * @example
+     * ```ts
+     * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
+     *   if (event.type === 'response.output_text.delta')
+     *     process.stdout.write(event.delta);
+     *   if (event.type === 'response.completed')
+     *     console.log(event.response.usage);
+     * }
+     * ```
+     */
+    async *responsesStream(
+        options: ResponsesOptions,
+    ): AsyncGenerator<ResponsesEvent> {
+        // Gen sends `error` and then `response.failed` for one failure.
+        let failure: PollinationsError | undefined;
+        for await (const data of this.streamEvents(
+            "/v1/responses",
+            this.buildResponsesBody(options, true),
+            options.signal,
+        )) {
+            if (data.trim() === "[DONE]") break;
+            const event = parseResponsesEvent(data);
+            if (event.type === "error")
+                failure = responsesError(event.error ?? event);
+            if (event.type === "response.failed")
+                failure ??= responsesError(event.response.error);
+            yield event;
+            if (
+                event.type === "response.completed" ||
+                event.type === "response.incomplete"
+            )
+                return;
+            if (event.type === "response.failed") break;
+        }
+        throw (
+            failure ??
+            new PollinationsError(
+                "Responses stream closed before completion",
+                "INCOMPLETE_STREAM",
+                502,
+            )
+        );
+    }
+
+    // ============================================================================
     // Audio Generation
     // ============================================================================
+
+    private buildAudioUrl(text: string, options: AudioGenerateOptions): string {
+        return this.buildMediaUrl("audio", text, {
+            voice: options.voice,
+            model: options.model,
+            duration: options.duration,
+            seed: options.seed,
+            response_format: options.responseFormat,
+            instrumental: options.instrumental,
+            instructions: options.instructions,
+            reference_video: options.referenceVideo,
+        });
+    }
 
     /**
      * Generate speech audio from text
@@ -1282,25 +1460,7 @@ export class Pollinations {
         text: string,
         options: AudioGenerateOptions = {},
     ): Promise<AudioBinaryResponse> {
-        if (!text || typeof text !== "string") {
-            throw new PollinationsError(
-                "Text is required and must be a string",
-                "INVALID_INPUT",
-                400,
-            );
-        }
-
-        const params: Record<string, unknown> = {
-            voice: options.voice,
-            model: options.model,
-            duration: options.duration,
-            seed: options.seed,
-        };
-
-        const queryString = this.buildQueryParams(params);
-        const encodedText = encodeURIComponent(text);
-        const url = `${this.baseUrl}/audio/${encodedText}${queryString ? `?${queryString}` : ""}`;
-
+        const url = this.buildAudioUrl(text, options);
         return fetchWithTimeout(
             url,
             { headers: this.getHeaders() },
@@ -1343,9 +1503,13 @@ export class Pollinations {
         const body = {
             input: text,
             voice: options.voice,
+            response_format: options.responseFormat,
             model: options.model,
             duration: options.duration,
             seed: options.seed,
+            instrumental: options.instrumental,
+            instructions: options.instructions,
+            speed: options.speed,
             reference_audio: options.referenceAudio,
             reference_video: options.referenceVideo,
         };
@@ -1467,8 +1631,10 @@ export class Pollinations {
         const formData = new FormData();
         formData.append("audio", audio);
         if (options.model) formData.append("model", options.model);
-        if (options.voice && options.operation === "voice-changer") {
-            formData.append("voice", options.voice);
+        if (options.operation === "voice-changer") {
+            if (options.voice) formData.append("voice", options.voice);
+            if (options.responseFormat)
+                formData.append("response_format", options.responseFormat);
         }
 
         return fetchWithTimeout(
@@ -1565,6 +1731,10 @@ export class Pollinations {
      */
     async transcribe(
         audio: ArrayBuffer | Blob,
+        options: TranscribeOptions & { responseFormat: "diarized_json" },
+    ): Promise<TranscriptionDiarizedResponse>;
+    async transcribe(
+        audio: ArrayBuffer | Blob,
         options: TranscribeOptions & { responseFormat: "verbose_json" },
     ): Promise<TranscriptionVerboseResponse>;
     async transcribe(
@@ -1574,7 +1744,7 @@ export class Pollinations {
     async transcribe(
         audio: ArrayBuffer | Blob,
         options: TranscribeOptions = {},
-    ): Promise<TranscriptionResponse | TranscriptionVerboseResponse> {
+    ): Promise<TranscriptionResponse> {
         const formData = new FormData();
 
         // Convert ArrayBuffer to Blob if needed
@@ -1603,6 +1773,11 @@ export class Pollinations {
         if (options.prompt) formData.append("prompt", options.prompt);
         if (options.temperature !== undefined)
             formData.append("temperature", String(options.temperature));
+        if (options.speakersExpected !== undefined)
+            formData.append(
+                "speakers_expected",
+                String(options.speakersExpected),
+            );
 
         const headers = this.getHeaders();
         // Don't set Content-Type - fetch sets it with boundary for FormData
@@ -1630,9 +1805,15 @@ export class Pollinations {
                     return { text };
                 }
 
-                return response.json() as Promise<
-                    TranscriptionResponse | TranscriptionVerboseResponse
-                >;
+                const data = (await response.json()) as TranscriptionResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid transcription response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -1688,7 +1869,15 @@ export class Pollinations {
                     await this.handleErrorResponse(response);
                 }
 
-                return response.json() as Promise<EmbeddingsResponse>;
+                const data = (await response.json()) as EmbeddingsResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid embeddings response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -1730,7 +1919,15 @@ export class Pollinations {
                 if (!response.ok) {
                     await this.handleErrorResponse(response);
                 }
-                return response.json() as Promise<DecisionResponse>;
+                const data = (await response.json()) as DecisionResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid decision response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -1797,7 +1994,15 @@ export class Pollinations {
                     await this.handleErrorResponse(response);
                 }
 
-                return response.json() as Promise<UploadResponse>;
+                const data = (await response.json()) as UploadResponse;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid upload response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -1893,7 +2098,7 @@ export class Pollinations {
             );
         }
 
-        const code = (await response.json()) as DeviceCodeResponse;
+        const code = ((await response.json()) ?? {}) as DeviceCodeResponse;
         if (!Number.isFinite(code.expires_in) || code.expires_in <= 0) {
             throw new PollinationsError(
                 "Device code response missing or invalid expires_in",
@@ -2145,12 +2350,20 @@ export class Pollinations {
      * ```ts
      * const { usage } = await pollinations.accountKeyUsage({ limit: 50 });
      * usage.forEach(r => console.log(r.model, r.cost_usd));
+     *
+     * // CSV export as text
+     * const csv = await pollinations.accountKeyUsage({ format: 'csv' });
      * ```
      */
     async accountKeyUsage(
+        options: KeyUsageOptions & { format: "csv" },
+    ): Promise<string>;
+    async accountKeyUsage(options?: KeyUsageOptions): Promise<UsageResponse>;
+    async accountKeyUsage(
         options: KeyUsageOptions = {},
-    ): Promise<UsageResponse> {
+    ): Promise<UsageResponse | string> {
         const params = new URLSearchParams();
+        if (options.format) params.set("format", options.format);
         if (options.days) params.set("days", String(options.days));
         if (options.limit) params.set("limit", String(options.limit));
         if (options.before) params.set("before", options.before);
@@ -2162,6 +2375,8 @@ export class Pollinations {
         const qs = params.toString();
         const url = `${this.baseUrl}/account/key/usage${qs ? `?${qs}` : ""}`;
 
+        if (options.format === "csv")
+            return this.getJson(url, undefined, (response) => response.text());
         return this.getJson<UsageResponse>(url);
     }
 
@@ -2172,12 +2387,22 @@ export class Pollinations {
      * ```ts
      * const { daily, perEntity } = await pollinations.accountEarnings({ days: 30 });
      * perEntity.forEach(e => console.log(e.entity_name, e.pollen_earned));
+     *
+     * // CSV export as text
+     * const csv = await pollinations.accountEarnings({ format: 'csv' });
      * ```
      */
     async accountEarnings(
+        options: EarningsOptions & { format: "csv" },
+    ): Promise<string>;
+    async accountEarnings(
+        options?: EarningsOptions,
+    ): Promise<DeveloperEarningsResponse>;
+    async accountEarnings(
         options: EarningsOptions = {},
-    ): Promise<DeveloperEarningsResponse> {
+    ): Promise<DeveloperEarningsResponse | string> {
         const params = new URLSearchParams();
+        if (options.format) params.set("format", options.format);
         if (options.days !== undefined)
             params.set("days", String(options.days));
         if (options.granularity) params.set("granularity", options.granularity);
@@ -2186,6 +2411,8 @@ export class Pollinations {
         const qs = params.toString();
         const url = `${this.baseUrl}/account/earnings${qs ? `?${qs}` : ""}`;
 
+        if (options.format === "csv")
+            return this.getJson(url, undefined, (response) => response.text());
         return this.getJson<DeveloperEarningsResponse>(url);
     }
 
@@ -2270,7 +2497,15 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                return response.json() as Promise<CreatedKey>;
+                const data = (await response.json()) as CreatedKey;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid create key response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }
@@ -2322,7 +2557,15 @@ export class Pollinations {
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
-                return response.json() as Promise<Site>;
+                const data = (await response.json()) as Site;
+                if (!data || typeof data !== "object" || Array.isArray(data)) {
+                    throw new PollinationsError(
+                        "Invalid deploy site response",
+                        "INVALID_RESPONSE",
+                        502,
+                    );
+                }
+                return data;
             },
         );
     }

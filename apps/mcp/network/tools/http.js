@@ -61,10 +61,16 @@ export async function probe(value, method) {
             await response.body?.cancel();
             throw new Error("Response headers exceed 32 KiB");
         }
+        const contentType = (response.headers.get("content-type") ?? "")
+            .split(";", 1)[0]
+            .trim()
+            .toLowerCase();
         const isText =
-            /^(?:text\/|application\/(?:json|[^;]+\+json|xml|[^;]+\+xml|javascript))/i.test(
-                response.headers.get("content-type") ?? "",
-            );
+            contentType.startsWith("text/") ||
+            /^application\/(?:json|xml|javascript|ecmascript|x-javascript|x-ndjson|ndjson)$/.test(
+                contentType,
+            ) ||
+            /\+(?:json|xml)$/.test(contentType);
         const preview =
             isText && method === "GET" ? await readText(response, 4096) : null;
         if (!preview) await response.body?.cancel();

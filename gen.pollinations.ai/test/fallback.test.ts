@@ -33,6 +33,7 @@ import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
 } from "../src/model-registry.ts";
+import { UserImageError } from "../src/userImage.ts";
 
 function registryEntry(
     id: string,
@@ -961,6 +962,98 @@ describe("withModelFallback", () => {
         // model, and that name is the only thing the response cannot carry.
         expect(seen(attempts)).toEqual(["primary!"]);
     });
+
+    // Production 2026-12-14: Azure blocked GPT-6.1 Terra with a 403, Bedrock
+    // rejected the request with a 400, and direct OpenAI was never tried.
+    const blocked = UpstreamError.fromProvider(403, {
+        message:
+            "Your resource has been temporarily blocked for content policy reasons",
+    });
+    const aws = registryEntry("aws");
+    aws.definition.fallbackOnly = true;
+    const rejected = UpstreamError.fromProvider(400, {
+        message: "Unsupported parameter",
+    });
+
+    it("moves past an internal route's 400 once the primary broke", async () => {
+        const attempts: FallbackAttempt[] = [];
+        const result = await withModelFallback(
+            [candidate("primary"), aws, candidate("openai")],
+            async (c) => {
+                if (c.id === "primary") throw blocked;
+                if (c.id === "aws") throw rejected;
+                return c.id;
+            },
+            attempts,
+        );
+        expect(result).toMatchObject({ result: "openai", index: 2 });
+        expect(seen(attempts)).toEqual(["primary", "aws", "openai"]);
+    });
+
+    it.each([
+        {
+            reason: "a caller-listed model's 400",
+            second: candidate("alternate"),
+            error: rejected,
+        },
+        {
+            reason: "an Azure content_filter code without a detailed message",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                responseBody: '{"error":{"code":"content_filter"}}',
+            }),
+        },
+        {
+            reason: "a moderation refusal",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                message: "content_policy_violation",
+            }),
+        },
+        {
+            reason: "a provider 400 classified as a policy refusal",
+            second: aws,
+            error: new UpstreamError(422, {
+                upstreamStatus: 400,
+                message: "Provider returned error",
+            }),
+        },
+        {
+            reason: "the caller's image host returns 400",
+            second: aws,
+            error: new UserImageError(
+                "Couldn't download the reference image",
+                "failed_to_download_image",
+                new URL("https://images.example.com/reference.png"),
+                400,
+            ),
+        },
+        {
+            reason: "a billed completion that exhausted its token limit",
+            second: aws,
+            error: new UpstreamError(400, {
+                errorCode: "output_token_limit_exceeded",
+                billedUsage: { completionTextTokens: 16 },
+            }),
+        },
+    ])(
+        "stops after $reason even if the primary broke",
+        async ({ second, error }) => {
+            const attempts: FallbackAttempt[] = [];
+            await expect(
+                withModelFallback(
+                    [candidate("primary"), second, candidate("third")],
+                    async (c) => {
+                        if (c.id === "primary") throw blocked;
+                        if (c.id === second.id) throw error;
+                        return c.id;
+                    },
+                    attempts,
+                ),
+            ).rejects.toBe(error);
+            expect(seen(attempts)).toEqual(["primary", `${second.id}!`]);
+        },
+    );
 
     it("supports a route-specific fallback policy", async () => {
         const attempt = vi.fn(async () => "served");

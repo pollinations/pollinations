@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
     CONTENT_POLICY_STATUS,
+    isAccountLevelBlock,
     isContentPolicyViolation,
 } from "../image/utils/contentModeration.ts";
 import type { ServiceError } from "./types.js";
@@ -16,6 +17,8 @@ export function textProviderRejection(details: unknown) {
     const code = isPlainObject(error) ? error.code : undefined;
     const message = isPlainObject(error) ? error.message : error;
     const text = typeof message === "string" ? message : "";
+    if (code === "content_filter" && !isAccountLevelBlock(text))
+        return { status: CONTENT_POLICY_STATUS } as const;
     if (
         code === "context_length_exceeded" ||
         code === "context_window_exceeded" ||
@@ -68,10 +71,17 @@ export function classifyTextApiError(details: unknown, status: number) {
     return { status: remapUpstreamStatus(status) };
 }
 
-export function throwTextError(error: ServiceError): never {
+export function throwTextError(
+    error: ServiceError,
+    providerCharge?: Pick<UpstreamError, "billedUsage" | "billedOutput">,
+): never {
     // Preserve local refusals and already classified upstream errors, including
-    // their status, remedy links, and the type used by text notices.
-    if (error instanceof HTTPException || error instanceof ValidationError)
+    // their status, remedy links, and the type used by text notices, unless a
+    // provider charge must be attached to them.
+    if (
+        error instanceof ValidationError ||
+        (error instanceof HTTPException && !providerCharge)
+    )
         throw error;
     const status =
         typeof error.status === "number"
@@ -91,5 +101,6 @@ export function throwTextError(error: ServiceError): never {
             serializeDetails(error.details || error.response?.data),
         upstreamHeaders: error.upstreamHeaders,
         cause: error,
+        ...providerCharge,
     });
 }

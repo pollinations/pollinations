@@ -53,10 +53,11 @@ export async function trackedFetch(
     input: RequestInfo | URL,
     init?: RequestInit,
 ): Promise<Response> {
-    const path = new URL(
+    const url = new URL(
         input instanceof Request ? input.url : input,
         globalThis.location?.href,
-    ).pathname;
+    );
+    const path = url.pathname;
     try {
         const response = await fetch(input, init);
         if (isOutageStatus(response.status))

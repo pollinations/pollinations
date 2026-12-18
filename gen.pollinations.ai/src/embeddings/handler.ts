@@ -1,9 +1,11 @@
+import { UPSTREAM_REQUEST_ID_HEADER, UpstreamError } from "@shared/error.ts";
 import type { EmbeddingServiceId } from "@shared/registry/embeddings.ts";
 import type { ModelDefinition, Usage } from "@shared/registry/registry.ts";
 import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
 import {
     callCohereAzureEmbed,
     callCohereAzureImageEmbed,
+    callCohereAzureNativeEmbed,
     extractCohereAzureUsage,
 } from "./cohereAzure.ts";
 import { callCohereBedrockEmbed } from "./cohereBedrock.ts";
@@ -39,6 +41,8 @@ const EMBEDDING_PROVIDER_MODEL_IDS: Record<EmbeddingServiceId, string> = {
     "openai/text-embedding-3-large": "text-embedding-3-large",
     "openai/text-embedding-3-large:openai": "text-embedding-3-large",
     "cohere/embed-v4.0": "embed-v-4-0",
+    "cohere/embed-v5.0-fast": "Cohere-Embed-V5-Fast",
+    "cohere/embed-v5.0-pro": "Cohere-Embed-V5-Pro",
     "cohere/embed-v4.0:aws": "global.cohere.embed-v4:0",
     "qwen/qwen3-embedding-8b": "Qwen/Qwen3-Embedding-8B",
     "qwen/qwen3-embedding-8b:fireworks":
@@ -66,6 +70,14 @@ const EMBEDDING_DIMENSIONS: Record<
     "openai/text-embedding-3-large": { max: 3072 },
     "openai/text-embedding-3-large:openai": { max: 3072 },
     "cohere/embed-v4.0": { max: 1536, allowed: [256, 512, 1024, 1536] },
+    "cohere/embed-v5.0-fast": {
+        max: 2048,
+        allowed: [256, 512, 768, 1024, 1536, 2048],
+    },
+    "cohere/embed-v5.0-pro": {
+        max: 2048,
+        allowed: [256, 512, 768, 1024, 1536, 2048],
+    },
     "cohere/embed-v4.0:aws": {
         max: 1536,
         allowed: [256, 512, 1024, 1536],
@@ -136,6 +148,25 @@ async function generateCohereEmbeddings(
     // ContentPart[] is one aggregate embedding; only string[] is batched.
     const imageInput =
         inputs.length === 1 ? await inputToCohereImage(inputs[0]) : undefined;
+
+    if (
+        responseModel === "cohere/embed-v5.0-fast" ||
+        responseModel === "cohere/embed-v5.0-pro"
+    ) {
+        const result = await callCohereAzureNativeEmbed(
+            env,
+            request.model,
+            imageInput ?? inputs.map(inputToText),
+            request.dimensions,
+            request.input_type,
+        );
+        return embeddingsResponse(
+            responseModel,
+            toEmbeddingData(result.vectors, request.encoding_format),
+            result.usage,
+            result.requestId,
+        );
+    }
 
     if (imageInput) {
         const result =
@@ -231,12 +262,18 @@ async function generateGeminiEmbeddings(
     const inputs = normalizeInputs(request.input);
     const aggregatedUsage: Usage = {};
 
-    const data = await Promise.all(
-        inputs.map(async (singleInput, index) => {
-            const parts = applyGeminiTaskInstruction(
+    // Prepare and validate every batch item before dispatching paid upstream calls.
+    const preparedParts = await Promise.all(
+        inputs.map(async (singleInput) =>
+            applyGeminiTaskInstruction(
                 await inputToGeminiParts(singleInput),
                 request.task_type,
-            );
+            ),
+        ),
+    );
+
+    const settled = await Promise.allSettled(
+        preparedParts.map(async (parts, index) => {
             const result = await callGeminiEmbed(
                 request.model,
                 parts,
@@ -255,6 +292,36 @@ async function generateGeminiEmbeddings(
                 index,
             };
         }),
+    );
+
+    const firstRejection = settled.find(
+        (entry): entry is PromiseRejectedResult => entry.status === "rejected",
+    );
+    if (firstRejection) {
+        const err = firstRejection.reason;
+        if (Object.keys(aggregatedUsage).length > 0) {
+            if (err instanceof UpstreamError) {
+                throw new UpstreamError(err.status, {
+                    message: err.message,
+                    requestUrl: err.requestUrl,
+                    requestBody: err.requestBody,
+                    upstreamStatus: err.upstreamStatus,
+                    responseBody: err.responseBody,
+                    upstreamHeaders: err.upstreamHeaders,
+                    errorCode: err.errorCode,
+                    billedUsage: aggregatedUsage,
+                });
+            }
+            throw new UpstreamError(502, {
+                message: err instanceof Error ? err.message : String(err),
+                billedUsage: aggregatedUsage,
+            });
+        }
+        throw err;
+    }
+
+    const data = settled.map(
+        (entry) => (entry as PromiseFulfilledResult<EmbeddingData>).value,
     );
 
     return embeddingsResponse(responseModel, data, aggregatedUsage);
@@ -290,7 +357,12 @@ async function generateOpenAIEmbeddings(
 
     const data = toEmbeddingData(result.data, request.encoding_format);
 
-    return embeddingsResponse(responseModel, data, usage);
+    return embeddingsResponse(
+        responseModel,
+        data,
+        usage,
+        result.upstreamRequestId,
+    );
 }
 
 function validateDimensions(
@@ -333,7 +405,12 @@ function cohereEmbeddingsResponse(
     const usage = extractCohereAzureUsage(result, modality);
     const data = toEmbeddingData(result.data, request.encoding_format);
 
-    return embeddingsResponse(responseModel, data, usage);
+    return embeddingsResponse(
+        responseModel,
+        data,
+        usage,
+        result.upstreamRequestId,
+    );
 }
 
 function toEmbeddingData(
@@ -373,6 +450,7 @@ function embeddingsResponse(
     responseModel: string,
     data: EmbeddingData[],
     usage: Usage,
+    upstreamRequestId?: string,
 ): Response {
     const promptTokens = Object.values(usage).reduce(
         (sum, value) => sum + value,
@@ -390,6 +468,9 @@ function embeddingsResponse(
             headers: {
                 "Content-Type": "application/json",
                 ...buildUsageHeaders(responseModel, usage),
+                ...(upstreamRequestId
+                    ? { [UPSTREAM_REQUEST_ID_HEADER]: upstreamRequestId }
+                    : {}),
             },
         },
     );

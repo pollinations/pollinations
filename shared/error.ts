@@ -54,6 +54,11 @@ type UpstreamErrorOptions = {
      * xAI video rejected after generation. Tracking charges it.
      */
     billedUsage?: Usage;
+    /**
+     * The provider response `billedUsage` came from, for billing rules that
+     * read its reported charge (such as Vercel's `usage.cost`).
+     */
+    billedOutput?: unknown;
     /** The provider's pricing facts for `billedUsage`, such as the resolution it rendered. */
     billedPricingInput?: PricingInput;
 };
@@ -68,6 +73,7 @@ export class UpstreamError extends HTTPException {
     public readonly upstreamHeaders?: UpstreamHeaders;
     public readonly errorCode?: OverrideErrorCode;
     public readonly billedUsage?: Usage;
+    public readonly billedOutput?: unknown;
     public readonly billedPricingInput?: PricingInput;
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
@@ -79,6 +85,7 @@ export class UpstreamError extends HTTPException {
         this.upstreamHeaders = options?.upstreamHeaders;
         this.errorCode = options?.errorCode;
         this.billedUsage = options?.billedUsage;
+        this.billedOutput = options?.billedOutput;
         this.billedPricingInput = options?.billedPricingInput;
     }
 
@@ -108,6 +115,32 @@ export function collectUpstreamHeaders(
 }
 
 const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
+
+/**
+ * The provider's own ID for one call (Azure: `apim-request-id`), as its support
+ * and abuse notices quote it. Capped: the value is third-party input.
+ */
+export function upstreamRequestId(
+    headers: Headers | UpstreamHeaders | undefined,
+): string | undefined {
+    // Collected headers are keyed by the lowercase names Headers yields.
+    const get = (name: string) =>
+        headers instanceof Headers ? headers.get(name) : headers?.[name];
+    return (get("apim-request-id") ?? get("x-request-id"))?.slice(0, 128);
+}
+
+/**
+ * Carries that ID from a handler that only returns a Response to tracking,
+ * which removes it before the response leaves.
+ */
+export const UPSTREAM_REQUEST_ID_HEADER = "x-upstream-request-id";
+
+export function upstreamRequestIdHeader(
+    headers: Headers,
+): Record<string, string> {
+    const id = upstreamRequestId(headers);
+    return id ? { [UPSTREAM_REQUEST_ID_HEADER]: id } : {};
+}
 
 export async function ensureUpstreamOk(
     response: Response,
@@ -557,6 +590,46 @@ export function getDefaultErrorMessage(status: number): string {
     return messages[status] || "UNKNOWN_ERROR";
 }
 
+/** Azure's resource-wide block mentions content policy even for valid prompts. */
+export function isAccountLevelBlock(
+    message: string | null | undefined,
+): boolean {
+    return (
+        message
+            ?.toLowerCase()
+            .includes("your resource has been temporarily blocked") ?? false
+    );
+}
+
+/** Inspect error fields, not echoed prompts or inputs; keep the public body untouched. */
+export function providerErrorText(
+    body: string | null | undefined,
+): string | undefined {
+    if (!body) return undefined;
+    let parsed: unknown;
+    try {
+        parsed = JSON.parse(body);
+    } catch {
+        return body;
+    }
+    function messages(value: unknown): string[] {
+        if (typeof value === "string") return [value];
+        if (Array.isArray(value)) return value.flatMap(messages);
+        if (!value || typeof value !== "object") return [];
+        const error = value as Record<string, unknown>;
+        return [
+            "error",
+            "details",
+            "detail",
+            "message",
+            "msg",
+            "code",
+            "type",
+        ].flatMap((key) => messages(error[key]));
+    }
+    return messages(parsed).join("; ") || undefined;
+}
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -575,7 +648,11 @@ export function errorCategory(error: Error): string {
         return "put: R2 error (10001)";
     if (/^put: .+\(10043\)$/.test(error.message))
         return "put: R2 error (10043)";
+    // The runtime's text when a called Worker, such as Media, is killed as hung.
+    if (/had hung and would never generate a response/.test(error.message))
+        return "worker_hung";
     if (
+        error.message === "Refusing to store empty generated media" ||
         error.message === "Failed to create checkout session" ||
         error.message === "Generation coordination is unavailable" ||
         error.message === "Generation cache is temporarily unavailable"
@@ -584,8 +661,18 @@ export function errorCategory(error: Error): string {
     if (error.message === "Better Auth error") return "authentication";
     const upstream = error instanceof UpstreamError ? error : undefined;
     const text = `${detail} ${upstream?.responseBody ?? ""}`;
+    const responseBody =
+        "responseBody" in error && typeof error.responseBody === "string"
+            ? error.responseBody
+            : undefined;
     if (
-        upstream?.upstreamStatus === 429 ||
+        [error.message, cause, responseBody].some((value) =>
+            isAccountLevelBlock(providerErrorText(value)),
+        )
+    )
+        return "provider_account_blocked";
+    if (
+        ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
     )
         return "rate_limited";

@@ -116,13 +116,10 @@ describe("imageUrlToBase64Transform", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
-    it("does not follow redirects when fetching images", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-            new Response(null, {
-                status: 302,
-                headers: { location: "http://127.0.0.1/image.png" },
-            }),
-        );
+    it("refuses a redirect to a private host", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(Response.redirect("http://127.0.0.1/image.png"));
 
         await expect(
             transform(
@@ -134,7 +131,7 @@ describe("imageUrlToBase64Transform", () => {
             errorCode: "invalid_image_url",
         });
 
-        expect(fetchSpy).toHaveBeenCalledWith(
+        expect(fetchSpy).toHaveBeenCalledExactlyOnceWith(
             new URL("https://example.com/redirect.png"),
             expect.objectContaining({ redirect: "manual" }),
         );

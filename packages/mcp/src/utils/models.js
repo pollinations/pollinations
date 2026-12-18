@@ -11,9 +11,9 @@ const MODEL_PATHS = {
     "3d": "/3d/models",
 };
 
-async function fetchModels(url, context) {
+async function fetchModels(url, context, headers = {}) {
     const response = await fetch(url, {
-        headers: getAuthHeaders(context),
+        headers: { ...getAuthHeaders(context), ...headers },
     });
 
     if (!response.ok) {
@@ -28,11 +28,21 @@ export function getModels(type = "all", context, filters) {
     return fetchModels(buildUrl(path, filters), context);
 }
 
-export const getImageModels = (context) => getModels("image", context);
-export const getTextModels = (context) => getModels("text", context);
-export const getVideoModels = (context) => getModels("video", context);
-export const getEmbeddingModels = (context) => getModels("embedding", context);
-export const getModel3dModels = (context) => getModels("3d", context);
+// Explicit model selection must not inherit the discovery reliability filter.
+function getValidationModels(type, context) {
+    return fetchModels(buildUrl(MODEL_PATHS[type]), context, {
+        "Pollinations-Model-Reliability": "all",
+    });
+}
+
+export const getImageModels = (context) =>
+    getValidationModels("image", context);
+export const getTextModels = (context) => getValidationModels("text", context);
+export const getVideoModels = (context) =>
+    getValidationModels("video", context);
+export const getEmbeddingModels = (context) =>
+    getValidationModels("embedding", context);
+export const getModel3dModels = (context) => getValidationModels("3d", context);
 
 async function validateAgainstRegistry(modelName, fetcher, kind, context) {
     if (!modelName) return { valid: true };

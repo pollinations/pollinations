@@ -73,13 +73,24 @@ export const sandboxCommand = new Command("sandbox")
                 "Keep it running this long without ssh, paid 10 minutes at a time; 0 never expires",
                 parseTimeout,
             )
+            .option(
+                "--auto-resume",
+                "Resume it when a request reaches one of its ports while paused, 5 minutes prepaid per resume (E2B templates)",
+            )
             .action(
-                async (template: string, { timeout }: { timeout?: number }) => {
+                async (
+                    template: string,
+                    {
+                        timeout,
+                        autoResume,
+                    }: { timeout?: number; autoResume?: boolean },
+                ) => {
                     requireKey();
                     try {
                         const { sandboxID, notice } = await createSandbox(
                             template,
                             timeout,
+                            autoResume,
                         );
                         try {
                             setupSsh();

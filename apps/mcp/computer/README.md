@@ -82,7 +82,6 @@ curl -s http://localhost:8787/ \
 
 ## Deploy
 
-Staging: `npm run deploy:staging` (Worker `pollinations-computer-mcp-staging`).
 Production deploys only through the `Deploy / Cloudflare production` workflow,
 which handles `apps/*-mcp` before gen so the binding target exists. Requires a
 paid Workers plan for `worker_loaders`.

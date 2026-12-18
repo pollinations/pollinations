@@ -156,7 +156,7 @@ function parse(expression) {
 }
 
 // Render the exact fraction as a decimal, rounded half away from zero after
-// `digits` places. `exact` says whether the printed value is the whole number.
+// `digits` places. `exact` says whether the printed decimal equals the evaluated fraction.
 function toDecimal(value, digits) {
     const { numerator, denominator } = value;
     if (denominator === 1n) return { value: `${numerator}`, exact: true };
@@ -182,7 +182,7 @@ function toDecimal(value, digits) {
 export const expressionTools = [
     [
         "evaluate_expression",
-        "Evaluate an arithmetic expression exactly, locally: +, -, *, /, parentheses and unary signs over decimal numbers. Values are BigInt fractions, never floats, so 0.1 + 0.2 is 0.3 rather than 0.30000000000000004 and 9007199254740993 + 1 keeps its last digit. Results that do not terminate, such as 1/3, are rounded half away from zero to `digits` decimal places and returned with exact false and the exact fraction. Division by zero and malformed expressions are rejected. No network or model calls.",
+        "Evaluate an arithmetic expression exactly, locally: +, -, *, /, parentheses and unary signs over decimal numbers. Values are BigInt fractions, never floats, so 0.1 + 0.2 is 0.3 rather than 0.30000000000000004 and 9007199254740993 + 1 keeps its last digit. The returned decimal is rounded half away from zero to at most `digits` decimal places, including terminating decimals that need more places. When rounded, the result has exact false and includes the exact fraction. Division by zero and malformed expressions are rejected. No network or model calls.",
         {
             expression: z
                 .string()
@@ -198,7 +198,7 @@ export const expressionTools = [
                 .max(20)
                 .default(12)
                 .describe(
-                    "Decimal places kept when the result does not terminate.",
+                    "Maximum decimal places in the returned value (default 12). Rounded results include the exact fraction.",
                 ),
         },
         ({ expression, digits }) => {

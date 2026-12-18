@@ -1045,6 +1045,7 @@
     "mistral-4": "mistralai/mistral-small-4"
   },
   "retiredModels": [
+    "subquadratic/subq-snap-1.2",
     "kimi-k2-thinking",
     "chickytutor",
     "claude-legacy",
@@ -1068,7 +1069,9 @@
     "qwen-character",
     "openai-seraphyn",
     "microsoft/mai-image-2.5-flash",
-    "google/gemini-omni-1.1-flash"
+    "google/gemini-omni-1.1-flash",
+    "deepseek/deepseek-v4-flash",
+    "deepseek/deepseek-v4.1-flash"
   ],
   "pollenVendorOverrides": [
     {
@@ -3427,6 +3430,10 @@
         "ideogram/vector/text-to-vector": "ideogram-ai/ideogram-vector-1",
         "krea/v2/large/text-to-image": null,
         "krea/v2/medium/text-to-image": "krea",
+        "meta/muse-image-2": "meta/muse-image-2",
+        "meta/muse-image-2/edit": "meta/muse-image-2",
+        "meta/muse-video-2/image-to-video": "meta/muse-video-2",
+        "meta/muse-video-2/text-to-video": "meta/muse-video-2",
         "minimax/h3-max-turbo/image-to-video": "minimax/minimax-h3-max-turbo",
         "minimax/h3-max-turbo/text-to-video": "minimax/minimax-h3-max-turbo",
         "minimax/h3-max/image-to-video": "minimax/minimax-h3-max",
@@ -5232,6 +5239,9 @@
       "id": "openrouter",
       "aliases": [],
       "modelLabels": {
+        "google/gemini-decision-2-20261215": "google/gemini-decision-2",
+        "mistralai/mistral-5-flash-20261217": "mistralai/mistral-5-flash",
+        "mistralai/mistral-5-nano-20261217": "mistralai/mistral-5-nano",
         "alibaba/happyhorse-1.1": "happyhorse-1.1",
         "black-forest-labs/flux-3-1-video": "black-forest-labs/flux-3.1-video",
         "black-forest-labs/flux-3-1-video-20261209": "black-forest-labs/flux-3.1-video",
@@ -6077,6 +6087,7 @@
             "model": "google/gemma-4-31b-it"
           }
         ],
+        "typesafe/jev-1.16-20261216": "typesafe/jev-1.16:openrouter:typesafe",
         "typesafe/jev-1.13-20260917": [
           {
             "from": "2026-10",
@@ -6717,6 +6728,22 @@
       "aliases": []
     },
     {
+      "id": "sandflow",
+      "aliases": [],
+      "modelLabels": {
+        "dust-v1-9b": "sandflow/dust-v1-9b",
+        "sand3d-instant-v1": [
+          "sandflow/sand3d-instant-v1",
+          "sandflow/sand3d-instant-v1:paid"
+        ],
+        "sand3d-instant-v1 | dust": "sandflow/sand3d-instant-v1",
+        "sand3d-instant-v1 | low": "sandflow/sand3d-instant-v1:paid",
+        "sand3d-instant-v1 | high": "sandflow/sand3d-instant-v1:paid",
+        "sand3d-instant-v1 | max": "sandflow/sand3d-instant-v1:paid",
+        "sand3d-object-v1": "sandflow/sand3d-object-v1"
+      }
+    },
+    {
       "id": "scaleway",
       "aliases": [],
       "modelLabels": {
@@ -6809,6 +6836,8 @@
       "id": "vercel",
       "aliases": [],
       "modelLabels": {
+        "meta/muse-image-2.0": "meta/muse-image-2:vercel",
+        "meta/muse-video-2.0": "meta/muse-video-2:vercel",
         "meta/muse-spark-1.1": "muse-spark-1.1",
         "meta/muse-spark-1.2": "muse-spark-1.2",
         "meta/muse-spark-1.2-contributor": "muse-spark-1.2",
@@ -6842,6 +6871,7 @@
             "model": "google/gemini-2.5-flash-lite"
           }
         ],
+        "typesafe-ai/jev-1.16.0": "typesafe/jev-1.16",
         "typesafe-ai/jev-1.13.0": [
           {
             "from": "2026-10",

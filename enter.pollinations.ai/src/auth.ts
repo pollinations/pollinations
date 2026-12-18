@@ -335,32 +335,14 @@ export function createAuth(
                             }),
                         );
                 }
-                // The path is the route pattern, not the resolved URL, so the
-                // provider comes from params. Only with a code: a denial at
-                // GitHub comes back without one and is a loss on their side,
-                // not a failure of our callback. Nor is a callback from a
-                // start this browser already replaced: Better Auth keeps one
-                // state cookie and rejects the older callback by design.
-                // A missing cookie still counts.
-                if (
-                    authContext.path === "/callback/:id" &&
-                    ["github", "google"].includes(
-                        authContext.params?.id ?? "",
-                    ) &&
-                    authContext.query?.code
-                ) {
-                    const latest = await authContext.getSignedCookie(
-                        authContext.context.createAuthCookie("state").name,
-                        authContext.context.secret,
+                const returned = await countedReturn(authContext);
+                if (returned)
+                    ctx?.waitUntil(
+                        captureProductEvent(env, "sign_in_returned", "", {
+                            ...visitorCountry(authContext.headers),
+                            provider: returned,
+                        }),
                     );
-                    if (!latest || latest === authContext.query.state)
-                        ctx?.waitUntil(
-                            captureProductEvent(env, "sign_in_returned", "", {
-                                ...visitorCountry(authContext.headers),
-                                provider: authContext.params?.id,
-                            }),
-                        );
-                }
                 const linkProvider = authContext.body?.provider;
                 if (
                     authContext.path === "/link-social" &&
@@ -462,11 +444,7 @@ export function createAuth(
                 // Recorded for the returns sign_in_returned counts, so Infra
                 // Watch can tell a stale link from a failure of ours.
                 const error = callbackErrorCode(authContext.context.returned);
-                if (
-                    error &&
-                    ["github", "google"].includes(provider) &&
-                    authContext.query?.code
-                )
+                if (error && (await countedReturn(authContext)))
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_failed", "", {
                             ...visitorCountry(authContext.headers),
@@ -823,6 +801,24 @@ function callbackErrorCode(returned: unknown): string | null {
     return location
         ? new URL(location, "http://localhost").searchParams.get("error")
         : null;
+}
+
+// The provider of a GitHub or Google callback that counts as a sign-in
+// return, else "". The path is the route pattern, not the resolved URL, so
+// the provider comes from params. Only with a code: a denial at the provider
+// comes back without one and is a loss on their side, not a failure of our
+// callback. Nor is a callback from a start this browser already replaced:
+// Better Auth keeps one state cookie and rejects the older callback by
+// design. A missing cookie still counts.
+async function countedReturn(context: GenericEndpointContext) {
+    const provider = callbackProvider(context);
+    if (!["github", "google"].includes(provider) || !context.query?.code)
+        return "";
+    const latest = await context.getSignedCookie(
+        context.context.createAuthCookie("state").name,
+        context.context.secret,
+    );
+    return !latest || latest === context.query.state ? provider : "";
 }
 
 // The provider of an OAuth callback; "" for sessions from other flows, such

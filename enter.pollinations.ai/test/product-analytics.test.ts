@@ -371,19 +371,28 @@ test("a callback from a start the browser already replaced is not a return", asy
         );
         await response.text();
     };
-    const returned = () =>
-        mocks.tinybird.state.productEvents.filter(
-            (row) => row.event === "sign_in_returned",
-        ).length;
+    const returns = () =>
+        mocks.tinybird.state.productEvents
+            .filter((row) =>
+                ["sign_in_returned", "sign_in_failed"].includes(
+                    String(row.event),
+                ),
+            )
+            .map((row) => [row.event, row.reason]);
 
     const first = await start();
     // The second start overwrites the browser's state cookie.
     const second = await start();
     await callback(first.state, second.cookie);
-    expect(returned()).toBe(0);
-    // A callback without the cookie still counts: that loss is ours to find.
+    // Neither a return nor a failure, so it can't count as user-side either.
+    expect(returns()).toEqual([]);
+    // A callback without the cookie still counts. Better Auth reports it as
+    // state_mismatch, so Infra Watch's floor on all returns still sees it.
     await callback(first.state, "");
-    expect(returned()).toBe(1);
+    expect(returns()).toEqual([
+        ["sign_in_returned", undefined],
+        ["sign_in_failed", "state_mismatch"],
+    ]);
 });
 
 test("a sign-up records only a private registrable email domain", () => {

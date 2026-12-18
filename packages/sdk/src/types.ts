@@ -1205,8 +1205,8 @@ export interface UsageOptions {
     period?: string;
 }
 
-/** Options for fetching current-key usage. CSV export is not supported here. */
-export type KeyUsageOptions = Omit<UsageOptions, "format">;
+/** Options for fetching current-key usage */
+export type KeyUsageOptions = UsageOptions;
 
 /** Options for fetching daily usage */
 export interface DailyUsageOptions {
@@ -1266,10 +1266,10 @@ export interface DeveloperEarningsResponse {
     perEntity: DeveloperEarningsRow[];
 }
 
-/** Options for fetching developer earnings (time-window selection) */
+/** Options for fetching developer earnings (response format and time window) */
 export type EarningsOptions = Pick<
     DailyUsageOptions,
-    "days" | "granularity" | "period"
+    "format" | "days" | "granularity" | "period"
 >;
 
 /** API key validation response */

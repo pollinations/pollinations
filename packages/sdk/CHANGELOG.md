@@ -2,11 +2,19 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.60] - 2026-12-18
+## [5.1.0-alpha.61] - 2026-12-18
 
 ### Added
 
 - `AccountPermission` and `KeyAccountPermission` include `"listings"`, the scope that manages the account's own models and agents (#20991, based on work by @dragonzlotovich-create).
+
+## [5.1.0-alpha.60] - 2026-12-17
+
+### Fixed
+
+- `accountKeyUsage()` and `accountEarnings()` accept `format: "csv"`,
+  forward it, and return the CSV export as text; `getKeyUsage()` follows
+  suit (#23211 by @SvirepyiBambr).
 
 ## [5.1.0-alpha.59] - 2026-12-16
 

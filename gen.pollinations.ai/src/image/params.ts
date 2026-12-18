@@ -3,6 +3,7 @@ import {
     IMAGE_SERVICES,
     type ImageModelName,
 } from "@shared/registry/image.ts";
+import { mediaInputs } from "@shared/registry/media-inputs.ts";
 import {
     ASPECT_RATIOS,
     durationError,
@@ -372,17 +373,16 @@ export const ImageParamsSchema = z
                     "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
             });
         }
-        // Google limits first-and-last-frame output to 3-10 seconds.
+        const framePairLimit = mediaInputs(data.model)?.maxFramePairSeconds;
         if (
-            data.model === "google/gemini-omni-1.2-flash" &&
+            framePairLimit !== undefined &&
             data.image.length > 1 &&
-            (data.duration ?? 0) > 10
+            (data.duration ?? 0) > framePairLimit
         ) {
             ctx.addIssue({
                 code: z.ZodIssueCode.custom,
                 path: ["duration"],
-                message:
-                    "Gemini Omni 1.2 Flash accepts 3-10 seconds with a start and end frame.",
+                message: `${data.model} accepts at most ${framePairLimit} seconds with a start and end frame.`,
             });
         }
         if (

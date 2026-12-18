@@ -167,6 +167,30 @@ describe("keys list permissions output", () => {
     });
 });
 
+describe("keys info permissions", () => {
+    it("names empty permission lists instead of printing blanks", async () => {
+        setKeyOverride("sk_test");
+        const stdout = vi
+            .spyOn(process.stdout, "write")
+            .mockImplementation(() => true);
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () =>
+                Response.json({
+                    valid: true,
+                    type: "secret",
+                    permissions: { models: [], account: [] },
+                }),
+            ),
+        );
+        setOutputMode("json");
+        await keysCommand.parseAsync(["info"], { from: "user" });
+        const out = JSON.parse(String(stdout.mock.calls.at(-1)?.[0]));
+        expect(out.model_restrictions).toBe("no models");
+        expect(out.account_permissions).toBe("none");
+    });
+});
+
 describe("keys create --expires-in validation", () => {
     it.each([3600, 366 * 86400])(
         "forwards valid expiresIn %i seconds",

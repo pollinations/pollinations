@@ -45,6 +45,7 @@ export async function callCommunitySpeechEndpoint(
             response_format: options.responseFormat,
         },
         modelId: endpoint.modelId,
+        untrusted: true,
     });
 }
 

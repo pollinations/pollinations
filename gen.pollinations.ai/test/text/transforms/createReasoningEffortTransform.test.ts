@@ -124,7 +124,6 @@ describe("reasoning_effort model wiring", () => {
         "minimax-m2.7",
         "step-3.5-flash",
         "step-flash",
-        "qwen-vision-pro",
         "qwen3.8-2.4t-a95b",
         "kimi-code",
         "meta/muse-spark-open",
@@ -141,7 +140,7 @@ describe("reasoning_effort model wiring", () => {
     it.each([
         ["openai/gpt-5.4", "max", "xhigh"],
         ["openai/gpt-5-nano", "max", "high"],
-        ["openai/gpt-5-nano:openai", "max", "high"],
+        ["openai/gpt-5-nano:openrouter:azure", "max", "high"],
         ["pollinations/midijourney", "max", "xhigh"],
         ["openai/gpt-6-sol", "none", "none"],
         ["openai/gpt-6.2-astra", "none", "low"],

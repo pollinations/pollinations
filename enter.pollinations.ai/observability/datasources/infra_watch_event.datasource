@@ -1,0 +1,20 @@
+TOKEN infra_watch_append APPEND
+
+DESCRIPTION >
+    Infra Watch incident transitions and D1 audit alerts. Group by incident_id
+    (the Discord card ID). The key is an official model or host, otherwise
+    empty. No signup domains, card text, account details or raw audit data.
+
+SCHEMA >
+    `timestamp` DateTime `json:$.timestamp`,
+    `incident_id` String `json:$.incident_id`,
+    `event` LowCardinality(String) `json:$.event`,
+    `kind` LowCardinality(String) `json:$.kind`,
+    `key` LowCardinality(String) `json:$.key` DEFAULT '',
+    `severity` LowCardinality(String) `json:$.severity`,
+    `duration_seconds` UInt32 `json:$.duration_seconds` DEFAULT 0,
+    `audit_events` UInt32 `json:$.audit_events` DEFAULT 0
+
+ENGINE "MergeTree"
+ENGINE_SORTING_KEY "timestamp, kind, incident_id"
+ENGINE_TTL "timestamp + toIntervalDay(90)"

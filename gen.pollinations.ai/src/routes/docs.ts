@@ -1,5 +1,6 @@
 import { Scalar } from "@scalar/hono-api-reference";
 import { getPublicOrigin, getPublicUrl } from "@shared/public-origin.ts";
+import { isIsolatedStaging, STAGING_WORKERS } from "@shared/public-urls.ts";
 import { ELEVENLABS_VOICES } from "@shared/registry/audio.ts";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings.ts";
 import { getImageModelIds, getVideoModelIds } from "@shared/registry/image.ts";
@@ -1147,12 +1148,18 @@ async function fetchMediaSchema(
 ): Promise<OpenApiSchema | undefined> {
     // Local dev merges the local media worker (port 8790, its wrangler [dev]
     // port) so schema changes are visible before a media prod deploy.
-    const mediaOrigin =
-        c.env.ENVIRONMENT === "development"
-            ? "http://localhost:8790"
-            : "https://media.pollinations.ai";
-    const response = await fetch(`${mediaOrigin}/openapi.json`);
-    if (!response.ok) return undefined;
+    const isolated = isIsolatedStaging(c.env);
+    const mediaOrigin = isolated
+        ? STAGING_WORKERS.media
+        : c.env.ENVIRONMENT === "development"
+          ? "http://localhost:8790"
+          : "https://media.pollinations.ai";
+    const url = `${mediaOrigin}/openapi.json`;
+    // The isolated Media host only serves private image redirects.
+    const response = isolated
+        ? await c.env.MEDIA_SCHEMA?.fetch(url)
+        : await fetch(url);
+    if (!response?.ok) return undefined;
     const schema = (await response.json()) as OpenApiSchema;
 
     for (const [path, operations] of Object.entries(asRecord(schema.paths))) {

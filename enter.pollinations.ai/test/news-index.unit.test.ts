@@ -7,7 +7,7 @@ import {
     type ModelNews,
     newsDaily,
     visibleModelNews,
-} from "../frontend/src/components/news-faq/news-index.ts";
+} from "../frontend/src/components/news/news-index.ts";
 
 function news(overrides: Partial<ModelNews>): ModelNews {
     return {

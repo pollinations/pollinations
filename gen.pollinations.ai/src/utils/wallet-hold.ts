@@ -2,11 +2,16 @@ import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
-import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
+import {
+    POLLEN_BILLING_PRECISION,
+    roundPollenLedgerAmount,
+} from "@shared/billing/precision.ts";
 import {
     atRequestLimit,
     type HoldBucket,
+    keyBudgetLeft,
     releaseWalletHold,
+    reserveKeyHold,
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
@@ -18,14 +23,28 @@ import {
 } from "@shared/registry/registry.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import type { Env } from "../env.ts";
 import type { FallbackCandidate } from "../fallback.ts";
 import type { AuthVariables } from "../middleware/auth.ts";
 import type { BalanceVariables } from "../middleware/balance.ts";
 import type { LoggerVariables } from "../middleware/logger.ts";
-import { requestLimitReached, walletHoldRefused } from "./refusals.ts";
+import {
+    keyReservationFailed,
+    requestLimitReached,
+    walletHoldRefused,
+} from "./refusals.ts";
 
-export type WalletHold = { id: string; bucket: HoldBucket; amount: number };
+/**
+ * `keyReserved` is what the hold set aside from a key's budget. It is stored
+ * on the hold, so it ends with the hold: settled, released or expired.
+ */
+export type WalletHold = {
+    id: string;
+    bucket: HoldBucket;
+    amount: number;
+    keyReserved?: number;
+};
 
 // English text averages about four bytes per token. Dense text can run to
 // one, so a hold may cover as little as a quarter of the input it starts.
@@ -214,9 +233,11 @@ const roundUp = (amount: number) => {
  * Sets `cost` aside from the first wallet that can pay it, Quest first, by
  * the same rule for both. A request whose cost is not known before it runs
  * sets aside its least cost or UNSIZED_HOLD, whichever is more, or what is
- * left of a smaller balance that still covers its least cost. Returns
- * undefined only when the cost is zero. `balances` is for routes without the
- * balance middleware.
+ * left of a smaller balance that still covers its least cost. A key with a
+ * budget sets aside the same amount, or for an unsized cost what it has left
+ * down to the least cost: the key budget limits the user's spending, the
+ * hold limits ours. Returns undefined only when the cost is zero.
+ * `balances` is for routes without the balance middleware.
  */
 export async function reserveFunds(
     c: Context<Env>,
@@ -258,8 +279,20 @@ export async function reserveFunds(
         if ((balance(hold.bucket) ?? hold.amount) < hold.amount) continue;
         const id = crypto.randomUUID();
         tried = true;
-        if (await reserveWalletHold(db, { id, userId, ...hold }))
-            return { id, ...hold };
+        if (!(await reserveWalletHold(db, { id, userId, ...hold }))) continue;
+        const held: WalletHold = { id, ...hold };
+        try {
+            await reserveKeyBudget(
+                c,
+                held,
+                held.amount,
+                typeof cost === "number" ? held.amount : least,
+            );
+        } catch (error) {
+            await releaseFunds(c, held);
+            throw error;
+        }
+        return held;
     }
     // Only a refusal asks why, so an admitted request costs no extra D1 call.
     if (tried && (await atRequestLimit(db, userId))) {
@@ -275,6 +308,72 @@ export async function reserveFunds(
         },
     });
 }
+
+/**
+ * Raises what `hold` sets aside from the key's budget to `target`, or to what
+ * the key has left if less but at least `atLeast`, atomically, so requests
+ * running at once cannot spend more than the key has. Refuses when the key
+ * cannot cover `atLeast`. A key without a budget sets nothing aside.
+ */
+export async function reserveKeyBudget(
+    c: Context<Env>,
+    hold: WalletHold,
+    target: number,
+    atLeast = target,
+): Promise<void> {
+    const apiKey = c.var.auth.apiKey;
+    if (typeof apiKey?.pollenBalance !== "number") return;
+    // D1 stores eight decimals; keep the reservation at that precision.
+    const amount = roundPollenLedgerAmount(target);
+    const least = roundPollenLedgerAmount(atLeast);
+    if (least <= (hold.keyReserved ?? 0) && amount <= (hold.keyReserved ?? 0))
+        return;
+    const db = drizzle(c.env.DB);
+    const reserved = await reserveKeyHold(db, {
+        id: hold.id,
+        apiKeyId: apiKey.id,
+        amount,
+        atLeast: least,
+    });
+    if (reserved === undefined)
+        throw keyReservationFailed(
+            c,
+            least,
+            await keyBudgetLeft(db, apiKey.id),
+        );
+    hold.keyReserved = reserved;
+}
+
+/**
+ * Gives back what settlement did not take: the hold and the key budget it set
+ * aside. Failures are logged; an unreleased hold stops counting after its TTL.
+ */
+export async function releaseFunds(
+    c: { env: CloudflareBindings; var: AuthVariables & LoggerVariables },
+    hold: WalletHold | undefined,
+): Promise<void> {
+    const userId = c.var.auth?.user?.id;
+    if (!userId || !hold) return;
+    try {
+        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+    } catch (error) {
+        c.var.log.error("Wallet hold {holdId} not released: {error}", {
+            holdId: hold.id,
+            error: error instanceof Error ? error.message : String(error),
+        });
+    }
+}
+
+/**
+ * Keeps a route that sets funds aside running when its caller disconnects,
+ * so the hold and key reservation are settled or released, not cancelled
+ * midway.
+ */
+export const settleAfterDisconnect = createMiddleware<Env>(async (c, next) => {
+    const done = next();
+    c.executionCtx.waitUntil(done.catch(() => {}));
+    await done;
+});
 
 /** Runs before every provider attempt, on every route that tries models. */
 export async function reserveAttemptFunds(
@@ -303,17 +402,7 @@ export async function releaseRequestHold(c: {
     var: AuthVariables & BalanceVariables & LoggerVariables;
     set(key: "walletHold", value: undefined): void;
 }): Promise<void> {
-    const userId = c.var.auth?.user?.id;
-    const hold = c.var.walletHold;
-    if (!userId || !hold) return;
-    try {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
-    } catch (error) {
-        c.var.log.error("Wallet hold {holdId} not released: {error}", {
-            holdId: hold.id,
-            error: error instanceof Error ? error.message : String(error),
-        });
-    }
+    await releaseFunds(c, c.var.walletHold);
     c.set("walletHold", undefined);
 }
 

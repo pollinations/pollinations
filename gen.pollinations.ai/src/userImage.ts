@@ -6,7 +6,10 @@ import {
     readResponseBytes,
     readResponsePrefix,
 } from "@shared/response-bytes.ts";
-import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+import {
+    fetchUserMedia,
+    validateUserMediaUrl,
+} from "@shared/user-media-url.ts";
 
 export const DATA_URI_PATTERN =
     /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+(?:;[a-z0-9.+-]+=[^;,\s]+)*;base64,[A-Za-z0-9+/=\s]+$/i;
@@ -96,12 +99,6 @@ function transportMessage(url: string, error: Error): string {
 export type FetchUserImageOptions = {
     /** Bytes still available for this image. Defaults to the per-image cap. */
     maxBytes?: number;
-    /**
-     * `"manual"` refuses redirects outright. A redirect is followed to a host
-     * the URL guard never saw, so the strict paths decline rather than
-     * re-validate a moving target.
-     */
-    redirect?: RequestRedirect;
     signal?: AbortSignal;
     /** Read only this many leading bytes, e.g. to find an image's size. */
     prefixBytes?: number;
@@ -231,12 +228,7 @@ export async function fetchUserImage(
     imageUrl: string,
     options: FetchUserImageOptions = {},
 ): Promise<{ bytes: Uint8Array; mimeType: string }> {
-    const {
-        maxBytes = MAX_IMAGE_SIZE,
-        redirect,
-        signal,
-        prefixBytes,
-    } = options;
+    const { maxBytes = MAX_IMAGE_SIZE, signal, prefixBytes } = options;
 
     if (imageUrl.startsWith("data:")) {
         const bytes = decodeDataUri(
@@ -262,11 +254,7 @@ export async function fetchUserImage(
 
     let response: Response;
     try {
-        response = await fetch(url, {
-            ...(redirect && { redirect }),
-            headers: { "User-Agent": "Pollinations/1.0" },
-            ...(signal && { signal }),
-        });
+        response = await fetchUserMedia(url, signal);
     } catch (thrown) {
         const error =
             thrown instanceof Error ? thrown : new Error(String(thrown));
@@ -278,11 +266,7 @@ export async function fetchUserImage(
         );
     }
 
-    if (
-        redirect === "manual" &&
-        response.status >= 300 &&
-        response.status < 400
-    ) {
+    if (response.status >= 300 && response.status < 400) {
         throw new UserImageError(
             `Media URL ${imageUrl} redirects. Please provide a direct public URL.`,
             "invalid_image_url",

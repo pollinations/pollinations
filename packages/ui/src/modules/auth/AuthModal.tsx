@@ -30,6 +30,7 @@ export function AuthModal({ children, size, dialog, onClose }: AuthModalProps) {
             open
             onOpenChange={(open) => !open && onClose?.()}
             showBackdrop={false}
+            closeOnInteractOutside={false}
             ariaLabel={dialog?.label}
             labelledBy={dialog?.labelledBy}
             positionerClassName="polli:bg-app-bg"

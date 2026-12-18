@@ -2,7 +2,6 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
-    evictDurableObject,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
@@ -69,6 +68,7 @@ import {
     parseListingPayload,
     resolveEffectiveProxyListing,
 } from "@shared/community-endpoints.ts";
+import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import {
     communityEndpoint as communityEndpointTable,
     user as userTable,
@@ -111,10 +111,7 @@ import {
     callCommunitySpeechEndpoint,
     callCommunityTranscriptionEndpoint,
 } from "../src/audio/communityEndpoint.ts";
-import {
-    communityCatalog,
-    getCommunityModelSnapshot,
-} from "../src/community-models.ts";
+import { getCommunityModelSnapshot } from "../src/community-models.ts";
 import {
     callCommunityImageEndpoint,
     callCommunityVideoEndpoint,
@@ -127,10 +124,8 @@ import {
     communityEndpointFetch,
     communityEndpointGatewayContext,
 } from "../src/text/communityEndpoint.ts";
-import {
-    resetGenerationModelRegistryCache,
-    startCatalogInterval,
-} from "./helpers/catalog-cache.ts";
+import { generateTextPortkey } from "../src/text/generateTextPortkey.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -265,15 +260,13 @@ fixtureTest(
             .update(userTable)
             .set({ banned: true })
             .where(eq(userTable.id, ownerUserId));
-        // A missing shared snapshot while recovery is throttled must not
-        // restore the owner's former permissions from stale community data.
+        // A missing shared snapshot must not restore the owner's former
+        // permissions from stale community data.
         const { keys } = await env.KV.list({ prefix: "community-catalog:" });
         await env.KV.delete(keys[0].name);
-        await evictDurableObject(communityCatalog(env));
         const unavailable = await getGenerationModelRegistry(env);
         expect(unavailable.visibleEntries().length).toBeGreaterThan(0);
         expect(unavailable.resolve(before[0].id)).toBeNull();
-        await startCatalogInterval(env);
         const context = createExecutionContext();
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -327,7 +320,7 @@ type CommunityEndpointFixture = Omit<CommunityEndpointInsert, "title"> &
  * Insert rows the way Enter writes them. Tests can keep their readable flat
  * fixtures while this helper packs the variant fields into `payload`.
  */
-function insertCommunityEndpoints(
+async function insertCommunityEndpoints(
     values: CommunityEndpointFixture | CommunityEndpointFixture[],
 ) {
     const rows = (Array.isArray(values) ? values : [values]).map((row) => {
@@ -410,7 +403,9 @@ function insertCommunityEndpoints(
             payload: JSON.stringify(payload),
         };
     });
-    return db.insert(communityEndpointTable).values(rows);
+    await db.insert(communityEndpointTable).values(rows);
+    // Publish as the next minute cron would.
+    await resetGenerationModelRegistryCache(env);
 }
 const testLog = getLogger(["test", "community-endpoints"]);
 const COMMUNITY_ENDPOINT_ALLOWED_TEST_GITHUB_ID = 36901823;
@@ -468,6 +463,7 @@ async function maturePendingCommunityEndpoint(id: string): Promise<void> {
             ),
         })
         .where(eq(communityEndpointTable.id, id));
+    await resetGenerationModelRegistryCache(env);
 }
 
 async function createEnterCommunityApi(): Promise<Hono<Env>> {
@@ -535,7 +531,10 @@ async function fetchEnterApi(
     envOverride: typeof env = enterTestEnv,
 ): Promise<Response> {
     const ctx = createExecutionContext();
-    return app.fetch(request, envOverride, ctx);
+    const response = await app.fetch(request, envOverride, ctx);
+    // Publish Enter's writes as the next minute cron would.
+    if (request.method !== "GET") await resetGenerationModelRegistryCache(env);
+    return response;
 }
 
 async function fetchGen(
@@ -2749,6 +2748,23 @@ describe("community endpoint helpers", () => {
             ).toEqual(TEST_MP3_BYTES);
         });
 
+        it("fails audio over the community response cap", async () => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                new Response(
+                    new Uint8Array(MAX_COMMUNITY_MEDIA_RESPONSE_BYTES + 1),
+                    { headers: { "Content-Type": "audio/mpeg" } },
+                ),
+            );
+
+            await expect(
+                callCommunitySpeechEndpoint(
+                    await speechEndpoint(),
+                    { input: "Hello", voice: "alloy", responseFormat: "mp3" },
+                    secret,
+                ).then((response) => response.arrayBuffer()),
+            ).rejects.toThrow("Community speech response is too large");
+        });
+
         it("bills code points, like first-party OpenAI-compatible TTS", async () => {
             vi.stubGlobal(
                 "fetch",
@@ -2857,9 +2873,10 @@ describe("community endpoint helpers", () => {
         });
     });
 
-    it("builds direct Chat gateway context with the saved token", async () => {
-        const secret = "test-secret";
-        const endpoint: CommunityEndpointRuntime = {
+    async function chatEndpoint(
+        secret: string,
+    ): Promise<CommunityEndpointRuntime> {
+        return {
             type: "proxy",
             id: "community-endpoint-id",
             ownerUserId: "owner-id",
@@ -2886,6 +2903,11 @@ describe("community endpoint helpers", () => {
                 completionTextPrice: 0.1,
             }),
         };
+    }
+
+    it("builds direct Chat gateway context with the saved token", async () => {
+        const secret = "test-secret";
+        const endpoint = await chatEndpoint(secret);
         const modelDefinition = communityModelDefinition(endpoint);
 
         const context = await communityEndpointGatewayContext({
@@ -2915,6 +2937,40 @@ describe("community endpoint helpers", () => {
         });
         expect(context.modelDef).toBe(modelDefinition);
         expect(context).not.toHaveProperty("messages");
+    });
+
+    it("fails a community answer read whole once it outgrows the JSON cap", async () => {
+        const secret = "test-secret";
+        const endpoint = await chatEndpoint(secret);
+        const messages = [{ role: "user", content: "hi" }];
+        const context = await communityEndpointGatewayContext({
+            endpoint,
+            modelDefinition: communityModelDefinition(endpoint),
+            requestData: { model: endpoint.modelId, messages },
+            secret,
+            portkeyGatewayUrl: "https://portkey.test",
+            userApiKey: "sk_user_key",
+            parentRequestId: "parent-request-id",
+        });
+        // 3 MiB: over the cap for an answer read whole, under the stream cap.
+        let sent = 0;
+        const cancel = vi.fn();
+        const body = new ReadableStream<Uint8Array>(
+            {
+                pull(controller) {
+                    if (sent++ === 3) return controller.close();
+                    controller.enqueue(new Uint8Array(1024 * 1024));
+                },
+                cancel,
+            },
+            { highWaterMark: 0 },
+        );
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(body));
+
+        await expect(generateTextPortkey(messages, context)).rejects.toThrow(
+            "Community endpoint response is too large",
+        );
+        await vi.waitFor(() => expect(cancel).toHaveBeenCalled());
     });
 
     describe("endpoint agents", () => {
@@ -10121,6 +10177,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
             method: "POST",
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );
@@ -10136,6 +10193,7 @@ fixtureTest("creates, updates, lists, and deletes code agents", async () => {
         enterApi,
         new Request(`https://enter.test/api/account/agents/${agent.id}/sync`, {
             method: "POST",
+            headers: { Authorization: authorization },
         }),
         enterEnv,
     );

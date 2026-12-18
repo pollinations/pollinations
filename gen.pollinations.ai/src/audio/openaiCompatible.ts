@@ -1,11 +1,15 @@
 import { communityTranscriptionSeconds } from "@shared/community-endpoints.ts";
-import { assertCommunityTranscriptionSeconds } from "@shared/community-media.ts";
+import {
+    assertCommunityTranscriptionSeconds,
+    MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+} from "@shared/community-media.ts";
 import { UpstreamError, upstreamRequestIdHeader } from "@shared/error.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
     createAudioTokenUsage,
 } from "@shared/registry/usage-headers.ts";
+import { limitResponseBytes } from "@shared/response-bytes.ts";
 import { ALL_FORMATS, BlobSource, Input } from "mediabunny";
 import { buildTranscriptionResponse } from "../routes/transcription-response.ts";
 import { postUpstream, readUpstreamJson } from "../utils/upstream-response.ts";
@@ -22,7 +26,8 @@ const SPEECH_MIME_TYPES: Record<string, string> = {
 /**
  * One `/v1/audio/speech` call for first-party providers and community rows.
  * Billing meters the input text in code points, the count every first-party
- * TTS model stores in completionAudioTokens.
+ * TTS model stores in completionAudioTokens. `untrusted` (community rows)
+ * caps the relayed audio, which is also written to the media cache.
  */
 export async function openAICompatibleSpeech(opts: {
     url: string;
@@ -35,6 +40,7 @@ export async function openAICompatibleSpeech(opts: {
         speed?: number;
     };
     modelId: string;
+    untrusted?: boolean;
 }): Promise<Response> {
     const { url, body, modelId } = opts;
     const response = await postUpstream(
@@ -59,7 +65,18 @@ export async function openAICompatibleSpeech(opts: {
         });
     }
 
-    return new Response(response.body, {
+    const audio = opts.untrusted
+        ? limitResponseBytes(
+              response,
+              MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
+              () =>
+                  new UpstreamError(502, {
+                      message: "Community speech response is too large",
+                      requestUrl: new URL(url),
+                  }),
+          )
+        : response;
+    return new Response(audio.body, {
         status: 200,
         headers: {
             "Content-Type":

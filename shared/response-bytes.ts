@@ -55,6 +55,35 @@ export async function readResponseBytes(
     return bytes;
 }
 
+/** Enforce the byte limit without buffering the body. */
+export function limitResponseBytes(
+    response: Response,
+    maxBytes: number,
+    tooLarge: (total: number) => Error,
+): Response {
+    if (!response.body) return response;
+    const declaredSize = Number.parseInt(
+        response.headers.get("content-length") ?? "",
+        10,
+    );
+    if (declaredSize > maxBytes) {
+        void response.body.cancel().catch(() => undefined);
+        throw tooLarge(declaredSize);
+    }
+    let total = 0;
+    // A throwing transform errors the result and cancels the upstream body.
+    const body = response.body.pipeThrough(
+        new TransformStream<Uint8Array, Uint8Array>({
+            transform(chunk, controller) {
+                total += chunk.byteLength;
+                if (total > maxBytes) throw tooLarge(total);
+                controller.enqueue(chunk);
+            },
+        }),
+    );
+    return new Response(body, response);
+}
+
 /** Read the first `maxBytes` of a body and cancel the rest. */
 export async function readResponsePrefix(
     response: Response,

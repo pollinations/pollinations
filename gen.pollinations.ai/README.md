@@ -60,10 +60,7 @@ curl http://localhost:8788/models
 
 ## Deployment
 
-```bash
-# Deploy to staging
-npm run deploy:staging
-```
+For isolated staging, follow the [Enter and Gen deployment instructions](../.claude/skills/enter-services/SKILL.md). Run `npm run deploy:isolated-staging` from the repository root for a dry run.
 
 Deploy production through the [Deploy / Cloudflare production workflow](../.github/workflows/deploy-cloudflare-production.yml) on the `production` branch. Do not run `npm run deploy:production` locally.
 

@@ -153,6 +153,37 @@ describe("downloadUserImage", () => {
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 
+    it("follows a redirect to a public host and refuses one to a private host", async () => {
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                Response.redirect("https://cdn.example/a.png"),
+            )
+            .mockResolvedValueOnce(
+                new Response(new Uint8Array([1]), {
+                    headers: { "content-type": "image/png" },
+                }),
+            )
+            .mockResolvedValue(Response.redirect("http://127.0.0.1/admin"));
+
+        await downloadUserImage("https://short.example/a");
+
+        await expect(
+            downloadUserImage("https://short.example/b"),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "invalid_image_url",
+        });
+        expect(fetchSpy.mock.calls.map(([input]) => String(input))).toEqual([
+            "https://short.example/a",
+            "https://cdn.example/a.png",
+            "https://short.example/b",
+        ]);
+        for (const [, init] of fetchSpy.mock.calls) {
+            expect(init?.redirect).toBe("manual");
+        }
+    });
+
     it("keeps a stored upload's storage failures retryable", async () => {
         const imageUrl = `https://media.pollinations.ai/i_${"a".repeat(64)}`;
         const fetchMock = vi.spyOn(globalThis, "fetch");

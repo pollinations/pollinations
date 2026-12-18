@@ -62,6 +62,6 @@ Three live responses captured from the original community agent, with the render
 | --- | --- | --- |
 | "Why do boxes call to me?" | "They know." | [comic](https://media.pollinations.ai/2cf1ff642ec3aa815fbf357c9786159f8bd645ded019d94428041ae262b16a2a) |
 | "What's the meaning of life?" | "Naps. Next question." | [comic](https://media.pollinations.ai/2fe0a2d02b706d5b00f7d69120ffaaaf0bf98a7c32b2b346cb1db0a5c181a2c1) |
-| "How do I fix my code?" | "Knock it off the table." | [comic](https://media.pollinations.ai/59cbc57a1500ab015551179a3c0f05da0305f615842cf40cc96b2dac6f6b6557) |
+| "How do I fix my code?" | "Knock it off the table." | [comic](https://raw.githubusercontent.com/Creatneworld/catgpt-comic-agent/main/examples/images/03-fix-my-code.jpg) |
 
 Each rendered comic carries the `CATGPT` title box, the human's question, the cat's answer and the `@missfitcomics` signature.

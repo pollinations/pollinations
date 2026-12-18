@@ -456,34 +456,14 @@ describe("Pollinations OAuth", () => {
     });
 });
 
-it("requires explicit team access and rechecks it after 60 seconds", async () => {
-    const upstream = userUpstream("team");
-    const staging = createPollinationsAuth({
+it("denies team members access to admin dashboards", async () => {
+    const dashboard = createPollinationsAuth({
         ...config,
-        fetch: upstream,
-        allowTeam: true,
+        fetch: userUpstream("team"),
     });
-    const dashboard = createPollinationsAuth({ ...config, fetch: upstream });
-    const session = await authenticatedSession(staging);
-    const req = new Request("https://kpi.pollinations.ai/", {
-        headers: { Cookie: `pollinations_session=${session}` },
-    });
-    expect(await staging.getUser(req)).toMatchObject({ sub: "user-1" });
-    // Even with the same origin and signing secret the default policy denies team.
-    expect(await dashboard.getUser(req)).toBeNull();
     await expect(authenticatedSession(dashboard)).rejects.toThrow(
         "Expected session cookie",
     );
-    vi.useFakeTimers({ toFake: ["Date"] });
-    vi.setSystemTime(Date.now() + 60_000);
-    upstream.mockResolvedValueOnce(
-        Response.json({
-            sub: "user-1",
-            email: "alice@example.com",
-            role: "user",
-        }),
-    );
-    expect(await staging.getUser(req)).toBeNull();
 });
 
 it("encrypts the identity token and rejects a session after admin access is revoked", async () => {

@@ -157,6 +157,26 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
         else expect(stdout).toContain(`notice: ${notice}`);
     });
 
+    it("asks for E2B's auto-resume with --auto-resume", async () => {
+        const command = await prepare(
+            Response.json({ sandboxID: "created123" }),
+        );
+
+        await command.run("--auto-resume");
+
+        expect(command.fetch).toHaveBeenCalledWith(
+            expect.stringContaining("/alpha/e2b/sandboxes"),
+            expect.objectContaining({
+                body: JSON.stringify({
+                    templateID: "pollinations",
+                    timeout: 600,
+                    autoPause: true,
+                    autoResume: { enabled: true },
+                }),
+            }),
+        );
+    });
+
     it("asks for E2B's largest timeout with --timeout 0", async () => {
         const command = await prepare(
             Response.json({ sandboxID: "created123" }),

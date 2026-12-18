@@ -158,15 +158,13 @@ test("nuget_package reports an unknown package and rejects an impossible id with
     assert.equal(requests, 1);
 });
 
-test("private Worker in both environments", () => {
+test("private Worker", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
     assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
     );
@@ -266,6 +264,20 @@ test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank inform
         "https://pypi.org/pypi/Example/1.0/json",
     ]);
 });
+test("PyPI packages with a long release history are found", async (t) => {
+    const info = { name: "aiohttp", version: "3.14.0" };
+    let size = 10 * 1024 * 1024;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ info, releases: "x".repeat(size) }),
+    );
+    const data = await lookup({ ecosystem: "pypi", name: "aiohttp" });
+    assert.equal(data.version, "3.14.0");
+    size = 16 * 1024 * 1024;
+    await assert.rejects(
+        lookup({ ecosystem: "pypi", name: "aiohttp" }),
+        /16 MiB/,
+    );
+});
 test("Rust sparse index selects highest non-yanked stable and exact versions consistently", async (t) => {
     const releases = [
         {
@@ -350,6 +362,28 @@ test("Rust short-name index paths and no stable release", async (t) => {
         "https://index.crates.io/2/ab",
         "https://index.crates.io/3/a/abc",
     ]);
+});
+test("Rust crate names match with either separator", async (t) => {
+    let status = 404;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        const name = url.split("/").at(-1);
+        return ["async-trait", "clap_derive"].includes(name)
+            ? Response.json({ name, vers: "1.0.0", yanked: false, deps: [] })
+            : new Response("", { status });
+    });
+    const names = [];
+    for (const name of ["async_trait", "async-trait", "clap-derive"])
+        names.push((await lookup({ ecosystem: "crates", name })).name);
+    assert.deepEqual(names, ["async-trait", "async-trait", "clap_derive"]);
+    await assert.rejects(
+        lookup({ ecosystem: "crates", name: "no_such_crate" }),
+        /HTTP 404/,
+    );
+    status = 503;
+    await assert.rejects(
+        lookup({ ecosystem: "crates", name: "async_trait" }),
+        /HTTP 503/,
+    );
 });
 test("Rust stable versions can have hyphens in build metadata", async (t) => {
     t.mock.method(globalThis, "fetch", async () =>
@@ -627,6 +661,23 @@ test("advisories below the result cap remain complete; larger results return an 
     assert.doesNotMatch(result.content[0].text, /x{100}/);
 });
 
+test("PyPI licence comes from the classifiers when the fields hold no name", async (t) => {
+    const classifiers = ["License :: OSI Approved :: BSD License"];
+    const text = "Copyright (c) 2001 Example. ".repeat(50);
+    let info;
+    t.mock.method(globalThis, "fetch", async () => Response.json({ info }));
+    for (const [fields, expected] of [
+        [{ license: text, classifiers }, "BSD License"],
+        [{ license: null, classifiers }, "BSD License"],
+        [{ license: "UNKNOWN", classifiers }, "BSD License"],
+        [{ license: "MIT", classifiers }, "MIT"],
+        [{ license: text, classifiers: [] }, text],
+    ]) {
+        info = { name: "example", version: "1.0", ...fields };
+        const data = await lookup({ ecosystem: "pypi", name: "example" });
+        assert.equal(data.license, expected);
+    }
+});
 test("legacy npm names, platform constraints and Python epoch versions", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {

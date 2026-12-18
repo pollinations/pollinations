@@ -52,6 +52,9 @@ import type {
     Message,
     ModelInfo,
     ModelKind,
+    ResponsesEvent,
+    ResponsesOptions,
+    ResponsesResult,
     Site,
     SiteFile,
     SitesResponse,
@@ -322,6 +325,36 @@ export async function* chatStream(
     options?: Omit<ChatOptions, "stream">,
 ): AsyncGenerator<import("./types.js").ChatStreamChunk> {
     yield* getClient().chatStream(messages, options);
+}
+
+/**
+ * Create a response with the stateless Responses API
+ *
+ * @example
+ * ```ts
+ * const { output, usage } = await responses({ input: 'Hello!' });
+ * ```
+ */
+export async function responses(
+    options: ResponsesOptions,
+): Promise<ResponsesResult> {
+    return getClient().responses(options);
+}
+
+/**
+ * Stream a response as native Responses events
+ *
+ * @example
+ * ```ts
+ * for await (const event of responsesStream({ input: 'Write a poem' })) {
+ *   if (event.type === 'response.output_text.delta') process.stdout.write(event.delta);
+ * }
+ * ```
+ */
+export async function* responsesStream(
+    options: ResponsesOptions,
+): AsyncGenerator<ResponsesEvent> {
+    yield* getClient().responsesStream(options);
 }
 
 // ============================================================================

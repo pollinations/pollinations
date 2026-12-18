@@ -43,11 +43,9 @@ test("private deployment has no public routes or preview URLs", () => {
             "utf8",
         ).replace(/^\s*\/\/.*$/gm, ""),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 test("private Worker leaves other routes to Gen", async () => {
     assert.equal(
@@ -3367,6 +3365,16 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&constructor;",
     ])
         assert.equal((await decode(text, "html")).output, text, text);
+});
+
+test("transform_encoding decodes legacy HTML numeric references as punctuation", async (t) => {
+    const client = await clientFor(t);
+    const { output } = await call(client, "transform_encoding", {
+        text: "&#128;15 &#x93;Hello&#x94;&#x97; &#129; &#x1f642;",
+        format: "html",
+        direction: "decode",
+    });
+    assert.equal(output, "€15 “Hello”— \u0081 🙂");
 });
 
 test("transform_encoding rejects incomplete explicit base64 padding", async (t) => {

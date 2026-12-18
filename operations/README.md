@@ -33,6 +33,28 @@ degraded alert. After rollout, check `EDGE_RATE_LIMITER` on
 can share an address, so that count also includes other callers. The probe
 status and refusal counts together help interpret the alert.
 
+### Direct production D1 access
+
+Infra Watch checks [Cloudflare Audit Logs v2](https://developers.cloudflare.com/api/accounts/logs/audit/methods/list/)
+every five minutes. It pings the maintainers in Discord for direct queries
+(including raw queries) outside the approved account tokens. Imports, exports,
+restores, database deletions and settings changes always trigger an alert.
+Worker binding calls are outside this log.
+Review the linked events in Cloudflare, including failed attempts. Compare
+the UTC times with the existing D1 alerts. Never replay a query.
+
+To enable, provision `CLOUDFLARE_AUDIT_TOKEN` with only **Audit Logs Read**
+on the production account and set `D1_AUDIT_TOKEN_IDS` to the three
+comma-separated Cloudflare token IDs for migrations, fraud and username sync.
+Use distinct IDs, never token values or names. During rotation, add the
+replacement as a fourth ID before switching the job. Retire the old token
+after verifying the new one. Remove the old ID once the reader is caught up
+and the last old-token query is outside the one-hour lookback.
+On first start it checks the preceding hour. After three failed checks it
+pings once and retries from the last successful window.
+
+### Memory and request limits
+
 Memory kills of the Gen and Enter production Workers come from Cloudflare's
 Workers analytics, read with `CLOUDFLARE_ANALYTICS_TOKEN` (Account Analytics
 Read). The first kill in 30 minutes opens an orange alert, red at three
@@ -47,6 +69,22 @@ an alert for the affected check. During a shared Tinybird outage, the
 analytics card covers lockout checks. If only the lockout endpoint stays
 down, its warning opens as soon as analytics recovers. A failed read
 cannot clear an existing incident.
+
+### Signup domain releases
+
+After approving a release, set `release:<domain>` to exactly `released` in
+production Enter’s `SETUP_HOLDS` KV namespace. Any marker exempts new signups.
+Only this exact value lets Infra Watch clear existing restrictions. It waits
+two minutes and for pending sweeps, then checks 500 signups per minute. After
+three consecutive failures on a page it pings maintainers and keeps retrying.
+
+If the card asks for review, check the marker first. If the original burst
+start is missing, existing accounts stay restricted. Leave the approved marker
+in place and send the incident link to a maintainer. Check the original
+signup events in Tinybird against the incident and privately identify affected
+accounts. Use a separately reviewed repair scoped to verified account IDs,
+checking the domain and any manual restrictions first. Never guess a start
+time or run a domain-wide update from a personal Wrangler session.
 
 ### Rate-limit refusals
 

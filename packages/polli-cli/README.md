@@ -47,7 +47,7 @@ $env:POLLINATIONS_API_KEY | polli auth login --with-token
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
-Set `POLLINATIONS_ENV=staging` to use the staging API, with a separate login stored in `~/.pollinations/credentials.staging.json`. `polli upload` has no staging.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 ```bash
 polli update    # npm install -g @pollinations/cli@latest, if installed globally
@@ -75,6 +75,8 @@ polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost est
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
+polli gen decide request.json                          # typed answers; also reads stdin
+polli gen decide request.json --json | jq -r .answers.team.choice
 polli gen audio-voice-change talk.mp3 --voice nova
 polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
 polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/
@@ -99,6 +101,8 @@ polli docs --open            # open in browser
 polli quests                 # your quests with claim state (requires login)
 polli quests --claimed       # already-completed and earned quest status
 ```
+
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
 
 ## Account
 

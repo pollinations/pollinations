@@ -57,7 +57,7 @@ function createDecisionsMock() {
     const luna = async (request: Request) => {
         const host = new URL(request.url).hostname;
         state.requests.push({ host, body: await request.json() });
-        if (state.failAzure && host === "myceli-prod-eastus.openai.azure.com")
+        if (state.failAzure && host === "myceli-prod-eastus-b.openai.azure.com")
             return new Response(null, { status: 503 });
         if (!state.response) throw new Error("Missing Luna Decisions fixture");
         return state.response.clone();
@@ -89,7 +89,7 @@ function createDecisionsMock() {
                     },
                 });
             },
-            "myceli-prod-eastus.openai.azure.com": luna,
+            "myceli-prod-eastus-b.openai.azure.com": luna,
             "api.openai.com": luna,
             "decision.vllm-sr.ai": async (request: Request) => {
                 state.requests.push({
@@ -770,6 +770,66 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(balance.packBalance).toBeCloseTo(1 - (billed?.totalPrice ?? 0), 8);
 });
 
+test("Gemini Decision 2 settles the pinned Vertex receipt at the Google quote", async ({
+    mocks,
+}) => {
+    const model = "google/gemini-decision-2";
+    const fallback = `${model}:openrouter:vertex-global`;
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 1 },
+        allowedModels: [model],
+    });
+    const inputTokens = 452;
+    const providerCost = 0.000046;
+    mocks.decisions.state.failModel = "gemini-decision-2";
+    mocks.decisions.state.response = Response.json({
+        model: "google/gemini-decision-2-20261215",
+        answers,
+        usage: {
+            input_tokens: inputTokens,
+            output_tokens: 0,
+            cost: providerCost,
+        },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model,
+        state: "The invoice is overdue.",
+        questions,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(fallback);
+    await expect(response.json()).resolves.toMatchObject({ model, answers });
+    await wait();
+
+    expect(mocks.decisions.state.requests).toHaveLength(2);
+    expect(mocks.decisions.state.requests[0]).toMatchObject({
+        body: { model: "gemini-decision-2" },
+    });
+    expect(mocks.decisions.state.requests[1]).toMatchObject({
+        pathname: "/api/v1/decisions",
+        body: {
+            model,
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (row) => row.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: fallback,
+        modelProviderUsed: "openrouter",
+    });
+    expect(billed[0].totalCost).toBeCloseTo(providerCost * 1.055, 12);
+    const quotedPrice = (inputTokens * 0.1) / 1_000_000;
+    expect(billed[0].totalPrice).toBeCloseTo(quotedPrice, 8);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(1 - quotedPrice, 8);
+});
+
 for (const packBalance of [0, 1]) {
     test(`caller decision fallback checks paid credit with pack balance ${packBalance}`, async ({
         mocks,
@@ -1196,60 +1256,33 @@ for (const stream of [false, true]) {
     });
 }
 
-test("streams Snap decisions and bills the reported input tokens once", async ({
+test("rejects retired Snap 1.2 before calling upstream", async ({
     paidApiKey,
     mocks,
 }) => {
     const model = "subquadratic/subq-snap-1.2";
-    mocks.decisions.state.vercelResponse = Response.json({
+    const state = "The invoice is overdue.";
+    const decisions = await post("/alpha/decisions", paidApiKey, {
         model,
-        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
-        usage: { input_tokens: 452, output_tokens: 0, total_tokens: 452 },
+        state,
+        questions,
     });
-
-    const { response, wait } = await post("/v1/chat/completions", paidApiKey, {
+    const chat = await post("/v1/chat/completions", paidApiKey, {
         model,
-        stream: true,
         messages: [
-            {
-                role: "user",
-                content: JSON.stringify({
-                    state: "The invoice is overdue.",
-                    questions: { overdue: questions.overdue },
-                }),
-            },
+            { role: "user", content: JSON.stringify({ state, questions }) },
         ],
     });
 
-    expect(response.status).toBe(200);
-    const events = (await response.text())
-        .split("\n\n")
-        .filter(Boolean)
-        .map((event) => event.replace(/^data: /, ""));
-    expect(events.at(-1)).toBe("[DONE]");
-    expect(JSON.parse(events.at(-2) ?? "{}").usage).toMatchObject({
-        prompt_tokens: 452,
-        completion_tokens: 0,
-    });
-    await wait();
-    expect(mocks.decisions.state.requests).toMatchObject([
-        {
-            pathname: "/v1/decisions",
-            body: {
-                model,
-                providerOptions: { gateway: { only: ["subquadratic"] } },
-            },
-        },
-    ]);
-    const billed = mocks.tinybird.state.events.filter(
-        (event) => event.isBilledUsage,
-    );
-    expect(billed).toMatchObject([
-        {
-            modelProviderUsed: "vercel",
-            totalPrice: 0.00001808,
-        },
-    ]);
+    for (const { response, wait } of [decisions, chat]) {
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Invalid model or alias");
+        await wait();
+    }
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
 });
 
 test("jev is not offered on the plain text route", async ({
@@ -1359,8 +1392,8 @@ for (const failAzure of [false, true]) {
         await wait();
         expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual(
             failAzure
-                ? ["myceli-prod-eastus.openai.azure.com", "api.openai.com"]
-                : ["myceli-prod-eastus.openai.azure.com"],
+                ? ["myceli-prod-eastus-b.openai.azure.com", "api.openai.com"]
+                : ["myceli-prod-eastus-b.openai.azure.com"],
         );
         const billed = mocks.tinybird.state.events.filter(
             (event) => event.isBilledUsage,

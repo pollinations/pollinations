@@ -3,8 +3,6 @@ import { isBannedLoginError } from "@shared/auth/ban.ts";
 import { createFileRoute, Navigate } from "@tanstack/react-router";
 import { authClient } from "../auth.ts";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
-import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
-import { config } from "../config.ts";
 import { pageTitle } from "../page-meta.ts";
 
 export const Route = createFileRoute("/error")({
@@ -42,25 +40,11 @@ function ErrorPage() {
     if (session?.user && !isBanned && !isStagingInviteOnly && !linkError)
         return <Navigate to="/" replace />;
 
-    if (config.isolatedStaging && !isBanned) {
-        return (
-            <SignInScreen
-                title="Sign in to your staging account"
-                description={
-                    isStagingInviteOnly
-                        ? "This Google account hasn’t been invited to staging. Try an invited account."
-                        : "We couldn’t sign you in. Try again with an invited Google account."
-                }
-                callbackURL={`${config.baseUrl}/account`}
-            />
-        );
-    }
-
     // "Sign in to Pollinations" opens the sentence; the error line finishes it.
     const message = isBanned
         ? "Your Pollinations account is suspended."
         : isStagingInviteOnly
-          ? "Staging is invite-only. Use pollinations.ai to continue."
+          ? "This account doesn’t have access to staging. Try an invited Google or GitHub account."
           : linkError
             ? linkError
             : error === "account_not_linked"
@@ -81,9 +65,15 @@ function ErrorPage() {
                     <Button
                         as="a"
                         icon={<ArrowRightIcon />}
-                        href={linkError ? "/account" : "/"}
+                        href={
+                            linkError || isStagingInviteOnly ? "/account" : "/"
+                        }
                     >
-                        {linkError ? "Back to account" : "Go to dashboard"}
+                        {linkError
+                            ? "Back to account"
+                            : isStagingInviteOnly
+                              ? "Try another account"
+                              : "Go to dashboard"}
                     </Button>
                 )
             }

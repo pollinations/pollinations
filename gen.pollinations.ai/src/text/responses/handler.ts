@@ -30,6 +30,7 @@ import { requireChatStreamUsage } from "../chat/usage.js";
 import {
     communityEndpointFetch,
     communityEndpointModelConfig,
+    limitCommunityBody,
 } from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
@@ -239,7 +240,12 @@ async function handleDirectResponse(
                 const result = await callDirectResponses(
                     buffered ? { ...request, stream: false } : request,
                     responsesClient.target,
-                    responsesClient.fetcher,
+                    // Only community endpoints and agents bring a fetcher.
+                    responsesClient.fetcher &&
+                        limitCommunityBody(
+                            responsesClient.fetcher,
+                            request.stream === true && !buffered,
+                        ),
                 );
                 if (request.stream && !buffered) {
                     assertStreamContentType(

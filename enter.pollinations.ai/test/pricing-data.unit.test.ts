@@ -383,7 +383,7 @@ test("catalog prices keep community text models flagged for display", () => {
     expect(communityModel.description).toBeUndefined();
 });
 
-test("catalog prices expose 3D flat output generation rates", () => {
+test("3D prices distinguish flat rates, free generation and metered billing", () => {
     const sourceByName = new Map(
         getModel3dModelsInfo().map((model) => [model.name, model]),
     );
@@ -392,9 +392,21 @@ test("catalog prices expose 3D flat output generation rates", () => {
     expect(model3dPrices.length).toBeGreaterThan(0);
 
     for (const modelPrice of model3dPrices) {
-        const rawRate = Number(
-            sourceByName.get(modelPrice.name)?.pricing.completionImageTokens,
+        const source = sourceByName.get(modelPrice.name);
+        assert(source);
+        const definition = getRegistryModelDefinition(
+            modelPrice.name as ModelName,
         );
+        if (
+            definition.billing?.resolveTotalCost ||
+            definition.cost.completionImageTokens === 0
+        ) {
+            expect(modelPrice.free).toBe(!definition.billing);
+            expect(modelPrice.prices).toEqual([]);
+            expect(source.flat_rate).toBe(!definition.billing);
+            continue;
+        }
+        const rawRate = Number(source.pricing.completionImageTokens);
 
         expect(Number.isFinite(rawRate) && rawRate > 0).toBe(true);
         expect(modelPrice.prices).toContainEqual({

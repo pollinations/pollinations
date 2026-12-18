@@ -60,6 +60,8 @@ export type GenerationCacheVariables = {
         body: ReadableStream<Uint8Array>;
         length?: number;
     };
+    /** Detached media already in memory, which Media receives as bytes. */
+    generationMediaBytes?: Uint8Array<ArrayBuffer>;
     generationCache?: {
         adapter: GenerationCacheAdapter;
         key: string;

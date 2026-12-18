@@ -159,6 +159,28 @@ describe("gen worker routing", () => {
         );
     });
 
+    it("accepts either GPU token during a rotation", async () => {
+        const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
+        const status = async (token: string) =>
+            (
+                await fetchWorker("/register", rotating, {
+                    headers: { authorization: `Bearer ${token}` },
+                })
+            ).status;
+
+        expect(await status("new-token")).toBe(200);
+        expect(await status("old-token")).toBe(200);
+        expect(await status("new-token, old-token")).toBe(401);
+        expect(await status(env.PLN_GPU_TOKEN)).toBe(401);
+
+        const blank = await fetchWorker("/register", rotating, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", token: " " }),
+        });
+        expect(blank.status).toBe(401);
+    });
+
     it("accepts a 28 MiB inline-image chat body before authentication", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",
@@ -202,8 +224,9 @@ describe("gen worker routing", () => {
         expect(response.status).toBe(413);
         await expect(response.json()).resolves.toMatchObject({
             error: {
-                message:
-                    "Requests over 32 MiB must shrink to 16 MiB after media offload",
+                message: expect.stringContaining(
+                    "Request body exceeds the 16 MiB limit after media offload.",
+                ),
             },
         });
     });
@@ -466,10 +489,7 @@ describe("gen worker routing", () => {
 
     it.each([
         ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
-        [
-            "https://staging.gen.pollinations.ai",
-            "https://staging.enter.pollinations.ai",
-        ],
+        ["https://gen.pollinations.dev", "https://enter.pollinations.dev"],
         [
             "https://dev.gen.pollinations.ai",
             "https://dev.enter.pollinations.ai",
@@ -602,6 +622,22 @@ describe("gen worker routing", () => {
         ]) {
             expect(llms).toContain(`/.well-known/agent-skills/${path}`);
         }
+    });
+
+    it("points agents at a first call that needs no account", async () => {
+        // The published skill promised a keyless image on gen.pollinations.ai.
+        // A fresh prompt there needs a key, so an agent following the skill
+        // got a 401 on its first call. These documents must point at the Free
+        // API Classic route, which answers without one.
+        const classicRoute = "https://image.pollinations.ai/prompt/";
+        const llms = await (await fetchWorker("/llms.txt")).text();
+        expect(llms).toContain(classicRoute);
+        const skill = await fetchWorker(
+            "/.well-known/agent-skills/pollinations-api/SKILL.md",
+        );
+        expect(await skill.text()).toContain(classicRoute);
+        const quickStart = await (await fetchWorker("/docs/llm.txt")).text();
+        expect(quickStart).toContain(classicRoute);
     });
 
     it("publishes an RFC 9727 API catalog and links it from llms.txt", async () => {
@@ -912,6 +948,32 @@ describe("gen worker routing", () => {
         expect(await retrieved.json()).toMatchObject({ paid_only: true });
     });
 
+    it("marks flat-rate billing on the OpenAI-compatible model list", async () => {
+        const response = await fetchWorker("/v1/models", envWithEnter());
+        const models = (await response.json()) as {
+            data: { id: string; flat_rate?: boolean }[];
+        };
+        // Flat-rate services bill per request, not per token; the richer
+        // `/models` listing already exposes this and callers picking between
+        // per-token and per-request pricing need it on this endpoint too.
+        const flatRateModel = models.data.find(
+            (model) => model.id === "google/lyria-3.5",
+        );
+        expect(flatRateModel?.flat_rate).toBe(true);
+        // Token-billed models omit the flag entirely.
+        const tokenModel = models.data.find(
+            (model) => model.id === "openai/gpt-5-nano",
+        );
+        expect(tokenModel).toBeDefined();
+        expect(tokenModel).not.toHaveProperty("flat_rate");
+
+        const retrieved = await fetchWorker(
+            "/v1/models/google/lyria-3.5",
+            envWithEnter(),
+        );
+        expect(await retrieved.json()).toMatchObject({ flat_rate: true });
+    });
+
     it.each(["/models", "/audio/models"] as const)(
         "advertises transcription endpoints on %s",
         async (path) => {
@@ -1194,6 +1256,59 @@ describe("model status", () => {
         const response = await fetchWorker("/models/status?minutes=15");
         expect(response.status).toBe(500);
         expect(await response.json()).toEqual({ error: "upstream exploded" });
+    });
+
+    it("proxies allowlisted public stats pipes with only their declared params", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ data: [{ app: "a" }] }));
+
+        const response = await fetchWorker(
+            "/stats/app_top_weekly?limit=5&token=x&offset=9",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual({ data: [{ app: "a" }] });
+
+        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
+        expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
+        expect(url.searchParams.get("limit")).toBe("5");
+        expect(url.searchParams.get("offset")).toBeNull();
+        expect(url.searchParams.get("token")).not.toBe("x");
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
+    });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects pipes outside the public stats allowlist", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const pipe of ["generation_event_v2", "constructor", "toString"]) {
+            const response = await fetchWorker(`/stats/${pipe}`);
+            expect(response.status).toBe(404);
+        }
+        expect(upstream).not.toHaveBeenCalled();
     });
 
     it("serves the 7-day model usage stats the dashboard prices models with", async () => {

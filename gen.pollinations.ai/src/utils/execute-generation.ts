@@ -87,7 +87,6 @@ function generationExecutor(
         .use("*", balance)
         .use("*", async (c, next) => {
             c.var.balance.balanceCheckResult = job.balanceCheckResult;
-            c.var.balance.apiKeyBudgetEstimate = job.apiKeyBudgetEstimate;
             await next();
         })
         .route("/", generationExecutorRoutes);

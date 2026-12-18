@@ -188,9 +188,7 @@ export function mediaResponses(protocol: MediaProtocol) {
         // The file is immutable, not the per-request protocol envelope.
         headers.set(
             "Cache-Control",
-            c.var.model.requested.includes(",")
-                ? "private, no-store"
-                : "no-cache",
+            c.var.generationCachePrivate ? "private, no-store" : "no-cache",
         );
         if (body.stream === true) {
             const stream = textResponseStream(response);

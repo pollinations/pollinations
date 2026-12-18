@@ -1,10 +1,21 @@
 // Run with: node --test mama.test.ts
 import assert from "node:assert/strict";
+import { mkdtempSync, rmSync, truncateSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
+import { receivePhoto, saveInboxFile } from "./barbara/telegram/inbox.ts";
+import { permissionReply } from "./barbara/telegram/permission.ts";
 
 process.env.TELEGRAM_BOT_TOKEN = "test-token";
-const { budgetWarning, checkSignIns, expiryWarning, load, onUpdate } =
-    await import("./mama.ts");
+const {
+    budgetWarning,
+    checkSignIns,
+    expiryWarning,
+    load,
+    onUpdate,
+    signInUrl,
+} = await import("./mama.ts");
 
 const inDays = (days: number) =>
     new Date(Date.now() + days * 86_400_000).toISOString();
@@ -39,7 +50,7 @@ test("checkSignIns sends each warning once, and nothing more when gen fails", as
         get: async () => ({ 42: owner }),
         put: async () => {},
     } as never);
-    // A small box's day of rent is 0.79 Pollen at these rates.
+    // A small box's day of rent is 0.79 credits at these rates.
     let signIn = { expiresAt: inDays(1), pollenBudget: 0.5 };
     let failing = false;
     let boxFails = false;
@@ -165,7 +176,27 @@ test("Delete her removes a Barbara whose key the sign-in may not revoke", async 
     assert.equal(saves, 1);
 });
 
-test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
+test("the sign-in link fills in a $10 budget and keeps the code a string", () => {
+    const url = new URL(signInUrl("2E345678"));
+    assert.equal(url.pathname, "/authorize");
+    // The consent page reads each search value as JSON when it can.
+    const search = Object.fromEntries(
+        [...url.searchParams].map(([k, v]) => {
+            try {
+                return [k, JSON.parse(v)];
+            } catch {
+                return [k, v];
+            }
+        }),
+    );
+    assert.deepEqual(search, {
+        user_code: "2E345678",
+        scope: "generate profile usage machines keys",
+        budget: 10,
+    });
+});
+
+test("a new Barbara gets what the sign-in has left after a day of rent", async (t) => {
     const owner = { key: "sk_owner", barbaras: [] as unknown[] };
     await load({
         get: async () => ({ 42: owner }),
@@ -189,7 +220,7 @@ test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
             if (pathname.startsWith("/bot"))
                 return Response.json({ ok: true, result: "bot-token" });
             if (pathname === "/account/key") return Response.json(signIn);
-            // The large box's day of rent is 1.97 Pollen at these rates.
+            // The large box's day of rent is 1.97 credits at these rates.
             if (pathname === "/alpha/e2b/pricing")
                 return Response.json({
                     vcpuSecond: 3.5e-6,
@@ -204,7 +235,14 @@ test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
                 return Response.json({
                     data: [{ id: "k1", name: "polli-sandbox-inew" }],
                 });
-            if (pathname === "/account/keys/k1") return Response.json({});
+            // Enter takes her key's budget out of the sign-in's up front.
+            if (pathname === "/account/keys/k1") {
+                const { pollenBudget } = JSON.parse(String(init.body));
+                return signIn.pollenBudget !== null &&
+                    pollenBudget > signIn.pollenBudget - 0.02
+                    ? new Response("over budget", { status: 403 })
+                    : Response.json({});
+            }
             // Her box's envd: setting her up stops here.
             return new Response("unreachable", { status: 502 });
         },
@@ -223,24 +261,25 @@ test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
             },
         });
 
-    // Her 10 Pollen alone isn't enough: the box's first lease comes first.
-    for (const pollenBudget of [5, 10, 11.5]) {
+    // A day of rent plus $1 for her is the least that starts her box.
+    for (const pollenBudget of [0, 1.5, 2.9]) {
         signIn = { expiresAt: null, pollenBudget };
         await newBot();
         assert.match(
             sent.at(-1) ?? "",
-            /It pays for the \$10 she can spend and her computer, about \$2\.0 a day.*Send \/signin and clear the budget/,
+            /costs about \$2\.0 a day, and she needs at least \$1 on top.*Send \/signin and raise or clear the budget/,
         );
         assert.ok(
-            sent.at(-1)?.includes(`budget of $${pollenBudget.toFixed(2)}`),
+            sent.at(-1)?.includes(`has $${pollenBudget.toFixed(2)} left`),
         );
     }
     assert.ok(!calls.some((call) => call.startsWith("POST /alpha/e2b")));
 
-    // A budget that covers both sets her up.
-    signIn = { expiresAt: null, pollenBudget: 12 };
+    // The $10 the sign-in page starts with sets her up with what's left
+    // after a day of rent.
+    signIn = { expiresAt: null, pollenBudget: 10 };
     await newBot();
-    assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
+    assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":8}'));
     calls.length = 0;
 
     // Signed in without a budget: her box is made and its key gets hers.
@@ -250,4 +289,70 @@ test("a new Barbara needs a sign-in whose budget covers hers", async (t) => {
         calls.some((call) => call.startsWith("POST /alpha/e2b/sandboxes")),
     );
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
+});
+
+test("only an authorized private chat can inspect and answer a pending request once", () => {
+    const access = { dmPolicy: "allowlist", allowFrom: ["7"] };
+    const dm = { type: "private", id: 7 };
+    const pending = new Map([["abcde", "details"]]);
+    const group = { type: "group", id: -1 };
+    const stranger = { type: "private", id: 8 };
+    const disabled = { ...access, dmPolicy: "disabled" };
+    for (const action of ["more", "allow", "deny"]) {
+        assert.equal(
+            permissionReply(pending, "abcde", access, group, 7, action),
+            undefined,
+        );
+        assert.equal(
+            permissionReply(pending, "abcde", access, stranger, 8, action),
+            undefined,
+        );
+        assert.equal(
+            permissionReply(pending, "abcde", disabled, dm, 7, action),
+            undefined,
+        );
+    }
+    assert.equal(
+        permissionReply(pending, "abcde", access, dm, 7, "more"),
+        "details",
+    );
+    assert.equal(
+        permissionReply(pending, "abcde", access, dm, 7, "deny"),
+        "details",
+    );
+    assert.equal(
+        permissionReply(pending, "abcde", access, dm, 7, "allow"),
+        undefined,
+    );
+});
+
+test("inbox refuses more files until the user frees space", async (t) => {
+    const dir = mkdtempSync(join(tmpdir(), "barbara-inbox-"));
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const bytes = new Uint8Array([1]);
+    const photo = saveInboxFile(dir, "first.jpg", bytes);
+    truncateSync(photo, 256 * 1024 * 1024);
+    assert.throws(() => saveInboxFile(dir, "next.jpg", bytes), /inbox is full/);
+    const replies: string[] = [];
+    const download = async () => saveInboxFile(dir, "next.jpg", bytes);
+    const reply = async (message: string) => replies.push(message);
+    assert.equal(await receivePhoto(download, reply), undefined);
+    assert.match(replies[0], /inbox is full.*free up space.*resend/);
+    truncateSync(photo, 1);
+    assert.equal(await receivePhoto(download, reply), join(dir, "next.jpg"));
+    assert.equal(replies.length, 1);
+});
+
+test("photo download errors do not reveal Telegram URLs", async () => {
+    const replies: string[] = [];
+    const path = await receivePhoto(
+        async () => {
+            throw new Error("failed to fetch private URL");
+        },
+        async (message) => replies.push(message),
+    );
+    assert.equal(path, undefined);
+    assert.equal(replies.length, 1);
+    assert.match(replies[0], /resend/);
+    assert.doesNotMatch(replies[0], /private URL/);
 });

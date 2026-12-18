@@ -272,14 +272,6 @@ async function callSeedreamReplicateAPI(
             ? buildCustomInput(prompt, safeParams, imageInput)
             : buildPresetInput(prompt, safeParams, imageInput, variant);
 
-    logOps(`${variant.displayName} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image_input: imageInput.length
-            ? `[${imageInput.length} data uris]`
-            : [],
-    });
-
     let outputUrls: string[];
     try {
         const result = await runReplicatePrediction<
@@ -291,12 +283,11 @@ async function callSeedreamReplicateAPI(
         });
         outputUrls = Array.isArray(result.output) ? result.output : [];
         logOps(`${variant.displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             output_count: outputUrls.length,
         });
     } catch (err) {
-        logError(`${variant.displayName} prediction call failed:`, err);
+        logError(`${variant.displayName} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${variant.displayName} generation failed`,

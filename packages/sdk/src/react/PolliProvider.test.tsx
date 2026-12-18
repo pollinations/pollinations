@@ -549,4 +549,72 @@ describe("PolliProvider", () => {
         expect(auth?.isLoggedIn).toBe(false);
         await act(async () => renderer.unmount());
     });
+
+    it("strips trailing slashes from enterUrl across auth, token exchange, and apiBaseUrl", async () => {
+        const win = stubWindow("https://app.example/");
+        let auth: ReturnType<typeof useAuth> | undefined;
+        let login: (() => void) | null = null;
+        function Probe() {
+            auth = useAuth();
+            login = useAuthActions().login;
+            return null;
+        }
+
+        await act(async () => {
+            create(
+                <PolliProvider
+                    appKey="pk_test"
+                    enterUrl="https://enter.example///"
+                    storage={memoryStorage()}
+                >
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(auth?.enterUrl).toBe("https://enter.example");
+        expect(auth?.apiBaseUrl).toBe("https://enter.example/api");
+
+        await act(async () => {
+            login?.();
+            await vi.waitFor(() => {
+                expect(
+                    new URL((win.location as { href: string }).href).origin,
+                ).toBe("https://enter.example");
+            });
+        });
+        expect(new URL((win.location as { href: string }).href).pathname).toBe(
+            "/authorize",
+        );
+
+        stubWindow("https://app.example/?code=auth_code&state=s1");
+        const fetchMock = vi.fn().mockResolvedValue(
+            new Response(JSON.stringify({ access_token: "sk_exchanged" }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+        const callbackStorage = memoryStorage({
+            "polli:pk_test:oauth_state": "s1",
+            "polli:pk_test:oauth_verifier": "verifier_123",
+        });
+
+        await act(async () => {
+            create(
+                <PolliProvider
+                    appKey="pk_test"
+                    enterUrl="https://enter.example///"
+                    storage={callbackStorage}
+                >
+                    <div />
+                </PolliProvider>,
+            );
+        });
+        await vi.waitFor(() => {
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+        expect(fetchMock.mock.calls[0][0]).toBe(
+            "https://enter.example/api/oauth/token",
+        );
+    });
 });

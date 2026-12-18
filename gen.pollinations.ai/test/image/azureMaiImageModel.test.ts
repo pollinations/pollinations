@@ -3,6 +3,10 @@ import type { AuthResult } from "../../src/image/createAndReturnImages.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callAzureMaiImage } from "../../src/image/models/azureMaiImageModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import {
+    analyzeImageSafety,
+    analyzeTextSafety,
+} from "../../src/image/utils/azureContentSafety.ts";
 
 import { mockImageProviderFetch } from "./mockImageProviderFetch.ts";
 
@@ -53,6 +57,24 @@ beforeEach(() => {
 afterEach(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+});
+
+it("keeps Azure safety failure bodies and exceptions out of logs", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response("private-marker", { status: 503 }))
+        .mockRejectedValueOnce(new Error("private-marker"));
+
+    await expect(analyzeTextSafety("private-marker")).resolves.toMatchObject({
+        safe: true,
+    });
+    await expect(analyzeImageSafety("private-marker")).resolves.toMatchObject({
+        safe: true,
+    });
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(
+        "private-marker",
+    );
 });
 
 describe("callAzureMaiImage", () => {

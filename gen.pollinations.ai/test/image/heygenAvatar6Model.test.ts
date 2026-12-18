@@ -47,6 +47,23 @@ describe.each([
         });
         expect(request.openrouter.input_references).toHaveLength(3);
     });
+    it("allows video and audio with a frame but rejects a second photo", () => {
+        const params = {
+            model,
+            image: [photo],
+            reference_audios: [audio],
+            reference_videos: [video],
+        };
+        expect(ImageParamsSchema.safeParse(params).success).toBe(true);
+        const conflict = ImageParamsSchema.safeParse({
+            ...params,
+            reference_images: [photo],
+        });
+        expect(conflict.error?.issues[0]).toMatchObject({
+            path: ["image"],
+            message: expect.stringContaining("reference_images"),
+        });
+    });
     it("rejects missing audio, identity, duplicate photos, and explicit duration", () => {
         for (const bad of [
             { image: [photo] },

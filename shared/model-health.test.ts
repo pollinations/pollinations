@@ -52,6 +52,18 @@ describe("isModelReliable", () => {
         expect(isModelReliable(82, 50)).toBe(true);
     });
 
+    it("keeps a hidden model hidden until it is above 85%", () => {
+        // 79% hides a listed model; 83% keeps a hidden one hidden.
+        expect(isModelReliable(79, 50, false)).toBe(false);
+        expect(isModelReliable(83, 50, false)).toBe(true);
+        expect(isModelReliable(83, 50, true)).toBe(false);
+        expect(isModelReliable(85, 50, true)).toBe(false);
+        expect(isModelReliable(86, 50, true)).toBe(true);
+        // Fail-open rules apply to hidden models too.
+        expect(isModelReliable(null, 0, true)).toBe(true);
+        expect(isModelReliable(50, 4, true)).toBe(true);
+    });
+
     it("preserves backwards compatibility when requests parameter is omitted", () => {
         expect(isModelReliable(80)).toBe(false);
         expect(isModelReliable(80.1)).toBe(true);

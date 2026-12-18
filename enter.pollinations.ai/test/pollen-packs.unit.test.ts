@@ -9,7 +9,7 @@ import {
 } from "@shared/pollen-packs.ts";
 import { expect, test } from "vitest";
 
-test("pollen pack catalog has unique positive USD-denominated pack keys", () => {
+test("credit pack catalog has unique positive USD-denominated pack keys", () => {
     const packKeys = new Set(POLLEN_PACKS.map((pack) => pack.packKey));
     const amounts = new Set(POLLEN_PACKS.map((pack) => pack.amountUsd));
 

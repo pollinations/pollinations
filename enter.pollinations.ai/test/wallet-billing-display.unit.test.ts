@@ -12,10 +12,7 @@ import {
     paymentMethodDetails,
 } from "../frontend/src/components/pollen/payment-method-format.ts";
 import { paymentMethods } from "../frontend/src/components/pollen/payment-trust-badge.tsx";
-import {
-    PollenBalance,
-    SidebarBalance,
-} from "../frontend/src/components/pollen/pollen-balance.tsx";
+import { PollenBalance } from "../frontend/src/components/pollen/pollen-balance.tsx";
 import { PollenPackButtons } from "../frontend/src/components/pollen/pollen-pack-controls.tsx";
 import { RequestLimitBanner } from "../frontend/src/components/pollen/request-limit-banner.tsx";
 
@@ -256,7 +253,7 @@ describe("payment logos before checkout", () => {
     );
 });
 
-describe("locked Quest pollen display", () => {
+describe("locked quest credit display", () => {
     it.each([true, false])(
         "shows spendable funds only when restricted=%s",
         (restricted) => {
@@ -315,19 +312,6 @@ describe("locked Quest pollen display", () => {
         expect(html).toContain('href="mailto:hello@pollinations.ai"');
         expect(html).not.toContain('role="alert"');
         expect(html).not.toContain("request a review");
-
-        const sidebar = renderToStaticMarkup(
-            createElement(SidebarBalance, {
-                kind: "tier",
-                balance: 35.54,
-                restricted: true,
-            }),
-        );
-        expect(sidebar).toContain("$35.54");
-        expect(sidebar).not.toContain("Frozen");
-        expect(sidebar).toContain(
-            'aria-label="Quest balance needs verification"',
-        );
     });
 
     it("removes the restriction notice when the account is verified", () => {
@@ -342,26 +326,6 @@ describe("locked Quest pollen display", () => {
         expect(html).toContain("35.54");
         expect(html).not.toContain("Verification needed");
         expect(html).not.toContain("couldn’t verify");
-        const sidebar = renderToStaticMarkup(
-            createElement(SidebarBalance, {
-                kind: "tier",
-                balance: 35.54,
-                restricted: false,
-            }),
-        );
-        expect(sidebar).not.toContain(
-            'aria-label="Quest balance needs verification"',
-        );
-    });
-});
-
-describe("drawer wallet during an outage", () => {
-    it("shows a warning on the Credits row instead of the amount", () => {
-        const sidebar = renderToStaticMarkup(
-            createElement(SidebarBalance, { kind: "paid" }),
-        );
-        expect(sidebar).toContain('aria-label="Unavailable during the outage"');
-        expect(sidebar).not.toContain("$");
     });
 });
 
@@ -377,12 +341,12 @@ describe("dollar amounts", () => {
         [0.0042, "$0.0042"],
         [-1.2, "-$1.20"],
         [250_000, "$250K"],
-    ])("formats %s Pollen as %s", (pollen, text) => {
+    ])("formats %s credits as %s", (pollen, text) => {
         expect(formatUsd(pollen)).toBe(text);
     });
 
     it.each([0.00000003, -0.00000003])(
-        "shows a wallet remainder of %s as zero on the card and sidebar",
+        "shows a wallet remainder of %s as zero on the card",
         (balance) => {
             const card = renderToStaticMarkup(
                 createElement(PollenBalance, {
@@ -391,11 +355,7 @@ describe("dollar amounts", () => {
                     compact: true,
                 }),
             );
-            const sidebar = renderToStaticMarkup(
-                createElement(SidebarBalance, { kind: "tier", balance }),
-            );
             expect(card).toContain(">$0.00<");
-            expect(sidebar).toContain(">$0.00<");
         },
     );
 
@@ -414,7 +374,7 @@ describe("dollar amounts", () => {
 
 import { POLLEN_PACKS } from "@shared/pollen-packs.ts";
 
-describe("out-of-pollen banner", () => {
+describe("out-of-credit banner", () => {
     const buy = "/pollen#buy-pollen";
     it.each([
         [
@@ -422,9 +382,9 @@ describe("out-of-pollen banner", () => {
             { tierBalance: 0, packBalance: 0 },
             [buy, "/quests"],
         ],
-        // Locked Quest pollen cannot be spent, and quests would only add to it.
+        // Locked quest credit cannot be spent, and quests would only add to it.
         [
-            "only locked Quest pollen",
+            "only locked quest credit",
             { tierBalance: 35.54, packBalance: 0, questPollenRestricted: true },
             [buy, "mailto:hello@pollinations.ai"],
         ],
@@ -434,11 +394,11 @@ describe("out-of-pollen banner", () => {
             { tierBalance: 0.00004, packBalance: 0 },
             [],
         ],
-        ["Quest pollen left", { tierBalance: 0.5, packBalance: 0 }, []],
+        ["quest credit left", { tierBalance: 0.5, packBalance: 0 }, []],
         ["Quest beside paid debt", { tierBalance: 0.5, packBalance: -1 }, []],
         ["paid beside Quest debt", { tierBalance: -1, packBalance: 0.5 }, []],
         [
-            "paid pollen beside locked Quest pollen",
+            "paid credit beside locked quest credit",
             { tierBalance: 35.54, packBalance: 2, questPollenRestricted: true },
             [],
         ],
@@ -460,7 +420,7 @@ describe("out-of-pollen banner", () => {
         expect(
             [...html.matchAll(/href="([^"]+)"/g)].map((match) => match[1]),
         ).toEqual(links);
-        // A wallet with pollen renders nothing, not a banner without links.
+        // A wallet with credit renders nothing, not a banner without links.
         expect(html === "").toBe(links.length === 0);
     });
     it("adds the request limit to the out-of-credit banner, with no second link", () => {

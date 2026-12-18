@@ -58,6 +58,22 @@ export type AuthOptions = {
     rememberValidKey?: (c: Context) => boolean;
 };
 
+const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
+
+/**
+ * The browser attaches Enter's session cookie to requests that any other page
+ * sends, and pages on other pollinations.ai hosts count as the same site, so
+ * SameSite=Lax does not stop them. Only Enter's own pages may change anything
+ * with the cookie. Browsers without Sec-Fetch-Site still send Origin.
+ */
+function sentByAnotherOrigin(request: Request): boolean {
+    if (SAFE_METHODS.has(request.method)) return false;
+    const site = request.headers.get("sec-fetch-site");
+    if (site) return site !== "same-origin" && site !== "none";
+    const origin = request.headers.get("origin");
+    return origin !== null && origin !== new URL(request.url).origin;
+}
+
 interface AuthResult {
     user?: RequestUser;
     session?: Session;
@@ -72,6 +88,7 @@ export const auth = (options: AuthOptions) =>
 
         const authenticateSession = async (): Promise<AuthResult | null> => {
             if (!options.allowSessionCookie) return null;
+            if (sentByAnotherOrigin(c.req.raw)) return null;
             const result = await client.api.getSession({
                 headers: c.req.raw.headers,
             });
@@ -197,15 +214,10 @@ async function limitAccount(c: Context<Env & AuthEnv>, userId: string) {
 export const sessionTokenRateLimit = createMiddleware<Env & AuthEnv>(
     async (c, next) => {
         const token = extractApiKey(c.req.raw);
-        // Without a signing secret no session token is valid, as in auth.
-        if (
-            c.env.BETTER_AUTH_SECRET &&
-            token?.startsWith(SESSION_TOKEN_PREFIX)
-        ) {
-            const userId = await verifySessionToken(
-                token,
-                c.env.BETTER_AUTH_SECRET,
-            ).catch(() => undefined);
+        if (token?.startsWith(SESSION_TOKEN_PREFIX)) {
+            const userId = await verifySessionToken(token, c.env).catch(
+                () => undefined,
+            );
             if (userId) {
                 await limitAccount(c, userId);
                 c.set("accountLimitChecked", true);

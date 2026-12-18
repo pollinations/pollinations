@@ -6,7 +6,8 @@ Reads the news branch checkout and keeps:
   morning record that first shows them), and the retirements PR descriptions schedule, from
   each daily's `changelog`
 - `api`: API changes from the post-deploy docs PRs, from each daily's `changelog`
-- `daily`: the items each daily summary picked for users
+- `daily`: the items each daily summary picked for users, plus the announcements in
+  operations/news/upcoming.json, each dated the day its change starts
 
     python news_index.py --news-dir <checkout>/operations/social/news [--publish]
 
@@ -21,10 +22,11 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Dict, List
 
-from common import (DATA_REL_DIR, NEWS_BRANCH, NEWS_REL_DIR, OWNER, REPO, commit_files_to_branch, get_env,
-                    get_repo_root)
+from common import (DATA_REL_DIR, NEWS_BRANCH, NEWS_REL_DIR, OWNER, REPO, catalog_for_news,
+                    commit_files_to_branch, get_env, get_repo_root, unspecified_limit)
 
 INDEX_PATH = f"{DATA_REL_DIR}/index.json"
+UPCOMING = Path(__file__).resolve().parent.parent / "upcoming.json"
 RECENT_DAYS = 30
 MIN_DAILY = 10
 # Changes the model cards show; everything else stays in the record.
@@ -38,6 +40,11 @@ def read_json(paths) -> List[Dict]:
 
 IGNORED = {"health", "pending_change", "name", "title", "description", "publisher",
            "brand_url", "brand_icon_url", "added_date", "community", "agent"}
+
+
+def card_features(model):
+    """Enter shows general and video capabilities together in its Features row."""
+    return sorted(set(model.get("capabilities") or []) | set(model.get("video_capabilities") or []))
 
 
 def model_changes(before, after, prefix):
@@ -59,8 +66,12 @@ def model_changes(before, after, prefix):
             a, b = (previous or {}).get(field), (current or {}).get(field)
             if field == "paid_only" and previous and current:
                 a, b = bool(a), bool(b)
-            if a != b:
+            if a != b and (current is None or not unspecified_limit(field, b)):
                 changes[field] = {"before": a, "after": b}
+        if previous and current and "video_capabilities" in changes:
+            old_features, new_features = card_features(previous), card_features(current)
+            if old_features != new_features:
+                changes["capabilities"] = {"before": old_features, "after": new_features}
         if renamed.get(name):
             # The old ID keeps working as an alias, but the model behind it changed.
             changes["model_id"] = {"before": renamed[name], "after": name}
@@ -92,7 +103,8 @@ def record_changes(snapshots: List[tuple]) -> List[tuple]:
     """(day, event) for each change between consecutive recorded catalogs, dated the day before
     the morning record that first shows it: the day it went live."""
     changes = []
-    for (_, previous), (recorded, current) in zip(snapshots, snapshots[1:]):
+    for (prior_date, previous), (recorded, current) in zip(snapshots, snapshots[1:]):
+        current = catalog_for_news(previous, current, prior_date, recorded)
         day = (datetime.strptime(recorded, "%Y-%m-%d") - timedelta(days=1)).strftime("%Y-%m-%d")
         before, after = tracked(previous, current), tracked(current, previous)
         changes.extend((day, event) for event in model_changes(before, after, day))
@@ -154,17 +166,14 @@ def api_entries(notes: List[Dict], since: str) -> List[Dict]:
     )
 
 
-def daily_entries(summaries: List[Dict], since: str) -> List[Dict]:
-    items = [
-        {"date": summary["date"], **item}
-        for summary in sorted(summaries, key=lambda s: s["date"], reverse=True)
-        for item in summary.get("daily") or []
-    ]
+def daily_entries(summaries: List[Dict], since: str, upcoming: List[Dict] = ()) -> List[Dict]:
+    items = sorted([{"date": summary["date"], **item} for summary in summaries for item in summary.get("daily") or []]
+                   + list(upcoming), key=lambda item: item["date"], reverse=True)
     recent = [item for item in items if item["date"] >= since]
     return items[:MIN_DAILY] if len(recent) < MIN_DAILY else recent
 
 
-def build_index(news_dir: Path, today: str) -> Dict:
+def build_index(news_dir: Path, today: str, upcoming: List[Dict] = ()) -> Dict:
     since = (datetime.fromisoformat(today) - timedelta(days=RECENT_DAYS)).strftime("%Y-%m-%d")
     summaries = read_json(news_dir.glob("data/summaries/daily/*.json"))
     # The PRs whose API changes or announced retirements each daily recorded.
@@ -178,7 +187,7 @@ def build_index(news_dir: Path, today: str) -> Dict:
         "generated_at": datetime.now(timezone.utc).isoformat(),
         "models": model_entries(snapshots, notes, since, today),
         "api": api_entries(notes, since),
-        "daily": daily_entries(summaries, since),
+        "daily": daily_entries(summaries, since, upcoming),
     }
 
 
@@ -193,7 +202,7 @@ def main():
         sys.exit(f"{args.news_dir} has no data/: not a checkout of the converted news branch")
     index_file = args.news_dir / "data" / "index.json"
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    index = build_index(args.news_dir, today)
+    index = build_index(args.news_dir, today, json.loads(UPCOMING.read_text(encoding="utf-8")))
     print(f"Index: {len(index['models'])} model announcements, {len(index['daily'])} daily items")
 
     previous = json.loads(index_file.read_text()) if index_file.exists() else {}

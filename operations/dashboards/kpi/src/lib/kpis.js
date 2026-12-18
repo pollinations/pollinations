@@ -1,6 +1,6 @@
 import { OFFICIAL_APP_VIEWS } from "./officialApps";
 
-// Pollen revenue against compute cost: same traffic, same week, so the ratio is
+// Usage revenue against compute cost: same traffic, same week, so the ratio is
 // a unit economic. Stripe cash is a different question — see coverage().
 const margin = (week) =>
     week.pollenRevenue > 0
@@ -9,7 +9,7 @@ const margin = (week) =>
 
 // Cash in against cost incurred. The two are not matched — packs are bought in
 // one week and burned over later ones — so this is a coverage ratio, not margin.
-// Cash is company-wide, so the cost side covers every traffic group.
+// Cash is company-wide, so the cost side covers every traffic group but abuse.
 const coverage = (week) =>
     week.costUsdAll > 0 && Number.isFinite(week.revenue)
         ? (week.revenue / week.costUsdAll) * 100
@@ -223,7 +223,7 @@ export const KPIS = [
         format: "percent",
         calc: coverage,
         tooltip:
-            "Stripe pack revenue / compute cost × 100. Above 100%, the packs sold this week pay for the week's compute. Cost covers all traffic — regular, legacy, operations and dev — because cash is company-wide. Not a margin: packs are bought once and burned over later weeks, so this bounces with purchase timing. Stripe fees are not deducted. Source: Tinybird (weekly_traffic_totals).",
+            "Stripe pack revenue / compute cost × 100. Above 100%, the packs sold this week pay for the week's compute. Cost covers all traffic — regular, legacy, operations and dev — because cash is company-wide; attack accounts are left out. Not a margin: packs are bought once and burned over later weeks, so this bounces with purchase timing. Stripe fees are not deducted. Source: Tinybird (weekly_traffic_totals).",
     },
     {
         key: "availability",
@@ -358,6 +358,29 @@ export const KPIS = [
                 name: "GitHub stars · total",
                 tooltip:
                     "Observed total at the next Monday snapshot; current week uses the latest daily snapshot. Collection runs daily near 00:17 UTC, subject to GitHub Actions scheduling delays.",
+            },
+        ],
+    },
+    {
+        key: "discordMemberGrowth",
+        category: "Community",
+        views: [
+            {
+                name: "Discord · net new members",
+                tooltip:
+                    "Net change in Discord server members between daily Monday snapshots (UTC), so leavers are subtracted. Current week compares Monday with the latest daily snapshot. Missing boundaries stay blank; history starts with the first snapshot (Dec 2026). Source: Discord's public invite counts, collected daily near 00:17 UTC.",
+            },
+            {
+                key: "discordMembers",
+                name: "Discord · members",
+                tooltip:
+                    "Approximate member count at the next Monday snapshot; current week uses the latest daily snapshot.",
+            },
+            {
+                key: "discordOnline",
+                name: "Discord · online at snapshot",
+                tooltip:
+                    "Members online when that closing snapshot was taken (Discord's approximate presence count). A single moment near 00:17 UTC, not a weekly active count.",
             },
         ],
     },

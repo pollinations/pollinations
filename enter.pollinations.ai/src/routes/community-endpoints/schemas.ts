@@ -17,6 +17,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import { MODEL_INPUT_MODALITIES } from "@shared/registry/registry.ts";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import { z } from "zod";
@@ -84,7 +85,7 @@ const VisibilitySchema = z
 const PaidOnlySchema = z
     .boolean()
     .describe(
-        "Restrict callers to the paid balance on this model. Use it when the upstream bills per use, so the Quest balance cannot cover the price and leave you paying the inference cost.",
+        "Require a paid balance for this model. At zero price, any positive paid balance qualifies and no credit is deducted. Shared limits still apply at zero price.",
     );
 const PerUserRpmSchema = z
     .number()
@@ -92,7 +93,7 @@ const PerUserRpmSchema = z
     .positive()
     .nullable()
     .describe(
-        "Maximum requests per minute for each Pollinations user. Decimals are supported; 0.5 means one request every two minutes. Null means no Pollinations-side limit.",
+        `Optional per-account limit for this model in requests per minute. ${FREE_MODEL_LIMITS} A higher value or null cannot raise the shared limits.`,
     );
 const EndpointFieldsSchema = {
     name: z
@@ -348,6 +349,16 @@ const CommunityEndpointResponseFieldsSchema = {
     visibility: VisibilitySchema,
     requiredSafetyFeatures: RequiredSafetyFeaturesSchema,
     pending: PendingCommunityEndpointChangeSchema,
+    // Set while a public model is warned for having no successful call, and
+    // kept after the warning made it private, until the owner changes its
+    // visibility or name.
+    noSuccess: z
+        .object({
+            since: z.string().datetime(),
+            unpublishAt: z.string().datetime(),
+        })
+        .strict()
+        .nullable(),
     createdAt: z.string(),
     updatedAt: z.string(),
 } as const;

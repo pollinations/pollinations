@@ -188,6 +188,60 @@ test("a chart that loads data from a URL is refused before a browser starts", as
     assert.equal(harness.calls.launches, 0);
 });
 
+test("a nested chart data URL is refused before a browser starts", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    for (const spec of [
+        {
+            layer: [
+                {
+                    data: { url: "https://example.com/data.csv" },
+                    mark: "bar",
+                },
+            ],
+        },
+        {
+            facet: { field: "a" },
+            spec: {
+                data: { url: "https://example.com/data.csv" },
+                mark: "line",
+            },
+        },
+    ]) {
+        const result = await client.callTool({
+            name: "renderChart",
+            arguments: { spec },
+        });
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /data\.values/);
+    }
+    assert.equal(harness.calls.launches, 0);
+});
+
+test("a chart row with a data.url field is still accepted", async () => {
+    const harness = createHarness();
+    const client = await connect(harness);
+    const result = await client.callTool({
+        name: "renderChart",
+        arguments: {
+            spec: {
+                data: {
+                    values: [{ data: { url: "label" }, n: 1 }],
+                },
+                mark: "bar",
+                encoding: {
+                    x: { field: "data.url", type: "nominal" },
+                    y: { field: "n", type: "quantitative" },
+                },
+            },
+        },
+    });
+
+    assert.notEqual(result.isError, true);
+    assert.equal(harness.calls.launches, 1);
+    assert.equal(harness.calls.uploads.length, 1);
+});
+
 test("a table renders from plain strings with no libraries loaded", async () => {
     const harness = createHarness();
     const client = await connect(harness);

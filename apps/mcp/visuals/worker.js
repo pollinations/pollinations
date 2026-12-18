@@ -289,6 +289,37 @@ async function render(env, deps, reportUsage, tool, scripts, draw, input) {
 
 const BILLING = `Billed at $${VISUALS_BROWSER_PRICE_PER_SECOND.toFixed(8)} per second of browser time, usually 3 to 6 seconds.`;
 
+// Vega-Lite composition (layer, facet, concat, repeat) can put `data` on any
+// nested spec, not only at the top level. Walk only composition children so
+// inline rows and datasets that happen to contain `data.url` are not refused.
+function hasDataUrl(spec) {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) return false;
+    if (
+        spec.data &&
+        typeof spec.data === "object" &&
+        !Array.isArray(spec.data) &&
+        spec.data.url !== undefined
+    )
+        return true;
+    if (
+        ["layer", "hconcat", "vconcat", "concat"].some(
+            (key) => Array.isArray(spec[key]) && spec[key].some(hasDataUrl),
+        )
+    )
+        return true;
+    if (
+        (spec.facet !== undefined || spec.repeat !== undefined) &&
+        hasDataUrl(spec.spec)
+    )
+        return true;
+    return ["facet", "repeat"].some(
+        (key) =>
+            spec[key] &&
+            typeof spec[key] === "object" &&
+            hasDataUrl(spec[key].spec),
+    );
+}
+
 function buildServer(env, deps, reportUsage) {
     const server = new McpServer(
         { name: "pollinations-visuals-mcp", version: "0.1.0" },
@@ -304,16 +335,10 @@ function buildServer(env, deps, reportUsage) {
             description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
                 spec: z
-                    .looseObject({
-                        data: z
-                            .looseObject({
-                                url: z
-                                    .never({
-                                        error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
-                                    })
-                                    .optional(),
-                            })
-                            .optional(),
+                    .looseObject({})
+                    .refine((spec) => !hasDataUrl(spec), {
+                        message:
+                            "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
                     })
                     .describe(
                         'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}.',

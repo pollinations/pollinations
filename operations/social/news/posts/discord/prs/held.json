@@ -26,10 +26,7 @@
     "23546": {
       "merge_sha": "1014a56187a21a26ce9e2ea0bee89b868a5d80e9",
       "merged_at": "2026-12-18T10:21:44Z",
-      "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     }
   },
   "production": "32d62f89d8fb99a5f5f274e15ee7de9a063669dc",

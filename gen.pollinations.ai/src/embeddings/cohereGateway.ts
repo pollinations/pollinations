@@ -88,6 +88,13 @@ export async function callCohereGatewayEmbed(
                   }
                 : { input_type: cohereInputType }),
         }),
+    }).catch((cause: unknown) => {
+        // A status lets OpenRouter's fallbackOnStatuses gate see the failure.
+        throw new UpstreamError(502, {
+            message: `${provider} request failed`,
+            requestUrl: new URL(endpoint),
+            cause,
+        });
     });
     await ensureUpstreamOk(response, endpoint);
 

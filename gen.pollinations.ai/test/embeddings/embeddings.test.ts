@@ -394,12 +394,12 @@ function createCohereAzureMock(): MockAPI<{
 // Mirrors the live gateways: the text/image split comes back only for mixed input.
 function createCohereGatewayMock(host: string): MockAPI<{
     requests: unknown[];
-    status?: number;
+    status?: number | "network";
     split?: "missing" | "inconsistent";
 }> {
     const state: {
         requests: unknown[];
-        status?: number;
+        status?: number | "network";
         split?: "missing" | "inconsistent";
     } = { requests: [] };
     return {
@@ -411,6 +411,9 @@ function createCohereGatewayMock(host: string): MockAPI<{
                     dimensions?: number;
                 };
                 state.requests.push(body);
+                if (state.status === "network") {
+                    throw new TypeError("fetch failed");
+                }
                 if (state.status) {
                     return Response.json(
                         { error: { message: "Gateway unavailable" } },
@@ -1471,15 +1474,16 @@ describe("POST /v1/embeddings", () => {
     const REMOTE_IMAGE = "https://images.example.com/cat.png";
 
     test.for([
-        ["fast", "text", "vercel", false],
-        ["fast", "image", "openrouter", false],
-        ["fast", "text and image", "openrouter", false],
-        ["pro", "text", "vercel", false],
-        ["pro", "text", "openrouter", true],
-        ["pro", "remote image", "openrouter", false],
+        ["fast", "text", "vercel", undefined],
+        ["fast", "image", "openrouter", undefined],
+        ["fast", "text and image", "openrouter", undefined],
+        ["fast", "text", "openrouter", "network"],
+        ["pro", "text", "vercel", undefined],
+        ["pro", "text", "openrouter", 503],
+        ["pro", "remote image", "openrouter", undefined],
     ] as const)(
-        "Embed 5 %s falls back from an Azure 429 for %s input via %s (Vercel failing: %s)",
-        async ([tier, modality, gateway, vercelFails], {
+        "Embed 5 %s falls back from an Azure 429 for %s input via %s (Vercel failure: %s)",
+        async ([tier, modality, gateway, vercelFailure], {
             paidApiKey: apiKey,
             mocks,
         }) => {
@@ -1492,7 +1496,7 @@ describe("POST /v1/embeddings", () => {
                 "remoteImage",
             );
             mocks.cohereAzure.state.failPrimary = 429;
-            if (vercelFails) mocks.vercel.state.status = 503;
+            mocks.vercel.state.status = vercelFailure;
             const model = `cohere/embed-v5.0-${tier}`;
             const image = {
                 type: "image_url",

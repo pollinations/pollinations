@@ -1,4 +1,8 @@
-import { collectUpstreamHeaders, UpstreamError } from "@shared/error.ts";
+import {
+    collectUpstreamHeaders,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import debug from "debug";
 import type {
     AuthResult,
@@ -11,7 +15,6 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
-import { logGptImageError } from "../utils/gptImageLogger.ts";
 import {
     base64ToBuffer,
     bufferToUint8Array,
@@ -24,6 +27,14 @@ const logCloudflare = debug("pollinations:cloudflare");
 const AZURE_MAI_ENDPOINT =
     "https://myceli-prod-eastus.services.ai.azure.com/mai/v1/images";
 const MAI_ROUTES: Record<string, { deployment: string; title: string }> = {
+    "microsoft/mai-image-2.7": {
+        deployment: "MAI-Image-2.7",
+        title: "MAI Image 2.7",
+    },
+    "microsoft/mai-image-2.7-flash": {
+        deployment: "MAI-Image-2.7-Flash",
+        title: "MAI Image 2.7 Flash",
+    },
     "microsoft/mai-image-2.6-flash": {
         deployment: "MAI-Image-2.6-Flash",
         title: "MAI Image 2.6 Flash",
@@ -75,25 +86,17 @@ function tokenCount(value: unknown): number {
 export async function checkMaiInputs(
     prompt: string,
     safeParams: ImageParams,
-    userInfo: AuthResult,
+    _userInfo: AuthResult,
 ): Promise<Awaited<ReturnType<typeof downloadUserImage>>[]> {
-    await requireSafePrompt(prompt, safeParams, userInfo);
+    await requireSafePrompt(prompt);
     return await Promise.all(
         safeParams.image.map(async (imageUrl) => {
             const image = await downloadUserImage(imageUrl);
             const imageSafetyResult = await analyzeImageSafety(image.buffer);
             if (!imageSafetyResult.safe) {
-                const error = UpstreamError.fromProvider(400, {
+                throw UpstreamError.fromProvider(400, {
                     message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
                 });
-                await logGptImageError(
-                    prompt,
-                    safeParams,
-                    userInfo,
-                    error,
-                    imageSafetyResult,
-                );
-                throw error;
             }
             return image;
         }),
@@ -204,6 +207,7 @@ export async function callAzureMaiImage(
                 ...(promptImageTokens > 0 ? { promptImageTokens } : {}),
                 completionImageTokens,
             },
+            upstreamRequestId: upstreamRequestId(response.headers),
         },
     };
 }

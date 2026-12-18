@@ -60,6 +60,23 @@ describe("PolliProvider", () => {
         expect(warn.mock.calls[0][0]).not.toContain("sk_secret_test");
     });
 
+    it("does not warn when no appKey is set", async () => {
+        stubWindow("http://127.0.0.1:4178/");
+        const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+        const info = vi.spyOn(console, "info").mockImplementation(() => {});
+
+        await act(async () => {
+            create(
+                <PolliProvider storage={memoryStorage()}>
+                    <div />
+                </PolliProvider>,
+            );
+        });
+
+        expect(warn).not.toHaveBeenCalled();
+        expect(info).not.toHaveBeenCalled();
+    });
+
     it("starts PKCE with a stable callback and remembers the current route", async () => {
         const win = stubWindow("https://app.example/?view=models#/details");
         const storage = memoryStorage();
@@ -491,5 +508,113 @@ describe("PolliProvider", () => {
         expect(storage.snapshot()).toMatchObject({
             "polli:pk_test:token": "sk_live",
         });
+    });
+    it("hydrates the new app's token when appKey changes", async () => {
+        stubWindow("https://app.example/");
+        const storage = memoryStorage({
+            "polli:pk_first:token": "sk_first",
+            "polli:pk_second:token": "sk_second",
+        });
+        let auth: ReturnType<typeof useAuth> | undefined;
+        function Probe() {
+            auth = useAuth();
+            return null;
+        }
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(
+                <PolliProvider appKey="pk_first" storage={storage}>
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(auth?.apiKey).toBe("sk_first");
+        await act(async () => {
+            renderer.update(
+                <PolliProvider appKey="pk_second" storage={storage}>
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(auth?.apiKey).toBe("sk_second");
+        expect(auth?.isHydrated).toBe(true);
+        await act(async () => {
+            renderer.update(
+                <PolliProvider appKey="pk_unsigned" storage={storage}>
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(auth?.apiKey).toBeNull();
+        expect(auth?.isLoggedIn).toBe(false);
+        await act(async () => renderer.unmount());
+    });
+
+    it("strips trailing slashes from enterUrl across auth, token exchange, and apiBaseUrl", async () => {
+        const win = stubWindow("https://app.example/");
+        let auth: ReturnType<typeof useAuth> | undefined;
+        let login: (() => void) | null = null;
+        function Probe() {
+            auth = useAuth();
+            login = useAuthActions().login;
+            return null;
+        }
+
+        await act(async () => {
+            create(
+                <PolliProvider
+                    appKey="pk_test"
+                    enterUrl="https://enter.example///"
+                    storage={memoryStorage()}
+                >
+                    <Probe />
+                </PolliProvider>,
+            );
+        });
+        expect(auth?.enterUrl).toBe("https://enter.example");
+        expect(auth?.apiBaseUrl).toBe("https://enter.example/api");
+
+        await act(async () => {
+            login?.();
+            await vi.waitFor(() => {
+                expect(
+                    new URL((win.location as { href: string }).href).origin,
+                ).toBe("https://enter.example");
+            });
+        });
+        expect(new URL((win.location as { href: string }).href).pathname).toBe(
+            "/authorize",
+        );
+
+        stubWindow("https://app.example/?code=auth_code&state=s1");
+        const fetchMock = vi.fn().mockResolvedValue(
+            new Response(JSON.stringify({ access_token: "sk_exchanged" }), {
+                status: 200,
+                headers: { "Content-Type": "application/json" },
+            }),
+        );
+        vi.stubGlobal("fetch", fetchMock);
+        const callbackStorage = memoryStorage({
+            "polli:pk_test:oauth_state": "s1",
+            "polli:pk_test:oauth_verifier": "verifier_123",
+        });
+
+        await act(async () => {
+            create(
+                <PolliProvider
+                    appKey="pk_test"
+                    enterUrl="https://enter.example///"
+                    storage={callbackStorage}
+                >
+                    <div />
+                </PolliProvider>,
+            );
+        });
+        await vi.waitFor(() => {
+            expect(fetchMock).toHaveBeenCalledTimes(1);
+        });
+        expect(fetchMock.mock.calls[0][0]).toBe(
+            "https://enter.example/api/oauth/token",
+        );
     });
 });

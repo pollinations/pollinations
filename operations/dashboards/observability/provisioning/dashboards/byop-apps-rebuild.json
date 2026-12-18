@@ -34,7 +34,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Selected-range BYOP totals from generation_usage_hourly. Apps are clean api_key_client_id values; users are authenticated end users; both count only when at least one request passed the balance check (402 rejections excluded). Paid and Quest are consumed Pollen, while developer rewards are the BYOP markup credited to app owners.",
+      "description": "Selected-range BYOP totals from generation_usage_hourly. Apps are clean api_key_client_id values; users are authenticated end users; both count only when at least one request passed the balance check (402 rejections excluded). Paid and Quest are usage spend in USD, while developer rewards are the BYOP markup credited to app owners.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -102,7 +102,7 @@
               },
               {
                 "id": "unit",
-                "value": "suffix: Pollen"
+                "value": "suffix: USD"
               },
               {
                 "id": "decimals",
@@ -122,7 +122,7 @@
               },
               {
                 "id": "unit",
-                "value": "suffix: Pollen"
+                "value": "suffix: USD"
               },
               {
                 "id": "decimals",
@@ -142,7 +142,7 @@
               },
               {
                 "id": "unit",
-                "value": "suffix: Pollen"
+                "value": "suffix: USD"
               },
               {
                 "id": "decimals",
@@ -516,7 +516,7 @@
         "type": "datasource",
         "uid": "-- Dashboard --"
       },
-      "description": "Daily successful billed Pollen consumed through BYOP, split by end-user funding. It includes app markup credited to developers and community-model spend credited to model owners, so Paid is consumed value, not Pollinations revenue; Quest is free Pollen. Reuses the shared daily BYOP query.",
+      "description": "Daily successful usage spend in USD through BYOP, split by end-user funding. It includes app markup credited to developers and community-model spend credited to model owners, so Paid is consumed value, not Pollinations revenue; Quest is subsidized usage. Reuses the shared daily BYOP query.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -535,7 +535,7 @@
           },
           "decimals": 2,
           "min": 0,
-          "unit": "suffix: Pollen"
+          "unit": "suffix: USD"
         },
         "overrides": [
           {
@@ -764,7 +764,7 @@
           },
           "decimals": 2,
           "min": 0,
-          "unit": "suffix: Pollen"
+          "unit": "suffix: USD"
         },
         "overrides": [
           {
@@ -894,7 +894,7 @@
               },
               {
                 "id": "unit",
-                "value": "suffix: Pollen"
+                "value": "suffix: USD"
               },
               {
                 "id": "decimals",
@@ -914,7 +914,7 @@
               },
               {
                 "id": "unit",
-                "value": "suffix: Pollen"
+                "value": "suffix: USD"
               },
               {
                 "id": "decimals",
@@ -934,7 +934,7 @@
               },
               {
                 "id": "unit",
-                "value": "suffix: Pollen"
+                "value": "suffix: USD"
               },
               {
                 "id": "decimals",
@@ -1009,7 +1009,7 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "WITH\n  app_rollup AS (\n    SELECT\n      app_id,\n      app_name,\n      owner_user_id,\n      sum(model_calls) AS calls,\n      uniqMerge(user_state) AS users,\n      round(sum(paid_pollen), 2) AS paid_pollen,\n      round(sum(quest_pollen), 2) AS quest_pollen,\n      round(sum(developer_reward), 2) AS developer_reward,\n      round(\n        100 * sumIf(model_calls, is_community) / nullIf(sum(model_calls), 0),\n        1\n      ) AS community_share_pct,\n      arrayStringConcat(topKWeighted(3)(model, model_calls), ', ') AS top_models\n    FROM (\n      SELECT\n        app_id,\n        app_name,\n        owner_user_id,\n        model,\n        is_community,\n        sumMerge(successful_calls) AS model_calls,\n        uniqMergeStateIf(users, funding_source != 'unfunded') AS user_state,\n        sumMergeIf(gross_consumption, funding_source = 'paid') AS paid_pollen,\n        sumMergeIf(gross_consumption, funding_source = 'quest') AS quest_pollen,\n        sumMerge(byop_reward) AS developer_reward\n      FROM byop_app_daily\n      WHERE $__timeFilter(day)\n        AND environment IN ('production', 'debug-prod-copy')\n      GROUP BY app_id, app_name, owner_user_id, model, is_community\n    )\n    GROUP BY app_id, app_name, owner_user_id\n  ),\n  latest_users AS (\n    SELECT id, github_username\n    FROM d1_user\n    WHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  )\nSELECT\n  a.app_name AS app,\n  coalesce(nullIf(u.github_username, ''), a.owner_user_id) AS owner,\n  a.calls,\n  a.users,\n  a.paid_pollen,\n  a.quest_pollen,\n  a.developer_reward,\n  a.community_share_pct,\n  a.top_models\nFROM app_rollup a\nLEFT JOIN latest_users u ON a.owner_user_id = u.id\nORDER BY a.calls DESC\nLIMIT 50",
+          "rawSql": "WITH\n  app_rollup AS (\n    SELECT\n      app_id,\n      app_name,\n      owner_user_id,\n      sum(model_calls) AS calls,\n      uniqMerge(user_state) AS users,\n      round(sum(paid_pollen), 2) AS paid_pollen,\n      round(sum(quest_pollen), 2) AS quest_pollen,\n      round(sum(developer_reward), 2) AS developer_reward,\n      round(\n        100 * sumIf(model_calls, is_community) / nullIf(sum(model_calls), 0),\n        1\n      ) AS community_share_pct,\n      arrayStringConcat(topKWeighted(3)(model, model_calls), ', ') AS top_models\n    FROM (\n      SELECT\n        app_id,\n        app_name,\n        owner_user_id,\n        model,\n        is_community,\n        sumMerge(successful_calls) AS model_calls,\n        uniqMergeStateIf(users, funding_source != 'unfunded') AS user_state,\n        sumMergeIf(gross_consumption, funding_source = 'paid') AS paid_pollen,\n        sumMergeIf(gross_consumption, funding_source = 'quest') AS quest_pollen,\n        sumMerge(byop_reward) AS developer_reward\n      FROM byop_app_daily\n      WHERE $__timeFilter(day)\n        AND environment IN ('production', 'debug-prod-copy')\n      GROUP BY app_id, app_name, owner_user_id, model, is_community\n    )\n    GROUP BY app_id, app_name, owner_user_id\n  ),\n  latest_users AS (\n    SELECT id, github_username\n    FROM current_d1_user\n  )\nSELECT\n  a.app_name AS app,\n  coalesce(nullIf(u.github_username, ''), a.owner_user_id) AS owner,\n  a.calls,\n  a.users,\n  a.paid_pollen,\n  a.quest_pollen,\n  a.developer_reward,\n  a.community_share_pct,\n  a.top_models\nFROM app_rollup a\nLEFT JOIN latest_users u ON a.owner_user_id = u.id\nORDER BY a.calls DESC\nLIMIT 50",
           "refId": "A"
         }
       ],

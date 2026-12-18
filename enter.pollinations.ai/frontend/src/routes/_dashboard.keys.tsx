@@ -3,11 +3,11 @@ import {
     Await,
     createFileRoute,
     redirect,
+    useNavigate,
     useRouter,
 } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { accountClient } from "../api.ts";
-import { CliHint } from "../components/cli-hint.tsx";
 import { readError } from "../components/community-endpoints/types.ts";
 import {
     type ApiKey,
@@ -23,9 +23,12 @@ import {
 } from "../components/layout/dashboard-loading.tsx";
 import { createKeyWithPermissions } from "../lib/create-api-key.ts";
 import { updateApiKey } from "../lib/update-api-key.ts";
-import { Route as DashboardRoute } from "./_dashboard.tsx";
 
 export const Route = createFileRoute("/_dashboard/keys")({
+    // Secret is the default tab; App is named in the address.
+    validateSearch: (search: Record<string, unknown>): { tab?: "app" } => ({
+        tab: search.tab === "app" ? "app" : undefined,
+    }),
     beforeLoad: ({ context, location }) => {
         if (!context.user && !context.sessionUnavailable) {
             throw redirect({
@@ -33,22 +36,41 @@ export const Route = createFileRoute("/_dashboard/keys")({
                 search: { next: location.href },
             });
         }
+        // App keys had their own card, #app-keys.
+        if (location.hash === "app-keys") {
+            throw redirect({
+                to: "/keys",
+                search: { tab: "app" },
+                replace: true,
+            });
+        }
     },
+    loader: ({ context }) => ({
+        apiKeys: context.user
+            ? accountClient.keys
+                  .$get()
+                  .then(async (r) =>
+                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
+                  )
+                  .catch(() => null)
+            : Promise.resolve([] as ApiKey[]),
+        user: context.user,
+    }),
     component: KeysPage,
 });
 
 function KeysPage() {
     const router = useRouter();
-    const { apiKeys, user } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { apiKeys, user } = useDeferredValue(Route.useLoaderData());
 
     async function refreshKeys(): Promise<ApiKey[] | null | undefined> {
         await router.invalidate({
-            filter: (match) => match.routeId === DashboardRoute.id,
+            filter: (match) => match.routeId === Route.id,
             sync: true,
         });
-        // The dashboard returns this promise without awaiting it.
+        // The loader returns this promise without awaiting it.
         return await router.state.matches.find(
-            (match) => match.routeId === DashboardRoute.id,
+            (match) => match.routeId === Route.id,
         )?.loaderData?.apiKeys;
     }
 
@@ -70,7 +92,8 @@ function KeysPage() {
             },
         });
 
-        await refreshKeys();
+        // The key is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
         return {
             id: created.id,
             key: created.key,
@@ -86,6 +109,17 @@ function KeysPage() {
         await refreshKeys();
     }
 
+    async function handleRotateApiKey(id: string): Promise<string> {
+        const response = await accountClient.keys[":id"].rotate.$post({
+            param: { id },
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        const { key } = await response.json();
+        // The new value is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
+        return key;
+    }
+
     async function handleUpdateApiKey(
         id: string,
         updates: ApiKeyUpdateParams,
@@ -95,10 +129,7 @@ function KeysPage() {
     }
 
     return (
-        <Await
-            promise={apiKeys}
-            fallback={<PageLoading titles={["Secrets", "Apps"]} />}
-        >
+        <Await promise={apiKeys} fallback={<PageLoading titles={["Keys"]} />}>
             {(keys) => (
                 <KeysContent
                     key={user?.id}
@@ -106,6 +137,7 @@ function KeysPage() {
                     onCreate={handleCreateApiKey}
                     onUpdate={handleUpdateApiKey}
                     onDelete={handleDeleteApiKey}
+                    onRotate={handleRotateApiKey}
                     onRefresh={refreshKeys}
                     onRetry={refreshKeys}
                 />
@@ -122,6 +154,8 @@ function KeysContent({
     apiKeys: ApiKey[] | null;
     onRetry: () => Promise<unknown>;
 }) {
+    const tab = Route.useSearch().tab ?? "secret";
+    const navigate = useNavigate({ from: "/keys" });
     const [lastKeys, setLastKeys] = useState(apiKeys);
     // A failed refresh must not unmount the dialog holding a newly created secret.
     if (apiKeys !== null && apiKeys !== lastKeys) setLastKeys(apiKeys);
@@ -129,15 +163,11 @@ function KeysContent({
 
     if (keys === null) {
         return (
-            <>
-                {["Secrets", "Apps"].map((title) => (
-                    <Section key={title} title={title}>
-                        <LoadError onRetry={onRetry} paths={["/account/keys"]}>
-                            Couldn’t load keys.
-                        </LoadError>
-                    </Section>
-                ))}
-            </>
+            <Section title="Keys">
+                <LoadError onRetry={onRetry} paths={["/account/keys"]}>
+                    Couldn’t load keys.
+                </LoadError>
+            </Section>
         );
     }
 
@@ -148,8 +178,16 @@ function KeysContent({
                     Couldn’t refresh keys. Showing the last loaded list.
                 </LoadError>
             )}
-            <ApiKeyList apiKeys={keys} {...actions} />
-            <CliHint command="keys create --name my-app" />
+            <ApiKeyList
+                apiKeys={keys}
+                tab={tab}
+                onTabChange={(next) =>
+                    void navigate({
+                        search: { tab: next === "secret" ? undefined : next },
+                    })
+                }
+                {...actions}
+            />
         </>
     );
 }

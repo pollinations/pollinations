@@ -3,7 +3,6 @@ import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
     GenerationJob,
-    GenerationJobHead,
     GenerationOutcome,
 } from "@/middleware/generation-deduplication.ts";
 import {
@@ -19,7 +18,7 @@ const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
 const BODY_KEY_PREFIX = "body:";
 const BODY_CHUNK_BYTES = 1_000_000;
 
-type PersistedJob = GenerationJobHead & {
+type PersistedJob = GenerationJob & {
     bodyChunks: number;
     started: boolean;
 };
@@ -82,23 +81,40 @@ function unavailable(message: string): GenerationOutcome {
     };
 }
 
-export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
+/** The API error's own message, so a refused job reads like a refused request. */
+function errorMessage(body: Uint8Array): string {
+    const text = new TextDecoder().decode(body);
+    try {
+        const message = (JSON.parse(text) as { error?: { message?: unknown } })
+            .error?.message;
+        if (typeof message === "string") return message;
+    } catch {}
+    return text.slice(0, 500);
+}
+
+/**
+ * V2 because the first class's namespace was deleted: its objects predated
+ * deleteAll() and nothing would wake them to free their storage.
+ */
+export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
-    private handoff?: { nonce: string; job: GenerationJobHead };
+    private handoff?: { nonce: string; job: GenerationJob };
 
     /**
      * The body arrives as a stream: RPC streams it with flow control, while
      * serialized arguments are capped at 32 MiB.
      */
     async startAndWait(
-        job: GenerationJobHead,
+        job: GenerationJob,
         body?: ReadableStream<Uint8Array>,
     ): Promise<GenerationOutcome> {
         let immediate: GenerationOutcome | undefined;
         let wait: Promise<GenerationOutcome> | undefined;
 
+        // External cache I/O must not hold the 30-second concurrency gate.
+        // The alarm rechecks a stale miss before executing the admitted job.
+        const cachePresent = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
-            const cachePresent = await cacheExists(this.env, job.cache);
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
 
             if (cachePresent) {
@@ -131,14 +147,31 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         return wait;
     }
 
+    /**
+     * Waits on a run that is already admitted, never starting one: a caller
+     * whose RPC failed mid-run still receives the outcome it is billed for.
+     * Null means no run is left to join.
+     */
+    async join(
+        cache: GenerationCacheIdentity,
+    ): Promise<GenerationOutcome | null> {
+        if (await cacheExists(this.env, cache)) return { status: "cached" };
+        let wait: Promise<GenerationOutcome> | undefined;
+        await this.ctx.blockConcurrencyWhile(async () => {
+            if (!(await this.ctx.storage.get<PersistedJob>(JOB_KEY))) return;
+            wait = new Promise((resolve) => this.waiters.add(resolve));
+        });
+        return wait ?? null;
+    }
+
     /** Submit without waiting. The existing alarm owns execution and billing. */
     async submit(
-        job: GenerationJobHead,
+        job: GenerationJob,
         body?: ReadableStream<Uint8Array>,
     ): Promise<AsyncJobRecord["status"]> {
         let status: AsyncJobRecord["status"] = "pending";
+        const cachePresent = await cacheExists(this.env, job.cache);
         await this.ctx.blockConcurrencyWhile(async () => {
-            const cachePresent = await cacheExists(this.env, job.cache);
             const stored = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             const previous = await this.readRecord();
             const sameRun = stored && previous?.status === "pending";
@@ -192,7 +225,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     }
 
     /** The public execution route claims the job this alarm handed off. */
-    async takeHandoff(nonce: string): Promise<GenerationJobHead | null> {
+    async takeHandoff(nonce: string): Promise<GenerationJob | null> {
         if (!this.handoff || this.handoff.nonce !== nonce) return null;
         const { job } = this.handoff;
         this.handoff = undefined;
@@ -205,7 +238,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.blockConcurrencyWhile(async () => {
             const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
             if (!job) {
-                await this.readRecord();
+                await this.releaseOrExpire(true);
                 return;
             }
 
@@ -218,40 +251,41 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         });
 
         if (!stored) return;
+        const { bodyChunks, started, ...job } = stored;
 
         let settlement: Promise<void> | undefined;
         try {
-            if (await cacheExists(this.env, stored.cache)) {
-                await this.finish({ status: "cached" }, stored.bodyChunks);
+            if (await cacheExists(this.env, job.cache)) {
+                await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
             // An interrupted execution may have saved its result before dying.
             // Without that result, fail closed instead of generating it again.
-            if (stored.started) {
+            if (started) {
                 await this.finish(
                     unavailable("Detached generation was interrupted"),
-                    stored.bodyChunks,
+                    bodyChunks,
                 );
                 return;
             }
 
-            const job = await this.restore(stored);
+            const body = await this.restoreBody(bodyChunks);
             const origin = this.env.GENERATION_EXECUTION_ORIGIN;
             if (origin) {
                 await this.finish(
-                    await this.executeAtOrigin(origin, job),
-                    stored.bodyChunks,
+                    await this.executeAtOrigin(origin, job, body),
+                    bodyChunks,
                 );
                 return;
             }
-            const execution = await executeGeneration(job, this.env);
+            const execution = await executeGeneration(job, body, this.env);
             settlement = execution.settlement;
-            await this.finish(execution.result, stored.bodyChunks);
-        } catch (error) {
-            console.error("Detached generation failed", error);
+            await this.finish(execution.result, bodyChunks);
+        } catch {
+            console.error("Detached generation failed");
             await this.finish(
                 unavailable("Detached generation failed"),
-                stored.bodyChunks,
+                bodyChunks,
             );
         } finally {
             if (settlement) await settlement;
@@ -269,10 +303,10 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     private async executeAtOrigin(
         origin: string,
         job: GenerationJob,
+        body: ReadableStream<Uint8Array> | undefined,
     ): Promise<GenerationOutcome> {
-        const { body, ...request } = job.request;
         const nonce = crypto.randomUUID();
-        this.handoff = { nonce, job: { ...job, request } };
+        this.handoff = { nonce, job };
         try {
             return await readHandoffResponse(
                 await fetch(
@@ -280,7 +314,7 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     {
                         method: "POST",
                         headers: { [GENERATION_HANDOFF_HEADER]: nonce },
-                        body: body as Uint8Array<ArrayBuffer> | undefined,
+                        body,
                     },
                 ),
             );
@@ -290,17 +324,12 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     }
 
     private async persist(
-        job: GenerationJobHead,
+        job: GenerationJob,
         body?: ReadableStream<Uint8Array>,
     ): Promise<void> {
         const chunks = body ? await readBodyChunks(body) : [];
         const stored: PersistedJob = {
-            cache: job.cache,
-            auth: job.auth,
-            requestId: job.requestId,
-            balanceCheckResult: job.balanceCheckResult,
-            apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
-            request: job.request,
+            ...job,
             bodyChunks: chunks.length,
             started: false,
         };
@@ -312,40 +341,25 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         await this.ctx.storage.setAlarm(Date.now());
     }
 
-    private async restore(job: PersistedJob): Promise<GenerationJob> {
-        let body: Uint8Array | undefined;
-        if (job.bodyChunks > 0) {
-            const keys = bodyChunkKeys(job.bodyChunks);
-            const storedChunks = await this.ctx.storage.get<Uint8Array>(keys);
-            const chunks = keys.map((key) => storedChunks.get(key));
-            if (chunks.some((chunk) => chunk === undefined)) {
-                throw new Error("Persisted generation request is incomplete");
-            }
-            const size = chunks.reduce(
-                (total, chunk) => total + (chunk?.byteLength ?? 0),
-                0,
-            );
-            const bytes = new Uint8Array(size);
-            let offset = 0;
-            for (const chunk of chunks) {
-                if (!chunk) {
-                    throw new Error(
-                        "Persisted generation request is incomplete",
-                    );
-                }
-                bytes.set(chunk, offset);
-                offset += chunk.byteLength;
-            }
-            body = bytes;
+    private async restoreBody(
+        bodyChunks: number,
+    ): Promise<ReadableStream<Uint8Array> | undefined> {
+        if (bodyChunks === 0) return undefined;
+        const keys = bodyChunkKeys(bodyChunks);
+        const storedChunks = await this.ctx.storage.get<Uint8Array>(keys);
+        if (storedChunks.size !== keys.length) {
+            throw new Error("Persisted generation request is incomplete");
         }
-        return {
-            cache: job.cache,
-            auth: job.auth,
-            requestId: job.requestId,
-            balanceCheckResult: job.balanceCheckResult,
-            apiKeyBudgetEstimate: job.apiKeyBudgetEstimate,
-            request: { ...job.request, ...(body !== undefined && { body }) },
-        };
+        // Stream the stored chunks instead of joining them into one copy.
+        // Storage returns keys sorted as text (body:10 before body:2).
+        return new ReadableStream<Uint8Array>({
+            start(controller) {
+                for (const key of keys) {
+                    controller.enqueue(storedChunks.get(key));
+                }
+                controller.close();
+            },
+        });
     }
 
     private async finish(
@@ -353,6 +367,11 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
+            // Waiters learn whose request a failure ran for, so one who only
+            // joined it can tell another account's refusal from its own.
+            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
+                ?.requestId;
+            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
@@ -364,15 +383,13 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            message: new TextDecoder()
-                                .decode(outcome.error.body)
-                                .slice(0, 500),
+                            message: errorMessage(outcome.error.body),
                         },
                     }),
                 });
-                await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
             }
             this.resolveWaiters(outcome);
+            await this.releaseOrExpire();
         });
     }
 
@@ -385,13 +402,40 @@ export class GenerationCoordinator extends DurableObject<CloudflareBindings> {
     /** A cache-hit join settles the pending record when the alarm cannot. */
     private async settleCacheHitRecord(): Promise<void> {
         const record = await this.readRecord();
-        if (record?.status !== "pending") return;
-        await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
-            ...record,
-            status: "succeeded",
-            completedAt: Date.now(),
-        });
-        await this.ctx.storage.setAlarm(Date.now() + ASYNC_TTL_MS);
+        if (record?.status === "pending") {
+            await this.ctx.storage.put<AsyncJobRecord>(ASYNC_KEY, {
+                ...record,
+                status: "succeeded",
+                completedAt: Date.now(),
+            });
+        }
+        await this.releaseOrExpire();
+    }
+
+    /**
+     * Runs once the job is gone. A SQLite-backed object keeps about 12 KB of
+     * metadata after its last key is deleted, until deleteAll(), and every
+     * request gets its own object. An async record stays until it expires;
+     * a sync run may have replaced the alarm that expires it.
+     *
+     * deleteAll() always holds outgoing responses until it reaches disk, and
+     * a failed write drops them. Paths that answer callers only schedule an
+     * alarm, which reclaims the storage once it finds no job.
+     */
+    private async releaseOrExpire(reclaimNow = false): Promise<void> {
+        const record = await this.readRecord();
+        if (record) {
+            await this.ctx.storage.setAlarm(
+                (record.completedAt ?? record.createdAt) + ASYNC_TTL_MS,
+            );
+        } else if (!reclaimNow) {
+            await this.ctx.storage.setAlarm(Date.now());
+        } else {
+            // Before the 2026-02-24 compatibility date, deleteAll() keeps
+            // the alarm.
+            await this.ctx.storage.deleteAlarm();
+            await this.ctx.storage.deleteAll();
+        }
     }
 
     private async clear(

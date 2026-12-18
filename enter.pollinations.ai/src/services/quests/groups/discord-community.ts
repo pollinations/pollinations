@@ -17,8 +17,8 @@ const joinDiscordQuest: QuestDefinition = {
     id: "join_discord",
     title: "Join the Pollinations Discord",
     description: `[Connect Discord](/account), then [join the Pollinations community server](${DISCORD_INVITE_URL}).`,
-    // Onboarding: quick to do, so held with the other setup quests.
-    category: "setup",
+    // A social quest, with the other Discord and invite quests.
+    category: "community",
     scope: "perUser",
     rewardAmount: 1,
     balanceBucket: "tier",
@@ -57,14 +57,12 @@ const levelQuests = [
     } satisfies QuestDefinition,
 }));
 
-// Discord gives every booster this managed role and removes it when the boost
-// ends, so it means "boosting right now".
-const SERVER_BOOSTER_ROLE = "1110978276433866842";
-
 const boostQuest: QuestDefinition = {
     id: "discord_boost",
     title: "Boost the Pollinations Discord",
-    description: `[Connect Discord](/account), then boost the [Pollinations server](${DISCORD_INVITE_URL}).`,
+    description:
+        "This quest rewarded members who boosted the Pollinations Discord server.",
+    state: "completed",
     category: "community",
     scope: "perUser",
     rewardAmount: 20,
@@ -100,7 +98,6 @@ export async function evaluateUser(
             ...levelQuests
                 .filter((milestone) => milestone.level <= level)
                 .map(({ quest }) => quest),
-            ...(member.roles.includes(SERVER_BOOSTER_ROLE) ? [boostQuest] : []),
         ].map((quest) => ({
             quest,
             userId: user.id,

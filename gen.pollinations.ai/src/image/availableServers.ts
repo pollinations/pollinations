@@ -7,6 +7,7 @@ import {
 } from "@shared/gpu-registry.ts";
 import debug from "debug";
 import { isNetworkFailure } from "../fallback.ts";
+import { cloudflare530Code } from "../utils/upstream-response.ts";
 
 const logServer = debug("pollinations:server");
 
@@ -15,7 +16,7 @@ const logServer = debug("pollinations:server");
 // only exists once this change is deployed. Keeping the key lets workers
 // register first and the routing switch land on a populated pool, with no
 // window where requests hit an empty one.
-export const VALID_TYPES = ["flux", "zimage", "sana"] as const;
+export const VALID_TYPES = ["flux", "zimage", "sana", "moss"] as const;
 export type ServerType = (typeof VALID_TYPES)[number];
 
 const REGISTRY_TTL_SECONDS = 240;
@@ -84,7 +85,7 @@ export const registerServer = async (
         lastWrite !== undefined &&
         now - lastWrite < REGISTRY_WRITE_THROTTLE_MS
     ) {
-        logServer(`Skipped throttled write for ${type} server ${url}`);
+        logServer(`Skipped throttled write for ${type} server`);
         return;
     }
     // Heartbeat writes only the liveness entry. Latency lives under its own key
@@ -94,7 +95,7 @@ export const registerServer = async (
         expirationTtl: REGISTRY_TTL_SECONDS,
     });
     recentWrites.set(key, now);
-    logServer(`Registered ${type} server ${url}`);
+    logServer(`Registered ${type} server`);
 };
 
 export async function getRegisteredServers(
@@ -147,9 +148,9 @@ export const recordLatency = async (
             expirationTtl: REGISTRY_TTL_SECONDS,
         });
         recentLatencyWrites.set(key, now);
-        logServer(`Recorded latency ${lastMs}ms for ${url}`);
-    } catch (err) {
-        logServer(`Failed to record latency for ${url}: ${err}`);
+        logServer(`Recorded latency ${lastMs}ms for ${type}`);
+    } catch {
+        logServer(`Failed to record latency for ${type}`);
     }
 };
 
@@ -165,6 +166,8 @@ type ReplayableRequestInit = Omit<RequestInit, "body"> & { body?: string };
  * Fetches from the weighted pool, retrying distinct workers only when the
  * request was not accepted (HTTP 503, Cloudflare 1033, or a known network
  * failure). The body is restricted to a string so every retry can resend it.
+ * The caller validates the full image before recording the selected server's
+ * latency; headers alone do not establish successful delivery.
  *
  * Do not add AbortSignal.timeout() here without production Workerd validation:
  * a timeout signal previously broke every pool request despite passing locally.
@@ -172,7 +175,7 @@ type ReplayableRequestInit = Omit<RequestInit, "body"> & { body?: string };
 export const fetchFromWeightedServer = async (
     type: ServerType = "flux",
     options: ReplayableRequestInit,
-): Promise<Response> => {
+): Promise<{ response: Response; serverUrl: string; startedAt: number }> => {
     const remainingServers = await getRegisteredServers(type);
     if (remainingServers.length === 0) {
         throw UpstreamError.fromProvider(503, {
@@ -192,22 +195,23 @@ export const fetchFromWeightedServer = async (
         try {
             response = await fetch(`${serverUrl}/generate`, options);
         } catch (error) {
-            if (!isNetworkFailure(error) || remainingServers.length === 0) {
+            if (!isNetworkFailure(error)) {
                 throw error;
             }
+            if (remainingServers.length === 0) {
+                throw new UpstreamError(502, {
+                    message: "Image backend request failed",
+                    requestUrl: new URL(`${serverUrl}/generate`),
+                    cause: error,
+                });
+            }
             console.warn(
-                `[${type}] Network failure from ${serverUrl}; retrying another pool worker`,
+                `[${type}] Network failure, retrying another pool worker`,
             );
             continue;
         }
-        // Record latency for successful responses only (a 5xx/timeout would
-        // record the full timeout window and wrongly down-weight a recovering
-        // server). Awaited (not fire-and-forget): a floating promise can be
-        // cancelled when the Worker invocation completes, dropping the KV
-        // write. The cost is bounded by the in-memory write throttle.
         if (response.ok) {
-            await recordLatency(type, serverUrl, Date.now() - startedAt);
-            return response;
+            return { response, serverUrl, startedAt };
         }
 
         let errorBody = "";
@@ -225,29 +229,22 @@ export const fetchFromWeightedServer = async (
 
         // Queue-full and Cloudflare's disconnected-tunnel error never reached
         // inference. Retry another worker; other 5xx may have started generation.
-        const tunnelDisconnected =
-            response.status === 530 &&
-            /(?:error code:\s*1033\b|\berror\s+1033\b)/i.test(
-                errorBody.replace(/<[^>]*>/g, " "),
-            );
+        const code = cloudflare530Code(error);
+        const tunnelDisconnected = code === "1033";
+        const failure =
+            response.status === 530
+                ? `530 host=${error.requestUrl?.hostname} cloudflare=${code ?? "unknown"}`
+                : response.status;
         if (
             (response.status !== 503 && !tunnelDisconnected) ||
             remainingServers.length === 0
         ) {
-            console.error(
-                `[${type}] Server ${serverUrl} returned ${response.status}:`,
-                {
-                    status: response.status,
-                    statusText: response.statusText,
-                    body: errorBody,
-                },
-            );
+            console.error(`[${type}] Pool worker returned ${failure}`);
             throw error;
         }
 
         console.warn(
-            `[${type}] Server ${serverUrl} returned ${response.status}; retrying another pool worker`,
-            { body: errorBody },
+            `[${type}] Pool worker returned ${failure}, retrying another worker`,
         );
     }
 };

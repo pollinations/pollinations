@@ -1,12 +1,11 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
-import type { AuthResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
-import type { ImageParams } from "../params.ts";
-import { logGptImageError, logGptImagePrompt } from "./gptImageLogger.ts";
 
 const logError = debug("pollinations:error");
 
+const CONTENT_SAFETY_ENDPOINT =
+    "https://myceli-prod-eastus.cognitiveservices.azure.com";
 const CATEGORIES = ["Hate", "SelfHarm", "Sexual", "Violence"] as const;
 const SEVERITY_THRESHOLD = 4;
 
@@ -29,13 +28,6 @@ const SAFE_RESULT: ContentSafetyResults = {
     violations: [],
     formattedViolations: "No violations detected",
 };
-
-function getConfig() {
-    const endpoint = getImageEnv("AZURE_CONTENT_SAFETY_ENDPOINT");
-    const apiKey = getImageEnv("AZURE_CONTENT_SAFETY_API_KEY");
-    if (!endpoint || !apiKey) return null;
-    return { endpoint: endpoint.replace(/\/$/, ""), apiKey };
-}
 
 function formatViolations(violations: ContentViolation[]): string {
     if (violations.length === 0) return "No violations detected";
@@ -73,16 +65,16 @@ async function analyzeContent(
     path: string,
     body: object,
 ): Promise<ContentSafetyResults> {
-    const cfg = getConfig();
-    if (!cfg) return SAFE_RESULT;
+    const apiKey = getImageEnv("AZURE_MYCELI_PROD_API_KEY");
+    if (!apiKey) return SAFE_RESULT;
 
     try {
         const response = await fetch(
-            `${cfg.endpoint}${path}?api-version=2023-10-01`,
+            `${CONTENT_SAFETY_ENDPOINT}${path}?api-version=2023-10-01`,
             {
                 method: "POST",
                 headers: {
-                    "Ocp-Apim-Subscription-Key": cfg.apiKey,
+                    "Ocp-Apim-Subscription-Key": apiKey,
                     "Content-Type": "application/json",
                 },
                 body: JSON.stringify(body),
@@ -90,10 +82,10 @@ async function analyzeContent(
         );
 
         if (!response.ok) {
+            await response.body?.cancel();
             console.error(
                 "Azure Content Safety analysis error:",
                 response.status,
-                await response.text(),
             );
             return SAFE_RESULT;
         }
@@ -105,8 +97,8 @@ async function analyzeContent(
             }>;
         };
         return buildResultFromCategories(data.categoriesAnalysis || []);
-    } catch (error) {
-        console.error("Azure Content Safety analysis error:", error);
+    } catch {
+        console.error("Azure Content Safety analysis failed");
         return SAFE_RESULT;
     }
 }
@@ -128,33 +120,12 @@ export async function analyzeImageSafety(
     });
 }
 
-/**
- * Checks prompt safety with Azure Content Safety, logs the result, and throws
- * an UpstreamError(400) if the prompt is unsafe.
- */
-export async function requireSafePrompt(
-    prompt: string,
-    safeParams: ImageParams,
-    userInfo: AuthResult,
-): Promise<void> {
+export async function requireSafePrompt(prompt: string): Promise<void> {
     const promptSafetyResult = await analyzeTextSafety(prompt);
-
-    await logGptImagePrompt(prompt, safeParams, userInfo, promptSafetyResult);
-
     if (!promptSafetyResult.safe) {
-        const errorMessage = `Prompt contains unsafe content: ${promptSafetyResult.formattedViolations}`;
-        logError("Azure Content Safety rejected prompt:", errorMessage);
-
-        const error = UpstreamError.fromProvider(400, {
-            message: errorMessage,
+        logError("Azure Content Safety rejected prompt");
+        throw UpstreamError.fromProvider(400, {
+            message: `Prompt contains unsafe content: ${promptSafetyResult.formattedViolations}`,
         });
-        await logGptImageError(
-            prompt,
-            safeParams,
-            userInfo,
-            error,
-            promptSafetyResult,
-        );
-        throw error;
     }
 }

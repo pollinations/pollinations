@@ -10,6 +10,7 @@ on:
       - "packages/auth/**"
       - "packages/ui/**"
       - "packages/mcp/**"
+      - "shared/rate-limit-metrics.ts"
       - "package.json"
       - "package-lock.json"
       - ".github/workflows/deploy-applications.yml"
@@ -59,17 +60,15 @@ jobs:
             fi
           else
             if [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
-              git diff --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+              git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
             else
-              git diff --name-only HEAD~1 HEAD > changed.txt
+              git diff --no-renames --name-only HEAD~1 HEAD > changed.txt
             fi
             APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=all --changed=changed.txt)
             # Cloudflare production deploys MCP Workers in dependency order
             # (Media -> MCP -> Gen). Do not race that chain here.
             APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => !name.endsWith("-mcp"))))' "$APPS")
           fi
-
-          APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ path }) => path !== "apps/polli")))' "$APPS")
 
           if [ "$APPS" = "[]" ]; then
             echo "No deployable application changes detected"
@@ -83,16 +82,19 @@ jobs:
   deploy:
     needs: detect
     if: needs.detect.outputs.skip != 'true'
+    environment: production
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
         app: ${{ fromJSON(needs.detect.outputs.apps) }}
     concurrency:
-      group: deploy-${{ matrix.app.path }}
+      group: deploy-${{ matrix.app.deploymentId }}
       cancel-in-progress: false
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
@@ -101,18 +103,21 @@ jobs:
 
       - name: Setup SOPS
         if: matrix.app.sops != 'none'
-        uses: nhedger/setup-sops@v3
+        uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
 
       - name: Verify Docker
         if: matrix.app.docker
         run: docker info
 
-      - name: Deploy ${{ matrix.app.path }}
+      - name: Install and build without deployment credentials
+        env:
+          APP_PATH: ${{ matrix.app.path }}
+        run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" prepare
+
+      - name: Deploy ${{ matrix.app.deploymentId }}
         env:
           CLOUDFLARE_API_TOKEN: ${{ matrix.app.credentials == 'observability' && secrets.CLOUDFLARE_API_TOKEN_OBSERVABILITY || matrix.app.credentials == 'apps' && secrets.CLOUDFLARE_API_TOKEN_MYCELI_APPS || matrix.app.credentials == 'myceli' && secrets.CLOUDFLARE_API_TOKEN_MYCELI || '' }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ matrix.app.credentials != 'none' && matrix.app.credentials != 'polli' && secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI || '' }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ matrix.app.credentials != 'none' && secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI || '' }}
           SOPS_AGE_KEY: ${{ matrix.app.sops == 'economics' && secrets.SOPS_AGE_KEY_ECONOMICS || matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
-          POLLI_AZURE_HOST: ${{ matrix.app.credentials == 'polli' && secrets.POLLI_AZURE_HOST || '' }}
-          POLLI_AZURE_USER: ${{ matrix.app.credentials == 'polli' && secrets.POLLI_AZURE_USER || '' }}
-          POLLI_AZURE_SSH_KEY: ${{ matrix.app.credentials == 'polli' && secrets.POLLI_AZURE_SSH_KEY || '' }}
-        run: operations/infrastructure/deployment/deploy.sh "${{ matrix.app.path }}"
+          APP_PATH: ${{ matrix.app.path }}
+        run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" deploy

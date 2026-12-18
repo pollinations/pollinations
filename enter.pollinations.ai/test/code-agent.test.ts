@@ -1,7 +1,7 @@
 import { runtimeModule, sdkModules } from "virtual:code-agent-sdk";
 import { generateText, jsonSchema, tool } from "ai";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { createWorker as createComposioWorker } from "../../apps/composio-mcp/worker.js";
+import { createWorker as createComposioWorker } from "../../apps/mcp/composio/worker.js";
 import { functionOutputText } from "../../shared/schemas/response-function-items.ts";
 import {
     deleteCodeAgent,

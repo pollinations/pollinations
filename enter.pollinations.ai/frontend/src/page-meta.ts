@@ -4,15 +4,18 @@ import type { FileRoutesByFullPath } from "./routeTree.gen";
 // The generated route type makes adding a page require an entry here.
 export const PAGE_TITLES: Record<keyof FileRoutesByFullPath, string> = {
     "/": "Dashboard",
-    "/news": "News & FAQ",
+    "/news": "News",
+    "/help": "Help",
     "/models": "Models",
+    "/agents": "Agents & MCP",
     "/quests": "Quests",
     "/account": "Account",
     "/activity": "Activity",
+    "/media": "Media",
     "/keys": "Keys",
-    "/my-apps": "My Apps",
-    "/my-models": "My Models",
-    "/pollen": "Pollen",
+    "/my-apps": "My listings",
+    "/my-models": "My listings",
+    "/pollen": "Credits",
     "/sandboxes": "Sandboxes",
     "/sign-in": "Sign in",
     "/app/sign-in": "Sign in",
@@ -33,17 +36,29 @@ export const NOT_FOUND_META = {
     canonical: null,
 };
 
+// Longer search titles for public pages; navigation keeps PAGE_TITLES.
+const SEARCH_TITLES: Partial<Record<keyof FileRoutesByFullPath, string>> = {
+    "/help": "Help and FAQ on API keys, pricing and Quests",
+    "/models": "AI Models and Pricing: Image, Text, Video, Audio",
+};
+
 export function pageTitle(path: keyof FileRoutesByFullPath) {
-    return `${PAGE_TITLES[path]} | pollinations.ai`;
+    return `${SEARCH_TITLES[path] ?? PAGE_TITLES[path]} | pollinations.ai`;
 }
 
 const DESCRIPTIONS: Partial<Record<keyof FileRoutesByFullPath, string>> = {
     "/news":
-        "Pollinations updates and answers to common questions about API access, models, Pollen, and building apps.",
+        "See Pollinations product updates and the changelog for models and API endpoints.",
+    "/help":
+        "Get started with Pollinations, earn credits through Quests, compare model prices, manage API keys and fix problems with requests or payments.",
     "/models":
         "Browse Pollinations models, capabilities, and pricing for image, text, video, and audio generation.",
+    "/agents":
+        "Browse Pollinations agents, which you call like any text model, and hosted MCP servers for any Model Context Protocol client.",
+    "/sandboxes":
+        "Cloud Linux computers on E2B or Azure that you open with SSH or VS Code, billed to your Pollinations balance.",
     "/quests":
-        "Explore Pollinations community quests and earn Pollen by contributing apps, tools, and improvements.",
+        "Explore Pollinations community quests and earn credits by contributing apps, tools, and improvements.",
 };
 
 export function pageMeta(pathname: string) {
@@ -54,7 +69,7 @@ export function pageMeta(pathname: string) {
         title: pageTitle(page),
         description:
             DESCRIPTIONS[page] ??
-            "Pollinations dashboard for AI generation APIs. Create API keys, track usage, monitor Pollen, and connect apps across image, text, video, and audio.",
+            "Pollinations dashboard for AI generation APIs. Create API keys, track usage, monitor your balance, and connect apps across image, text, video, and audio.",
         canonical: `https://enter.pollinations.ai${page === "/" ? "" : page}`,
     };
 }
@@ -85,7 +100,7 @@ const escapeHtml = (value: string) =>
 // The build writes a copy of index.html per page (and 404.html) so crawlers
 // see each page's tags without running JavaScript. A missing tag fails the
 // build instead of shipping the homepage's metadata.
-export function pageHtml(html: string, meta: PageMeta) {
+export function pageHtml(html: string, meta: PageMeta, content?: string) {
     const swap = (pattern: RegExp, tag: string) => {
         if (!pattern.test(html))
             throw new Error(`index.html has no ${pattern}`);
@@ -99,5 +114,7 @@ export function pageHtml(html: string, meta: PageMeta) {
                 ? ""
                 : `<${tag} ${key}="${name}" ${attribute}="${escapeHtml(value)}">`,
         );
+    if (content)
+        swap(/<div id="root"><\/div>/, `<div id="root">${content}</div>`);
     return html;
 }

@@ -1,28 +1,32 @@
 import { AccountIdentity } from "@pollinations/ui";
 import { AccountPollen } from "@pollinations/ui/wallet";
-import type { User } from "../../auth.ts";
+import type { ClientSession } from "../../auth.ts";
 import {
     type AccountBalance,
     BALANCE_PATH,
 } from "../../hooks/use-account-balance.ts";
 import { useOutage } from "../../lib/outage.ts";
+import { sessionIdentity } from "../../lib/session-identity.ts";
 
 export function AuthAccountIdentity({
-    user,
+    session,
     balance,
     topUpHref,
+    accountHref = "/pollen",
 }: {
-    user: Pick<User, "name" | "email" | "image" | "githubUsername">;
+    session: ClientSession;
     balance?: AccountBalance;
     /** Omit on the top-up page itself. */
     topUpHref?: string;
+    accountHref?: string;
 }) {
+    const { signInName, signInImage } = sessionIdentity(session);
     const outage = useOutage([BALANCE_PATH]);
     return (
         <AccountIdentity
-            name={user.name || user.githubUsername || user.email}
-            avatarUrl={user.image}
-            dashboardHref="/pollen"
+            name={signInName}
+            avatarUrl={signInImage}
+            dashboardHref={accountHref}
             className="polli:bg-transparent"
             secondaryContent={
                 balance ? (

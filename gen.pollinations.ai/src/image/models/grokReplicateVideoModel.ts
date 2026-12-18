@@ -1,17 +1,18 @@
 import { UpstreamError } from "@shared/error.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
 
 export async function callGrokReplicateVideoAPI(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const input = {
         prompt,
         duration: params.duration ?? 5,
@@ -42,8 +43,7 @@ export async function callGrokReplicateVideoAPI(
             errorLabel: "Failed to download Grok video",
         });
         return {
-            buffer: Buffer.from(await response.arrayBuffer()),
-            mimeType: "video/mp4",
+            ...videoBody(response),
             durationSeconds: seconds,
             trackingData: {
                 actualModel: params.model,

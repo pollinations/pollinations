@@ -10,7 +10,10 @@ import { and, eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
 import issueRewardMigration from "../drizzle/0058_rekey_issue_rewards.sql?raw";
-import { checkQuestsForUser } from "../src/services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../src/services/quest-checker.ts";
 import * as agentUsage from "../src/services/quests/groups/agent-usage.ts";
 import * as discordCommunity from "../src/services/quests/groups/discord-community.ts";
 import * as referrals from "../src/services/quests/groups/referrals.ts";
@@ -19,11 +22,11 @@ import type { QuestGroup } from "../src/services/quests/types.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 import type { MockGithubState } from "./mocks/github.ts";
 
-const ELIXPO_INTERN_QUEST_ID = "elixpo_intern";
 const LEGACY_FIRST_TOP_UP_QUEST_ID = "first_top_up";
 const LEGACY_TOP_UP_100_QUEST_ID = "top_up_100";
 const TOP_UP_SINCE_LAUNCH_QUEST_ID = "top_up_since_launch";
 const TOP_UP_100_SINCE_LAUNCH_QUEST_ID = "top_up_100_since_launch";
+const FIRST_AUTO_TOP_UP_QUEST_ID = "first_auto_top_up";
 const QUEST_REWARDS_LAUNCH_CUTOFF_MILLIS = Date.parse(
     "2026-06-21T00:00:00.000Z",
 );
@@ -55,7 +58,7 @@ type SeedQuestIssue = {
     title: string;
     goal: string;
     // Adds the reward-<reward> label.
-    reward: number | null;
+    reward: keyof typeof QUEST_CATEGORY_LABELS | null;
     assigneeGithubId?: number | null;
     assigneeLogin?: string | null;
     closed?: boolean;
@@ -70,7 +73,15 @@ type SeedQuestIssue = {
     updatedAt?: Date;
 };
 
-// Seed a POLLEN-QUEST bounty into the GitHub mock exactly as the lazy GitHub
+// A quest's bounty is its category label's PR amount.
+const QUEST_CATEGORY_LABELS = {
+    0.5: "reward-helpful",
+    3: "reward-solid",
+    10: "reward-substantial",
+    25: "reward-major",
+};
+
+// Seed a QUEST bounty into the GitHub mock exactly as the lazy GitHub
 // reader sees it: issue fields plus the PRs that GitHub says closed it.
 function seedQuestIssue(github: MockGithubState, issue: SeedQuestIssue): void {
     const assigneeGithubId = issue.assigneeGithubId ?? null;
@@ -97,9 +108,9 @@ function seedQuestIssue(github: MockGithubState, issue: SeedQuestIssue): void {
             ? [{ login: assigneeLogin, databaseId: assigneeGithubId }]
             : [],
         labels: [
-            { name: "POLLEN-QUEST" },
+            { name: "QUEST" },
             ...(issue.reward !== null
-                ? [{ name: `reward-${issue.reward}` }]
+                ? [{ name: QUEST_CATEGORY_LABELS[issue.reward] }]
                 : []),
         ],
         closedByPullRequestsReferences:
@@ -332,7 +343,7 @@ test("catalog returns quest definitions without ledger stats", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -416,7 +427,7 @@ test("catalog returns quest definitions without ledger stats", async ({
         balanceBucket: "tier",
     });
     expectStableCatalogFields("discord_boost", {
-        state: "available",
+        state: "completed",
         rewardAmount: 20,
         balanceBucket: "tier",
     });
@@ -477,7 +488,7 @@ test("catalog lists the pull request and issue rewards", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -500,7 +511,8 @@ test("catalog lists the pull request and issue rewards", async ({
     ).toMatchObject({
         category: "contribute",
         state: "available",
-        rewardAmount: 5,
+        repeatable: true,
+        rewardAmount: 3,
         balanceBucket: "tier",
     });
     expect(
@@ -508,7 +520,8 @@ test("catalog lists the pull request and issue rewards", async ({
     ).toMatchObject({
         category: "contribute",
         state: "available",
-        rewardAmount: 2,
+        repeatable: true,
+        rewardAmount: 1,
         balanceBucket: "tier",
         url: "https://github.com/pollinations/pollinations/issues/new/choose",
     });
@@ -519,7 +532,7 @@ test("catalog hides assigned and closed GitHub quest issues", async ({
     sessionToken: _sessionToken,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     seedQuestIssue(mocks.github.state, {
         issueNumber: 801,
@@ -533,14 +546,14 @@ test("catalog hides assigned and closed GitHub quest issues", async ({
         issueNumber: 802,
         title: "Closed without merge",
         goal: "Closed by maintainers without a merged quest PR.",
-        reward: 5,
+        reward: 10,
         closed: true,
     });
     seedQuestIssue(mocks.github.state, {
         issueNumber: 803,
         title: "Merged bounty",
         goal: "Closed by a merged quest PR.",
-        reward: 5,
+        reward: 10,
         completedByPrNumber: 1803,
     });
     seedQuestIssue(mocks.github.state, {
@@ -587,7 +600,7 @@ test("catalog keeps the last GitHub quest issues while GitHub is rate limited", 
         reward: 10,
     });
     const catalogIds = async () => {
-        await env.KV.delete("quests:catalog:v32");
+        await env.KV.delete("quests:catalog:v33");
         const response = await SELF.fetch(
             "http://localhost:3000/api/quests/catalog",
         );
@@ -624,7 +637,7 @@ test("quest checks reuse the GitHub quest issues the catalog just fetched", asyn
         completedByGithubId: user.githubId,
         completedByLogin: user.githubUsername,
     });
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
@@ -648,7 +661,7 @@ test("catalog keeps a reopened multi-winner quest available", async ({
     mocks,
 }) => {
     await mocks.enable("github");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
 
     // Multi-winner quests are reopened after each winner, but GitHub keeps the
     // merged PRs that closed them before the reopen.
@@ -656,7 +669,7 @@ test("catalog keeps a reopened multi-winner quest available", async ({
         issueNumber: 807,
         title: "Reopened multi-winner bounty",
         goal: "Still open for more entries after an earlier winner.",
-        reward: 5,
+        reward: 10,
         completedByPrNumber: 1807,
         reopened: true,
     });
@@ -681,7 +694,7 @@ test("account quests merge earned rewards into completed status", async ({
 }) => {
     const db = drizzle(env.DB, { schema });
     await mocks.enable("github", "tinybird");
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
     const user = await getOnlyUser();
 
     const createKeyResponse = await SELF.fetch(
@@ -898,7 +911,7 @@ test("quest check records product rewards and claim endpoint credits one", async
     );
 });
 
-test("top-up 100 quest records for exactly 100 paid checkout pollen", async ({
+test("top-up 100 quest records for exactly $100 in top-ups", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -945,7 +958,7 @@ test("top-up 100 quest records for exactly 100 paid checkout pollen", async ({
     });
 });
 
-test("top-up quests ignore paid checkout pollen before quest launch", async ({
+test("top-up quests ignore paid top-ups before quest launch", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -1037,7 +1050,7 @@ test("top-up quests ignore a fully refunded checkout", async ({
     expect(questIds.has(TOP_UP_100_SINCE_LAUNCH_QUEST_ID)).toBe(false);
 });
 
-test("top-up quests ignore Polar checkout pollen", async ({
+test("top-up quests ignore Polar top-ups", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -1076,7 +1089,7 @@ test("top-up quests ignore Polar checkout pollen", async ({
     expect(questIds.has(LEGACY_TOP_UP_100_QUEST_ID)).toBe(false);
 });
 
-test("top-up 100 quest only sums checkout pollen since quest launch", async ({
+test("top-up 100 quest only sums top-ups since quest launch", async ({
     apiKey: _apiKey,
     mocks,
 }) => {
@@ -1170,6 +1183,80 @@ test("top-up 100 quest sums multiple Stripe checkout rows", async ({
     expect(questIds.has(LEGACY_TOP_UP_100_QUEST_ID)).toBe(false);
 });
 
+test("first auto top-up quest records only a paid auto top-up", async ({
+    apiKey: _apiKey,
+    mocks,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+
+    await addAutoTopUp(user.id, "failed", "failed", null);
+    await checkQuestsForUser(env, user.id);
+    expect(await autoTopUpRewards()).toEqual([]);
+
+    await addAutoTopUp(user.id, "paid", "paid", Date.now());
+    await checkQuestsForUser(env, user.id);
+    expect(await autoTopUpRewards()).toEqual([{ pollenAmount: 20 }]);
+});
+
+test("first auto top-up quest counts auto top-ups paid from launch day", async ({
+    apiKey: _apiKey,
+    mocks,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+
+    // Users already on auto top-up earn it with their next refill.
+    await addAutoTopUp(
+        user.id,
+        "before",
+        "paid",
+        Date.parse("2026-10-01T00:00:00Z"),
+    );
+    await checkQuestsForUser(env, user.id);
+    expect(await autoTopUpRewards()).toEqual([]);
+
+    // A charge started before launch but paid after it counts.
+    await addAutoTopUp(
+        user.id,
+        "retried",
+        "paid",
+        Date.parse("2026-10-13T00:01:00Z"),
+        Date.parse("2026-10-12T23:59:00Z"),
+    );
+    await checkQuestsForUser(env, user.id);
+    expect(await autoTopUpRewards()).toEqual([{ pollenAmount: 20 }]);
+});
+
+const autoTopUpRewards = () =>
+    drizzle(env.DB, { schema })
+        .select({ pollenAmount: schema.rewards.pollenAmount })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.questId, FIRST_AUTO_TOP_UP_QUEST_ID));
+
+// Timestamps hold milliseconds, as the auto top-up code writes them; drizzle's
+// timestamp mode would write seconds.
+const addAutoTopUp = (
+    userId: string,
+    id: string,
+    status: string,
+    completedAt: number | null,
+    createdAt = completedAt ?? Date.now(),
+) =>
+    env.DB.prepare(
+        `INSERT INTO stripe_auto_top_up_attempt (id, user_id, amount_usd, status, created_at, updated_at, completed_at)
+        VALUES (?, ?, 5, ?, ?, ?, ?)`,
+    )
+        .bind(
+            `attempt_${userId}_${id}`,
+            userId,
+            status,
+            createdAt,
+            createdAt,
+            completedAt,
+        )
+        .run();
+
 test("POST /account/quests/check throttles a user to once per minute", async ({
     apiKey: _apiKey,
     mocks,
@@ -1177,25 +1264,19 @@ test("POST /account/quests/check throttles a user to once per minute", async ({
 }) => {
     const user = await getOnlyUser();
     await mocks.enable("github", "tinybird");
-    await env.KV.delete(`quest-check:throttle:${user.id}`);
-
-    const first = await SELF.fetch(
-        "http://localhost:3000/api/account/quests/check",
-        {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
+    const responses = await Promise.all(
+        Array.from({ length: 3 }, () =>
+            SELF.fetch("http://localhost:3000/api/account/quests/check", {
+                method: "POST",
+                headers: { Authorization: `Bearer ${accountToken}` },
+            }),
+        ),
     );
-    expect(first.status).toBe(200);
-
-    const second = await SELF.fetch(
-        "http://localhost:3000/api/account/quests/check",
-        {
-            method: "POST",
-            headers: { Authorization: `Bearer ${accountToken}` },
-        },
-    );
-    expect(second.status).toBe(429);
+    expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 429, 429,
+    ]);
+    const second = responses.find((response) => response.status === 429);
+    if (!second) throw new Error("Missing throttled response");
     expect(second.headers.get("Retry-After")).toBe("60");
     const body = (await second.json()) as { error: string };
     expect(body.error).toBe("rate_limited");
@@ -1315,6 +1396,81 @@ test("a Google user earns basic quests once, before and after connecting GitHub"
         .where(eq(schema.user.id, userId));
     await checkQuestsForUser(env, userId);
     expect(await firstKeyRewards()).toHaveLength(1);
+});
+
+test("a returning Google identity cannot earn the first-key reward again after linking GitHub", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [old] = await seedSetupAccounts("original", 1, "example.com");
+    await earnFirstKey(env, old);
+    expect(await tierBalanceOf(old)).toBe(0.25);
+    await db.delete(schema.user).where(eq(schema.user.id, old));
+
+    const [replacement] = await seedSetupAccounts(
+        "replacement",
+        1,
+        "example.org",
+    );
+    await db
+        .update(schema.account)
+        .set({ accountId: `google-${old}` })
+        .where(eq(schema.account.userId, replacement));
+    await db
+        .update(schema.user)
+        .set({ githubId: hashGithubId(replacement) })
+        .where(eq(schema.user.id, replacement));
+    expect((await earnFirstKey(env, replacement)).recorded).toBe(0);
+    expect(await tierBalanceOf(replacement)).toBe(0);
+    expect(await previousQuestClaims({ db, env }, replacement)).toEqual({
+        first_api_key: "claimed",
+    });
+
+    // Reusing the deleted account's email alone establishes no link.
+    const [other] = await seedSetupAccounts("other", 1, "example.com");
+    await db
+        .update(schema.user)
+        .set({ email: `${old}@example.com` })
+        .where(eq(schema.user.id, other));
+    await earnFirstKey(env, other);
+    expect(await tierBalanceOf(other)).toBe(0.25);
+    expect(await previousQuestClaims({ db, env }, other)).toEqual({});
+});
+
+test("a pending Google reward blocks only that quest on a linked replacement", async () => {
+    const db = drizzle(env.DB, { schema });
+    const [userId] = await seedSetupAccounts("pending", 1, "example.com");
+    await db
+        .update(schema.user)
+        .set({ githubId: hashGithubId(userId) })
+        .where(eq(schema.user.id, userId));
+    await db.insert(schema.rewards).values({
+        id: "previous-top-up",
+        idempotencyKey: rewardKey(TOP_UP_SINCE_LAUNCH_QUEST_ID, {
+            googleId: `google-${userId}`,
+        }),
+        questId: TOP_UP_SINCE_LAUNCH_QUEST_ID,
+        title: "Top up",
+        pollenAmount: 5,
+        balanceBucket: "tier",
+    });
+    await db.insert(schema.stripeCheckoutCredits).values({
+        sessionId: "replacement-checkout",
+        eventId: "replacement-event",
+        eventType: "checkout.session.completed",
+        userId,
+        pollenCredited: 10,
+        createdAt: AFTER_QUEST_REWARDS_LAUNCH_DATE,
+    });
+
+    await earnFirstKey(env, userId);
+    const current = await db
+        .select({ questId: schema.rewards.questId })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.userId, userId));
+    expect(current).toEqual([{ questId: "first_api_key" }]);
+    expect(await previousQuestClaims({ db, env }, userId)).toEqual({
+        [TOP_UP_SINCE_LAUNCH_QUEST_ID]: "unclaimed",
+    });
+    expect(await tierBalanceOf(userId)).toBe(0.25);
 });
 
 test("nine-month Early Adopter quest is coming_soon and never records", async ({
@@ -1560,7 +1716,7 @@ test("app milestones award their rewards at inclusive thresholds", async ({
     );
 });
 
-test("app milestones do not record below their thresholds, even with Quest Pollen usage", async ({
+test("app milestones do not record below their thresholds, even with quest credit usage", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -1596,7 +1752,7 @@ test("app milestones do not record below their thresholds, even with Quest Polle
     expect(questIds.has("app_pollen_10")).toBe(false);
 });
 
-test("app spending quests do not use gross Pollen when Paid usage is missing", async ({
+test("app spending quests do not use gross usage when Paid usage is missing", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -1722,7 +1878,6 @@ test("quest check records model-usage rewards per modality", async ({
 
 const AGENT_QUEST_REWARDS: Record<string, number> = {
     use_agent: 0.25,
-    use_community_model: 0.25,
     create_used_community_model: 2,
 };
 const NO_AGENT_FLAGS = {
@@ -1739,18 +1894,14 @@ const ALL_AGENT_FLAGS = {
 for (const { flags, expected } of [
     { flags: {}, expected: [] },
     { flags: { usedAgent: 1 }, expected: ["use_agent"] },
-    { flags: { usedCommunityModel: 1 }, expected: ["use_community_model"] },
     {
         flags: { createdUsedCommunityModel: 1 },
         expected: ["create_used_community_model"],
     },
     {
         flags: ALL_AGENT_FLAGS,
-        expected: [
-            "create_used_community_model",
-            "use_agent",
-            "use_community_model",
-        ],
+        // The retired community model quest awards nothing new.
+        expected: ["create_used_community_model", "use_agent"],
     },
 ]) {
     test(`agent quests award each milestone once: ${expected.join("+") || "none"}`, async ({
@@ -1957,55 +2108,6 @@ test("github public repo stars quest is coming_soon and never records", async ({
     ).toBe(false);
 });
 
-test("quest check records elixpo intern easter egg once", async ({
-    mocks,
-    sessionToken: _sessionToken,
-}) => {
-    const db = drizzle(env.DB, { schema });
-    const user = await getOnlyUser();
-    const targetGithubId = 161_109_909;
-    await db
-        .update(schema.user)
-        .set({
-            githubId: targetGithubId,
-            githubUsername: "elixpo",
-        })
-        .where(eq(schema.user.id, user.id));
-
-    mocks.github.state.user = {
-        ...mocks.github.state.user,
-        id: targetGithubId,
-        login: "elixpo",
-        name: "elixpo",
-        avatar_url: "https://avatars.githubusercontent.com/u/161109909?v=4",
-    };
-    await mocks.enable("github", "tinybird");
-
-    const first = await checkQuestsForUser(env, user.id);
-    expect(first.recorded).toBeGreaterThanOrEqual(1);
-
-    const second = await checkQuestsForUser(env, user.id);
-    expect(second.recorded).toBe(0);
-
-    const rewards = await db
-        .select({
-            idempotencyKey: schema.rewards.idempotencyKey,
-            questId: schema.rewards.questId,
-            title: schema.rewards.title,
-            pollenAmount: schema.rewards.pollenAmount,
-            balanceBucket: schema.rewards.balanceBucket,
-        })
-        .from(schema.rewards)
-        .where(eq(schema.rewards.questId, ELIXPO_INTERN_QUEST_ID));
-
-    expect(rewards).toHaveLength(1);
-    expect(rewards[0]).toMatchObject({
-        idempotencyKey: `quest:${ELIXPO_INTERN_QUEST_ID}:github:${targetGithubId}`,
-        pollenAmount: 100,
-        balanceBucket: "tier",
-    });
-});
-
 test("quest check rewards every merged author without duplicating a legacy assignee", async ({
     mocks,
     sessionToken: _sessionToken,
@@ -2069,7 +2171,7 @@ test("quest check rewards every merged author without duplicating a legacy assig
         idempotencyKey: migratedRewardKey,
         userId: "github-quest-second-author",
         questId: issueQuestId,
-        title: `Ship bounty #${issueNumber}: ${issueTitle}`,
+        title: issueTitle,
         pollenAmount: 25,
         balanceBucket: "tier",
         earnedAt: new Date(),
@@ -2078,7 +2180,7 @@ test("quest check rewards every merged author without duplicating a legacy assig
     await checkQuestsForUser(env, user.id);
     await checkQuestsForUser(env, "github-quest-second-author");
 
-    // Recording does not credit either balance; pollen moves only when claimed.
+    // Recording does not credit either balance; credit moves only when claimed.
     const [balance] = await db
         .select({ tierBalance: schema.user.tierBalance })
         .from(schema.user)
@@ -2112,7 +2214,7 @@ test("quest check rewards every merged author without duplicating a legacy assig
             expect.objectContaining({
                 idempotencyKey: `quest:${issueQuestId}:github:${user.githubId}`,
                 userId: user.id,
-                title: `Ship bounty #${issueNumber}: ${issueTitle}`,
+                title: issueTitle,
                 pollenAmount: 25,
                 balanceBucket: "tier",
             }),
@@ -2157,7 +2259,7 @@ test("two lazy GitHub issue bounties each record independently", async ({
             issueNumber: 902,
             authorGithubId: secondGithubId,
             authorLogin: "second-dev",
-            reward: 15,
+            reward: 25,
         },
     ];
     for (const issue of issues) {
@@ -2205,10 +2307,10 @@ test("two lazy GitHub issue bounties each record independently", async ({
     expect(
         issueRewards.find((g) => g.userId === "community-issue-second-user")
             ?.pollenAmount,
-    ).toBeCloseTo(15);
+    ).toBeCloseTo(25);
 });
 
-// Regression guard: GitHub search returns at most 100 issues per page, so a
+// Regression guard: the label query reads 100 issues per page, so a
 // bounty ranked past the first page must still be loaded and rewarded.
 test("issue bounties beyond the first 100 quest issues still record", async ({
     mocks,
@@ -2224,7 +2326,7 @@ test("issue bounties beyond the first 100 quest issues still record", async ({
             issueNumber,
             title: `Open bounty #${issueNumber}`,
             goal: "Merge a focused PR.",
-            reward: 1,
+            reward: 3,
         });
     }
     seedQuestIssue(mocks.github.state, {
@@ -2283,6 +2385,7 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
         5002: [616161, coAuthorGithubId],
         5003: [247793354, user.githubId],
         5004: [247793354, user.githubId],
+        5005: [247793354, user.githubId],
     };
     for (const [issueNumber, reward, pr] of [
         [
@@ -2330,6 +2433,17 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
                 author: { __typename: "Bot", login: "pollinations-ai" },
             },
         ],
+        // From the 16 Dec cutoff a bounty below Solid pays Solid, 3.
+        [
+            935,
+            1,
+            {
+                number: 5005,
+                mergedAt: "2026-12-16T12:00:00Z",
+                headRefName: "auto/app-4005-123-1",
+                author: { __typename: "Bot", login: "pollinations-ai" },
+            },
+        ],
     ] as const) {
         seedQuestIssue(mocks.github.state, {
             issueNumber,
@@ -2349,6 +2463,7 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
         .select({
             idempotencyKey: schema.rewards.idempotencyKey,
             userId: schema.rewards.userId,
+            pollenAmount: schema.rewards.pollenAmount,
         })
         .from(schema.rewards)
         .where(
@@ -2357,13 +2472,20 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
                 "github:issue:932",
                 "github:issue:933",
                 "github:issue:934",
+                "github:issue:935",
             ]),
         );
     expect(rewards.map(({ idempotencyKey }) => idempotencyKey).sort()).toEqual([
         `quest:github:issue:931:github:${user.githubId}`,
         `quest:github:issue:933:github:${user.githubId}`,
         `quest:github:issue:934:github:${user.githubId}`,
+        `quest:github:issue:935:github:${user.githubId}`,
     ]);
+    expect(
+        rewards.find(({ idempotencyKey }) =>
+            idempotencyKey.startsWith("quest:github:issue:935:"),
+        )?.pollenAmount,
+    ).toBe(3);
 });
 
 test("one GitHub request looks up the commit authors of every app-publish PR", async ({
@@ -2404,13 +2526,13 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
         }
     }
 
-    await env.KV.delete("quests:catalog:v32");
+    await env.KV.delete("quests:catalog:v33");
     mocks.github.state.requests = [];
     const response = await SELF.fetch(
         "http://localhost:3000/api/quests/catalog",
     );
     expect(response.status).toBe(200);
-    // One issue search page plus one commit-author lookup for both PRs.
+    // One label issues page plus one commit-author lookup for both PRs.
     expect(
         mocks.github.state.requests.filter(({ path }) => path === "/graphql"),
     ).toHaveLength(2);
@@ -2428,7 +2550,7 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
     expect(rewards).toEqual([{ questId: "github:issue:941" }]);
 });
 
-test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including converted quests", async ({
+test("reporters earn 2 credits per issue fixed since the 90-day cutoff, 1 if fixed from the 16 Dec 2026 cutoff or its category, including converted quests", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2454,7 +2576,7 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
         },
         {
             number: 9105,
-            labels: [{ name: "POLLEN-QUEST" }],
+            labels: [{ name: "QUEST" }],
             mergedAt: afterLaunch,
         },
         { number: 9106, labels: [], mergedAt: null },
@@ -2463,6 +2585,55 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
         { number: 9109, labels: [], mergedAt: afterLaunch },
         { number: 9110, labels: [], mergedAt: afterLaunch },
         { number: 9111, labels: [], mergedAt: afterLaunch },
+        { number: 9112, labels: [], mergedAt: null },
+        { number: 9113, labels: [], mergedAt: null },
+        // Fixed from the cutoff, so it earns the lower amount.
+        { number: 9114, labels: [], mergedAt: "2026-12-16T11:13:50Z" },
+        // Exact reward-N labels no longer count.
+        {
+            number: 9115,
+            labels: [{ name: "reward-0.5" }],
+            mergedAt: afterLaunch,
+        },
+        {
+            number: 9116,
+            labels: [{ name: "QUEST" }, { name: "reward-10" }],
+            mergedAt: afterLaunch,
+        },
+        // From the cutoff a category label sets the amount; reward-solid is
+        // the default.
+        {
+            number: 9117,
+            labels: [{ name: "reward-major" }],
+            mergedAt: "2026-12-16T12:00:00Z",
+        },
+        {
+            number: 9118,
+            labels: [{ name: "reward-helpful" }],
+            mergedAt: "2026-12-16T12:00:00Z",
+        },
+        {
+            number: 9119,
+            labels: [{ name: "reward-solid" }],
+            mergedAt: "2026-12-16T12:00:00Z",
+        },
+        {
+            number: 9120,
+            labels: [{ name: "reward-major" }, { name: "reward-3" }],
+            mergedAt: "2026-12-16T12:00:00Z",
+        },
+        // A quest's category is its PR bounty, not the report's reward.
+        {
+            number: 9122,
+            labels: [{ name: "QUEST" }, { name: "reward-major" }],
+            mergedAt: "2026-12-16T12:00:00Z",
+        },
+        // Fixed before the cutoff, a category label changes nothing.
+        {
+            number: 9121,
+            labels: [{ name: "reward-major" }],
+            mergedAt: afterLaunch,
+        },
     ];
     for (const issue of issues) {
         mocks.github.state.questIssues.push({
@@ -2486,6 +2657,15 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
                     author: { databaseId: 999999 },
                 },
             ],
+            crossReferencedPullRequests:
+                issue.number === 9112 || issue.number === 9113
+                    ? [
+                          {
+                              mergedAt: afterLaunch,
+                              willCloseTarget: issue.number === 9112,
+                          },
+                      ]
+                    : [],
         });
     }
 
@@ -2511,11 +2691,23 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
             `quest:github:reported_issue:9105:github:${user.githubId}`,
             `quest:github:reported_issue:9108:github:${user.githubId}`,
             `quest:github:reported_issue:9111:github:${user.githubId}`,
+            `quest:github:reported_issue:9112:github:${user.githubId}`,
+            `quest:github:reported_issue:9114:github:${user.githubId}`,
+            `quest:github:reported_issue:9115:github:${user.githubId}`,
+            `quest:github:reported_issue:9116:github:${user.githubId}`,
+            `quest:github:reported_issue:9117:github:${user.githubId}`,
+            `quest:github:reported_issue:9118:github:${user.githubId}`,
+            `quest:github:reported_issue:9119:github:${user.githubId}`,
+            `quest:github:reported_issue:9120:github:${user.githubId}`,
+            `quest:github:reported_issue:9121:github:${user.githubId}`,
+            `quest:github:reported_issue:9122:github:${user.githubId}`,
         ],
     );
-    expect(reportRewards.map((reward) => reward.pollenAmount)).toEqual([
-        2, 2, 2, 2, 2,
-    ]);
+    expect(
+        reportRewards
+            .map((reward) => reward.pollenAmount)
+            .sort((a, b) => a - b),
+    ).toEqual([0.25, 1, 1, 1, 2, 2, 2, 2, 2, 2, 2, 2, 2, 7, 7]);
     expect(
         reportRewards.every((reward) => reward.balanceBucket === "tier"),
     ).toBe(true);
@@ -2530,7 +2722,7 @@ test("reporters earn 2 Pollen per issue fixed since the 90-day cutoff, including
         .select({ tierBalance: schema.user.tierBalance })
         .from(schema.user)
         .where(eq(schema.user.id, user.id));
-    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 10);
+    expect(balance?.tierBalance).toBeCloseTo((user.tierBalance ?? 0) + 35.25);
 });
 
 test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or before the report pay nothing", async ({
@@ -2606,7 +2798,7 @@ test("every issue a merged PR closes pays, self-fixes too; fixes elsewhere or be
 });
 
 // The user's PR and quest bounty rewards after a quest check.
-async function checkPrRewards(userId: string) {
+async function checkPrRewards(userId: string, prefix?: string) {
     await checkQuestsForUser(env, userId);
     const rewards = await drizzle(env.DB, { schema })
         .select({
@@ -2616,15 +2808,16 @@ async function checkPrRewards(userId: string) {
         .from(schema.rewards)
         .where(eq(schema.rewards.userId, userId));
     return rewards
-        .filter(
-            (reward) =>
-                reward.questId.includes("merged_pr") ||
-                reward.questId.startsWith("github:issue:"),
+        .filter((reward) =>
+            prefix
+                ? reward.questId.startsWith(prefix)
+                : reward.questId.includes("merged_pr") ||
+                  reward.questId.startsWith("github:issue:"),
         )
         .sort((a, b) => a.questId.localeCompare(b.questId));
 }
 
-test("a merged PR pays its own reward label, else the highest bounty it closes, else 5", async ({
+test("a merged PR pays the highest bounty it closes, else 5; from the 16 Dec 2026 cutoff the higher of that bounty and its category; items that had a reward-N label keep its amount", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2636,8 +2829,12 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
         [9400, 10],
         [9401, 3],
         [9402, 25],
-        [9403, 5],
+        [9403, 10],
         [9404, null],
+        [9406, 0.5],
+        [9407, 25],
+        // A closed quest whose reward-15 label is in the snapshot.
+        [20024, null],
     ] as const) {
         seedQuestIssue(mocks.github.state, {
             issueNumber,
@@ -2646,7 +2843,7 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
             reward,
         });
     }
-    // Only the seven reward labels count; the highest one wins.
+    // Exact reward-N labels no longer count.
     mocks.github.state.questIssues
         .find((issue) => issue.number === 9404)
         ?.labels?.push({ name: "reward-100" });
@@ -2662,24 +2859,62 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
     mocks.github.state.mergedPullRequests.push(
         pr(9501, { mergedAt: "2026-11-05T00:00:00Z" }),
         pr(9502, { labels: ["reward-15", "BUG"] }),
+        pr(9520, { closingIssues: [20024] }),
         pr(9503, { closingIssues: [9400] }),
         // The same quest pays its author once.
         pr(9507, { closingIssues: [9400] }),
         pr(9505, { closingIssues: [9401, 9402] }),
         pr(9506, { labels: ["reward-50"], closingIssues: [9403] }),
         // A quest without a reward label pays 5, still under the quest's id.
+        // Its later post-cutoff PR, listed first, doesn't lower that.
+        pr(9514, { closingIssues: [9404], mergedAt: "2026-12-16T12:00:00Z" }),
         pr(9508, { closingIssues: [9404] }),
         pr(9504, { base: "production" }),
+        // The merge date sets the default: claimable before the cutoff keeps 5.
+        pr(9511, { mergedAt: "2026-12-16T11:13:49Z" }),
+        pr(9512, { mergedAt: "2026-12-16T11:13:50Z" }),
+        // From the cutoff: the category, or the quest's bounty when higher.
+        // Earlier merges ignore the category.
+        pr(9515, {
+            labels: ["reward-substantial"],
+            closingIssues: [9406],
+            mergedAt: "2026-12-16T12:00:00Z",
+        }),
+        pr(9519, {
+            labels: ["reward-helpful"],
+            closingIssues: [9407],
+            mergedAt: "2026-12-16T12:00:00Z",
+        }),
+        pr(9516, {
+            labels: ["reward-helpful"],
+            mergedAt: "2026-12-16T12:00:00Z",
+        }),
+        pr(9517, { labels: ["reward-major"] }),
+        pr(9518, {
+            labels: ["reward-major", "reward-3"],
+            mergedAt: "2026-12-16T12:00:00Z",
+        }),
+        // Its reward-1 label is in the snapshot: 1, not Solid's 3.
+        pr(23092, { mergedAt: "2026-12-16T13:56:52Z" }),
     );
 
     const prRewards = () => checkPrRewards(user.id);
     const paid = [
+        { questId: "github:issue:20024", pollenAmount: 15 },
         { questId: "github:issue:9400", pollenAmount: 10 },
         { questId: "github:issue:9402", pollenAmount: 25 },
-        { questId: "github:issue:9403", pollenAmount: 50 },
+        { questId: "github:issue:9403", pollenAmount: 10 },
         { questId: "github:issue:9404", pollenAmount: 5 },
+        { questId: "github:issue:9406", pollenAmount: 10 },
+        { questId: "github:issue:9407", pollenAmount: 25 },
+        { questId: "github:merged_pr:23092", pollenAmount: 1 },
         { questId: "github:merged_pr:9501", pollenAmount: 5 },
-        { questId: "github:merged_pr:9502", pollenAmount: 15 },
+        { questId: "github:merged_pr:9502", pollenAmount: 5 },
+        { questId: "github:merged_pr:9511", pollenAmount: 5 },
+        { questId: "github:merged_pr:9512", pollenAmount: 3 },
+        { questId: "github:merged_pr:9516", pollenAmount: 0.5 },
+        { questId: "github:merged_pr:9517", pollenAmount: 5 },
+        { questId: "github:merged_pr:9518", pollenAmount: 25 },
     ];
     expect(await prRewards()).toEqual(paid);
 
@@ -2688,7 +2923,7 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
     // label.
     mocks.github.state.questIssues
         .find((issue) => issue.number === 9404)
-        ?.labels?.push({ name: "reward-25" });
+        ?.labels?.push({ name: "reward-major" });
     mocks.github.state.questIssues
         .find((issue) => issue.number === 9401)
         ?.closedByPullRequestsReferences?.push({
@@ -2714,15 +2949,145 @@ test("a merged PR pays its own reward label, else the highest bounty it closes, 
             mergedAt: "2026-11-01T00:00:00Z",
             author: { databaseId: user.githubId },
         }));
-    await env.KV.delete("quests:github-issues:v2");
+    await env.KV.delete("quests:github-issues:v3");
     mocks.github.state.mergedPullRequests.push(
         pr(9500, { mergedAt: "2026-11-01T00:00:00Z", closingIssues: [9401] }),
     );
     expect(await prRewards()).toEqual([
-        paid[0],
+        ...paid.slice(0, 2),
         { questId: "github:issue:9401", pollenAmount: 3 },
-        ...paid.slice(1),
+        ...paid.slice(2),
         { questId: "merged_pr", pollenAmount: 5 },
+    ]);
+});
+
+test("a maintainer's merged PR pays the contributors it credits as co-authors", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    if (user.githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const coAuthors = [
+        { login: user.githubUsername ?? "", databaseId: user.githubId },
+    ];
+    const pr = (number: number, rest: object = {}) => ({
+        number,
+        authorLogin: "maintainer",
+        authorId: 777,
+        authorAssociation: "MEMBER",
+        mergedAt: "2026-11-06T00:00:00Z",
+        coAuthors,
+        ...rest,
+    });
+    mocks.github.state.mergedPullRequests.push(
+        pr(9601, {
+            labels: ["reward-substantial"],
+            mergedAt: "2026-12-16T12:00:00Z",
+        }),
+        pr(9602),
+        // Only maintainers' PRs, merged into main since the start date, pay.
+        pr(9603, { authorAssociation: "CONTRIBUTOR" }),
+        pr(9604, { mergedAt: "2026-11-04T23:59:59Z" }),
+        pr(9605, { base: "production" }),
+        // Co-authors already paid by hand.
+        pr(9607, { labels: ["CO-AUTHORS-PAID"] }),
+        // The login matches, but the commit names another GitHub account.
+        pr(9606, {
+            coAuthors: [{ login: coAuthors[0].login, databaseId: 888 }],
+        }),
+    );
+
+    const paid = [
+        { questId: "github:merged_pr:9601", pollenAmount: 10 },
+        { questId: "github:merged_pr:9602", pollenAmount: 5 },
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+    expect(await checkPrRewards(user.id)).toEqual(paid);
+});
+
+test("a published security advisory pays each credited finder by its severity, once", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    const githubId = user.githubId;
+    if (githubId === null) throw new Error("Expected fixture GitHub id");
+    await mocks.enable("github", "tinybird");
+    const advisory = (
+        ghsa_id: string,
+        severity: string | null,
+        rest: object = {},
+    ) => ({
+        ghsa_id,
+        state: "published" as const,
+        severity,
+        published_at: "2026-12-16T14:00:00Z",
+        credits: [{ id: githubId, type: "finder", state: "accepted" }],
+        ...rest,
+    });
+    mocks.github.state.advisories.push(
+        advisory("GHSA-aaaa-aaaa-aaaa", "medium"),
+        advisory("GHSA-dddd-dddd-dddd", "low"),
+        advisory("GHSA-bbbb-bbbb-bbbb", "critical", {
+            credits: [{ id: githubId, type: "reporter", state: "accepted" }],
+        }),
+        advisory("GHSA-eeee-eeee-eeee", "high"),
+        // Published before the new amounts: the old ones, whenever claimed.
+        advisory("GHSA-jjjj-jjjj-jjjj", "medium", {
+            published_at: "2026-12-16T13:59:59Z",
+        }),
+        advisory("GHSA-kkkk-kkkk-kkkk", "critical", {
+            published_at: "2026-12-14T23:36:00Z",
+        }),
+        // No severity pays as low.
+        advisory("GHSA-ffff-ffff-ffff", null),
+        // Unpublished, someone else's, a pending credit,
+        // or a credit for fixing it: nothing.
+        advisory("GHSA-cccc-cccc-cccc", "high", { state: "triage" }),
+        advisory("GHSA-gggg-gggg-gggg", "high", {
+            credits: [{ id: 888, type: "finder", state: "accepted" }],
+        }),
+        advisory("GHSA-hhhh-hhhh-hhhh", "high", {
+            credits: [{ id: githubId, type: "finder", state: "pending" }],
+        }),
+        advisory("GHSA-iiii-iiii-iiii", "high", {
+            credits: [
+                {
+                    id: githubId,
+                    type: "remediation_developer",
+                    state: "accepted",
+                },
+            ],
+        }),
+    );
+
+    const advisoryRewards = () => checkPrRewards(user.id, "github:advisory:");
+    const paid = [
+        { questId: "github:advisory:GHSA-aaaa-aaaa-aaaa", pollenAmount: 7 },
+        { questId: "github:advisory:GHSA-bbbb-bbbb-bbbb", pollenAmount: 30 },
+        { questId: "github:advisory:GHSA-dddd-dddd-dddd", pollenAmount: 2 },
+        { questId: "github:advisory:GHSA-eeee-eeee-eeee", pollenAmount: 15 },
+        { questId: "github:advisory:GHSA-ffff-ffff-ffff", pollenAmount: 2 },
+        { questId: "github:advisory:GHSA-jjjj-jjjj-jjjj", pollenAmount: 10 },
+        { questId: "github:advisory:GHSA-kkkk-kkkk-kkkk", pollenAmount: 25 },
+    ];
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A severity changed after payout pays nothing more.
+    const first = mocks.github.state.advisories[0];
+    if (first) first.severity = "critical";
+    expect(await advisoryRewards()).toEqual(paid);
+
+    // A credit accepted after publication pays on the next check.
+    const pending = mocks.github.state.advisories.find(
+        (advisory) => advisory.ghsa_id === "GHSA-hhhh-hhhh-hhhh",
+    );
+    if (pending) pending.credits[0].state = "accepted";
+    expect(await advisoryRewards()).toEqual([
+        ...paid.slice(0, 5),
+        { questId: "github:advisory:GHSA-hhhh-hhhh-hhhh", pollenAmount: 15 },
+        ...paid.slice(5),
     ]);
 });
 
@@ -2793,15 +3158,173 @@ test("a merged PR pays once, whatever changes after it paid", async ({
         goal: "Build it.",
         reward: 10,
     });
-    await env.KV.delete("quests:github-issues:v2");
-    expect(await checkPrRewards(user.id)).toEqual([
+    await env.KV.delete("quests:github-issues:v3");
+    const repaid = [
         paid[0],
         { questId: "github:merged_pr:9799", pollenAmount: 5 },
         ...paid.slice(1),
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(repaid);
+
+    // The quest-paid PR later closes another open quest, then none at all.
+    const questPr = mocks.github.state.mergedPullRequests.find(
+        (merged) => merged.number === 9801,
+    );
+    expect(questPr).toBeDefined();
+    for (const closingIssues of [[9700], []]) {
+        if (questPr) questPr.closingIssues = closingIssues;
+        expect(await checkPrRewards(user.id)).toEqual(repaid);
+    }
+});
+
+test("per-PR quest bounties backfill only unpaid merges and preserve manual credits", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+    const db = drizzle(env.DB, { schema });
+    const login = user.githubUsername ?? "";
+    const marker =
+        "**This quest can have several winners:** every merged PR that adds a distinct improvement earns the reward.";
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 16856,
+        title: "Agent discovery",
+        goal: marker,
+        // Its reward-5 label is in the snapshot.
+        reward: null,
+    });
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 15054,
+        title: "Agent challenge",
+        goal: "Ideas can differ a lot, so we may accept several: every merged agent earns the full reward.",
+        reward: 10,
+        completedByPrNumber: 17441,
+        completedByGithubId: user.githubId,
+        updatedAt: new Date("2026-10-20T12:00:00Z"),
+    });
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 9405,
+        title: "Contributor-authored quest",
+        goal: marker,
+        reward: 10,
+    });
+    const contributorQuest = mocks.github.state.questIssues.at(-1);
+    if (contributorQuest) contributorQuest.authorAssociation = "CONTRIBUTOR";
+
+    // An older PR that closes two quests can already be covered by the
+    // ordinary issue's reward.
+    const earlyMerge = new Date("2026-10-21T12:00:00Z");
+    const historic = mocks.github.state.questIssues.find(
+        (issue) => issue.number === 15054,
+    );
+    historic?.closedByPullRequestsReferences?.push({
+        number: 17442,
+        mergedAt: earlyMerge.toISOString(),
+        author: { databaseId: user.githubId },
+    });
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 9406,
+        title: "Ordinary quest sharing an older PR",
+        goal: "Build it.",
+        reward: 3,
+        completedByPrNumber: 17442,
+        completedByGithubId: user.githubId,
+        updatedAt: earlyMerge,
+    });
+    const legacyId = "github:issue:16856";
+    const manualId = "github:merged_pr:19595";
+    const oldEarnedAt = new Date("2026-11-16T11:54:16Z");
+    await db.insert(schema.rewards).values([
+        {
+            id: "ordinary-cross-linked-quest-reward",
+            idempotencyKey: rewardKey("github:issue:9406", user),
+            userId: user.id,
+            questId: "github:issue:9406",
+            title: "Ordinary quest sharing an older PR",
+            pollenAmount: 3,
+            balanceBucket: "tier",
+            earnedAt: new Date("2026-10-22T08:00:00Z"),
+        },
+        {
+            id: "previous-account-quest-reward",
+            idempotencyKey: rewardKey(legacyId, user),
+            userId: null,
+            questId: legacyId,
+            title: "Agent discovery",
+            pollenAmount: 10,
+            balanceBucket: "tier",
+            earnedAt: oldEarnedAt,
+            claimedAt: oldEarnedAt,
+        },
+        {
+            id: "manual-pr-credit",
+            idempotencyKey: rewardKey(manualId, user),
+            userId: user.id,
+            questId: manualId,
+            title: "Merged PR #19595: Alpha",
+            pollenAmount: 5,
+            balanceBucket: "tier",
+            earnedAt: new Date("2026-11-26T17:00:00Z"),
+            claimedAt: new Date("2026-11-26T17:00:00Z"),
+        },
+        {
+            id: "pr-linked-grant",
+            idempotencyKey: rewardKey("grant:other-pr", user),
+            userId: user.id,
+            questId: "grant:other-pr",
+            title: "Manual PR reward",
+            url: "https://github.com/pollinations/pollinations/pull/19701#issuecomment-1",
+            pollenAmount: 10,
+            balanceBucket: "tier",
+            earnedAt: new Date("2026-11-26T17:00:00Z"),
+        },
+    ]);
+
+    const pr = (number: number, mergedAt: string, issue = 16856) => ({
+        number,
+        authorLogin: login,
+        mergedAt,
+        closingIssues: [issue],
+    });
+    mocks.github.state.mergedPullRequests.push(
+        pr(17441, "2026-10-20T12:00:00Z", 15054),
+        pr(19697, "2026-11-16T09:00:00Z"),
+        pr(19698, "2026-11-16T10:44:33Z"),
+        pr(19595, "2026-11-19T23:32:07Z"),
+        pr(19701, "2026-11-20T12:00:00Z"),
+        pr(19702, "2026-11-21T12:00:00Z"),
+        pr(19703, "2026-11-22T12:00:00Z"),
+        pr(19704, "2026-11-22T13:00:00Z", 9405),
+        pr(19705, "2026-11-22T14:00:00Z", 9405),
+    );
+
+    // Both earlier merges could have earned the one issue-level record.
+    // Later merges use the bounty, unless already paid.
+    const expected = [
+        { questId: "github:issue:9405", pollenAmount: 10 },
+        { questId: "github:issue:9406", pollenAmount: 3 },
+        { questId: "github:merged_pr:17441", pollenAmount: 10 },
+        { questId: "github:merged_pr:19595", pollenAmount: 5 },
+        { questId: "github:merged_pr:19702", pollenAmount: 5 },
+        { questId: "github:merged_pr:19703", pollenAmount: 5 },
+        { questId: "merged_pr", pollenAmount: 5 },
+    ];
+    expect(await checkPrRewards(user.id)).toEqual(expected);
+    expect(await checkPrRewards(user.id)).toEqual(expected);
+    const byPr = await db
+        .select({
+            questId: schema.rewards.questId,
+            claimedAt: schema.rewards.claimedAt,
+        })
+        .from(schema.rewards)
+        .where(eq(schema.rewards.questId, "github:merged_pr:19702"));
+    expect(byPr).toEqual([
+        { questId: "github:merged_pr:19702", claimedAt: null },
     ]);
 });
 
-test("Bee Census quest pays 3 Pollen once for the user's own labelled survey issue with enough written answers", async ({
+test("Bee Census quest pays 3 credits once for the user's own labelled survey issue with enough written answers", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2890,7 +3413,7 @@ test("Bee Census quest pays 3 Pollen once for the user's own labelled survey iss
     ]);
 });
 
-test("Honey Census quest pays 5 Pollen only once the survey author has bought more than 2 Pollen", async ({
+test("Honey Census quest pays 5 credits only once the survey author has bought more than 2 credits", async ({
     mocks,
     sessionToken: _sessionToken,
 }) => {
@@ -2905,7 +3428,7 @@ test("Honey Census quest pays 5 Pollen only once the survey author has bought mo
         labels: [{ name: "HONEY-CENSUS" }],
         html_url: "https://github.com/pollinations/pollinations/issues/9301",
         body: [
-            "### Why did you first buy Pollen?\n\nI ran out of Quest Pollen",
+            "### Why did you first buy credits?\n\nI ran out of quest credit",
             "### What would make you use Pollinations more?\n\nCheaper video models and a monthly invoice for my company.",
             "### Which other AI tools or services do you pay for, and what for?\n\nElevenLabs for character voices, about $22 a month.",
         ].join("\n\n"),
@@ -2961,7 +3484,7 @@ test("Honey Census quest pays 5 Pollen only once the survey author has bought mo
     ]);
 });
 
-test("Invite friends pays 2 Pollen once per referred user who bought more than 2 Pollen with a card of their own and is not banned", async ({
+test("Invite friends pays 2 credits once per referred user who bought more than 2 credits with a card of their own and is not banned", async ({
     sessionToken: _sessionToken,
 }) => {
     const db = drizzle(env.DB, { schema });
@@ -3096,7 +3619,7 @@ test("account quest history includes pending and claimed GitHub quest rewards", 
     };
 
     // Flat list: clients derive claimed/claimable totals from the rewards
-    // themselves. Here the one reward is unclaimed and worth 5 pollen.
+    // themselves. Here the one reward is unclaimed and worth 5 credits.
     expect(payload.rewards).toHaveLength(1);
     expect(payload.rewards[0].claimedAt).toBeNull();
     expect(payload.rewards[0].pollenAmount).toBe(5);
@@ -3148,6 +3671,7 @@ test("account quest history accepts account usage permission", async ({
     );
 
     expect(response.status).toBe(200);
+    expect(await response.clone().json()).not.toHaveProperty("previousClaims");
     await expect(response.json()).resolves.toMatchObject({
         rewards: [{ questId: "first_api_key" }],
     });
@@ -3220,10 +3744,7 @@ test("restricted accounts can earn and claim Setup rewards into their frozen Que
         .set({ questPollenRestricted: true })
         .where(eq(schema.user.id, userId));
     await earnFirstKey(env, userId);
-    const token = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
-        userId,
-    });
+    const token = await signSessionToken(env, userId);
     const headers = { Authorization: `Bearer ${token}` };
     const history = await SELF.fetch(
         "http://localhost:3000/api/account/quests/rewards",

@@ -12,8 +12,12 @@ on:
       - '.github/workflows/deploy-website-cloudflare.yml'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code

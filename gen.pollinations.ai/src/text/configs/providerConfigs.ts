@@ -130,10 +130,13 @@ export function createBedrockChatConfig(model: string): ProviderConfig {
 
 export function createFireworksModelConfig(
     overrides: ModelOverride = {},
+    keyName:
+        | "FIREWORKS_NEO_API_KEY"
+        | "FIREWORKS_API_KEY_2" = "FIREWORKS_NEO_API_KEY",
 ): ProviderConfig {
     return createOpenAICompatibleConfig(
         "https://api.fireworks.ai/inference/v1",
-        textEnvironmentValue("FIREWORKS_NEO_API_KEY"),
+        textEnvironmentValue(keyName),
         {
             responsesEndpoint:
                 "https://api.fireworks.ai/inference/v1/responses",
@@ -150,6 +153,16 @@ export function createDeepInfraModelConfig(
         textEnvironmentValue("DEEPINFRA_API_KEY"),
         overrides,
     );
+}
+
+export function createInceptionModelConfig(model: string): ProviderConfig {
+    return {
+        provider: "openai",
+        model,
+        directEndpoint: "https://api.inceptionlabs.ai/v1/chat/completions",
+        authKey: textEnvironmentValue("INCEPTION_API_KEY"),
+        supportsMaxCompletionTokens: true,
+    };
 }
 
 export function createInferencePortModelConfig(

@@ -25,7 +25,7 @@ const EMBEDDING_BASE_SERVICES = {
         },
         title: "Gemini Embedding 2",
         description:
-            "Turns text, images, audio and video into vectors for semantic search. 3072 dimensions, 8192 token limit.",
+            "Match text, images, audio and video by meaning in up to 3,072 dimensions.",
         inputModalities: ["text", "image", "audio", "video"],
         outputModalities: ["embedding"],
         contextLength: 8192,
@@ -44,7 +44,7 @@ const EMBEDDING_BASE_SERVICES = {
         },
         title: "Text Embedding 3 Small",
         description:
-            "Low-cost text vectors for search and similarity. 1536 dimensions, 8192 token limit.",
+            "Find similar passages using low-cost text embeddings of up to 1,536 dimensions.",
         inputModalities: ["text"],
         outputModalities: ["embedding"],
         contextLength: 8192,
@@ -63,7 +63,7 @@ const EMBEDDING_BASE_SERVICES = {
         },
         title: "Text Embedding 3 Large",
         description:
-            "High-quality text vectors for demanding search. 3072 dimensions, 8192 token limit.",
+            "Find relevant passages across languages with text embeddings of up to 3,072 dimensions.",
         inputModalities: ["text"],
         outputModalities: ["embedding"],
         contextLength: 8192,
@@ -88,7 +88,47 @@ const EMBEDDING_BASE_SERVICES = {
         },
         title: "Embed 4",
         description:
-            "Multilingual text and image vectors. 1536 dimensions, 128K context.",
+            "Match images with descriptions across languages using embeddings of up to 1,536 dimensions.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["embedding"],
+        contextLength: 128000,
+    },
+    "cohere/embed-v5.0-fast": {
+        aliases: [],
+        provider: "azure",
+        publisher: "Cohere",
+        category: "embedding",
+        addedDate: new Date("2026-12-13").getTime(),
+        priceMultiplier: 0.75,
+        paidOnly: false,
+        // Azure Cohere retail rates (Global).
+        cost: {
+            promptTextTokens: perMillion(0.08),
+            promptImageTokens: perMillion(0.4),
+        },
+        title: "Embed 5 Fast",
+        description:
+            "Search text and images with low-latency multilingual embeddings of up to 2,048 dimensions.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["embedding"],
+        contextLength: 128000,
+    },
+    "cohere/embed-v5.0-pro": {
+        aliases: [],
+        provider: "azure",
+        publisher: "Cohere",
+        category: "embedding",
+        addedDate: new Date("2026-12-13").getTime(),
+        priceMultiplier: 0.75,
+        paidOnly: false,
+        // Azure Cohere retail rates (Global).
+        cost: {
+            promptTextTokens: perMillion(0.12),
+            promptImageTokens: perMillion(0.4),
+        },
+        title: "Embed 5 Pro",
+        description:
+            "Retrieve relevant text and images with high-quality multilingual embeddings of up to 2,048 dimensions.",
         inputModalities: ["text", "image"],
         outputModalities: ["embedding"],
         contextLength: 128000,
@@ -106,7 +146,7 @@ const EMBEDDING_BASE_SERVICES = {
         },
         title: "Qwen3 Embedding 8B",
         description:
-            "Multilingual text vectors. 4096 dimensions, 40,960-token context.",
+            "Search long documents across languages using text embeddings of up to 4,096 dimensions.",
         inputModalities: ["text"],
         outputModalities: ["embedding"],
         // Verified on the live DeepInfra route; its catalog still lists 32K.

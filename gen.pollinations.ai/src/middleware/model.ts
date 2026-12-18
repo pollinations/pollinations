@@ -18,6 +18,7 @@ import {
     type GenerationModelEntry,
     type GenerationModelRegistry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import type { AuthVariables } from "./auth.ts";
 
@@ -30,6 +31,7 @@ const ENDPOINT_LABEL: Record<EventType, string> = {
 };
 
 export type ModelVariables = {
+    freeModelAdmitted?: boolean;
     model: {
         /** The model string from the request (before resolution) */
         requested: string;
@@ -48,13 +50,17 @@ export type ModelVariables = {
         cacheScope?: string;
         /** Entry that serves the request when this model's upstream fails. */
         fallbackEntries?: GenerationModelEntry[];
+        /** The key excluded at least one linked publisher fallback. */
+        filteredFallbacks?: boolean;
     };
     formData?: FormData;
 };
 
 /** Required checks for every provider this request may reach. */
 export function getRequiredSafetyFeatures(
-    model: ModelVariables["model"] | undefined,
+    model:
+        | Pick<ModelVariables["model"], "definition" | "fallbackEntries">
+        | undefined,
 ): SafetyFeature[] {
     const features = new Set(model?.definition.requiredSafetyFeatures ?? []);
     for (const fallback of model?.fallbackEntries ?? []) {
@@ -122,7 +128,9 @@ function resolveModelEntry(
     const entry = registry.resolve(model);
     if (!entry) {
         throw new HTTPException(400, {
-            message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
+            message:
+                getRetiredModelMessage(model) ??
+                `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
     }
 
@@ -134,15 +142,15 @@ function resolveModelEntry(
         });
     }
 
-    // A private community endpoint is owner-only: to everyone else it doesn't
-    // exist. Reuse the same "invalid model" response as an unknown name so
+    // A private community endpoint or a reserved registry model is owner-only:
+    // to everyone else it doesn't exist. Reuse the same "invalid model" response as an unknown name so
     // private models aren't discoverable by probing.
     const community = entry.communityEndpoint;
-    if (
-        community &&
-        community.visibility !== "public" &&
-        community.ownerUserId !== callerUserId
-    ) {
+    const ownerUserId =
+        community?.visibility === "public"
+            ? undefined
+            : (community?.ownerUserId ?? entry.definition.ownerUserId);
+    if (ownerUserId !== undefined && ownerUserId !== callerUserId) {
         throw new HTTPException(400, {
             message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
@@ -177,9 +185,11 @@ export async function resolveModelDefinition(
     env: CloudflareBindings,
     callerUserId?: string,
     supportedEndpoint?: string,
+    keyAllows: (entry: GenerationModelEntry) => boolean = () => true,
 ): Promise<ModelVariables["model"]> {
     const registry = await getGenerationModelRegistry(env);
-    const entries = requestedModelIds(model).map((id) =>
+    const ids = requestedModelIds(model);
+    const entries = ids.map((id) =>
         resolveModelEntry(
             registry,
             id,
@@ -188,20 +198,28 @@ export async function resolveModelDefinition(
             supportedEndpoint,
         ),
     );
-    const [entry, ...alternates] = entries;
-    const mismatched = alternates.find(
-        (alternate) =>
-            alternate.definition.category !== entry.definition.category,
+    const mismatched = entries.find(
+        (other) => other.definition.category !== entries[0].definition.category,
     );
     if (mismatched) {
         throw new HTTPException(400, {
-            message: `Model lists must use the same model category: "${entry.id}" is ${entry.definition.category}, but "${mismatched.id}" is ${mismatched.definition.category}.`,
+            message: `Model lists must use the same model category: "${entries[0].id}" is ${entries[0].definition.category}, but "${mismatched.id}" is ${mismatched.definition.category}.`,
         });
     }
-    // Explicit lists replace configured fallbacks, preserving order and repeats.
-    const fallbackEntries = model.includes(",")
+    // A caller's list skips the models their key may not use. When it may
+    // use none, the first model stays to answer with the permission error.
+    const callerList = ids.length > 1;
+    const permitted = callerList ? entries.filter(keyAllows) : entries;
+    const [entry, ...alternates] =
+        permitted.length > 0 ? permitted : entries.slice(0, 1);
+    // Publishers choose distinct models. Internal provider routes instead
+    // serve the authorized public model under its existing permission.
+    const configured = entry.fallbackEntries ?? [];
+    const fallbackEntries = callerList
         ? alternates
-        : (entry.fallbackEntries ?? []);
+        : entry.communityEndpoint
+          ? configured.filter(keyAllows)
+          : configured;
     // An agent run executes tools and spends the caller's balance, so its
     // answer belongs to that caller and must never be replayed to another —
     // whether it serves as the primary or as someone's listed alternate.
@@ -211,7 +229,8 @@ export async function resolveModelDefinition(
             usesAgentRunToken(candidate.communityEndpoint),
     );
     return {
-        requested: model,
+        // A lone trailing comma ("a,") names one model, not a list.
+        requested: ids.join(","),
         resolved: entry.id,
         definition: entry.definition,
         ...(supportedEndpoint && { endpoint: supportedEndpoint }),
@@ -219,21 +238,32 @@ export async function resolveModelDefinition(
             communityEndpoint: entry.communityEndpoint,
         }),
         ...(agent && { cacheScope: `agent:${agent.id}` }),
+        ...(!callerList &&
+            fallbackEntries.length < configured.length && {
+                filteredFallbacks: true,
+            }),
         ...(fallbackEntries.length > 0 && { fallbackEntries }),
     };
 }
 
 /**
  * An explicit empty model must fail instead of silently using the default;
- * only an absent field may fall back.
+ * only an absent field may fall back. A value of any other type is a caller
+ * error too: passing it on used to reach string methods and surface as a 500.
  */
 function parseRawModel(value: unknown): string | null {
+    if (value === null || value === undefined) return null;
+    if (typeof value !== "string") {
+        throw new HTTPException(400, {
+            message: "model: Invalid input: expected string",
+        });
+    }
     if (value === "") {
         throw new HTTPException(400, {
             message: "model: Too small: expected string to have >=1 characters",
         });
     }
-    return (value as string) || null;
+    return value;
 }
 
 /**
@@ -251,14 +281,16 @@ export function resolveModel(
         // Extract model from request
         let rawModel: string | null = null;
 
-        if (c.req.method === "GET") {
+        // Hono dispatches HEAD to the GET handler, so the query carries the
+        // model for both; reading GET alone made HEAD generate the default.
+        if (c.req.method === "GET" || c.req.method === "HEAD") {
             rawModel = c.req.query("model") || null;
         } else if (c.req.method === "POST") {
             const contentType = c.req.header("content-type") || "";
             if (contentType.includes("multipart/form-data")) {
-                let formData: FormData | undefined;
+                let formData = c.var.formData;
                 try {
-                    formData = await c.req.formData();
+                    formData ??= await c.req.formData();
                 } catch {
                     // Form parsing failed, use default
                 }
@@ -301,27 +333,23 @@ export function resolveModel(
         // routes, so the caller identity is available to gate private
         // endpoints. If it isn't (unauthenticated path), callerUserId is
         // undefined and a private endpoint fails closed — never exposed.
+        // Caller-selected models need their own permission. Declared
+        // provider routes retain the public model's existing permission.
+        const allowedModels = c.var.auth?.apiKey?.permissions?.models;
         const resolved = await resolveModelDefinition(
             model,
             eventType,
             c.env,
             c.var.auth?.user?.id,
             options?.supportedEndpoint,
+            (entry) =>
+                keyAllowsModel(
+                    allowedModels,
+                    entry.id,
+                    entry.definition,
+                    options?.supportedEndpoint,
+                ),
         );
-        // Caller-selected alternatives need their own permission. Declared
-        // provider routes retain the public model's existing permission.
-        if (model.includes(",") && resolved.fallbackEntries) {
-            const allowedModels = c.var.auth?.apiKey?.permissions?.models;
-            resolved.fallbackEntries = resolved.fallbackEntries.filter(
-                (entry) =>
-                    keyAllowsModel(
-                        allowedModels,
-                        entry.id,
-                        entry.definition,
-                        resolved.endpoint,
-                    ),
-            );
-        }
         c.set("model", resolved);
         c.header(MODEL_REQUESTED_HEADER, resolved.resolved);
         await next();

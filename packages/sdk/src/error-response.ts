@@ -32,6 +32,10 @@ function parseRetryAfter(response: Response): number | undefined {
  * response at all (status 0). 401 and 403 are not outages.
  */
 export function isOutageError(error: unknown): boolean {
+    // A connection that never reached the server surfaces as a TypeError from
+    // fetch before any HTTP response; treat it as an outage. Caller
+    // cancellation arrives as an AbortError instead, so it stays distinct.
+    if (error instanceof TypeError) return true;
     // By shape, not instanceof: the root and React entry points are separate
     // bundles, each with its own PollinationsError class.
     if (!(error instanceof Error) || error.name !== "PollinationsError") {

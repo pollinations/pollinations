@@ -47,7 +47,7 @@ $env:POLLINATIONS_API_KEY | polli auth login --with-token
 
 Credentials land at `~/.pollinations/credentials.json`. For one-off runs pass `--key sk_...` or set `POLLINATIONS_API_KEY`. Get keys at [enter.pollinations.ai](https://enter.pollinations.ai/keys).
 
-Set `POLLINATIONS_ENV=staging` to use the staging API, with a separate login stored in `~/.pollinations/credentials.staging.json`. `polli upload` has no staging.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 ```bash
 polli update    # npm install -g @pollinations/cli@latest, if installed globally
@@ -75,6 +75,8 @@ polli gen video "a waterfall in slow motion" --duration 4 --estimate  # cost est
 polli gen 3d "a red fox" --output fox.glb
 polli gen 3d --image https://media.pollinations.ai/abc --resolution high
 polli gen embeddings "first text" "second text"        # one vector per line
+polli gen decide request.json                          # typed answers; also reads stdin
+polli gen decide request.json --json | jq -r .answers.team.choice
 polli gen audio-voice-change talk.mp3 --voice nova
 polli gen audio-isolate interview.mp4                  # strip music/noise, keep speech
 polli gen audio-stems song.mp3 --stems 6               # vocals, drums, bass, guitar, piano, other → song-stems/
@@ -100,6 +102,8 @@ polli quests                 # your quests with claim state (requires login)
 polli quests --claimed       # already-completed and earned quest status
 ```
 
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
+
 ## Account
 
 Two kinds of keys:
@@ -115,10 +119,11 @@ polli keys create --name myapp --type publishable \
 polli keys create --name server --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # change the model list
 polli keys update <id> --all-models  # remove the model restriction
+polli keys update <id> --name bot --budget 5  # rename, set the remaining budget to $5
 polli keys revoke <id>
 ```
 
-`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. To change a key's name or budget, use the dashboard or revoke and recreate. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
+`--models` takes categories (`text`, `image`, ...) and model IDs from `polli models`; a category includes models added later, a model ID allows only that model. `keys update` changes only the options you pass. An expiring key can't give another key a later expiry, and a budgeted key pays for budget it adds from its own. Publishable app keys default developer earnings off; pass `--earnings` to enable them.
 
 ```bash
 polli usage                  # balance
@@ -171,7 +176,6 @@ polli harness bloom on            # creates a dedicated key for Bloom CLI
 polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
 polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
-polli harness crumb on            # dedicated key for Crumb's default models and connectors
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration
 polli harness hermes on           # adds the Pollinations provider + Polli skill to Hermes Agent
@@ -193,8 +197,6 @@ Messages API; launch with `claude --settings` so native Claude login stays
 untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
 provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
-Crumb reads its dedicated key from `~/.crumb/pollinations.key` (Crumb 1.7.1+); its
-`agent.json` and model packs are left as they are.
 The DSH adapter configures the Pollinations provider, hosted Pollinations MCP,
 and Polli CLI skill globally under `$DSH_HOME` (default `~/.dsh`). Hermes Agent
 stores its provider and skill under `$HERMES_HOME` (default `~/.hermes`, or

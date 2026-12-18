@@ -39,6 +39,8 @@ const CACHED_HEADERS = new Set([
     "x-voice-changer-voice",
 ]);
 
+const MAX_RPC_BYTES = 16 * 1024 * 1024;
+
 function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
     return {
         storage: "media",
@@ -116,38 +118,62 @@ function mediaCacheAdapter(config: MediaCacheConfig): GenerationCacheAdapter {
             const contentType = response.headers.get("content-type");
             return (
                 response.ok &&
-                response.headers.get("x-cache") !== "HIT" &&
                 config.mediaTypes.some((type) => contentType?.includes(type))
             );
         },
         capture(c, cacheKey, response) {
-            const captured = new Response(response.body, response);
+            const captured = c.var.generationExecution
+                ? new Response(null, response)
+                : response.clone();
             captured.headers.set("X-Cache", "MISS");
             if (c.var.generationCachePrivate) {
                 captured.headers.set("Cache-Control", "private, no-store");
             }
-            const stored = new Response(captured.clone().body, captured);
-            for (const name of [...stored.headers.keys()]) {
+            const headers = new Headers(response.headers);
+            for (const name of [...headers.keys()]) {
                 if (
                     !CACHED_HEADERS.has(name) &&
                     !name.startsWith("x-safety-") &&
                     !name.startsWith("x-usage-")
                 ) {
-                    stored.headers.delete(name);
+                    headers.delete(name);
                 }
             }
-            const stream = c.var.generationMediaStream;
-            return {
-                response: captured,
-                write: stream
-                    ? c.env.MEDIA.putStream(
+            // Bytes cross RPC as one value: Media reading a streamed body in
+            // JavaScript sometimes got the call killed as hung. RPC caps a call
+            // at 32 MiB, so larger outputs still go as a known-length stream.
+            const bytes = c.var.generationMediaBytes;
+            const stream =
+                bytes && bytes.byteLength > MAX_RPC_BYTES
+                    ? {
+                          body: new Response(bytes)
+                              .body as ReadableStream<Uint8Array>,
+                          length: bytes.byteLength,
+                      }
+                    : c.var.generationMediaStream;
+            const write =
+                bytes && bytes.byteLength <= MAX_RPC_BYTES
+                    ? c.env.MEDIA.putBytes(
                           cacheKey,
-                          stream.body,
-                          stream.length,
-                          stored.headers,
+                          bytes,
+                          headers,
+                          c.var.requestId,
                       )
-                    : c.env.MEDIA.put(cacheKey, stored, c.var.requestId),
-            };
+                    : stream?.length !== undefined
+                      ? c.env.MEDIA.putStream(
+                            cacheKey,
+                            stream.body,
+                            stream.length,
+                            headers,
+                        )
+                      : c.env.MEDIA.put(
+                            cacheKey,
+                            new Response(stream?.body ?? response.body, {
+                                headers,
+                            }),
+                            c.var.requestId,
+                        );
+            return { response: captured, write };
         },
     };
 }

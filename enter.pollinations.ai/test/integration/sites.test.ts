@@ -290,6 +290,7 @@ describe("/api/account/sites", () => {
             files: [
                 { file: "index.html", data: "<h1>Hi</h1>" },
                 { file: "/img/logo.png", data: png, encoding: "base64" },
+                { file: "captions.vtt", data: "WEBVTT" },
             ],
         });
         expect(response.status).toBe(200);
@@ -302,6 +303,7 @@ describe("/api/account/sites", () => {
         expect(manifest).toEqual({
             "/index.html": { hash: expect.any(String), size: 11 },
             "/img/logo.png": { hash: expect.any(String), size: 9 },
+            "/captions.vtt": { hash: expect.any(String), size: 6 },
         });
         const form = calls[1].body as FormData;
         const html = form.get(manifest["/index.html"].hash) as Blob;
@@ -310,6 +312,8 @@ describe("/api/account/sites", () => {
         const logo = form.get(manifest["/img/logo.png"].hash) as Blob;
         expect(logo.type).toBe("image/png");
         expect(await logo.text()).toBe(png);
+        const captions = form.get(manifest["/captions.vtt"].hash) as Blob;
+        expect(captions.type).toBe("text/vtt");
         const metadata = JSON.parse(
             await ((calls[2].body as FormData).get("metadata") as Blob).text(),
         );

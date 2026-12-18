@@ -1,5 +1,6 @@
 import { Button, useColorMode } from "@pollinations/ui";
 import { AuthFlowLayout } from "@pollinations/ui/auth";
+import { StagingBar } from "@shared/staging-bar.tsx";
 import {
     createRootRouteWithContext,
     HeadContent,
@@ -45,6 +46,7 @@ function RootLayout() {
             <HeadContent />
             {!config.isolatedStaging && <Analytics />}
             <Outlet />
+            {config.isolatedStaging && <StagingBar />}
         </>
     );
 }

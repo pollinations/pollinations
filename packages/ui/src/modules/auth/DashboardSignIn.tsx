@@ -11,11 +11,6 @@ const signInErrors = {
         message:
             "Your Pollinations account does not have admin access. Sign out of Pollinations, then try again with your admin account.",
     },
-    team_required: {
-        title: "Team access required",
-        message:
-            "This account doesn't have staging access. Try your Pollinations team account.",
-    },
     cancelled: {
         title: "Sign-in cancelled",
         message: "Sign-in was cancelled. You can try again.",
@@ -67,8 +62,7 @@ export function DashboardSignIn({
             }
             error={shownError?.message}
             footnote={
-                shownError === signInErrors.admin_required ||
-                shownError === signInErrors.team_required ? (
+                shownError === signInErrors.admin_required ? (
                     <InlineLink
                         href="https://enter.pollinations.ai/account"
                         tone="quiet"

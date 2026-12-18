@@ -26,6 +26,8 @@ Report concrete security impact, such as:
 
 Unexpected or unsafe model output alone, moderation complaints, self-XSS without impact on others, and ordinary rate-limit responses are not security vulnerabilities under this policy. Report third-party issues to their maintainers unless the vulnerability arises from our integration.
 
+Sign-in without an App Key (`/authorize` or `<polli-connect>` without a `client_id`) may redirect to a plain `http://` website. This is by design: the consent screen shows the target host and the user decides. Registered App Keys must use `https://`, except loopback addresses for local apps. Please don't report plain `http://` keyless redirects as vulnerabilities.
+
 ## Testing boundaries
 
 You may test the live services (website, API, auth and billing, media, MCP servers) under these rules:
@@ -43,6 +45,6 @@ In our logs, abuse and research look the same. Findings made by breaking these r
 
 We prioritize reports by demonstrated impact and available capacity. We cannot guarantee a fix timeline.
 
-Pollinations offers no cash bounties. We pay only for reports we confirm and fix. When we publish your advisory, you earn quest credit for its severity: $2 for low, $10 for medium, $25 for high or critical. We set the severity when we publish. GitHub will ask you to accept the credit on the advisory. Once you do, the reward appears in your quests, once per advisory. A merged pull request in this repository that fixes it earns its author the usual $5 [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
+Pollinations offers no cash bounties. We pay only for reports we confirm and fix. When we publish your advisory, you earn quest credit for its severity: $2 for low, $7 for medium, $15 for high, $30 for critical. We set the severity when we publish. GitHub will ask you to accept the credit on the advisory. Once you do, the reward appears in your quests, once per advisory. A merged pull request in this repository that fixes it earns its author the usual $3 [GitHub contribution reward](https://enter.pollinations.ai/quests). [Connect GitHub](https://enter.pollinations.ai/account) to claim. Rewards are not guaranteed.
 
-_Last updated: 2026-12-13_
+_Last updated: 2026-12-16_

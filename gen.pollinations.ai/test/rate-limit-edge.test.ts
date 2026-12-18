@@ -373,3 +373,46 @@ describe("hosted agent run tokens", () => {
         expect(statuses).toEqual([200, 200, 200, 200]);
     });
 });
+
+describe("/v1/messages edge rate limit", () => {
+    const send = async (
+        bindings: Partial<CloudflareBindings>,
+        body: string,
+    ) => {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/messages", {
+                method: "POST",
+                headers: {
+                    "CF-Connecting-IP": "203.0.113.7",
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+            { ...env, ENVIRONMENT: "production", ...bindings },
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        return response;
+    };
+
+    it("refuses a flood before parsing the body", async () => {
+        // Invalid JSON is a 400 once the body is parsed.
+        const response = await send({ EDGE_RATE_LIMITER: limiter(0) }, "{");
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("10");
+    });
+
+    it("counts each request once, not again for its chat request", async () => {
+        const response = await send(
+            { EDGE_RATE_LIMITER: limiter(1), EDGE_IP_RATE_LIMITER: limiter(1) },
+            JSON.stringify({
+                model: "openai",
+                max_tokens: 16,
+                messages: [{ role: "user", content: "hi" }],
+            }),
+        );
+        // The chat request reaches auth instead of a second count.
+        expect(response.status).toBe(401);
+    });
+});

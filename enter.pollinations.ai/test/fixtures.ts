@@ -51,7 +51,7 @@ export async function confirmDashboardAccount(
         url: string;
     };
     expect(result.redirect).toBe(true);
-    return new URL(result.url);
+    return new URL(result.url, enterOrigin);
 }
 
 const createAuthClientInstance = () =>
@@ -79,6 +79,7 @@ type Fixtures = {
     mocks: ReturnType<typeof createFetchMock<Mocks>>;
     auth: ReturnType<typeof createAuthClientInstance>;
     sessionToken: string;
+    googleSessionToken: string;
     /** Dashboard session token for the account API, minted from the session cookie */
     accountToken: string;
     apiKey: string;
@@ -118,6 +119,7 @@ export const createApiKeyViaApi = async (
         pollenBudget?: number | null;
         accountPermissions?: string[];
         questPollenOnly?: boolean;
+        consent?: { redirectOrigin: string };
     },
 ) => {
     await expireKeyCreationCooldown();
@@ -135,7 +137,11 @@ export const createApiKeyViaApi = async (
     if (!response.ok) {
         throw new Error(`Failed to create API key: ${await response.text()}`);
     }
-    const key = (await response.json()) as { id: string; key: string };
+    const key = (await response.json()) as {
+        id: string;
+        key: string;
+        metadata: Record<string, unknown>;
+    };
     await expireKeyCreationCooldown();
     return key;
 };
@@ -156,10 +162,13 @@ export const mintAccountToken = async (sessionToken: string) => {
 };
 
 /**
- * Signs in through the real GitHub OAuth flow (needs the github mock) and
+ * Signs in through the real OAuth flow (needs the provider mock) and
  * returns the session token. `extraCookie` is sent with the OAuth callback.
  */
-export const signInWithGithub = async (extraCookie?: string) => {
+export const signInWithProvider = async (
+    provider: "github" | "google",
+    extraCookie?: string,
+) => {
     const signupUrl = new URL("http://localhost:3000/api/auth/sign-in/social");
 
     const signupResponse = await SELF.fetch(signupUrl.toString(), {
@@ -168,7 +177,7 @@ export const signInWithGithub = async (extraCookie?: string) => {
             "Content-Type": "application/json",
         },
         body: JSON.stringify({
-            provider: "github",
+            provider,
         }),
     });
 
@@ -184,7 +193,7 @@ export const signInWithGithub = async (extraCookie?: string) => {
 
     // complete OAuth callback
     const callbackUrl = new URL(
-        "http://localhost:3000/api/auth/callback/github",
+        `http://localhost:3000/api/auth/callback/${provider}`,
     );
     callbackUrl.searchParams.set("code", "test-code");
     callbackUrl.searchParams.set("state", state);
@@ -217,6 +226,9 @@ export const signInWithGithub = async (extraCookie?: string) => {
     return sessionToken;
 };
 
+export const signInWithGithub = (extraCookie?: string) =>
+    signInWithProvider("github", extraCookie);
+
 export const test = base.extend<Fixtures>({
     // biome-ignore lint/correctness/noEmptyPattern: vitest fixture pattern requires object destructuring
     log: async ({}, use) => {
@@ -239,6 +251,12 @@ export const test = base.extend<Fixtures>({
         const sessionToken = await signInWithGithub();
         mocks.clear();
         await use(sessionToken);
+    },
+    googleSessionToken: async ({ mocks }, use) => {
+        await mocks.enable("google", "tinybird");
+        const token = await signInWithProvider("google");
+        mocks.clear();
+        await use(token);
     },
     // Signed directly: session-token.test.ts covers minting over HTTP.
     accountToken: async ({ sessionToken: _sessionToken }, use) => {

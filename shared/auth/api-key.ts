@@ -197,7 +197,8 @@ export function createApiKeyAuth(
 
 export function extractApiKey(request: Request): string | null {
     const auth = request.headers.get("authorization");
-    const match = auth?.match(/^Bearer (.+)$/);
+    // HTTP auth schemes are case-insensitive and allow one or more spaces.
+    const match = auth?.match(/^Bearer\s+(\S+)\s*$/i);
     if (match?.[1]) return match[1];
 
     // E2B's SDKs send the key in X-API-KEY.
@@ -482,6 +483,31 @@ export async function findUsableApiKey(
     });
     if (!row || !isUsable(row)) return null;
     return row;
+}
+
+export type ClientKey = {
+    key: typeof schema.apikey.$inferSelect;
+    owner: AuthUser;
+};
+
+/**
+ * Resolve a publishable app key (`pk_`) to its row and owner, rejecting keys
+ * that are unknown, unusable, not publishable, or owned by a banned user.
+ * Single source of truth for consent attribution, OAuth client binding and key
+ * minting.
+ */
+export async function findClientKey(
+    env: Pick<ApiKeyAuthBindings, "DB">,
+    clientId: string,
+): Promise<ClientKey | null> {
+    if (!clientId.startsWith(`${PUBLISHABLE_KEY_PREFIX}_`)) return null;
+    const key = await findUsableApiKey(env, clientId);
+    if (!key || key.prefix !== PUBLISHABLE_KEY_PREFIX) return null;
+    const owner = await drizzle(env.DB, { schema }).query.user.findFirst({
+        where: eq(schema.user.id, key.referenceId),
+    });
+    if (!owner || isUserBanned(owner)) return null;
+    return { key, owner };
 }
 
 function isUsable(key: {

@@ -239,6 +239,9 @@ export const wikidataTools = [
                 throw new Error(`No Wikidata entity ${entityId}.`);
             }
 
+            // Metadata resolves merged IDs, but wbgetclaims rejects redirects.
+            const canonicalId = entity.id ?? entityId;
+
             // wbgetclaims can filter one property before returning data. Fetching
             // metadata separately avoids downloading every language and sitelink.
             const claimGroups = [];
@@ -246,7 +249,7 @@ export const wikidataTools = [
                 const url = new URL(`${API_ROOT}/w/api.php`);
                 url.search = new URLSearchParams({
                     action: "wbgetclaims",
-                    entity: entityId,
+                    entity: canonicalId,
                     format: "json",
                     origin: "*",
                     ...(property ? { property } : {}),
@@ -297,7 +300,7 @@ export const wikidataTools = [
                 : {};
 
             return {
-                id: entityId,
+                id: canonicalId,
                 type: entity.type ?? null,
                 label: pickLanguage(entity.labels, language),
                 description: pickLanguage(entity.descriptions, language),
@@ -307,7 +310,7 @@ export const wikidataTools = [
                         // An empty variant list must not hide the base language.
                         .find((list) => list?.length) ?? []
                 ).map((alias) => alias.value),
-                url: `${API_ROOT}/wiki/${entityId}`,
+                url: `${API_ROOT}/wiki/${canonicalId}`,
                 wikipedia: sitelink
                     ? {
                           title: sitelink.title,

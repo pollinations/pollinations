@@ -115,11 +115,11 @@ function keyBudgetRefusal(
                     : isApiResponse
                       ? `This key has ${usd(budget, cost)} left.`
                       : "This key has too little budget left.";
-            if (cost <= 0)
-                return `${budget < 0 ? left : "This key has no budget left."} ${raise}.`;
             const busy = running
                 ? " Your other requests in progress on this key are using the rest of its budget."
                 : "";
+            if (cost <= 0)
+                return `${budget < 0 ? left : "This key has no budget left."}${busy} ${raise}.`;
             const shown = isApiResponse ? [budget] : [];
             return `${left} ${needs(c, cost, options, ...shown)}${busy} ${raise}.`;
         },
@@ -127,17 +127,22 @@ function keyBudgetRefusal(
     );
 }
 
-/** The key could not set aside what its wallet hold did. */
+/**
+ * The key could not set aside what its wallet hold did. `left` is what the
+ * key has after other running requests; they are named when they hold any.
+ */
 export function keyReservationFailed(
     c: RefusalContext,
     needed: number,
+    key: { budget: number; left: number } | undefined,
 ): PaymentRequiredError {
+    const left = key?.left ?? c.var.auth?.apiKey?.pollenBalance ?? 0;
     return keyBudgetRefusal(
         c,
         needed,
-        c.var.auth?.apiKey?.pollenBalance ?? 0,
+        left,
         {},
-        true,
+        key ? key.left < key.budget : true,
     );
 }
 

@@ -95,6 +95,18 @@ describe("callRodinFalAPI", () => {
         expect(body.image_urls).toEqual(["https://example.com/ref.jpg"]);
     });
 
+    it("sends no prompt for an image with a blank prompt", async () => {
+        const fetchSpy = mockFalQueue();
+
+        await callWithFakeTimers(
+            " ",
+            params({ image: ["https://example.com/ref.jpg"] }),
+        );
+
+        const [, submitInit] = fetchSpy.mock.calls[0] as [string, RequestInit];
+        expect(JSON.parse(submitInit.body as string).prompt).toBeUndefined();
+    });
+
     it("routes text-only input to the dedicated text-to-3D endpoint", async () => {
         const fetchSpy = mockFalQueue();
 
@@ -137,6 +149,17 @@ describe("callRodinFalAPI", () => {
             (fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string,
         );
         expect(body.seed).toBe(42);
+    });
+
+    it("folds a seed above fal's 65535 limit into range", async () => {
+        const fetchSpy = mockFalQueue();
+
+        await callWithFakeTimers("a low-poly fox", params({ seed: 134530437 }));
+
+        const body = JSON.parse(
+            (fetchSpy.mock.calls[0] as [string, RequestInit])[1].body as string,
+        );
+        expect(body.seed).toBe(134530437 % 65536);
     });
 
     it("passes seed through on the text-to-3D endpoint", async () => {

@@ -3,10 +3,9 @@ import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import * as schema from "../db/better-auth.ts";
 import { toModelPermissions } from "../registry/model-permissions.ts";
-import { findUsableApiKey } from "./api-key.ts";
-import { getRedirectUris, parseMetadata } from "./api-key-metadata.ts";
+import { findClientKey } from "./api-key.ts";
+import { redirectUrisOf } from "./api-key-metadata.ts";
 import { sanitizeAuthorizeAccountPermissions } from "./authorize-config.ts";
-import { isUserBanned } from "./ban.ts";
 import {
     isAllowedRedirectUrl,
     redirectUriMatchesAllowlist,
@@ -41,6 +40,8 @@ type CreateApiKeyForUserInput = {
     defaultCreatedVia: string;
     createdByApiKeyId?: string;
     originAppKeyId?: string;
+    /** The app of the sign-in key creating this key, which it keeps. */
+    signInApp?: string;
 };
 
 type CreateApiKeyAuthClient = {
@@ -139,28 +140,6 @@ function pickCallerMetadata(
 
 type ApiKeyDb = ReturnType<typeof drizzle<typeof schema>>;
 
-/**
- * Resolve a publishable app key that may act as an OAuth client_id. Rejects
- * keys that are unknown, revoked, not publishable, or owned by a banned user.
- * A read-only lookup: an app ID is not a credential, so a login must not
- * record it as a used key (Better Auth's verifyApiKey writes last_request).
- */
-export async function findPublishableClientKey(
-    dbBinding: D1Database,
-    db: ApiKeyDb,
-    clientId: string,
-): Promise<typeof schema.apikey.$inferSelect | null> {
-    if (!clientId.startsWith("pk_")) return null;
-
-    const clientKey = await findUsableApiKey({ DB: dbBinding }, clientId);
-    if (!clientKey || clientKey.prefix !== "pk") return null;
-    const owner = await db.query.user.findFirst({
-        where: eq(schema.user.id, clientKey.referenceId),
-    });
-    if (!owner || isUserBanned(owner)) return null;
-    return clientKey;
-}
-
 async function validateClientRedirectBinding(
     dbBinding: D1Database,
     db: ApiKeyDb,
@@ -172,14 +151,10 @@ async function validateClientRedirectBinding(
         return null;
     }
 
-    const clientKey = await findPublishableClientKey(
-        dbBinding,
-        db,
-        requestedClientId,
-    );
-    if (!clientKey) rejectInvalidClientId();
+    const client = await findClientKey({ DB: dbBinding }, requestedClientId);
+    if (!client) rejectInvalidClientId();
     const attribution = {
-        clientId: clientKey.id,
+        clientId: client.key.id,
     };
 
     if (typeof metadata.deviceUserCode === "string") {
@@ -211,7 +186,7 @@ async function validateClientRedirectBinding(
     // enforced at registration (validateRedirectUriFormat on the app key's
     // redirectUris). The allowlist match below is the only gate the auth flow
     // applies, so a registered URI of any kind round-trips unchanged.
-    const allowlist = getRedirectUris(parseMetadata(clientKey.metadata));
+    const allowlist = redirectUrisOf(client.key);
     if (!redirectUriMatchesAllowlist(metadata.redirectUri, allowlist)) {
         throw new HTTPException(400, {
             message: "redirect_uri not in allowlist for this client_id",
@@ -236,6 +211,7 @@ export async function createApiKeyForUser({
     defaultCreatedVia,
     createdByApiKeyId,
     originAppKeyId,
+    signInApp,
 }: CreateApiKeyForUserInput) {
     const db = drizzle(dbBinding, { schema });
     const attribution = await validateClientRedirectBinding(
@@ -263,12 +239,20 @@ export async function createApiKeyForUser({
 
     // An App Key (pk_) never authenticates requests, so it holds no scopes.
     const permissions: Record<string, string[]> = {};
-    if (allowedModels && !isPublishable) {
-        permissions.models = await toModelPermissions(dbBinding, allowedModels);
+    if (!isPublishable) {
+        if (allowedModels) {
+            permissions.models = await toModelPermissions(
+                dbBinding,
+                allowedModels,
+                userId,
+            );
+        }
+        if (safeAccountPerms?.length) permissions.account = safeAccountPerms;
     }
-    if (safeAccountPerms && safeAccountPerms.length > 0 && !isPublishable) {
-        permissions.account = safeAccountPerms;
-    }
+    const hasPermissions = Object.keys(permissions).length > 0;
+    const byopClientKeyId = !isPublishable
+        ? (attribution?.clientId ?? null)
+        : null;
 
     const prefix = isPublishable ? "pk" : "sk";
     // Better Auth counts a lifetime from its own clock, so a fixed deadline
@@ -285,6 +269,7 @@ export async function createApiKeyForUser({
         createdVia: defaultCreatedVia,
         ...(createdByApiKeyId && { createdByApiKeyId }),
         ...(originAppKeyId && { originAppKeyId }),
+        ...(signInApp && { signInApp }),
     };
 
     const created = await authClient.api.createApiKey({
@@ -294,8 +279,7 @@ export async function createApiKeyForUser({
             userId,
             ...(expiresIn != null && { expiresIn }),
             metadata: baseMetadata,
-            permissions:
-                Object.keys(permissions).length > 0 ? permissions : undefined,
+            permissions: hasPermissions ? permissions : undefined,
         },
     });
 
@@ -318,9 +302,7 @@ export async function createApiKeyForUser({
     }
     if (expiresAt) d1Updates.expiresAt = expiresAt;
     if (questPollenOnly && !isPublishable) d1Updates.questPollenOnly = true;
-    if (!isPublishable && attribution) {
-        d1Updates.byopClientKeyId = attribution.clientId;
-    }
+    if (byopClientKeyId) d1Updates.byopClientKeyId = byopClientKeyId;
 
     await db
         .update(schema.apikey)
@@ -336,11 +318,10 @@ export async function createApiKeyForUser({
         start: created.start,
         expiresAt: expiresAt ?? created.expiresAt,
         expiresIn,
-        permissions: Object.keys(permissions).length > 0 ? permissions : null,
+        permissions: hasPermissions ? permissions : null,
         pollenBudget: effectivePollenBudget ?? null,
         questPollenOnly,
-        byopClientKeyId:
-            !isPublishable && attribution ? attribution.clientId : null,
+        byopClientKeyId,
         metadata: finalMetadata,
     };
 }

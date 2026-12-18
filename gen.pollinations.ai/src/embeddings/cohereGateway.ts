@@ -41,12 +41,6 @@ export async function callCohereGatewayEmbed(
     inputType: "document" | "query" = "document",
 ) {
     const image = Array.isArray(input) ? undefined : input;
-    // Vercel lists Embed 5 as text-only; 503 hands images to the next route.
-    if (provider === "vercel" && image) {
-        throw new UpstreamError(503, {
-            message: "Vercel AI Gateway serves Cohere Embed 5 text input only",
-        });
-    }
     const apiKey =
         provider === "vercel" ? env.AI_GATEWAY_API_KEY : env.OPENROUTER_API_KEY;
     if (!apiKey) throw new Error(`${provider} API key is not configured`);
@@ -94,7 +88,10 @@ export async function callCohereGatewayEmbed(
         await response.json().catch(() => undefined),
     );
     const expected = image ? 1 : (input as string[]).length;
-    if (!parsed.success || parsed.data.data.length !== expected) {
+    if (
+        !parsed.success ||
+        !isComplete(parsed.data.data, expected, dimensions)
+    ) {
         throw new UpstreamError(502, {
             message: `Invalid ${provider} Cohere embedding response`,
             requestUrl: new URL(endpoint),
@@ -106,6 +103,27 @@ export async function callCohereGatewayEmbed(
         usage: gatewayUsage(usage, image),
         requestId: id ?? providerMetadata?.gateway?.generationId,
     };
+}
+
+// One non-empty vector per input, each index once, all at the requested size.
+function isComplete(
+    data: { embedding: number[]; index: number }[],
+    expected: number,
+    dimensions: number | undefined,
+): boolean {
+    const size = dimensions ?? data[0]?.embedding.length;
+    const indices = new Set(data.map((item) => item.index));
+    return (
+        data.length === expected &&
+        indices.size === expected &&
+        data.every(
+            (item) =>
+                item.index >= 0 &&
+                item.index < expected &&
+                item.embedding.length > 0 &&
+                item.embedding.length === size,
+        )
+    );
 }
 
 // The gateways split text and image tokens only for mixed input; a single

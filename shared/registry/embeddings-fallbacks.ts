@@ -32,11 +32,14 @@ export const EMBEDDING_FALLBACKS = {
             },
         },
     },
-    // Vercel serves text only at Cohere list rates with no fee; images go on to
-    // OpenRouter. OpenRouter costs include its 5.5% credit fee, which
+    // Vercel serves text only at Cohere list rates with no fee; image requests
+    // skip it and go on to OpenRouter. OpenRouter costs include its 5.5% credit fee, which
     // Pollinations absorbs: billing quotes the Azure primary. Verified 2026-12-18.
     "cohere/embed-v5.0-fast": {
-        "cohere/embed-v5.0-fast:vercel": { provider: "vercel" },
+        "cohere/embed-v5.0-fast:vercel": {
+            provider: "vercel",
+            inputModalities: ["text"],
+        },
         "cohere/embed-v5.0-fast:openrouter": {
             provider: "openrouter",
             cost: {
@@ -46,7 +49,10 @@ export const EMBEDDING_FALLBACKS = {
         },
     },
     "cohere/embed-v5.0-pro": {
-        "cohere/embed-v5.0-pro:vercel": { provider: "vercel" },
+        "cohere/embed-v5.0-pro:vercel": {
+            provider: "vercel",
+            inputModalities: ["text"],
+        },
         "cohere/embed-v5.0-pro:openrouter": {
             provider: "openrouter",
             cost: {

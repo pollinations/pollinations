@@ -14,13 +14,14 @@ import { callHostedEmbed, extractHostedUsage } from "./hosted.ts";
 import {
     applyGeminiTaskInstruction,
     badRequest,
+    type CohereImageInput,
     inputToCohereImage,
     inputToGeminiParts,
     inputToText,
     normalizeInputs,
 } from "./input.ts";
 import { callOpenAIEmbed, extractOpenAIUsage } from "./openai.ts";
-import type { EmbeddingRequest } from "./types.ts";
+import type { ContentPart, EmbeddingRequest } from "./types.ts";
 import {
     callGeminiEmbed,
     extractModalityUsage,
@@ -160,7 +161,9 @@ async function generateCohereEmbeddings(
     const inputs = normalizeInputs(request.input);
     // ContentPart[] is one aggregate embedding; only string[] is batched.
     const imageInput =
-        inputs.length === 1 ? await inputToCohereImage(inputs[0]) : undefined;
+        inputs.length === 1
+            ? await cohereImageOnce(request.input, inputs[0])
+            : undefined;
 
     if (responseModel.startsWith("cohere/embed-v5.0-")) {
         const input = imageInput ?? inputs.map(inputToText);
@@ -237,6 +240,26 @@ async function generateCohereEmbeddings(
                   request.input_type,
               );
     return cohereEmbeddingsResponse(result, request, responseModel, "text");
+}
+
+// Fallback attempts share the caller's input object, so a remote image is
+// downloaded once per request instead of once per route.
+const cohereImages = new WeakMap<
+    object,
+    Promise<CohereImageInput | undefined>
+>();
+
+function cohereImageOnce(
+    requestInput: EmbeddingRequest["input"],
+    input: string | ContentPart[],
+): Promise<CohereImageInput | undefined> {
+    if (typeof requestInput !== "object") return inputToCohereImage(input);
+    let image = cohereImages.get(requestInput);
+    if (!image) {
+        image = inputToCohereImage(input);
+        cohereImages.set(requestInput, image);
+    }
+    return image;
 }
 
 async function generateHostedEmbeddings(

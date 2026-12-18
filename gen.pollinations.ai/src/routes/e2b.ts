@@ -536,9 +536,12 @@ async function extendLease(
     // A connect tops a running lease up only once less than two thirds of
     // `timeout` is left, so frequent connects (an SDK or MCP call each) don't
     // each buy a few seconds. polli's ssh proxy renews its 600 s lease every
-    // 300 s, so each renewal still tops it up.
-    const left = Math.floor((paidUntil - now) / 1000);
-    const seconds = topUp && left >= (timeout * 2) / 3 ? left : timeout;
+    // 300 s, so each renewal still tops it up. Otherwise it asks for 1 s,
+    // which never shortens a lease, as wakePort's token-only connect does.
+    const seconds =
+        topUp && paidUntil - now >= (timeout * 2000) / 3
+            ? Math.min(timeout, 1)
+            : timeout;
     // E2B silently shortens a lease past the end of the run, so pay only up
     // to it; Azure's runs on to gen's next cron.
     const until = now + seconds * 1000;

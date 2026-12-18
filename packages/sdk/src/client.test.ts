@@ -3411,3 +3411,14 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("lists realtime and decision models through the category filter", async () => {
+    const client = newClient();
+    fetchMock.mockResolvedValue(makeResponse([]));
+    for (const kind of ["realtime", "decision"] as const) {
+        await client.models(kind);
+        const url = new URL(fetchMock.mock.calls.at(-1)?.[0]);
+        expect(url.pathname).toBe("/models");
+        expect(url.searchParams.get("category")).toBe(kind);
+    }
+});

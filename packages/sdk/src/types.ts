@@ -1446,14 +1446,16 @@ export type ModelCapability =
     | "pollinations_models";
 
 /** Model information */
-/** Model catalog to list: `/<kind>/models` on the API. */
+/** Model catalog to list by kind. */
 export type ModelKind =
     | "text"
     | "image"
     | "video"
     | "audio"
     | "3d"
-    | "embeddings";
+    | "embeddings"
+    | "realtime"
+    | "decision";
 
 export interface ModelStatusOptions extends RequestOptions {
     traffic?: "all" | "regular";

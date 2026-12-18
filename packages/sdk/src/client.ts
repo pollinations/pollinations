@@ -1693,7 +1693,12 @@ export class Pollinations {
      * ```
      */
     async models(kind?: ModelKind): Promise<ModelInfo[]> {
-        const path = kind ? `/${encodeURIComponent(kind)}/models` : "/models";
+        const path =
+            kind === "realtime" || kind === "decision"
+                ? `/models?category=${kind}`
+                : kind
+                  ? `/${encodeURIComponent(kind)}/models`
+                  : "/models";
         return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
     }
 

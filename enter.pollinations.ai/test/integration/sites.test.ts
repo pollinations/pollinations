@@ -8,7 +8,7 @@ import { site as siteTable } from "@shared/db/sites.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
-import { test } from "../fixtures.ts";
+import { createApiKeyViaApi, test } from "../fixtures.ts";
 
 const MiB = 1024 * 1024;
 const manifest = {
@@ -486,5 +486,73 @@ describe("/api/account/sites", () => {
         expect(response.status).toBe(200);
         expect(calls.at(-1)?.url).toMatch(/\?tags=user-other-user%3Ayes$/);
         expect(await db.select().from(siteTable)).toEqual([]);
+    });
+
+    test("scoped machines keys only reach their own sites while machines:all and dashboard reach all", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        const keyA = await createApiKeyViaApi(accountToken, {
+            name: "scoped-app-a",
+            accountPermissions: ["machines"],
+        });
+        const keyB = await createApiKeyViaApi(accountToken, {
+            name: "scoped-app-b",
+            accountPermissions: ["machines"],
+        });
+        const allKey = await createApiKeyViaApi(accountToken, {
+            name: "account-wide-machines",
+            accountPermissions: ["machines:all"],
+        });
+
+        // Dashboard, key A, and key B each claim a site.
+        expect((await upload(accountToken, "dash-site")).status).toBe(200);
+        expect((await upload(keyA.key, "app-a-site")).status).toBe(200);
+        expect((await upload(keyB.key, "app-b-site")).status).toBe(200);
+
+        const listNames = async (token: string) => {
+            const res = await sites(token, "GET");
+            expect(res.status).toBe(200);
+            const body = (await res.json()) as { data: { name: string }[] };
+            return body.data.map((row) => row.name).sort();
+        };
+
+        expect(await listNames(keyA.key)).toEqual(["app-a-site"]);
+        expect(await listNames(keyB.key)).toEqual(["app-b-site"]);
+        expect(await listNames(allKey.key)).toEqual([
+            "app-a-site",
+            "app-b-site",
+            "dash-site",
+        ]);
+        expect(await listNames(accountToken)).toEqual([
+            "app-a-site",
+            "app-b-site",
+            "dash-site",
+        ]);
+
+        // Scoped key B cannot upload, publish, or delete key A's or dashboard sites.
+        expect((await upload(keyB.key, "app-a-site")).status).toBe(403);
+        expect(
+            (await sites(keyB.key, "PUT", "/app-a-site", { jwt: "x" })).status,
+        ).toBe(403);
+        expect((await sites(keyB.key, "DELETE", "/app-a-site")).status).toBe(
+            403,
+        );
+        expect((await upload(keyB.key, "dash-site")).status).toBe(403);
+        expect((await sites(keyB.key, "DELETE", "/dash-site")).status).toBe(
+            403,
+        );
+
+        // Account-wide key can manage both scoped-key and dashboard sites.
+        expect((await sites(allKey.key, "DELETE", "/app-a-site")).status).toBe(
+            200,
+        );
+        expect((await sites(allKey.key, "DELETE", "/dash-site")).status).toBe(
+            200,
+        );
+        // Key B can still delete its own site.
+        expect((await sites(keyB.key, "DELETE", "/app-b-site")).status).toBe(
+            200,
+        );
     });
 });

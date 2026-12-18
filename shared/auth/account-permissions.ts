@@ -14,7 +14,14 @@ export function hasAccountPermission(
     permission: ConsentPermission,
 ): boolean {
     if (!apiKey) return true;
-    return !!apiKey.permissions?.account?.includes(permission);
+    const granted = apiKey.permissions?.account;
+    if (!granted) return false;
+    if (granted.includes(permission)) return true;
+    // Account-wide `machines:all` includes key-scoped `machines`.
+    if (permission === "machines" && granted.includes("machines:all")) {
+        return true;
+    }
+    return false;
 }
 
 /** Refuses a key without the permission, with a link to grant it to that key. */

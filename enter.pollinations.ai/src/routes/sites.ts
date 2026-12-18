@@ -1,4 +1,7 @@
-import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
+import {
+    hasAccountPermission,
+    requireAccountPermission,
+} from "@shared/auth/account-permissions.ts";
 import { site } from "@shared/db/sites.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
@@ -144,7 +147,16 @@ function toResponse(env: Env["Bindings"], row: SiteRow) {
     };
 }
 
-function requireUsable(row: SiteRow | undefined, userId: string) {
+type SiteCallerKey = {
+    id: string;
+    permissions?: Record<string, string[]>;
+};
+
+function requireUsable(
+    row: SiteRow | undefined,
+    userId: string,
+    apiKey?: SiteCallerKey,
+) {
     if (!row) throw new HTTPException(404, { message: "Site not found" });
     if (row.userId !== userId) {
         throw new HTTPException(409, { message: "This site name is taken" });
@@ -152,6 +164,16 @@ function requireUsable(row: SiteRow | undefined, userId: string) {
     if (row.blockedAt) {
         throw new HTTPException(403, {
             message: "This site was taken down for breaking our terms",
+        });
+    }
+    if (
+        apiKey &&
+        !hasAccountPermission(apiKey, "machines:all") &&
+        row.apiKeyId !== apiKey.id
+    ) {
+        throw new HTTPException(403, {
+            message:
+                "This site belongs to another key or the dashboard. Grant 'account:machines:all' to manage all account sites.",
         });
     }
     return row;
@@ -171,20 +193,25 @@ function siteCountLimit(env: Env["Bindings"], userId: string): number {
 
 // The first upload claims the name. One statement checks the per-account
 // limit and inserts, so parallel claims can't exceed it.
-async function claimSite(env: Env["Bindings"], name: string, userId: string) {
+async function claimSite(
+    env: Env["Bindings"],
+    name: string,
+    userId: string,
+    apiKey?: SiteCallerKey,
+) {
     const d1 = env.DB;
     const limit = siteCountLimit(env, userId);
     const db = drizzle(d1);
     const existing = await findSite(db, name);
-    if (existing) return requireUsable(existing, userId);
+    if (existing) return requireUsable(existing, userId, apiKey);
     await d1
         .prepare(
-            `INSERT INTO site (name, user_id, created_at)
-             SELECT ?, ?, unixepoch()
+            `INSERT INTO site (name, user_id, api_key_id, created_at)
+             SELECT ?, ?, ?, unixepoch()
              WHERE (SELECT count(*) FROM site WHERE user_id = ?) < ?
              ON CONFLICT DO NOTHING`,
         )
-        .bind(name, userId, userId, limit)
+        .bind(name, userId, apiKey?.id ?? null, userId, limit)
         .run();
     const row = await findSite(db, name);
     if (!row) {
@@ -193,7 +220,7 @@ async function claimSite(env: Env["Bindings"], name: string, userId: string) {
         });
     }
     // Someone else may have claimed it between the read and the insert.
-    return requireUsable(row, userId);
+    return requireUsable(row, userId, apiKey);
 }
 
 const errors = {
@@ -237,10 +264,18 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         async (c) => {
             const user = c.var.auth.requireUser();
             requireAccountPermission(c, "machines");
+            const apiKey = c.var.auth.apiKey;
+            const listFilter =
+                apiKey && !hasAccountPermission(apiKey, "machines:all")
+                    ? and(
+                          eq(site.userId, user.id),
+                          eq(site.apiKeyId, apiKey.id),
+                      )
+                    : eq(site.userId, user.id);
             const rows = await drizzle(c.env.DB)
                 .select()
                 .from(site)
-                .where(eq(site.userId, user.id))
+                .where(listFilter)
                 .orderBy(desc(site.createdAt));
             return c.json({
                 data: rows.map((row) => toResponse(c.env, row)),
@@ -304,7 +339,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             requireAccountPermission(c, "machines");
             await limitAccountAction(c, "site-upload", user.id);
             const { name } = c.req.valid("param");
-            await claimSite(c.env, name, user.id);
+            await claimSite(c.env, name, user.id, c.var.auth.apiKey);
             return c.json(
                 await startSiteUpload(
                     c.env,
@@ -380,7 +415,11 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             const db = drizzle(c.env.DB);
             let jwt: string;
             if ("jwt" in body) {
-                requireUsable(await findSite(db, name), user.id);
+                requireUsable(
+                    await findSite(db, name),
+                    user.id,
+                    c.var.auth.apiKey,
+                );
                 jwt = body.jwt;
             } else {
                 const { manifest, contents } = await prepareInlineFiles(
@@ -390,7 +429,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                 if (!checked.success) {
                     throw new ValidationError(checked.error, "json");
                 }
-                await claimSite(c.env, name, user.id);
+                await claimSite(c.env, name, user.id, c.var.auth.apiKey);
                 const session = await startSiteUpload(c.env, name, manifest);
                 jwt = await uploadSiteFiles(c.env, session, contents);
             }
@@ -411,7 +450,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
                 if (!current || current.userId === user.id) {
                     await deleteSite(c.env, name);
                 }
-                requireUsable(current, user.id);
+                requireUsable(current, user.id, c.var.auth.apiKey);
                 throw new HTTPException(404, { message: "Site not found" });
             }
             return c.json(toResponse(c.env, row));
@@ -454,7 +493,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             if (row?.userId !== user.id) {
                 throw new HTTPException(404, { message: "Site not found" });
             }
-            requireUsable(row, user.id);
+            requireUsable(row, user.id, c.var.auth.apiKey);
             await deleteSite(c.env, name);
             // A block that lands during deleteSite keeps its row.
             await db

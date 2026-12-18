@@ -129,6 +129,7 @@ const PORT_SECRET_HEADER = "X-Pollinations-Secret";
 // is paid: the sandbox's metadata names the key that created it, or the
 // owner's ID when the dashboard did.
 const AUTO_RESUME_KEY = "pollinations_auto_resume";
+const CREATOR_KEY_METADATA = "pollinations_api_key_id";
 
 type SandboxDetail = {
     sandboxID: string;
@@ -269,10 +270,22 @@ function localOwner(env: CloudflareBindings, sandbox: SandboxDetail) {
 
 // Every per-sandbox call reads the sandbox first: that proves ownership and
 // gives the lease and size a charge needs.
-async function ownedSandbox(c: E2bContext): Promise<SandboxDetail> {
+async function ownedSandbox(
+    c: E2bContext,
+    keeper = false,
+): Promise<SandboxDetail> {
     const id = c.req.param("id") ?? "";
     const sandbox = await getSandbox(c.env, id);
     if (!sandbox || sandbox.metadata?.[OWNER_KEY] !== sandboxOwner(c)) {
+        throw new HTTPException(404, { message: `Sandbox ${id} not found` });
+    }
+    const apiKey = c.var.auth.apiKey;
+    if (
+        !keeper &&
+        apiKey &&
+        !hasAccountPermission(apiKey, "machines:all") &&
+        sandbox.metadata?.[CREATOR_KEY_METADATA] !== apiKey.id
+    ) {
         throw new HTTPException(404, { message: `Sandbox ${id} not found` });
     }
     return sandbox;
@@ -805,8 +818,8 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
     return `This sandbox's polli login has a budget of $0, because the key that created the sandbox has a budget. Give the login a budget at ${fixLink(c, "/edit-key", { id, ref: "sandbox_key_budget" })}.`;
 }
 
-async function ownerOnly(c: E2bContext) {
-    await ownedSandbox(c);
+async function ownerOnly(c: E2bContext, keeper = false) {
+    await ownedSandbox(c, keeper);
     return forward(c);
 }
 
@@ -872,7 +885,11 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         "autoResume needs an E2B template and auto-pause that keeps memory.",
                 });
             }
-            const { [AUTO_RESUME_KEY]: _, ...metadata } = body.metadata ?? {};
+            const {
+                [AUTO_RESUME_KEY]: _autoResume,
+                [CREATOR_KEY_METADATA]: _creatorKey,
+                ...metadata
+            } = body.metadata ?? {};
             const owner = sandboxOwner(c);
             const until = keepUntil(body.timeout);
             const idle = idleTimeoutOf(idleTimeout, until);
@@ -910,6 +927,9 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                         metadata: {
                             ...metadata,
                             [OWNER_KEY]: owner,
+                            ...(c.var.auth.apiKey?.id && {
+                                [CREATOR_KEY_METADATA]: c.var.auth.apiKey.id,
+                            }),
                             ...(resumes && {
                                 [AUTO_RESUME_KEY]:
                                     c.var.auth.apiKey?.id ?? owner,
@@ -967,6 +987,16 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 url.searchParams.get("metadata") ?? "",
             );
             metadata.set(OWNER_KEY, sandboxOwner(c));
+            const callerKey = c.var.auth.apiKey;
+            const scopedKeyId =
+                !keeper &&
+                callerKey &&
+                !hasAccountPermission(callerKey, "machines:all")
+                    ? callerKey.id
+                    : null;
+            if (scopedKeyId) {
+                metadata.set(CREATOR_KEY_METADATA, scopedKeyId);
+            }
             url.searchParams.set("metadata", metadata.toString());
             // Azure's sandboxes come with the first page.
             const [response, azure] = await Promise.all([
@@ -977,10 +1007,15 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             ]);
             if (!response.ok) return response;
             if (azure && !azure.ok) throw await upstreamError(azure);
-            const sandboxes = [
+            const allSandboxes = [
                 ...(await response.json<SandboxDetail[]>()),
                 ...(azure ? await azure.json<SandboxDetail[]>() : []),
             ];
+            const sandboxes = scopedKeyId
+                ? allSandboxes.filter(
+                      (s) => s.metadata?.[CREATOR_KEY_METADATA] === scopedKeyId,
+                  )
+                : allSandboxes;
             const headers = new Headers(response.headers);
             headers.delete("content-length");
             const shown = await showKeeps(c.env, sandboxes);
@@ -990,24 +1025,30 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             );
         })
         .get("/sandboxes/:id", sandboxDocs.get, async (c) => {
-            const [sandbox] = await showKeeps(c.env, [await ownedSandbox(c)]);
+            const [sandbox] = await showKeeps(c.env, [
+                await ownedSandbox(c, keeper),
+            ]);
             return c.json(servedByGen(c.env, sandbox));
         })
         .delete("/sandboxes/:id", sandboxDocs.delete, async (c) => {
-            const response = await ownerOnly(c);
+            const response = await ownerOnly(c, keeper);
             if (response.ok)
                 await capacity(c).stopped(
                     rawSandboxId(c.env, c.req.param("id")),
                 );
             return response;
         })
-        .get("/sandboxes/:id/metrics", sandboxDocs.metrics, ownerOnly)
+        .get("/sandboxes/:id/metrics", sandboxDocs.metrics, (c) =>
+            ownerOnly(c, keeper),
+        )
         // `e2b sandbox logs` reads this deprecated v1 path.
-        .get("/sandboxes/:id/logs", sandboxDocs.logs, ownerOnly)
+        .get("/sandboxes/:id/logs", sandboxDocs.logs, (c) =>
+            ownerOnly(c, keeper),
+        )
         // A pause ends a keep, as E2B's timeout would; a timeout or connect
         // longer than 10 minutes starts it again.
         .post("/sandboxes/:id/pause", sandboxDocs.pause, async (c) => {
-            const response = await ownerOnly(c);
+            const response = await ownerOnly(c, keeper);
             if (response.ok)
                 await capacity(c).stopped(
                     rawSandboxId(c.env, c.req.param("id")),
@@ -1017,10 +1058,12 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             }
             return response;
         })
-        .put("/sandboxes/:id/network", sandboxDocs.network, ownerOnly)
+        .put("/sandboxes/:id/network", sandboxDocs.network, (c) =>
+            ownerOnly(c, keeper),
+        )
         // Like E2B's, a new timeout replaces the old one, kept or not.
         .post("/sandboxes/:id/timeout", sandboxDocs.timeout, async (c) => {
-            const sandbox = await ownedSandbox(c);
+            const sandbox = await ownedSandbox(c, keeper);
             const { timeout, idleTimeout } = await readJson<{
                 timeout: number;
                 idleTimeout: number;
@@ -1044,7 +1087,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             "POST",
             ["/sandboxes/:id/connect", "/v2/sandboxes/:id/connect"],
             async (c) => {
-                const sandbox = await ownedSandbox(c);
+                const sandbox = await ownedSandbox(c, keeper);
                 const paused = sandbox.state === "paused";
                 if (paused && !keeper) {
                     await limit(
@@ -1110,7 +1153,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     message: "Sandbox ports are not configured",
                 });
             }
-            const { sandboxID } = await ownedSandbox(c);
+            const { sandboxID } = await ownedSandbox(c, keeper);
             const port = sharedPort(c.req.param("port"));
             const azure = isAzureSandbox(sandboxID);
             if (azure && port === SSH_PORT) {
@@ -1180,7 +1223,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             "/sandboxes/:id/ports/:port",
             sandboxDocs.unsharePort,
             async (c) => {
-                const { sandboxID } = await ownedSandbox(c);
+                const { sandboxID } = await ownedSandbox(c, keeper);
                 const port = sharedPort(c.req.param("port"));
                 if (
                     isAzureSandbox(sandboxID) &&

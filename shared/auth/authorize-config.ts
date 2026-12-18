@@ -78,13 +78,15 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  *   balance and usage are free regardless)
  * - `keys`: account admin; create, list, and revoke API keys, plus My Models
  *   access where enabled.
- * - `machines`: create and run hosted sandboxes.
+ * - `machines`: create and manage sandboxes and sites created by this key.
+ * - `machines:all`: manage all sandboxes and sites across the account.
  */
 export const CONSENT_PERMISSIONS = [
     "profile",
     "usage",
     "keys",
     "machines",
+    "machines:all",
 ] as const;
 
 export type ConsentPermission = (typeof CONSENT_PERMISSIONS)[number];
@@ -121,9 +123,14 @@ export function sanitizeAuthorizeAccountPermissions(
 
 /**
  * Most people click "Allow" without reading, so a link can request `keys` and
- * `machines` but never tick them: the user has to grant those on purpose.
+ * `machines:all` (account-wide machine access) but never tick them: the user
+ * has to grant those on purpose. Scoped `machines` only reaches resources the
+ * key itself creates, so apps can pre-tick it.
  */
-const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = ["keys", "machines"];
+const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = [
+    "keys",
+    "machines:all",
+];
 
 /** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(

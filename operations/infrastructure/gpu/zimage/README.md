@@ -4,10 +4,12 @@ FastAPI server for Z-Image-Turbo (6B parameter text-to-image model from Tongyi-M
 
 ## Performance
 
-- **1024×1024** (768×768 Config D: 6-step AB2 + single-stage shifted-tangent sigmas + Lanczos): ~1.27 s on RTX 5090 (~47.4 RPM sustained)
-- The [RTX 5090 canary](https://github.com/pollinations/pollinations/pull/22686#issuecomment-7705376061)
+- **1024×1024** (768×768 generation + 7-step `FlowMatchEulerDiscreteScheduler` with `shift=3.5` + Lanczos): ~1.37 s HTTP (~1.23 s model pass) on RTX 5090 with `COMPILE_TRANSFORMER=true` (~51.8 RPM sustained at concurrency 4)
+- Earlier [Config D canary](https://github.com/pollinations/pollinations/pull/22686#issuecomment-7705376061)
   peaked at **22.61 GB** VRAM for 1024×1024 and **26.12 GB** under mixed
-  load including 1536×1536 and wide images.
+  load including 1536×1536 and wide images; 7-step Euler matched Config D's
+  peak tensor allocation (~23.1 GB) and held ~27 GB total process VRAM under
+  concurrency 4.
 
 ## Vast.ai deployment
 
@@ -18,10 +20,9 @@ Blackwell-compatible. The setup also disables cuDNN's v8 API because its VAE
 decode path exits with signal 11 on the tested RTX 5090 / driver 570 stack;
 the legacy cuDNN API keeps the decode GPU-accelerated and stable.
 
-Config D uses six variable-step Adams-Bashforth (AB2) steps with a single-stage
-shifted-tangent schedule (`shift=3.0`, `slope=1.6`). It generates up to
-589,824 pixels (768×768) and uses Lanczos for larger outputs up to 2,359,296
-pixels (1536×1536 or equivalent area).
+The server uses seven `FlowMatchEulerDiscreteScheduler` steps (`shift=3.5`).
+It generates up to 589,824 pixels (768×768) and uses Lanczos for larger
+outputs up to 2,359,296 pixels (1536×1536 or equivalent area).
 
 Create a remotely managed Cloudflare Tunnel whose public hostname routes to
 `http://localhost:10002`, then provision each worker with the same tunnel token

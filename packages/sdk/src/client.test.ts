@@ -3411,3 +3411,21 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("forwards native image aspect ratio and background settings", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () =>
+        makeResponse(null, { contentType: "image/png" }),
+    );
+    await client.image("a bee", {
+        aspectRatio: "adaptive",
+        background: "opaque",
+    });
+    const url = new URL(fetchMock.mock.calls[0][0]);
+    expect(url.searchParams.get("aspectRatio")).toBe("adaptive");
+    expect(url.searchParams.get("background")).toBe("opaque");
+    await client.image("a bee");
+    const defaults = new URL(fetchMock.mock.calls[1][0]);
+    expect(defaults.searchParams.has("aspectRatio")).toBe(false);
+    expect(defaults.searchParams.has("background")).toBe(false);
+});

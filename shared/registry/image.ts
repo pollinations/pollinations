@@ -3835,6 +3835,9 @@ const IMAGE_BASE_SERVICES = {
             ],
         ),
         aspectRatios: [],
+        // Measured on a draft edit (848x480 from a 640x360 source); the
+        // provider takes no resolution input.
+        resolutions: ["480p"],
         title: "P-Video Edit",
         description:
             "Change a clip of up to 15 seconds with a text instruction, optionally matching up to four reference photos. Keeps the source length, motion and soundtrack. Renders a fast draft unless quality is high.",

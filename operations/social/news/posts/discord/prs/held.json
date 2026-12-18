@@ -22,8 +22,15 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (text)"
       ]
+    },
+    "23551": {
+      "merge_sha": "3674e31a48443a477a0056a7c034a2c22678b601",
+      "merged_at": "2026-12-18T11:22:44Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
     }
   },
-  "production": "32d62f89d8fb99a5f5f274e15ee7de9a063669dc",
+  "production": "ed2585a6a5433815ed3273e4f3013081eb21ca6f",
   "master": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57"
 }

@@ -2179,6 +2179,26 @@ describe("media.pollinations.ai", () => {
             new TextEncoder().encode("hello"),
         );
         expect(notes.contentType).toBe("text/plain");
+
+        // Standard image/audio extensions not in the original table were
+        // stored as text/plain (the busboy fallback) instead of their type.
+        const avif = await upload("cover.avif", new Uint8Array([1, 2, 3]));
+        expect(avif.contentType).toBe("image/avif");
+        const servedAvif = await SELF.fetch(avif.url);
+        expect(servedAvif.headers.get("content-type")).toBe("image/avif");
+        expect(servedAvif.headers.get("content-disposition")).toMatch(
+            /^inline;/,
+        );
+        await servedAvif.arrayBuffer();
+
+        const opus = await upload("voice.opus", new Uint8Array([1, 2, 3]));
+        expect(opus.contentType).toBe("audio/ogg");
+        const servedOpus = await SELF.fetch(opus.url);
+        expect(servedOpus.headers.get("content-type")).toBe("audio/ogg");
+        expect(servedOpus.headers.get("content-disposition")).toMatch(
+            /^inline;/,
+        );
+        await servedOpus.arrayBuffer();
     });
 
     it("stops a multipart upload at the file-byte limit and clears staged parts", async () => {

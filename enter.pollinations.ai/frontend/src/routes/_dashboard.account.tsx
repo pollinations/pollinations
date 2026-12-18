@@ -88,16 +88,16 @@ function AccountPage() {
             <Section title="Profile" panelClassName="gap-3">
                 {/* The account itself, not a login: no logo box or action. */}
                 <Surface className="flex items-center gap-3 px-3 py-4 sm:gap-4 sm:px-5">
-                    <span
-                        aria-hidden="true"
-                        className="flex size-11 shrink-0 items-center justify-center rounded-full bg-theme-fill-wash text-theme-text-soft [&>*]:size-6"
-                    >
-                        <BrandMark />
-                    </span>
                     <div className="flex min-w-0 flex-1 flex-col gap-1.5 [overflow-wrap:anywhere]">
-                        <Text tone="strong" weight="semibold">
-                            Pollinations account
-                        </Text>
+                        <div className="flex items-center gap-2">
+                            <BrandMark
+                                aria-hidden="true"
+                                className="size-5 shrink-0 text-theme-text-soft"
+                            />
+                            <Text tone="strong" weight="semibold">
+                                Pollinations account
+                            </Text>
+                        </div>
                         <Text size="sm" tone="muted" className="leading-snug">
                             Emails and receipts go to{" "}
                             <span className="text-theme-text-strong">

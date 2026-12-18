@@ -407,8 +407,11 @@ export const ImageParamsSchema = z
         if (data.task_type) {
             const task = data.task_type;
             let issue: string | undefined;
-            if (!data.model.startsWith("alibaba/happywan")) {
-                issue = `${data.model} does not support task_type.`;
+            if (!definition.videoTasks?.includes(task)) {
+                issue = `${data.model} does not support task_type=${task}.`;
+            } else if (task === "reference" && !referenceCount) {
+                issue =
+                    "task_type=reference needs reference_images, reference_videos or reference_audios.";
             } else if (
                 (task === "edit" || task === "extend") &&
                 !data.reference_videos?.length

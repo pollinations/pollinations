@@ -1886,6 +1886,7 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
         // Reference and source videos add billed seconds the options cannot predict.
         billedSecondsFollowReference: true,
+        videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "alibaba/happywan-prime": {
         aliases: [],
@@ -1956,6 +1957,7 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
         // Reference and source videos add billed seconds the options cannot predict.
         billedSecondsFollowReference: true,
+        videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "alibaba/wan-2.7-image": {
         aliases: ["wan2.7-image", "wan-img", "wan-image"],

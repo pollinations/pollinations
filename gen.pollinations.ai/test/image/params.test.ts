@@ -396,6 +396,13 @@ describe("ImageParamsSchema", () => {
         expect(ok({ task_type: "edit", reference_videos: video })).toBe(true);
         expect(ok({ task_type: "extend", reference_videos: video })).toBe(true);
         expect(ok({ task_type: "edit" })).toBe(false);
+        expect(ok({ task_type: "reference" })).toBe(false);
+        expect(
+            ok({
+                task_type: "reference",
+                reference_images: "https://media.example/style.png",
+            }),
+        ).toBe(true);
         expect(
             ok({
                 task_type: "extend",

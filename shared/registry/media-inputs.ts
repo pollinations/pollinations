@@ -17,6 +17,7 @@ export const MEDIA_INPUTS = {
     "bytedance/seedance-2.0": { duration: "auto-with-video" },
     "bytedance/seedance-2.5": { duration: "auto-with-video" },
     "prunaai/p-video-2-pro-replace": { duration: "input" },
+    "prunaai/p-video-edit": { duration: "input" },
     "prunaai/p-video-2-pro-lipsync": { duration: "input" },
     "prunaai/p-video-upscale": { duration: "input" },
     "google/lyria-3.5": { duration: "prompt" },

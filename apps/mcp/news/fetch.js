@@ -57,7 +57,7 @@ export async function getText(
             },
         });
         if ([301, 302, 303, 307, 308].includes(response.status)) {
-            await response.body?.cancel();
+            await response.body?.cancel().catch(() => undefined);
             const location = response.headers.get("location");
             if (!location)
                 throw new Error("Upstream redirect has no location.");
@@ -65,7 +65,7 @@ export async function getText(
             continue;
         }
         if (!response.ok) {
-            await response.body?.cancel();
+            await response.body?.cancel().catch(() => undefined);
             throw Object.assign(
                 new Error(
                     `${url.hostname} returned HTTP ${response.status}${response.status === 429 ? "; rate limited, try later" : ""}.`,
@@ -85,7 +85,7 @@ export async function getText(
                 url: url.href,
             };
         } finally {
-            await response.body?.cancel();
+            await response.body?.cancel().catch(() => undefined);
         }
     }
     throw new Error("Upstream redirected more than three times.");

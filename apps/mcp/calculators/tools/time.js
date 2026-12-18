@@ -115,8 +115,15 @@ export const timeTools = [
                         .until(to, { largestUnit: "years" })
                         .toString(),
                     totalSeconds:
-                        Number(to.epochNanoseconds - from.epochNanoseconds) /
-                        1e9,
+                        Number(
+                            (to.epochNanoseconds - from.epochNanoseconds) /
+                                1_000_000_000n,
+                        ) +
+                        Number(
+                            (to.epochNanoseconds - from.epochNanoseconds) %
+                                1_000_000_000n,
+                        ) /
+                            1e9,
                 };
             }
             return {

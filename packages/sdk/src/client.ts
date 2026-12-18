@@ -44,6 +44,7 @@ import type {
     Model3dResponse,
     ModelInfo,
     ModelKind,
+    ModelListOptions,
     ModelStatusOptions,
     ModelStatusResponse,
     PollinationsConfig,
@@ -1692,9 +1693,25 @@ export class Pollinations {
      * const video = await pollinations.models("video");
      * ```
      */
-    async models(kind?: ModelKind): Promise<ModelInfo[]> {
+    async models(
+        kind?: ModelKind,
+        options: ModelListOptions = {},
+    ): Promise<ModelInfo[]> {
         const path = kind ? `/${encodeURIComponent(kind)}/models` : "/models";
-        return this.getJson<ModelInfo[]>(`${this.baseUrl}${path}`);
+        const query = this.buildQueryParams({
+            source: options.source,
+            free: options.free,
+            reliability: options.reliability,
+            query: options.query,
+            capabilities: options.capabilities,
+            agent: options.agent,
+            min_success_rate: options.minSuccessRate,
+            limit: options.limit,
+        });
+        return this.getJson<ModelInfo[]>(
+            `${this.baseUrl}${path}${query ? `?${query}` : ""}`,
+            options.signal,
+        );
     }
 
     async modelStatus(

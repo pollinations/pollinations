@@ -180,6 +180,14 @@ export const ModelInfoSchema = z.object({
         .describe(
             "The only width×height values the model accepts, as `WxH`; others are rejected. The first entry is the default. Omitted when the model declares none.",
         ),
+    min_side_length: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "The smallest width and height the model accepts, in px; smaller requests are rejected. Omitted when the model declares none.",
+        ),
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
@@ -439,6 +447,7 @@ export function modelInfoFromDefinition(
             service.aspectRatios ?? service.selectableAspectRatios
         )?.slice(),
         sizes: service.sizes,
+        min_side_length: service.minSideLength,
         // User-facing metadata from service definition
         title: service.title,
         description: service.description,

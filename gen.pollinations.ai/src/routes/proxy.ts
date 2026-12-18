@@ -491,6 +491,7 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         resolutions: entry.info.resolutions,
         aspect_ratios: entry.info.aspect_ratios,
         sizes: entry.info.sizes,
+        min_side_length: entry.info.min_side_length,
         voices: entry.info.voices,
         max_reference_images: entry.info.max_reference_images,
         max_reference_videos: entry.info.max_reference_videos,

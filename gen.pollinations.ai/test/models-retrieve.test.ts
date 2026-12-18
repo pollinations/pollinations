@@ -1008,10 +1008,12 @@ test("lists and retrieves the same aspect ratio and size limits", async () => {
         ["google/gemini-omni-1.2-flash", { aspect_ratios: ["16:9", "9:16"] }],
         ["hotshotco/hotshot-xl", { sizes: ["512x512"] }],
         ["inferenceport-ai/lightning-image-turbo", { sizes: ["1024x1024"] }],
+        ["microsoft/mai-image-2.7-flash", { min_side_length: 768 }],
     ] as const;
     const limits = (model?: ModelInfo) => ({
         aspect_ratios: model?.aspect_ratios,
         sizes: model?.sizes,
+        min_side_length: model?.min_side_length,
     });
     for (const path of ["/models", "/image/models", "/v1/models"]) {
         const response = await fetchWorker(path);
@@ -1027,6 +1029,7 @@ test("lists and retrieves the same aspect ratio and size limits", async () => {
             ).toEqual({
                 aspect_ratios: undefined,
                 sizes: undefined,
+                min_side_length: undefined,
                 ...fields,
             });
         }
@@ -1039,6 +1042,7 @@ test("lists and retrieves the same aspect ratio and size limits", async () => {
         expect(limits((await response.json()) as ModelInfo)).toEqual({
             aspect_ratios: undefined,
             sizes: undefined,
+            min_side_length: undefined,
             ...fields,
         });
     }

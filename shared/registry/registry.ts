@@ -281,6 +281,8 @@ export type ModelDefinition = {
     selectableAspectRatios?: readonly AspectRatio[];
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
+    /** Image only: the smallest width and height accepted, in px. */
+    minSideLength?: number;
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
     videoTasks?: VideoTaskType[]; // Video-only: `task_type` values the model accepts
     minDuration?: number; // Video and audio: minimum accepted duration in seconds

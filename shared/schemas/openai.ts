@@ -909,6 +909,7 @@ export const OpenAIModelSchema = z
         ),
         aspect_ratios: ModelInfoSchema.shape.aspect_ratios,
         sizes: ModelInfoSchema.shape.sizes,
+        min_side_length: ModelInfoSchema.shape.min_side_length,
         per_user_rpm: z.number().positive().nullable().optional(),
         max_reference_images: ModelInfoSchema.shape.max_reference_images,
         max_reference_videos:

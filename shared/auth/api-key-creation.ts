@@ -301,7 +301,7 @@ export async function createApiKeyForUser({
         d1Updates.pollenBalance = effectivePollenBudget;
     }
     if (expiresAt) d1Updates.expiresAt = expiresAt;
-    if (questPollenOnly && !isPublishable) d1Updates.questPollenOnly = true;
+    if (questPollenOnly) d1Updates.questPollenOnly = true;
     if (byopClientKeyId) d1Updates.byopClientKeyId = byopClientKeyId;
 
     await db

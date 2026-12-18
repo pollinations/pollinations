@@ -417,11 +417,6 @@ export const ImageParamsSchema = z
                 !data.reference_videos?.length
             ) {
                 issue = `task_type=${task} needs the source video as the first reference_videos URL.`;
-            } else if (
-                task === "extend" &&
-                (data.reference_images?.length || data.reference_audios?.length)
-            ) {
-                issue = "task_type=extend accepts only reference_videos.";
             }
             if (issue) {
                 ctx.addIssue({

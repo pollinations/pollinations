@@ -1869,7 +1869,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan",
         description:
-            "Make sound-synced clips up to 15 seconds from text, frames, or references.",
+            "Make sound-synced clips up to 15 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -1940,7 +1940,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan Prime",
         description:
-            "Faster sound-synced clips up to 30 seconds from text, frames, or references.",
+            "Faster sound-synced clips up to 30 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [

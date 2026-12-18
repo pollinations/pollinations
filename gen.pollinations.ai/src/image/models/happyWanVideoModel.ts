@@ -164,6 +164,14 @@ export async function callHappyWanFalAPI(
     const sourceTask =
         taskType === "edit" || taskType === "extend" ? taskType : undefined;
     const [source, ...otherVideos] = params.reference_videos ?? [];
+    if (
+        sourceTask === "extend" &&
+        (params.reference_images?.length || params.reference_audios?.length)
+    ) {
+        throw UpstreamError.fromProvider(400, {
+            message: "HappyWan extend accepts only reference_videos.",
+        });
+    }
     const mode = sourceTask
         ? `${sourceTask}-video`
         : hasReferences

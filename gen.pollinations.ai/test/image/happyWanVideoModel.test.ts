@@ -300,4 +300,22 @@ describe("happyWanVideoModel", () => {
             expect(submitted[0]?.body).not.toHaveProperty("aspect_ratio");
         },
     );
+
+    it("rejects image references on a fal extend, which would drop them", async () => {
+        syncImageEnv({ FAL_KEY: "fal-test-key" } as CloudflareBindings, [
+            "FAL_KEY",
+        ]);
+        await expect(
+            callHappyWanFalAPI(
+                "continue the scene",
+                {
+                    ...baseParams,
+                    reference_videos: [SOURCE_VIDEO_URL],
+                    reference_images: ["https://media.pollinations.ai/a.png"],
+                    task_type: "extend",
+                },
+                "standard",
+            ),
+        ).rejects.toThrow(/only reference_videos/);
+    });
 });

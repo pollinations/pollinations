@@ -405,13 +405,6 @@ describe("ImageParamsSchema", () => {
         ).toBe(true);
         expect(
             ok({
-                task_type: "extend",
-                reference_videos: video,
-                reference_images: "https://media.example/style.png",
-            }),
-        ).toBe(false);
-        expect(
-            ok({
                 model: "bytedance/seedance-2.0",
                 task_type: "edit",
                 reference_videos: video,

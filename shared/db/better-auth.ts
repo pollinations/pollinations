@@ -59,6 +59,9 @@ export const user = sqliteTable("user", {
   referredBy: text("referred_by").references((): AnySQLiteColumn => user.id, {
     onDelete: "set null",
   }),
+  // Set on an account merged into another; its row stays for audit.
+  mergedIntoUserId: text("merged_into_user_id"),
+  mergedAt: integer("merged_at", { mode: "timestamp" }),
 }, (table) => [
   index("idx_user_email").on(table.email),
   index("idx_user_referred_by").on(table.referredBy),

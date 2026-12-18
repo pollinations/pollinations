@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type Stripe from "stripe";
 import type { Env } from "../env.ts";
+import { resolveMergedUser } from "../services/account-merge.ts";
 import { createStripeClient, verifyWebhookSignature } from "../utils/stripe.ts";
 import { METADATA_USER_ID } from "../utils/stripe-billing/constants.ts";
 import {
@@ -476,7 +477,8 @@ const handleCheckoutSessionCompleted = async (
         return { success: false, message: "Missing required metadata" };
     }
 
-    const userId = metadata.userId;
+    // A checkout started before a merge credits the account it joined.
+    const userId = await resolveMergedUser(env.DB, metadata.userId);
     // Localized presentment subtotal (Adaptive Pricing), used only to confirm
     // the session was actually paid — never as a credit source. The amount credited
     // is the pack's fixed USD amount, looked up from packKey below.

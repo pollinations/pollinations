@@ -32,7 +32,9 @@ export type ProductEvent =
     | "link_started"
     | "link_completed"
     // The connected identity already belongs to another Pollinations account.
-    | "link_conflict";
+    | "link_conflict"
+    // Two accounts became one; user_id is the surviving account.
+    | "account_merged";
 
 // Signups and fulfilled payments are not recorded here: join d1_user and
 // stripe_event instead.

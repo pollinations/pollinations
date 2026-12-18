@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import type { Env } from "./env.ts";
 import { accountRoutes } from "./routes/account.ts";
+import { accountMergeRoutes } from "./routes/account-merge.ts";
 import { appLookupRoutes } from "./routes/app-lookup.ts";
 import { deviceRoutes } from "./routes/device.ts";
 import { integrationsRoutes } from "./routes/integrations.ts";
@@ -22,6 +23,7 @@ export const frontendApi = new Hono<Env>()
     .route("/account/media", mediaLibraryRoutes)
     .route("/account/integrations", integrationsRoutes)
     .route("/account", accountRoutes)
+    .route("/account-merge", accountMergeRoutes)
     .route("/session-token", sessionTokenRoutes)
     .route("/device", deviceRoutes)
     .route("/oauth", oauthRoutes)

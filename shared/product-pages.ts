@@ -8,6 +8,7 @@ export const enterPages = [
     "/device",
     "/edit-key",
     "/error",
+    "/merge",
     "/privacy",
     "/terms",
     "/refunds",

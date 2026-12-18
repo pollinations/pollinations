@@ -13,6 +13,7 @@ import { Route as TopUpRouteImport } from './routes/top-up'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as RefundsRouteImport } from './routes/refunds'
 import { Route as PrivacyRouteImport } from './routes/privacy'
+import { Route as MergeRouteImport } from './routes/merge'
 import { Route as GrantRouteImport } from './routes/grant'
 import { Route as ErrorRouteImport } from './routes/error'
 import { Route as EditKeyRouteImport } from './routes/edit-key'
@@ -54,6 +55,11 @@ const RefundsRoute = RefundsRouteImport.update({
 const PrivacyRoute = PrivacyRouteImport.update({
   id: '/privacy',
   path: '/privacy',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MergeRoute = MergeRouteImport.update({
+  id: '/merge',
+  path: '/merge',
   getParentRoute: () => rootRouteImport,
 } as any)
 const GrantRoute = GrantRouteImport.update({
@@ -173,6 +179,7 @@ export interface FileRoutesByFullPath {
   '/edit-key': typeof EditKeyRoute
   '/error': typeof ErrorRoute
   '/grant': typeof GrantRoute
+  '/merge': typeof MergeRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
   '/terms': typeof TermsRoute
@@ -200,6 +207,7 @@ export interface FileRoutesByTo {
   '/edit-key': typeof EditKeyRoute
   '/error': typeof ErrorRoute
   '/grant': typeof GrantRoute
+  '/merge': typeof MergeRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
   '/terms': typeof TermsRoute
@@ -229,6 +237,7 @@ export interface FileRoutesById {
   '/edit-key': typeof EditKeyRoute
   '/error': typeof ErrorRoute
   '/grant': typeof GrantRoute
+  '/merge': typeof MergeRoute
   '/privacy': typeof PrivacyRoute
   '/refunds': typeof RefundsRoute
   '/terms': typeof TermsRoute
@@ -258,6 +267,7 @@ export interface FileRouteTypes {
     | '/edit-key'
     | '/error'
     | '/grant'
+    | '/merge'
     | '/privacy'
     | '/refunds'
     | '/terms'
@@ -285,6 +295,7 @@ export interface FileRouteTypes {
     | '/edit-key'
     | '/error'
     | '/grant'
+    | '/merge'
     | '/privacy'
     | '/refunds'
     | '/terms'
@@ -313,6 +324,7 @@ export interface FileRouteTypes {
     | '/edit-key'
     | '/error'
     | '/grant'
+    | '/merge'
     | '/privacy'
     | '/refunds'
     | '/terms'
@@ -342,6 +354,7 @@ export interface RootRouteChildren {
   EditKeyRoute: typeof EditKeyRoute
   ErrorRoute: typeof ErrorRoute
   GrantRoute: typeof GrantRoute
+  MergeRoute: typeof MergeRoute
   PrivacyRoute: typeof PrivacyRoute
   RefundsRoute: typeof RefundsRoute
   TermsRoute: typeof TermsRoute
@@ -377,6 +390,13 @@ declare module '@tanstack/react-router' {
       path: '/privacy'
       fullPath: '/privacy'
       preLoaderRoute: typeof PrivacyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/merge': {
+      id: '/merge'
+      path: '/merge'
+      fullPath: '/merge'
+      preLoaderRoute: typeof MergeRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/grant': {
@@ -582,6 +602,7 @@ const rootRouteChildren: RootRouteChildren = {
   EditKeyRoute: EditKeyRoute,
   ErrorRoute: ErrorRoute,
   GrantRoute: GrantRoute,
+  MergeRoute: MergeRoute,
   PrivacyRoute: PrivacyRoute,
   RefundsRoute: RefundsRoute,
   TermsRoute: TermsRoute,

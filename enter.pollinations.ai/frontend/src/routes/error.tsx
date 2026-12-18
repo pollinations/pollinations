@@ -129,6 +129,9 @@ function AlreadyConnected({ provider }: { provider: string }) {
                             disabled={signingInWith === "github"}
                         />
                     )}
+                    <InlineLink href="/merge" className="self-center">
+                        Merge the two accounts instead
+                    </InlineLink>
                     <InlineLink
                         href="/account"
                         tone="quiet"

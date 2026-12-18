@@ -13,6 +13,11 @@ import type { ClientSession } from "../../frontend/src/auth.ts";
 import { sessionIdentity } from "../../frontend/src/lib/session-identity.ts";
 import { createAuth } from "../../src/auth.ts";
 import {
+    DELETED_COLUMNS,
+    HANDLED_COLUMNS,
+    MOVED_COLUMNS,
+} from "../../src/services/account-merge.ts";
+import {
     discordConfigFromEnv,
     getPollinationsDiscordMember,
 } from "../../src/services/discord.ts";
@@ -1127,4 +1132,251 @@ test("a sign-in state never completes a Discord callback", async ({
     await seedDiscordAccount(mocks.discord.state.userId);
     const connected = await signIn("github", "discord");
     expect(() => sessionCookieFrom(connected)).toThrow();
+});
+
+function mergeRequest(
+    cookies: string[],
+    method: "GET" | "POST" = "GET",
+    path = "",
+): Promise<Response> {
+    return SELF.fetch(`http://localhost:3000/api/account-merge${path}`, {
+        method,
+        headers: {
+            Cookie: cookies.join("; "),
+            Origin: "http://localhost:3000",
+        },
+    });
+}
+
+function mergeTicketFrom(response: Response): string {
+    const ticket = response.headers
+        .get("Set-Cookie")
+        ?.match(/account_merge=([^;]+)/)?.[1];
+    if (!ticket) throw new Error("Expected merge ticket");
+    return `account_merge=${ticket}`;
+}
+
+/** A personal GitHub account and a newer work Google account. */
+async function twoAccounts(mocks: {
+    google: { state: { user: { sub: string; email: string } } };
+}) {
+    const db = drizzle(env.DB);
+    const personal = sessionCookieFrom(await signIn("github"));
+    mocks.google.state.user = {
+        ...mocks.google.state.user,
+        sub: "google-work",
+        email: "work@example.org",
+    };
+    const work = sessionCookieFrom(await signIn("google"));
+    const users = await db.select().from(userTable).orderBy(userTable.email);
+    const [older, newer] = [
+        users.find((u) => u.githubId != null),
+        users.find((u) => u.email === "work@example.org"),
+    ];
+    if (!older || !newer) throw new Error("Expected two accounts");
+    await db
+        .update(userTable)
+        .set({
+            createdAt: new Date("2025-09-26"),
+            tierBalance: 3,
+            packBalance: 10,
+        })
+        .where(eq(userTable.id, older.id));
+    await db
+        .update(userTable)
+        .set({ tierBalance: 2, packBalance: 5 })
+        .where(eq(userTable.id, newer.id));
+    return { db, personal, work, older, newer };
+}
+
+test("merges a newer work account into the older account", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "google", "tinybird");
+    const { db, work, older, newer } = await twoAccounts(mocks);
+    await db.insert(rewardsTable).values([
+        {
+            id: "r-old",
+            idempotencyKey: "r-old",
+            title: "Quest",
+            url: "https://pollinations.ai",
+            balanceBucket: "tier",
+            userId: older.id,
+            questId: "q1",
+            pollenAmount: 1,
+        },
+        {
+            id: "r-dup",
+            idempotencyKey: "r-dup",
+            title: "Quest",
+            url: "https://pollinations.ai",
+            balanceBucket: "tier",
+            userId: newer.id,
+            questId: "q1",
+            pollenAmount: 1,
+        },
+        {
+            id: "r-new",
+            idempotencyKey: "r-new",
+            title: "Quest",
+            url: "https://pollinations.ai",
+            balanceBucket: "tier",
+            userId: newer.id,
+            questId: "q2",
+            pollenAmount: 1,
+        },
+    ]);
+
+    // Signed in to the work account, the user starts the merge.
+    const start = await mergeRequest([work], "POST", "/start");
+    expect(start.status).toBe(200);
+    const ticket = mergeTicketFrom(start);
+
+    // Then signs in to the personal account in the same browser.
+    const personal = sessionCookieFrom(await signIn("github"));
+    const preview = await mergeRequest([personal, ticket]);
+    const { plan } = (await preview.json()) as {
+        plan: {
+            survivor: { id: string };
+            absorbed: { id: string };
+            blockers: string[];
+        };
+    };
+    expect(plan.survivor.id).toBe(older.id);
+    expect(plan.absorbed.id).toBe(newer.id);
+    expect(plan.blockers).toEqual([]);
+
+    const confirm = await mergeRequest([personal, ticket], "POST", "/confirm");
+    expect(confirm.status).toBe(200);
+
+    const [survivor] = await db
+        .select()
+        .from(userTable)
+        .where(eq(userTable.id, older.id));
+    expect(survivor.tierBalance).toBe(5);
+    expect(survivor.packBalance).toBe(15);
+    const [archived] = await db
+        .select()
+        .from(userTable)
+        .where(eq(userTable.id, newer.id));
+    expect(archived).toMatchObject({
+        mergedIntoUserId: older.id,
+        tierBalance: 0,
+        packBalance: 0,
+    });
+    const logins = await db
+        .select({ providerId: accountTable.providerId })
+        .from(accountTable)
+        .where(eq(accountTable.userId, older.id));
+    expect(logins.map((l) => l.providerId).sort()).toEqual([
+        "github",
+        "google",
+    ]);
+    // The work account's own sessions end; the claimed-twice quest does not move.
+    expect(
+        await db
+            .select()
+            .from(sessionTable)
+            .where(eq(sessionTable.userId, newer.id)),
+    ).toEqual([]);
+    const moved = await db
+        .select({ id: rewardsTable.id })
+        .from(rewardsTable)
+        .where(eq(rewardsTable.userId, older.id));
+    expect(moved.map((r) => r.id).sort()).toEqual(["r-new", "r-old"]);
+
+    // Work Google now signs in to the merged account.
+    const again = sessionCookieFrom(await signIn("google"));
+    const [session] = await db
+        .select({ userId: sessionTable.userId })
+        .from(sessionTable)
+        .where(eq(sessionTable.token, again.split("=")[1].split(".")[0]));
+    expect(session.userId).toBe(older.id);
+
+    // A repeated confirm changes nothing.
+    const repeat = await mergeRequest([personal, ticket], "POST", "/confirm");
+    expect(repeat.status).toBe(403);
+    const [after] = await db
+        .select({ tierBalance: userTable.tierBalance })
+        .from(userTable)
+        .where(eq(userTable.id, older.id));
+    expect(after.tierBalance).toBe(5);
+});
+
+test("a merge needs a recent sign-in to both accounts", async ({ mocks }) => {
+    await mocks.enable("github", "google", "tinybird");
+    const { db, work, personal, newer } = await twoAccounts(mocks);
+    await db
+        .update(sessionTable)
+        .set({ createdAt: new Date(Date.now() - 11 * 60 * 1000) })
+        .where(eq(sessionTable.userId, newer.id));
+    expect((await mergeRequest([work], "POST", "/start")).status).toBe(403);
+
+    // Without a ticket from the other account there is nothing to confirm.
+    const confirm = await mergeRequest([personal], "POST", "/confirm");
+    expect(confirm.status).toBe(403);
+});
+
+test("an API key cannot merge accounts", async ({ apiKey }) => {
+    const response = await SELF.fetch(
+        "http://localhost:3000/api/account-merge/start",
+        { method: "POST", headers: { Authorization: `Bearer ${apiKey}` } },
+    );
+    expect(response.status).toBe(401);
+});
+
+test("two GitHub accounts go to support instead of merging", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "google", "tinybird");
+    const { db, work, personal, newer } = await twoAccounts(mocks);
+    await db
+        .update(userTable)
+        .set({ githubId: 999, githubUsername: "other" })
+        .where(eq(userTable.id, newer.id));
+    const ticket = mergeTicketFrom(
+        await mergeRequest([work], "POST", "/start"),
+    );
+    const confirm = await mergeRequest([personal, ticket], "POST", "/confirm");
+    expect(confirm.status).toBe(409);
+    const [unchanged] = await db
+        .select({ mergedIntoUserId: userTable.mergedIntoUserId })
+        .from(userTable)
+        .where(eq(userTable.id, newer.id));
+    expect(unchanged.mergedIntoUserId).toBeNull();
+});
+
+test("a merge covers every column that names a user", async () => {
+    const { results: tables } = await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' AND name != 'd1_migrations'",
+    ).all<{ name: string }>();
+    const named: string[] = [];
+    for (const { name } of tables) {
+        const [{ results: columns }, { results: keys }] = await Promise.all([
+            env.DB.prepare(`PRAGMA table_info("${name}")`).all<{
+                name: string;
+            }>(),
+            env.DB.prepare(`PRAGMA foreign_key_list("${name}")`).all<{
+                table: string;
+                from: string;
+            }>(),
+        ]);
+        // Foreign keys to user, and user id columns without one.
+        for (const key of keys)
+            if (key.table === "user") named.push(`${name}.${key.from}`);
+        for (const column of columns)
+            if (
+                (column.name.endsWith("user_id") ||
+                    column.name === "reference_id") &&
+                column.name !== "merged_into_user_id"
+            )
+                named.push(`${name}.${column.name}`);
+    }
+    const covered = new Set(
+        [...MOVED_COLUMNS, ...DELETED_COLUMNS, ...HANDLED_COLUMNS].map(
+            ([table, column]) => `${table}.${column}`,
+        ),
+    );
+    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter((column) => !covered.has(column))).toEqual([]);
 });

@@ -327,7 +327,8 @@ function SwitchedNotice({ provider }: { provider?: string | null }) {
             <div className="min-w-0 flex-1">
                 <Text weight="bold">You’re signed in with {login}.</Text>
                 <Text size="sm">
-                    Next time, use {login} to access this account.
+                    Next time, use {login} to access this account, or{" "}
+                    <InlineLink href="/merge">merge your accounts</InlineLink>.
                 </Text>
             </div>
             <Button

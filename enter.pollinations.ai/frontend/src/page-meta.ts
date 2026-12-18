@@ -23,6 +23,7 @@ export const PAGE_TITLES: Record<keyof FileRoutesByFullPath, string> = {
     "/device": "Allow your device",
     "/edit-key": "Edit access",
     "/error": "Sign in",
+    "/merge": "Merge accounts",
     "/grant": "Allow access",
     "/top-up": "Top-up",
     "/privacy": "Privacy",

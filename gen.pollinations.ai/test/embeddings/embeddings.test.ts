@@ -1241,45 +1241,48 @@ describe("POST /v1/embeddings", () => {
         });
     });
 
-    test("routes Cohere Embed 5 Fast to Azure with v5 dimensions", async ({
-        paidApiKey: apiKey,
-        mocks,
-    }) => {
-        await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
-        for (const dimensions of [768, 2048]) {
-            const { response, wait } = await fetchWorker("/v1/embeddings", {
-                method: "POST",
-                headers: {
-                    "content-type": "application/json",
-                    authorization: `Bearer ${apiKey}`,
-                },
-                body: buildEmbeddingsBody({
-                    model: "cohere/embed-v5.0-fast",
-                    input: ["Hello", "World"],
-                    dimensions,
-                    input_type: "query",
-                }),
-            });
-            expect(response.status).toBe(200);
-            const data = await response.json<{
-                model: string;
-                data: { embedding: number[] }[];
-            }>();
-            expect(data.model).toBe("cohere/embed-v5.0-fast");
-            expect(data.data[0].embedding).toHaveLength(dimensions);
-            expect(mocks.cohereAzure.state.requests.at(-1)).toEqual({
-                model: "Cohere-Embed-V5-Fast",
-                texts: ["Hello", "World"],
-                output_dimension: dimensions,
-                input_type: "search_query",
-                embedding_types: ["float"],
-            });
-            expect(mocks.cohereAzure.state.urls.at(-1)).toBe(
-                `https://${AZURE_HOST}/providers/cohere/v2/embed`,
-            );
-            await wait();
-        }
-    });
+    test.for([
+        ["cohere/embed-v5.0-fast", "Cohere-Embed-V5-Fast"],
+        ["cohere/embed-v5.0-pro", "Cohere-Embed-V5-Pro"],
+    ])(
+        "routes %s to Azure with v5 dimensions",
+        async ([model, upstreamModel], { paidApiKey: apiKey, mocks }) => {
+            await mocks.enable("tinybird", "tinybirdStats", "cohereAzure");
+            for (const dimensions of [768, 2048]) {
+                const { response, wait } = await fetchWorker("/v1/embeddings", {
+                    method: "POST",
+                    headers: {
+                        "content-type": "application/json",
+                        authorization: `Bearer ${apiKey}`,
+                    },
+                    body: buildEmbeddingsBody({
+                        model,
+                        input: ["Hello", "World"],
+                        dimensions,
+                        input_type: "query",
+                    }),
+                });
+                expect(response.status).toBe(200);
+                const data = await response.json<{
+                    model: string;
+                    data: { embedding: number[] }[];
+                }>();
+                expect(data.model).toBe(model);
+                expect(data.data[0].embedding).toHaveLength(dimensions);
+                expect(mocks.cohereAzure.state.requests.at(-1)).toEqual({
+                    model: upstreamModel,
+                    texts: ["Hello", "World"],
+                    output_dimension: dimensions,
+                    input_type: "search_query",
+                    embedding_types: ["float"],
+                });
+                expect(mocks.cohereAzure.state.urls.at(-1)).toBe(
+                    `https://${AZURE_HOST}/providers/cohere/v2/embed`,
+                );
+                await wait();
+            }
+        },
+    );
 
     test.for([false, true])(
         "Embed 5 Fast bills separate modality counts and rejects aggregate-only usage (missing split: %s)",

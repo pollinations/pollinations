@@ -229,7 +229,9 @@ export async function tryGpuTunnel(
         const vpcDown =
             type === "klein" &&
             error instanceof Error &&
-            error.message === VPC_UNAVAILABLE;
+            (error.message === VPC_UNAVAILABLE ||
+                error.message === "ProxyError: destination_not_found" ||
+                error.message === "HandshakeTimeoutError: handshake timeout");
         if (!vpcDown && !isNetworkFailure(error)) throw error;
         console.warn(
             `[${type}] Tunnel connection failed, retrying via backup`,

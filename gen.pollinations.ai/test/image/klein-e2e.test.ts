@@ -113,7 +113,9 @@ test.each([
     { image: undefined, outage: false },
     { image: reference, outage: false },
     { image: undefined, outage: "502" },
-    { image: reference, outage: "throw" },
+    { image: reference, outage: "ProxyError: destination_unavailable" },
+    { image: reference, outage: "ProxyError: destination_not_found" },
+    { image: undefined, outage: "HandshakeTimeoutError: handshake timeout" },
 ])(
     "Klein output with reference $image and VPC outage $outage is charged once and cached",
     async ({ image, outage }) => {
@@ -157,8 +159,7 @@ test.each([
                 return new Response("ProxyError: destination_unavailable", {
                     status: 502,
                 });
-            if (outage === "throw")
-                throw new Error("ProxyError: destination_unavailable");
+            if (typeof outage === "string") throw new Error(outage);
             return Response.json([{ image: png }]);
         });
         const bindings = withInlineGenerationCoordinator({

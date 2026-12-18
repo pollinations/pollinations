@@ -391,6 +391,51 @@ describe("openai/gpt-image-2 Azure routing", () => {
         ).toMatchObject({ size: "3840x1280" });
     });
 
+    it("bills chat-completions-shaped usage and cached prompt tokens", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({
+                data: [{ b64_json: "AQID" }],
+                usage: {
+                    prompt_tokens: 15,
+                    completion_tokens: 20,
+                    total_tokens: 35,
+                    prompt_tokens_details: {
+                        text_tokens: 10,
+                        image_tokens: 0,
+                        cached_tokens: 5,
+                    },
+                },
+            }),
+        );
+
+        const result = await callGPTImage(
+            "test",
+            params,
+            userInfo,
+            "openai/gpt-image-2",
+        );
+
+        expect(result.trackingData.usage).toMatchObject({
+            promptTextTokens: 10,
+            promptCachedTokens: 5,
+            completionImageTokens: 20,
+        });
+    });
+
+    it("fails an image without output usage instead of generating it again in another region", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({
+                data: [{ b64_json: "AQID" }],
+                usage: { input_tokens: 15, output_tokens: 0 },
+            }),
+        );
+
+        await expect(
+            callGPTImage("test", params, userInfo, "openai/gpt-image-2"),
+        ).rejects.toThrow("did not include valid token usage");
+        expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
     for (const status of CALLER_ERRORS) {
         it(`fails a ${status} to the caller instead of trying another region`, async () => {
             const fetchMock = vi

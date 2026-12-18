@@ -363,6 +363,19 @@ function createGenerationMocks() {
                 ovhWhisperState.requests = [];
             },
         },
+        // DeepInfra's verbose_json carries both meters; it bills duration.
+        deepInfraWhisper: {
+            state: {},
+            handlerMap: {
+                [deepInfraHost]: async () =>
+                    Response.json({
+                        text: " The water cycle starts with evaporation.",
+                        duration: 3.32,
+                        usage: { type: "duration", seconds: 4 },
+                    }),
+            },
+            reset: () => {},
+        },
         portkeyDirect: {
             state: portkeyState,
             handlerMap: {
@@ -1540,6 +1553,48 @@ test("whisper srt cues are the segments OVH is asked for", async ({
         mocks.ovhWhisper.state.requests[0].getAll("timestamp_granularities[]"),
     ).toEqual(["word", "segment"]);
 });
+
+for (const { model, mock, seconds } of [
+    { model: "whisper-1", mock: "ovhWhisper", seconds: "4" },
+    {
+        model: "openai/whisper-large-v3-turbo",
+        mock: "deepInfraWhisper",
+        seconds: "3.32",
+    },
+] as const) {
+    test(`whisper on ${mock} bills that provider's own duration field`, async ({
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", mock);
+        const bindings = withInlineGenerationCoordinator({
+            ...env,
+            OVHCLOUD_API_KEY: "ovh-test-key",
+        });
+        const { key } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const form = new FormData();
+        form.append("file", new File([crypto.randomUUID()], "clip.wav"));
+        form.append("model", model);
+
+        const { response, wait } = await fetchWorker(
+            "/v1/audio/transcriptions",
+            {
+                method: "POST",
+                headers: { authorization: `Bearer ${key}` },
+                body: form,
+            },
+            bindings,
+        );
+
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(response.headers.get("x-usage-prompt-audio-seconds")).toBe(
+            seconds,
+        );
+        await response.text();
+        await wait();
+    });
+}
 
 test("chat completions use local text generation with VCR-backed Portkey", async ({
     paidApiKey,

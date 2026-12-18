@@ -9,7 +9,6 @@ import {
     extractCohereAzureUsage,
 } from "./cohereAzure.ts";
 import { callCohereBedrockEmbed } from "./cohereBedrock.ts";
-import { callHostedEmbed, extractHostedUsage } from "./hosted.ts";
 import {
     applyGeminiTaskInstruction,
     badRequest,
@@ -18,7 +17,7 @@ import {
     inputToText,
     normalizeInputs,
 } from "./input.ts";
-import { callOpenAIEmbed, extractOpenAIUsage } from "./openai.ts";
+import { callOpenAICompatibleEmbed } from "./openai.ts";
 import type { EmbeddingRequest } from "./types.ts";
 import {
     callGeminiEmbed,
@@ -86,6 +85,25 @@ const EMBEDDING_DIMENSIONS: Record<
     "qwen/qwen3-embedding-8b:fireworks": { max: 4096 },
 };
 
+const OPENAI_COMPATIBLE_ENDPOINTS = {
+    azure: {
+        url: "https://myceli-prod-eastus.cognitiveservices.azure.com/openai/v1/embeddings",
+        secret: "AZURE_MYCELI_PROD_API_KEY",
+    },
+    openai: {
+        url: "https://api.openai.com/v1/embeddings",
+        secret: "OPENAI_API_KEY",
+    },
+    fireworks: {
+        url: "https://api.fireworks.ai/inference/v1/embeddings",
+        secret: "FIREWORKS_NEO_API_KEY",
+    },
+    deepinfra: {
+        url: "https://api.deepinfra.com/v1/openai/embeddings",
+        secret: "DEEPINFRA_API_KEY",
+    },
+} as const;
+
 export async function generateEmbeddings(
     env: CloudflareBindings,
     request: EmbeddingRequest,
@@ -98,11 +116,13 @@ export async function generateEmbeddings(
 
     if (
         serviceDef.provider === "openai" ||
+        serviceDef.provider === "fireworks" ||
+        serviceDef.provider === "deepinfra" ||
         (serviceDef.provider === "azure" &&
             (responseModel === "openai/text-embedding-3-small" ||
                 responseModel === "openai/text-embedding-3-large"))
     ) {
-        return await generateOpenAIEmbeddings(
+        return await generateOpenAICompatibleEmbeddings(
             env,
             request,
             responseModel,
@@ -111,18 +131,6 @@ export async function generateEmbeddings(
     }
     if (serviceDef.provider === "azure" || serviceDef.provider === "aws") {
         return await generateCohereEmbeddings(
-            env,
-            request,
-            responseModel,
-            serviceDef.provider,
-        );
-    }
-
-    if (
-        serviceDef.provider === "fireworks" ||
-        serviceDef.provider === "deepinfra"
-    ) {
-        return await generateHostedEmbeddings(
             env,
             request,
             responseModel,
@@ -218,39 +226,6 @@ async function generateCohereEmbeddings(
     return cohereEmbeddingsResponse(result, request, responseModel, "text");
 }
 
-async function generateHostedEmbeddings(
-    env: CloudflareBindings,
-    request: EmbeddingRequest,
-    responseModel: string,
-    provider: "fireworks" | "deepinfra",
-): Promise<Response> {
-    validateDimensions(request.dimensions, responseModel);
-    if (request.task_type) {
-        badRequest("task_type is only supported by Gemini embedding models");
-    }
-    rejectUnsupportedInputType(request);
-
-    const inputs = normalizeInputs(request.input);
-    const textInputs = inputs.map(inputToText);
-
-    if (textInputs.length === 0) {
-        return embeddingsResponse(responseModel, [], { promptTextTokens: 0 });
-    }
-
-    const result = await callHostedEmbed(
-        env,
-        provider,
-        request.model,
-        textInputs,
-        request.dimensions,
-    );
-    const usage = extractHostedUsage(result);
-
-    const data = toEmbeddingData(result.data, request.encoding_format);
-
-    return embeddingsResponse(responseModel, data, usage);
-}
-
 async function generateGeminiEmbeddings(
     env: CloudflareBindings,
     request: EmbeddingRequest,
@@ -327,11 +302,11 @@ async function generateGeminiEmbeddings(
     return embeddingsResponse(responseModel, data, aggregatedUsage);
 }
 
-async function generateOpenAIEmbeddings(
+async function generateOpenAICompatibleEmbeddings(
     env: CloudflareBindings,
     request: EmbeddingRequest,
     responseModel: string,
-    provider: "azure" | "openai",
+    provider: keyof typeof OPENAI_COMPATIBLE_ENDPOINTS,
 ): Promise<Response> {
     validateDimensions(request.dimensions, responseModel);
     if (request.task_type) {
@@ -339,28 +314,39 @@ async function generateOpenAIEmbeddings(
     }
     rejectUnsupportedInputType(request);
 
-    const inputs = normalizeInputs(request.input);
-    const textInputs = inputs.map(inputToText);
-
+    const textInputs = normalizeInputs(request.input).map(inputToText);
     if (textInputs.length === 0) {
         return embeddingsResponse(responseModel, [], { promptTextTokens: 0 });
     }
+    // The declared Fireworks fallback preserves inputs DeepInfra cannot serve.
+    if (
+        provider === "deepinfra" &&
+        textInputs.some((text) => text.length >= 131072)
+    ) {
+        throw new UpstreamError(503, {
+            message: "DeepInfra requires inputs shorter than 131072 characters",
+        });
+    }
 
-    const result = await callOpenAIEmbed(
-        env,
-        request.model,
-        textInputs,
-        request.dimensions,
-        provider,
-    );
-    const usage = extractOpenAIUsage(result);
-
-    const data = toEmbeddingData(result.data, request.encoding_format);
-
+    const { url, secret } = OPENAI_COMPATIBLE_ENDPOINTS[provider];
+    const apiKey = env[secret];
+    if (!apiKey) {
+        throw new Error(`${secret} is not configured`);
+    }
+    const result = await callOpenAICompatibleEmbed({
+        url,
+        headers:
+            provider === "azure"
+                ? { "api-key": apiKey }
+                : { authorization: `Bearer ${apiKey}` },
+        model: request.model,
+        input: textInputs,
+        dimensions: request.dimensions,
+    });
     return embeddingsResponse(
         responseModel,
-        data,
-        usage,
+        toEmbeddingData(result.data, request.encoding_format),
+        result.usage,
         result.upstreamRequestId,
     );
 }
@@ -413,7 +399,7 @@ function cohereEmbeddingsResponse(
     );
 }
 
-function toEmbeddingData(
+export function toEmbeddingData(
     embeddings: { embedding: number[]; index: number }[],
     encodingFormat: EmbeddingRequest["encoding_format"],
 ): EmbeddingData[] {
@@ -446,7 +432,7 @@ function addUsage(target: Usage, usage: Usage) {
     }
 }
 
-function embeddingsResponse(
+export function embeddingsResponse(
     responseModel: string,
     data: EmbeddingData[],
     usage: Usage,

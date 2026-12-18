@@ -1,7 +1,9 @@
+import { Buffer } from "node:buffer";
 import { z } from "zod";
 import { normalizeCommunityAssetUrl } from "./community-endpoint-urls.ts";
 import { COMMUNITY_ENDPOINT_TIMEOUT_MS } from "./community-endpoints.ts";
 import { UpstreamError } from "./error.ts";
+import type { OpenAIImageUsage } from "./registry/usage-headers.ts";
 import { readResponseBytes, readResponseText } from "./response-bytes.ts";
 
 export const MAX_COMMUNITY_IMAGE_BYTES = 20 * 1024 * 1024;
@@ -33,6 +35,75 @@ export function communityVideoSeconds(
         });
     }
     return duration;
+}
+
+// Usage ceilings for the community endpoints' self-reported usage. The shared
+// OpenAI-compatible adapters call them for community rows only; first-party
+// providers are trusted to report their own usage.
+
+/** Never bill more than a token per input byte plus 64 per input. */
+export function assertCommunityEmbeddingTokens(
+    inputs: string[],
+    promptTokens: number,
+): void {
+    const limit = inputs.reduce(
+        (sum, input) => sum + Buffer.byteLength(input) + 64,
+        0,
+    );
+    if (promptTokens > limit) {
+        throw UpstreamError.fromProvider(502, {
+            message: `Community embedding endpoint reported ${promptTokens} prompt tokens, more than its input can hold (${limit})`,
+        });
+    }
+}
+
+/**
+ * Never bill more than a token per prompt byte plus 1,024, 65,536 per input
+ * image, and one per 8x8 output patch (counting at least 1024x1024, for
+ * endpoints that upscale, and at most 4096x4096).
+ */
+export function assertCommunityImageUsage(
+    usage: OpenAIImageUsage,
+    prompt: string,
+    {
+        width,
+        height,
+        imageCount,
+    }: Record<"width" | "height" | "imageCount", number>,
+): void {
+    const { text_tokens, image_tokens } = usage.input_tokens_details;
+    const outputPixels = Math.min(
+        4096 ** 2,
+        Math.max(1024 ** 2, width * height),
+    );
+    if (
+        text_tokens > Buffer.byteLength(prompt) + 1024 ||
+        image_tokens > imageCount * 65_536 ||
+        usage.output_tokens > outputPixels / 64
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message:
+                "Community image endpoint reported more tokens than this request can use",
+        });
+    }
+}
+
+/**
+ * Never bill more than the upload's measured duration (or, when it cannot be
+ * read, what its size holds at 2 kbit/s), at most 24 hours, plus one
+ * 30-second whisper window.
+ */
+export function assertCommunityTranscriptionSeconds(
+    seconds: number,
+    measuredSeconds: number,
+    fileBytes: number,
+): void {
+    const uploadSeconds = measuredSeconds || fileBytes / 250;
+    if (seconds > Math.min(uploadSeconds, 86_400) + 30) {
+        throw UpstreamError.fromProvider(502, {
+            message: `Community transcription endpoint reported ${seconds} seconds, more than the uploaded audio holds`,
+        });
+    }
 }
 
 /**

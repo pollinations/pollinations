@@ -2373,6 +2373,33 @@ describe("community endpoint helpers", () => {
             await expect(call).rejects.toMatchObject({ status: 502 });
         });
 
+        it("passes other upstream 400s through unchanged", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message: "language 'xx' is not supported",
+                            },
+                        },
+                        { status: 400 },
+                    ),
+                ),
+            );
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: audioFile, language: "xx" },
+                    secret,
+                ),
+            ).rejects.toMatchObject({
+                status: 400,
+                message: "language 'xx' is not supported",
+            });
+        });
+
         // Each upload may report its measured audio plus a 30-second window,
         // at most 24 hours; unreadable bytes may report what they hold at
         // 2 kbit/s (4,000 bytes: 16 seconds).
@@ -2680,6 +2707,7 @@ describe("community endpoint helpers", () => {
                 expect(request.headers.get("authorization")).toBe(
                     "Bearer sk_saved_token",
                 );
+                expect(request.redirect).toBe("manual");
                 await expect(request.json()).resolves.toEqual({
                     model: "kokoro-1",
                     input: "Hello world",
@@ -2687,7 +2715,10 @@ describe("community endpoint helpers", () => {
                     response_format: "mp3",
                 });
                 return new Response(new Uint8Array(TEST_MP3_BYTES), {
-                    headers: { "Content-Type": "audio/mpeg" },
+                    headers: {
+                        "Content-Type": "audio/mpeg",
+                        "x-request-id": "owner-trace-id",
+                    },
                 });
             });
             vi.stubGlobal("fetch", fetchMock);
@@ -2707,6 +2738,7 @@ describe("community endpoint helpers", () => {
             expect(response.headers.get(MODEL_USED_HEADER)).toBe(
                 "voodoohop/kokoro",
             );
+            expect(response.headers.get("x-upstream-request-id")).toBeNull();
             // 11 code points in "Hello world" — the same character count
             // first-party TTS stores in completionAudioTokens.
             expect(
@@ -2738,7 +2770,7 @@ describe("community endpoint helpers", () => {
             ).rejects.toThrow("Community speech response is too large");
         });
 
-        it("uses the existing UTF-16 character count for billing", async () => {
+        it("bills code points, like first-party OpenAI-compatible TTS", async () => {
             vi.stubGlobal(
                 "fetch",
                 vi.fn(
@@ -2752,7 +2784,7 @@ describe("community endpoint helpers", () => {
             const response = await callCommunitySpeechEndpoint(
                 await speechEndpoint(),
                 {
-                    // First-party TTS uses JavaScript string length.
+                    // Three code points, four UTF-16 units.
                     input: `hi${String.fromCodePoint(0x1f30d)}`,
                     voice: "alloy",
                     responseFormat: "mp3",
@@ -2765,7 +2797,7 @@ describe("community endpoint helpers", () => {
                         USAGE_TYPE_HEADERS.completionAudioTokens,
                     ),
                 ),
-            ).toBe(4);
+            ).toBe(3);
         });
 
         it("propagates upstream speech failures", async () => {
@@ -2800,6 +2832,35 @@ describe("community endpoint helpers", () => {
                 "fetch",
                 vi.fn(async () =>
                     Response.json({ data: [{ b64_json: "aGVsbG8=" }] }),
+                ),
+            );
+
+            await expect(
+                callCommunitySpeechEndpoint(
+                    await speechEndpoint(),
+                    {
+                        input: "Hello world",
+                        voice: "alloy",
+                        responseFormat: "mp3",
+                    },
+                    secret,
+                ),
+            ).rejects.toMatchObject({
+                status: 502,
+                message: expect.stringContaining("did not return binary audio"),
+            });
+        });
+
+        it("rejects an unlabelled binary payload", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(
+                    async () =>
+                        new Response(new Uint8Array([1, 2, 3]), {
+                            headers: {
+                                "content-type": "application/octet-stream",
+                            },
+                        }),
                 ),
             );
 

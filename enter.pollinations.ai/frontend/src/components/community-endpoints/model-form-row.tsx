@@ -4,14 +4,19 @@ import type { ReactNode } from "react";
 export function ModelFormRow({
     label,
     help,
+    helpOnTap,
     optional = false,
     action,
+    note,
     children,
 }: {
     label: string;
     help?: ReactNode;
+    helpOnTap?: boolean;
     optional?: boolean;
     action?: ReactNode;
+    /** Shown under the control so the label stays centred on the control alone. */
+    note?: ReactNode;
     children: ReactNode;
 }) {
     return (
@@ -21,7 +26,11 @@ export function ModelFormRow({
                     {label}
                 </Field.Label>
                 {help && (
-                    <InfoTip content={help} label={`${label} information`} />
+                    <InfoTip
+                        content={help}
+                        label={`${label} information`}
+                        tapEnabled={helpOnTap}
+                    />
                 )}
                 {optional && (
                     <span className="ml-2 text-xs text-theme-text-muted">
@@ -39,6 +48,7 @@ export function ModelFormRow({
                     children
                 )}
             </div>
+            {note && <div className="min-w-0 sm:col-start-2">{note}</div>}
         </Field.Root>
     );
 }

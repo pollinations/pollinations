@@ -8,6 +8,10 @@ export interface HarnessOnOptions {
     model?: string;
     browser?: boolean;
     mcp?: boolean;
+    /** Limits for the key polli creates; see `polli keys create`. */
+    expiresIn?: string;
+    budget?: string;
+    models?: string[];
 }
 
 export interface HarnessModel {
@@ -32,10 +36,8 @@ export interface HarnessResult {
     routerInstalled?: boolean;
     routerVersion?: string;
     routerCompatible?: boolean;
-    routerReady?: boolean;
     clientInstalled?: boolean;
     providerReady?: boolean;
-    profileReady?: boolean;
     keyReady?: boolean;
     smokeVerified?: boolean;
     next?: string;

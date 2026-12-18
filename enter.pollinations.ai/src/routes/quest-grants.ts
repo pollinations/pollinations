@@ -5,7 +5,7 @@ import {
 } from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { inArray, sql } from "drizzle-orm";
+import { count, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { z } from "zod";
@@ -23,7 +23,7 @@ const grantRewardsSchema = z.object({
         .regex(/^[a-z0-9][a-z0-9_-]{0,99}$/),
     title: z.string().trim().min(1).max(200),
     pollenAmount: z.number().positive().max(MAX_REWARD_AMOUNT),
-    // "pack" grants paid pollen, the only bucket paid-only requests can spend.
+    // "pack" grants paid credit, the only bucket paid-only requests can spend.
     balanceBucket: z.enum(["tier", "pack"]).default("tier"),
     sourceUrl: z
         .url()
@@ -44,26 +44,20 @@ export const questGrantAdminRoutes = new Hono<Env>().post(
             ...new Set(input.githubUsernames.map((name) => name.toLowerCase())),
         ];
         const db = drizzle(c.env.DB, { schema });
+        const login = sql<string>`lower(${schema.user.githubUsername})`;
         const users = await db
             .select({
                 id: schema.user.id,
                 githubId: schema.user.githubId,
-                githubUsername: schema.user.githubUsername,
+                login,
             })
             .from(schema.user)
-            .where(
-                inArray(
-                    sql<string>`lower(${schema.user.githubUsername})`,
-                    requested,
-                ),
-            );
-        const usersByLogin = new Map(
-            users.flatMap((user) =>
-                user.githubUsername
-                    ? [[user.githubUsername.toLowerCase(), user] as const]
-                    : [],
-            ),
-        );
+            .where(inArray(login, requested))
+            // A renamed account and a new owner can share a stored login.
+            // Treat ambiguous matches as missing instead of picking a recipient.
+            .groupBy(login)
+            .having(eq(count(), 1));
+        const usersByLogin = new Map(users.map((user) => [user.login, user]));
         const matched = requested.flatMap((login) => {
             const user = usersByLogin.get(login);
             return user ? [user] : [];
@@ -72,7 +66,7 @@ export const questGrantAdminRoutes = new Hono<Env>().post(
         const result = await recordRewards(
             db,
             matched.map((user) => ({
-                idempotencyKey: rewardKey(questId, user.githubId),
+                idempotencyKey: rewardKey(questId, user),
                 userId: user.id,
                 amount: input.pollenAmount,
                 bucket: input.balanceBucket,

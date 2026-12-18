@@ -1,11 +1,25 @@
 import { env, SELF } from "cloudflare:test";
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
+import { inputIdKey, storedInputId } from "@shared/stored-input.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readLargeChatBody } from "../src/middleware/large-chat-body.ts";
 
+// The id the chat offload gives an input stored without an app key.
+function chatInputId(
+    userId: string,
+    contentType: string,
+    bytes: Uint8Array,
+): string {
+    return storedInputId(
+        inputIdKey(env.BETTER_AUTH_SECRET, userId, null),
+        contentType,
+        createHash("sha256").update(bytes).digest("hex"),
+    );
+}
+
 describe("large chat bodies", () => {
-    it("offloads URL-shaped media without changing base64-only fields", async () => {
+    it("offloads URL-shaped media without changing other fields", async () => {
         const image = "data:image/png;base64,AQID";
         const video = "data:video/mp4;base64,BAUG";
         const file = "data:application/pdf;base64,BwgJ";
@@ -18,10 +32,16 @@ describe("large chat bodies", () => {
                         { type: "video_url", video_url: { url: video } },
                         { type: "file", file: { file_url: file } },
                         {
+                            type: "file",
+                            file: {
+                                file_data: "BAUG",
+                                mime_type: "application/pdf",
+                            },
+                        },
+                        {
                             type: "input_audio",
                             input_audio: { data: "AQID", format: "mp3" },
                         },
-                        { type: "file", file: { file_data: "BAUG" } },
                         { type: "text", text: image },
                     ],
                 },
@@ -41,6 +61,39 @@ describe("large chat bodies", () => {
         expect(parts[1].video_url.url).toBe("https://media.pollinations.ai/2");
         expect(parts[2].file.file_url).toBe("https://media.pollinations.ai/3");
         expect(parts.slice(3)).toEqual(input.messages[0].content.slice(3));
+    });
+
+    it("names the limit for text beyond the offloadable media", async () => {
+        const body = JSON.stringify({
+            messages: [{ role: "user", content: "x".repeat(37 * 1024 * 1024) }],
+        });
+        await expect(
+            readLargeChatBody(new Blob([body]).stream(), async () => ""),
+        ).rejects.toThrow(
+            "Request body exceeds the 36 MiB limit, excluding offloaded media",
+        );
+    });
+
+    it("counts the compact body limit in UTF-8 bytes", async () => {
+        // The image takes the request over 16 MiB; the text is
+        // 10M UTF-16 code units, but 20 MB on the wire.
+        const url = `data:image/png;base64,${"A".repeat(14 * 1024 * 1024)}`;
+        const body = JSON.stringify({
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "image_url", image_url: { url } },
+                        { type: "text", text: "😀".repeat(5_000_000) },
+                    ],
+                },
+            ],
+        });
+        await expect(
+            readLargeChatBody(new Blob([body]).stream(), async () => ""),
+        ).rejects.toThrow(
+            "Request body exceeds the 16 MiB limit after media offload",
+        );
     });
 
     it("offloads images from a 96 MiB JSON stream without changing messages", async () => {
@@ -105,6 +158,131 @@ describe("large chat bodies", () => {
 });
 
 describe("large chat route", () => {
+    it("forwards over 32 MiB of PDF file_data as URLs to OpenRouter", async () => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const bytes = Buffer.alloc(14 * 1024 * 1024);
+        bytes.write("%PDF-1.4\n");
+        const base64 = bytes.toString("base64");
+        const body = JSON.stringify({
+            model: "thinkingmachines/inkling-small",
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: 2 }, (_, index) => ({
+                        type: "file",
+                        file: {
+                            file_data: index
+                                ? `data:application/pdf;base64,${base64}`
+                                : base64,
+                            ...(index ? {} : { mime_type: "application/pdf" }),
+                            file_name: `${index}.pdf`,
+                        },
+                    })),
+                },
+            ],
+        });
+        expect(body.length).toBeGreaterThan(32 * 1024 * 1024);
+        let forwarded: unknown;
+        const fetch = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (url, init) => {
+                if (
+                    String(url).includes(
+                        "openrouter.ai/api/v1/chat/completions",
+                    )
+                ) {
+                    forwarded = JSON.parse(String(init?.body));
+                    return Response.json(
+                        { error: { message: "provider test stop" } },
+                        { status: 400 },
+                    );
+                }
+                const host = new URL(String(url)).hostname;
+                if (host === "localhost" || host.endsWith(".tinybird.co")) {
+                    return Response.json({});
+                }
+                throw new Error("Unexpected outbound fetch");
+            });
+        try {
+            const response = await SELF.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body,
+                }),
+            );
+            expect(response.status).toBeGreaterThanOrEqual(400);
+            await response.arrayBuffer();
+        } finally {
+            fetch.mockRestore();
+        }
+        const id = chatInputId(userId, "application/pdf", bytes);
+        expect(await env.MEDIA.has(id)).toBe(true);
+        const forwardedParts = (
+            forwarded as {
+                messages: { content: { file: Record<string, unknown> }[] }[];
+            }
+        ).messages[0].content;
+        expect(forwardedParts).toHaveLength(2);
+        for (const part of forwardedParts) {
+            expect(part.file.file_data).toBeUndefined();
+            expect(part.file.file_url).toBe(
+                `https://media.pollinations.ai/${id}`,
+            );
+        }
+    });
+
+    it("rejects over 32 MiB of inline audio before any provider call", async () => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const bytes = Buffer.alloc(14 * 1024 * 1024);
+        bytes.write("OggS");
+        const base64 = bytes.toString("base64");
+        const body = JSON.stringify({
+            model: "thinkingmachines/inkling-small",
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: 2 }, () => ({
+                        type: "input_audio",
+                        input_audio: { data: base64, format: "opus" },
+                    })),
+                },
+            ],
+        });
+        expect(body.length).toBeGreaterThan(32 * 1024 * 1024);
+        const fetch = vi.spyOn(globalThis, "fetch");
+        try {
+            const response = await SELF.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body,
+                }),
+            );
+            expect(response.status).toBe(413);
+            await response.arrayBuffer();
+            expect(
+                fetch.mock.calls.some(([url]) =>
+                    String(url).includes("/chat/completions"),
+                ),
+            ).toBe(false);
+        } finally {
+            fetch.mockRestore();
+        }
+        const id = chatInputId(userId, "audio/ogg", bytes);
+        expect(await env.MEDIA.has(id)).toBe(false);
+    });
+
     it("accepts a 48 MiB mixed-media request through the real media service", async () => {
         const { key, userId } = await createTestApiKey({
             user: { packBalance: 100 },
@@ -149,13 +327,119 @@ describe("large chat route", () => {
             "video/mp4",
             "application/pdf",
         ]) {
-            const id = createHmac("sha256", env.BETTER_AUTH_SECRET)
-                .update("chat-input\0")
-                .update(userId)
-                .update(`\0${contentType}\0`)
-                .update(imageBytes)
-                .digest("hex");
+            const id = chatInputId(userId, contentType, imageBytes);
             expect(await env.MEDIA.has(id)).toBe(true);
+        }
+    });
+
+    it("offloads the image from a 20 MiB chat body", async () => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const imageBytes = Buffer.alloc(14 * 1024 * 1024, 1);
+        const body = JSON.stringify({
+            model: "not-a-model",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: `data:image/jpeg;base64,${imageBytes.toString("base64")}`,
+                            },
+                        },
+                        { type: "text", text: "x".repeat(1024 * 1024) },
+                    ],
+                },
+            ],
+        });
+        expect(body.length).toBeGreaterThan(19 * 1024 * 1024);
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("not-a-model");
+        const id = chatInputId(userId, "image/jpeg", imageBytes);
+        expect(await env.MEDIA.has(id)).toBe(true);
+    });
+
+    it("refuses one inline image over 20 MiB with a way to send it", async () => {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const body = JSON.stringify({
+            model: "openai/gpt-5-nano",
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: `data:image/png;base64,${"A".repeat(21 * 1024 * 1024)}`,
+                            },
+                        },
+                    ],
+                },
+            ],
+        });
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(413);
+        expect(await response.text()).toContain("polli upload");
+    });
+
+    it("rejects 17 MiB of text with 413 before any provider call", async () => {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const body = JSON.stringify({
+            model: "openai/gpt-5-nano",
+            messages: [{ role: "user", content: "x".repeat(17 * 1024 * 1024) }],
+        });
+        const fetch = vi.spyOn(globalThis, "fetch");
+        try {
+            const response = await SELF.fetch(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${key}`,
+                        "Content-Type": "application/json",
+                    },
+                    body,
+                }),
+            );
+            expect(response.status).toBe(413);
+            await expect(response.json()).resolves.toMatchObject({
+                error: {
+                    message: expect.stringContaining(
+                        "Request body exceeds the 16 MiB limit after media offload.",
+                    ),
+                },
+            });
+            expect(
+                fetch.mock.calls.some(([url]) =>
+                    String(url).includes("/chat/completions"),
+                ),
+            ).toBe(false);
+        } finally {
+            fetch.mockRestore();
         }
     });
 });

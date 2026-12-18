@@ -1,16 +1,12 @@
 /**
- * Anonymous, read-only platform data. Every endpoint here is documented in
- * gen.pollinations.ai/src/docs/public-stats.md and needs no account — the
- * Tinybird read token below is the shared public one and is safe client-side.
+ * Anonymous, read-only platform data from gen's public stats proxy, documented
+ * in gen.pollinations.ai/src/docs/public-stats.md. Needs no account.
  *
  * Nothing on this site is hardcoded that these can measure.
  */
+import { API_BASE_URL } from "../config";
 import { cachePublic } from "./cachePublic";
 import { useAsync } from "./useAsync";
-
-const TINYBIRD = "https://api.europe-west2.gcp.tinybird.co/v0/pipes";
-const PUBLIC_READ_TOKEN =
-    "p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
 
 /** One row of the community app directory synced from app.json. */
 export type DirectoryApp = {
@@ -18,6 +14,8 @@ export type DirectoryApp = {
     web_url: string;
     screenshot_url: string;
     description: string;
+    /** BCP 47 tags, comma-separated when an app has several ("es, en"). */
+    language: string | null;
     category: string;
     platform: string;
     github_username: string;
@@ -33,14 +31,12 @@ export const appIdentity = (
     app: Pick<DirectoryApp, "name" | "web_url" | "github_repository_url">,
 ) => `${app.name.toLowerCase()}|${app.web_url || app.github_repository_url}`;
 
-type TinybirdResponse<T> = { data: T[] };
+type StatsResponse<T> = { data: T[] };
 
-async function tinybird<T>(pipe: string, params = ""): Promise<T[]> {
-    const response = await fetch(
-        `${TINYBIRD}/${pipe}.json?token=${PUBLIC_READ_TOKEN}${params}`,
-    );
+async function publicStats<T>(pipe: string, params: string): Promise<T[]> {
+    const response = await fetch(`${API_BASE_URL}/stats/${pipe}?${params}`);
     if (!response.ok) throw new Error(`${pipe}: ${response.status}`);
-    const body = (await response.json()) as TinybirdResponse<T>;
+    const body = (await response.json()) as StatsResponse<T>;
     return body.data ?? [];
 }
 
@@ -96,14 +92,18 @@ export const isFresh = (app: DirectoryApp) => {
     return Number.isFinite(approved) && approved >= Date.now() - THIRTY_DAYS_MS;
 };
 
+/** English is one of the app's languages; untagged apps don't count. */
+export const isEnglish = (app: DirectoryApp) =>
+    (app.language ?? "").split(",").some((tag) => /^en(-|$)/i.test(tag.trim()));
+
 export const newestFirst = (a: DirectoryApp, b: DirectoryApp) =>
     (b.approved_date || "").localeCompare(a.approved_date || "");
 
 /** The community app directory; exact duplicates collapse, same-named apps stay. */
 const loadDirectory = cachePublic(async () => {
-    const rows = await tinybird<DirectoryApp>(
+    const rows = await publicStats<DirectoryApp>(
         "app_directory_public",
-        "&limit=1000",
+        "limit=2000",
     );
     const seen = new Set<string>();
     return rows.filter((app) => {
@@ -126,7 +126,10 @@ export type WeeklyAppUsage = {
     request_count: number;
 };
 
-/** Ranking is already filtered and aggregated per catalog listing on the server. */
+/**
+ * Ranking is already filtered and aggregated per catalog listing on the
+ * server; only English listings are featured.
+ */
 export function selectWeeklyApps(
     catalog: DirectoryApp[],
     ranking: WeeklyAppUsage[],
@@ -141,7 +144,7 @@ export function selectWeeklyApps(
                     candidate.github_username.toLowerCase() ===
                         row.owner.toLowerCase(),
             );
-            if (!app) return [];
+            if (!app || !isEnglish(app)) return [];
             const identity = appIdentity(app);
             if (seen.has(identity)) return [];
             seen.add(identity);
@@ -153,7 +156,8 @@ export function selectWeeklyApps(
 export const loadWeeklyApps = cachePublic(async () => {
     const [catalog, ranking] = await Promise.all([
         loadDirectory(),
-        tinybird<WeeklyAppUsage>("app_top_weekly", "&limit=8"),
+        // Wider than the eight shown, since non-English listings drop out.
+        publicStats<WeeklyAppUsage>("app_top_weekly", "limit=50"),
     ]);
     return selectWeeklyApps(catalog, ranking);
 });
@@ -163,8 +167,8 @@ export function useWeeklyApps() {
     return useAsync<DirectoryApp[]>(loadWeeklyApps, []);
 }
 
-const loadNewestApps = cachePublic(async () =>
-    [...(await loadDirectory())].sort(newestFirst).slice(0, 8),
+export const loadNewestApps = cachePublic(async () =>
+    (await loadDirectory()).filter(isEnglish).sort(newestFirst).slice(0, 8),
 );
 
 export function useNewestApps() {
@@ -263,37 +267,22 @@ export function useMcpServers() {
     return useAsync<string[]>(loadMcpServers, []);
 }
 
-/** Requests gen settled in the last hour, across every model. */
+/** Successful public API requests in the last hour, for regular traffic. */
 export const loadRequestsLastHour = cachePublic(async (): Promise<number> => {
     const response = await fetch(
-        "https://gen.pollinations.ai/models/status?minutes=60",
+        "https://gen.pollinations.ai/models/status?minutes=60&traffic=regular",
     );
     if (!response.ok) throw new Error(`models/status: ${response.status}`);
     const body = (await response.json()) as {
-        data?: { is_rollup: number; total_requests: number }[];
+        data?: { is_rollup: number; status_2xx: number }[];
     };
     // A model's rollup row counts each request once; its route rows also
     // count the attempts that were retried on a fallback.
     return (body.data ?? [])
         .filter((row) => row.is_rollup === 1)
-        .reduce((sum, row) => sum + row.total_requests, 0);
+        .reduce((sum, row) => sum + row.status_2xx, 0);
 });
 
 export function useRequestsLastHour() {
     return useAsync<number | null>(loadRequestsLastHour, null);
-}
-
-/**
- * 984868 → "985K", 1204000 → "1.2M".
- *
- * One decimal below 10K, because rounding is most visible there: 4888 became
- * "5K", which claims a milestone the number hasn't reached.
- */
-export function compact(value: number): string {
-    if (value >= 1_000_000)
-        return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
-    if (value >= 10_000) return `${Math.round(value / 1_000)}K`;
-    if (value >= 1_000)
-        return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
-    return String(value);
 }

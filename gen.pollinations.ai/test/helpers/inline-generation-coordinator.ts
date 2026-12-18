@@ -10,11 +10,18 @@ export function withInlineGenerationCoordinator(
     coordinated.GENERATION_COORDINATOR = {
         getByName(name: string) {
             return {
-                async startAndWait(job: GenerationJob) {
+                async startAndWait(
+                    job: GenerationJob,
+                    body?: ReadableStream<Uint8Array>,
+                ) {
                     let execution = active.get(name);
                     if (!execution) {
-                        execution = executeGeneration(job, coordinated);
+                        // Register at once, as the real coordinator does,
+                        // so concurrent joiners share it.
+                        execution = executeGeneration(job, body, coordinated);
                         active.set(name, execution);
+                    } else {
+                        await body?.cancel();
                     }
                     try {
                         const completed = await execution;

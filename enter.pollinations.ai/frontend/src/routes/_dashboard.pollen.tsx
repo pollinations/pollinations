@@ -1,4 +1,4 @@
-import { Section, Surface } from "@pollinations/ui";
+import { Alert, Section, Surface } from "@pollinations/ui";
 import { isPollenPackKey, type PollenPackKey } from "@shared/pollen-packs.ts";
 import {
     Await,
@@ -8,10 +8,11 @@ import {
     useRouter,
 } from "@tanstack/react-router";
 import { Suspense, useDeferredValue } from "react";
-import { apiClient } from "../api.ts";
+import { accountClient, apiClient } from "../api.ts";
+import type { DeveloperEarningsRow } from "../components/activity/types.ts";
 import {
+    CardLoading,
     LoadError,
-    PageStatus,
 } from "../components/layout/dashboard-loading.tsx";
 import {
     BillingPanel,
@@ -20,15 +21,15 @@ import {
     PollenBalance,
 } from "../components/pollen";
 import { CheckoutConfirmation } from "../components/pollen/checkout-confirmation.tsx";
-import { checkoutReturnSearch } from "../lib/top-up-search.ts";
+import { BALANCE_PATH } from "../hooks/use-account-balance.ts";
+import { checkoutNotice, checkoutReturnSearch } from "../lib/top-up-search.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 export const Route = createFileRoute("/_dashboard/pollen")({
     validateSearch: (
         search: Record<string, unknown>,
-    ): {
+    ): ReturnType<typeof checkoutReturnSearch> & {
         pack?: PollenPackKey;
-        session_id?: string;
     } => ({
         pack:
             typeof search.pack === "string" && isPollenPackKey(search.pack)
@@ -37,14 +38,34 @@ export const Route = createFileRoute("/_dashboard/pollen")({
         ...checkoutReturnSearch(search),
     }),
     beforeLoad: ({ context, location }) => {
-        if (!context.user) {
+        if (!context.user && !context.sessionUnavailable) {
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },
             });
         }
     },
-    loader: () => ({
+    loader: ({ context }) => ({
+        // Developer earnings over the last 7 days, split by which balance
+        // the spending users paid from.
+        earnings: context.user
+            ? accountClient.earnings
+                  .$get({ query: { days: "7" } })
+                  .then(async (r) => {
+                      if (!r.ok) return null;
+                      const { perEntity } = (await r.json()) as {
+                          perEntity: DeveloperEarningsRow[];
+                      };
+                      return perEntity.reduce(
+                          (week, row) => ({
+                              paidWeek: week.paidWeek + row.paid_earned,
+                              tierWeek: week.tierWeek + row.tier_earned,
+                          }),
+                          { paidWeek: 0, tierWeek: 0 },
+                      );
+                  })
+                  .catch(() => null)
+            : Promise.resolve(null),
         billing: apiClient.stripe.billing
             .$get()
             .then((r) => (r.ok ? r.json() : null))
@@ -55,30 +76,29 @@ export const Route = createFileRoute("/_dashboard/pollen")({
 
 function PollenPage() {
     const retry = useDashboardRetry("balance");
-    const { pack, session_id: checkoutSessionId } = Route.useSearch();
+    const search = Route.useSearch();
+    const { pack, session_id: checkoutSessionId } = search;
+    // Back from Stripe's page without paying, or it never opened.
+    const notice = checkoutNotice(search);
     const navigate = useNavigate({ from: "/pollen" });
     const router = useRouter();
     // Balance and billing both come from loaders; rerun them once credited.
     const reloadWallet = () => void router.invalidate();
-    const { balance, earnings } = useDeferredValue(
-        DashboardRoute.useLoaderData(),
-    );
-    const { billing } = useDeferredValue(Route.useLoaderData());
+    const { balance } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { billing, earnings } = useDeferredValue(Route.useLoaderData());
 
     return (
         <>
-            <Section title="Pollen">
-                <Await promise={balance} fallback={<PageStatus />}>
+            <Section title="Balances">
+                <Await
+                    promise={balance}
+                    fallback={<CardLoading className="h-52 sm:h-56" />}
+                >
                     {(balances) =>
                         balances ? (
                             <Await
                                 promise={earnings}
-                                fallback={
-                                    <>
-                                        <PollenBalance {...balances} />
-                                        <PageStatus />
-                                    </>
-                                }
+                                fallback={<PollenBalance {...balances} />}
                             >
                                 {(earnings) => (
                                     <PollenBalance
@@ -88,7 +108,7 @@ function PollenPage() {
                                 )}
                             </Await>
                         ) : (
-                            <LoadError onRetry={retry}>
+                            <LoadError onRetry={retry} paths={[BALANCE_PATH]}>
                                 Couldn’t load your balance.
                             </LoadError>
                         )
@@ -96,6 +116,11 @@ function PollenPage() {
                 </Await>
             </Section>
             <Section title="Top-up" id="buy-pollen">
+                {notice && (
+                    <Alert intent={search.checkout_error ? "danger" : "info"}>
+                        {notice}
+                    </Alert>
+                )}
                 {checkoutSessionId && (
                     <Surface>
                         <CheckoutConfirmation
@@ -105,7 +130,7 @@ function PollenPage() {
                         />
                     </Surface>
                 )}
-                <Suspense fallback={<PageStatus />}>
+                <Suspense fallback={<CardLoading className="h-110 sm:h-62" />}>
                     <Await promise={billing}>
                         {(billingState) => (
                             <BuyPollenPanel
@@ -117,16 +142,18 @@ function PollenPage() {
                     </Await>
                 </Suspense>
             </Section>
-            {/* The Top-up section above shows the page's one loading status. */}
             <Section title="Billing" id="billing" action={<EditOnStripeLink />}>
-                <Suspense fallback={null}>
+                <Suspense fallback={<CardLoading className="h-71 sm:h-41" />}>
                     <Await promise={billing}>
                         {(billingState) =>
                             billingState ? (
                                 <BillingPanel billing={billingState} />
                             ) : (
                                 // Not "none saved": it may well be there.
-                                <LoadError onRetry={reloadWallet}>
+                                <LoadError
+                                    onRetry={reloadWallet}
+                                    paths={["/api/stripe/billing"]}
+                                >
                                     Couldn’t load your billing details.
                                 </LoadError>
                             )

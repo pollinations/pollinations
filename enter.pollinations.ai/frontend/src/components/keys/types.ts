@@ -1,3 +1,5 @@
+import type { ConsentPermission } from "@shared/auth/authorize-config.ts";
+
 export interface ApiKey {
     id: string;
     name?: string | null;
@@ -6,9 +8,10 @@ export interface ApiKey {
     lastRequest?: string | null;
     expiresAt?: string | null;
     enabled?: boolean;
-    permissions: Record<string, string[]> | null;
+    permissions: { models?: string[]; account?: ConsentPermission[] } | null;
     metadata: Record<string, unknown> | null;
     pollenBalance?: number | null;
+    questPollenOnly?: boolean;
     byopClientKeyId?: string | null;
 }
 
@@ -16,8 +19,11 @@ export interface ApiKeyUpdateParams {
     name?: string;
     allowedModels?: string[] | null;
     pollenBudget?: number | null;
-    accountPermissions?: string[] | null;
+    accountPermissions?: ConsentPermission[] | null;
+    questPollenOnly?: boolean;
     expiresAt?: Date | null;
+    redirectUris?: string[];
+    earningsEnabled?: boolean;
 }
 
 export interface ApiKeyManagerProps {
@@ -25,6 +31,10 @@ export interface ApiKeyManagerProps {
     onCreate: (formData: CreateApiKey) => Promise<CreateApiKeyResponse>;
     onUpdate: (id: string, updates: ApiKeyUpdateParams) => Promise<void>;
     onDelete: (id: string) => Promise<void>;
+    /** Gives a secret key a new value and returns it. */
+    onRotate: (id: string) => Promise<string>;
+    /** Reload the keys; editing starts from the server's current values. */
+    onRefresh?: () => Promise<ApiKey[] | null | undefined>;
 }
 
 export type CreateApiKey = {
@@ -33,12 +43,14 @@ export type CreateApiKey = {
     keyType?: "publishable" | "secret";
     /** Model IDs this key can access. null = all models allowed */
     allowedModels?: string[] | null;
-    /** Pollen budget cap for this key. null = unlimited */
+    /** Budget cap in USD for this key. null = unlimited */
     pollenBudget?: number | null;
     /** Days until expiry. null = no expiry */
     expiryDays?: number | null;
     /** Account permissions: ["profile", "usage", "keys", "machines"]. null = no permissions */
-    accountPermissions?: string[] | null;
+    accountPermissions?: ConsentPermission[] | null;
+    /** Never spend paid balance; requests stop when Quest balance runs out */
+    questPollenOnly?: boolean;
     /** Allowed OAuth redirect URLs for publishable keys (RFC 8252 port-agnostic loopback) */
     redirectUris?: string[];
     /** Enable BYOP app earnings for publishable app keys */

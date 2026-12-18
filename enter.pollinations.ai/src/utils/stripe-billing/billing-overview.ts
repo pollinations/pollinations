@@ -51,6 +51,7 @@ export async function getBillingOverview(
             packAmountUsd,
             lastIssue,
         },
+        lastPackPollen: user.lastPackPollen,
         paymentMethods: (savedMethods?.data ?? [])
             .map((method) => toSavedPaymentMethod(method, paymentMethod?.id))
             .sort((a, b) => Number(b.isDefault) - Number(a.isDefault)),
@@ -122,10 +123,9 @@ async function getLastAutoTopUpIssue(
                     occurredAt: new Date(occurredAtMs).toISOString(),
                 };
             }
-        } catch (error) {
+        } catch {
             console.warn("[auto-top-up] pending invoice lookup failed", {
                 invoiceId: row.stripe_invoice_id,
-                error: error instanceof Error ? error.message : String(error),
             });
         }
         return null;

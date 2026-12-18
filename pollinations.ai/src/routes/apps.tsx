@@ -1,17 +1,18 @@
 import {
-    AppIcon,
     Button,
-    ChevronIcon,
-    Chip,
     ClockIcon,
     ContentHeader,
     cn,
-    Dropdown,
     EditableCombobox,
     EditableComboboxToken,
+    EmptyState,
     ExternalLinkButton,
+    LoadingStatus,
     PlusIcon,
     SearchIcon,
+    Skeleton,
+    SortMenu,
+    StableLabel,
     Surface,
     TabButton,
     TrendUpIcon,
@@ -36,7 +37,6 @@ import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
     APP_PLATFORMS,
-    APP_SORTS,
     type AppPlatform,
     type AppSearch,
     type AppSort,
@@ -113,7 +113,7 @@ function FilterAxis<T extends string>({
     );
 }
 
-type AppFilterKey = "platform" | "pollen-pay";
+type AppFilterKey = "platform" | "pollinations-pay";
 type AppFilterDraft = {
     key: AppFilterKey;
     value: string;
@@ -122,7 +122,7 @@ type AppFilterDraft = {
 
 const APP_FILTER_LABELS: Record<AppFilterKey, string> = {
     platform: "Platform",
-    "pollen-pay": "Pollen Pay",
+    "pollinations-pay": "Pollinations Pay",
 };
 
 function AppSearchInput({
@@ -161,7 +161,9 @@ function AppSearchInput({
                   ...(platforms.length < APP_PLATFORMS.length
                       ? (["platform"] as const)
                       : []),
-                  ...(pollenPay === undefined ? (["pollen-pay"] as const) : []),
+                  ...(pollenPay === undefined
+                      ? (["pollinations-pay"] as const)
+                      : []),
               ];
               return availableKeys
                   .filter((key) => `${key}:`.startsWith(token))
@@ -212,7 +214,10 @@ function AppSearchInput({
         const token = next.slice(tokenStart);
         const separator = token.indexOf(":");
         const key = token.slice(0, separator).toLowerCase() as AppFilterKey;
-        if (separator < 0 || (key !== "platform" && key !== "pollen-pay")) {
+        if (
+            separator < 0 ||
+            (key !== "platform" && key !== "pollinations-pay")
+        ) {
             onQueryChange(next);
             return;
         }
@@ -236,12 +241,12 @@ function AppSearchInput({
 
     const editPollenPay = () => {
         setPendingRemoval(undefined);
-        setDraft({ key: "pollen-pay", value: "" });
+        setDraft({ key: "pollinations-pay", value: "" });
         setOpen(true);
     };
 
     const removeFilter = (id: string) => {
-        if (id === "pollen-pay") {
+        if (id === "pollinations-pay") {
             onPollenPayChange(undefined);
         } else {
             const value = id.slice("platform:".length) as AppPlatform;
@@ -255,11 +260,11 @@ function AppSearchInput({
         (platform) => platform !== draft?.editingPlatform,
     );
     const showPollenToken =
-        pollenPay !== undefined && draft?.key !== "pollen-pay";
+        pollenPay !== undefined && draft?.key !== "pollinations-pay";
     const pollenLabel = pollenPay ? "Yes" : "No";
     const tokenIds = [
         ...visiblePlatforms.map((platform) => `platform:${platform}`),
-        ...(showPollenToken ? ["pollen-pay"] : []),
+        ...(showPollenToken ? ["pollinations-pay"] : []),
     ];
 
     const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
@@ -290,6 +295,7 @@ function AppSearchInput({
 
     return (
         <EditableCombobox
+            search
             value={visibleSearch}
             options={options}
             onChange={handleChange}
@@ -326,10 +332,12 @@ function AppSearchInput({
                         ))}
                         {showPollenToken && (
                             <EditableComboboxToken
-                                label="Pollen Pay"
+                                label="Pollinations Pay"
                                 value={pollenLabel}
-                                highlighted={pendingRemoval === "pollen-pay"}
-                                aria-label={`Change Pollen Pay filter: ${pollenLabel}`}
+                                highlighted={
+                                    pendingRemoval === "pollinations-pay"
+                                }
+                                aria-label={`Change Pollinations Pay filter: ${pollenLabel}`}
                                 onClick={editPollenPay}
                             />
                         )}
@@ -356,6 +364,7 @@ function AppsPage() {
         [search.platform],
     );
     const sort = search.sort ?? "fresh";
+    const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
     const { data: apps, loading, failed } = useAppDirectory();
 
@@ -363,7 +372,7 @@ function AppsPage() {
 
     /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
     const filtered = useMemo(() => {
-        const needle = q?.toLowerCase();
+        const needle = q?.trim().toLowerCase();
         return apps
             .filter((app) => {
                 if (category) {
@@ -414,8 +423,8 @@ function AppsPage() {
                     title="Apps"
                     subtitle={
                         <>
-                            Explore what the community builds with
-                            Pollinations—from{" "}
+                            Explore what the community builds with Pollinations,
+                            from{" "}
                             <strong>
                                 creative weekend experiments to apps used at
                                 scale
@@ -452,9 +461,9 @@ function AppsPage() {
                 >
                     <div className="px-5 pt-5 pb-5 sm:px-6 sm:pt-6">
                         <ContentHeader
-                            eyebrow="Last 7 days"
-                            title="Most-used Pollen Pay apps"
-                            subtitle="Ranked by successful, billable requests through Pollen Pay."
+                            eyebrow="Pollinations Pay"
+                            title="Most used this week"
+                            subtitle="Apps ranked by requests their users paid for from their own balance."
                         />
                     </div>
                     {spotlightLoading ? (
@@ -462,10 +471,17 @@ function AppsPage() {
                             aria-hidden="true"
                             className="flex flex-col border-theme-text-strong/10 border-t"
                         >
-                            <div className="aspect-[16/7] animate-pulse bg-theme-bg-subtle sm:aspect-[18/7]" />
-                            <div className="flex flex-col gap-2 px-5 py-4">
-                                <div className="h-6 w-48 max-w-full animate-pulse rounded bg-theme-bg-subtle" />
-                                <div className="h-10 animate-pulse rounded bg-theme-bg-subtle" />
+                            <Skeleton
+                                shape="media"
+                                className="aspect-[16/7] sm:aspect-[18/7]"
+                            />
+                            {/* The real tile's copy row is 8.5rem tall. */}
+                            <div className="flex h-[8.5rem] flex-col gap-2 px-5 py-4">
+                                <Skeleton
+                                    shape="text"
+                                    className="h-6 w-48 max-w-full"
+                                />
+                                <Skeleton shape="text" className="h-10" />
                             </div>
                         </div>
                     ) : (
@@ -495,112 +511,86 @@ function AppsPage() {
                     />
 
                     <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        <div className="min-w-0 max-w-md flex-1 basis-[280px]">
-                            <AppSearchInput
-                                query={q ?? ""}
-                                platforms={platform}
-                                pollenPay={pollenPay}
-                                onQueryChange={(next) =>
-                                    updateSearch({
-                                        q: next.trim() || undefined,
-                                    })
-                                }
-                                onPlatformsChange={(next) =>
-                                    updateSearch({
-                                        platform:
-                                            next.length > 0
-                                                ? next.join(",")
-                                                : undefined,
-                                    })
-                                }
-                                onPollenPayChange={(next) =>
-                                    updateSearch({ pollen: next })
-                                }
-                            />
+                        {/* The count sits right by the search, as plain text:
+                            it is what the search and filters leave. */}
+                        <div className="flex min-w-0 max-w-xl flex-1 basis-[280px] items-center gap-3">
+                            <div className="min-w-0 flex-1">
+                                <AppSearchInput
+                                    query={q ?? ""}
+                                    platforms={platform}
+                                    pollenPay={pollenPay}
+                                    onQueryChange={(next) =>
+                                        updateSearch({
+                                            q: next || undefined,
+                                        })
+                                    }
+                                    onPlatformsChange={(next) =>
+                                        updateSearch({
+                                            platform:
+                                                next.length > 0
+                                                    ? next.join(",")
+                                                    : undefined,
+                                        })
+                                    }
+                                    onPollenPayChange={(next) =>
+                                        updateSearch({ pollen: next })
+                                    }
+                                />
+                            </div>
+                            {/* One live region, mounted from the start and
+                                sized for "0000 / 0000 apps" (tabular digits),
+                                so loading and filtering never move the search
+                                and the first count is announced. */}
+                            <span
+                                aria-live="polite"
+                                className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                            >
+                                <StableLabel
+                                    text={
+                                        loading
+                                            ? ""
+                                            : filtered.length === apps.length
+                                              ? `${apps.length} apps`
+                                              : `${filtered.length} / ${apps.length} apps`
+                                    }
+                                    options={["0000 / 0000 apps"]}
+                                />
+                                {loading && (
+                                    <Skeleton
+                                        shape="text"
+                                        className="absolute inset-0 h-5"
+                                    />
+                                )}
+                            </span>
                         </div>
 
-                        <div className="flex min-h-11 items-center gap-3">
-                            {!loading && (
-                                <Chip
-                                    size="lg"
-                                    aria-live="polite"
-                                    className="gap-1.5 bg-theme-bg-subtle px-3 text-theme-text-soft"
-                                >
-                                    <AppIcon className="size-4" />
-                                    <span className="tabular-nums">
-                                        {filtered.length === apps.length
-                                            ? `${apps.length} apps`
-                                            : `${filtered.length} / ${apps.length} apps`}
-                                    </span>
-                                </Chip>
-                            )}
-                            <Dropdown
-                                align="end"
-                                className="min-w-40 p-1"
-                                trigger={(open) => {
-                                    const SortIcon = SORT_ICONS[sort];
-                                    return (
-                                        <Button
-                                            type="button"
-                                            size="sm"
-                                            aria-label={`Sort apps: ${SORT_LABELS[sort]}`}
-                                            className="min-h-8 gap-2 whitespace-nowrap px-3 py-1.5 text-xs"
-                                        >
-                                            <SortIcon className="size-4 shrink-0" />
-                                            {SORT_LABELS[sort]}
-                                            <ChevronIcon
-                                                expanded={open}
-                                                className="size-3 shrink-0"
-                                            />
-                                        </Button>
-                                    );
-                                }}
-                            >
-                                {(close) => (
-                                    <div className="flex flex-col gap-1">
-                                        {APP_SORTS.map((value) => {
-                                            const OptionIcon =
-                                                SORT_ICONS[value];
-                                            return (
-                                                <TabButton
-                                                    key={value}
-                                                    active={sort === value}
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    className="w-full justify-start gap-2"
-                                                    onClick={() => {
-                                                        updateSearch({
-                                                            sort:
-                                                                value ===
-                                                                "fresh"
-                                                                    ? undefined
-                                                                    : value,
-                                                        });
-                                                        close();
-                                                    }}
-                                                >
-                                                    <OptionIcon className="size-4 shrink-0" />
-                                                    {SORT_LABELS[value]}
-                                                </TabButton>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </Dropdown>
-                        </div>
+                        <SortMenu
+                            label="Sort apps"
+                            labels={SORT_LABELS}
+                            value={sort}
+                            onChange={(value) =>
+                                updateSearch({
+                                    sort: value === "fresh" ? undefined : value,
+                                })
+                            }
+                        >
+                            <StableLabel
+                                text={SORT_LABELS[sort]}
+                                options={Object.values(SORT_LABELS)}
+                                prefix={<SortIcon className="size-4" />}
+                            />
+                        </SortMenu>
                     </div>
                 </div>
 
                 {failed ? (
-                    <p className="text-theme-text-base">
+                    <EmptyState>
                         The app directory couldn’t be loaded right now.
-                    </p>
+                    </EmptyState>
                 ) : loading ? (
-                    <p className="text-theme-text-muted">Loading apps…</p>
+                    <LoadingStatus>Loading apps…</LoadingStatus>
                 ) : filtered.length === 0 ? (
-                    <div className="rounded-2xl border border-theme-border border-dashed p-12 text-center text-theme-text-muted">
-                        No apps match that combination yet.
-                    </div>
+                    <EmptyState>No apps match that combination yet.</EmptyState>
                 ) : (
                     <>
                         <div className="border-t border-transparent">

@@ -10,6 +10,12 @@
    the same utility. Site source writes plain `flex`, `gap-4`, `text-sm`. */
 @import "@pollinations/ui/app.css";
 
+/* Elastic overscroll (macOS, iOS) shows the root background: keep it the
+   desk, not the browser's white or black. */
+html {
+    background-color: var(--polli-color-app-bg);
+}
+
 /* The public website uses a wider sheet than apps and dashboards. This is
    site layout, not a reusable package component. Header, page and footer use
    the same two classes so their content stays on one axis. */
@@ -60,7 +66,7 @@
     translate: 0;
 }
 
-@media (min-width: 40rem) and (max-width: 48.749rem) {
+@media (min-width: 40rem) and (max-width: 54.999rem) {
     html {
         scrollbar-gutter: stable both-edges;
     }
@@ -72,58 +78,16 @@
     }
 }
 
-.site-primary-nav-button {
-    border-color: transparent;
-    background-color: transparent;
-    color: var(--polli-color-text-strong);
-    gap: calc(var(--polli-spacing) * 2);
-    font-weight: 700;
-    letter-spacing: 0.01em;
-}
-
-.site-primary-nav-button:hover,
-.site-primary-nav-button[aria-current="page"] {
-    background-color: var(--polli-color-brand-accent);
-    color: var(--polli-color-brand-dark);
-}
-
-/* Separate rule: a browser without :has() would drop the whole list above. */
-.site-home-nav-group:has(.site-home-logo:hover) .site-home-nav-button {
-    background-color: var(--polli-color-brand-accent);
-    color: var(--polli-color-brand-dark);
-}
-
-.site-github-stars {
-    border-color: rgb(240 246 252 / 14%);
-    background-color: #0d1117;
-    color: #f0f6fc;
-    filter: none;
-}
-
-.site-github-stars:hover {
-    background-color: #010409;
+/* Hovering the logo previews "Hello" like hovering the pill itself
+   (TabButton intent="brand"). Not on Hello, where it is already the current
+   page. */
+.site-home-nav-group:has(.site-home-logo:hover)
+    .site-home-nav-button:not([aria-current="page"]) {
+    background-color: var(--polli-color-fill-wash);
 }
 
 .site-home-nav-group:has(.site-home-nav-button:hover) .site-home-logo {
     transform: translateY(-0.125rem);
-}
-
-.site-home-nav-group:has(.site-home-nav-button:hover) .site-home-logo-accent {
-    opacity: 1;
-}
-
-.site-external-link {
-    background-color: transparent;
-    box-shadow: none;
-    filter: none;
-    transform: none;
-    color: var(--polli-color-text-base);
-}
-
-.site-external-link:hover,
-.site-external-link:focus-visible {
-    box-shadow: none;
-    color: var(--polli-color-text-muted);
 }
 
 .site-drawer-social-label {
@@ -327,13 +291,70 @@ main > * {
 }
 
 /* ── /play ───────────────────────────────────────────────────────────── */
-.polli-playground-audio {
+/* The native audio player, rounded to sit inside its result card. */
+.play-audio {
     height: 2.5rem;
     border-radius: 9999px;
     background: var(--polli-color-surface-opaque);
 }
 
-.polli-playground-audio::-webkit-media-controls-enclosure {
+.play-audio::-webkit-media-controls-enclosure {
     border-radius: 9999px;
     background: var(--polli-color-surface-opaque);
+}
+
+/* Chips keep their own colours on the selected row, over a solid surface so a
+   translucent chip does not mix with the highlight. */
+.play-model-option[aria-pressed="true"]
+    :is(span, svg):not(.play-model-chip, .play-model-chip *) {
+    color: inherit;
+}
+
+.play-model-option[aria-pressed="true"] .play-model-chip {
+    background-image: linear-gradient(
+        var(--polli-color-surface-opaque),
+        var(--polli-color-surface-opaque)
+    );
+}
+
+/* Inside Play's setup card each field is set into it as a darker surface, so
+   it needs no border until it is focused or invalid. */
+.play-inputs
+    :is(.polli-input, .polli-textarea, .polli-input-shell):not(
+        :focus,
+        :focus-within,
+        [data-error],
+        [data-invalid]
+    ) {
+    background-color: var(--polli-color-surface-block);
+    border-color: transparent;
+}
+
+@supports (position-area: top span-right) {
+    .play-stat-popover {
+        inset: auto;
+        margin: 0;
+        position-area: top span-right;
+        justify-self: start;
+        position-try-fallbacks: flip-block;
+        max-inline-size: min(16rem, 100%);
+    }
+}
+
+.play-parameter-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    align-items: first baseline;
+    gap: 1rem 2rem;
+}
+.play-parameter-grid:empty {
+    display: none;
+}
+/* Keep a wrapped group aligned to its first row of choices. */
+.play-parameter-grid > :has(> [role="group"]) {
+    align-items: first baseline;
+}
+
+.play-media-lightbox {
+    background: transparent;
 }

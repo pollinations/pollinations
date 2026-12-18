@@ -35,14 +35,14 @@ async function begin(auth: ReturnType<typeof createPollinationsAuth>) {
     return { response, location, flow };
 }
 
-function userUpstream() {
+function userUpstream(role = "admin") {
     return vi.fn(async (input: RequestInfo | URL) =>
         String(input).endsWith("/api/auth/oauth2/token")
             ? Response.json({ access_token: "oauth_login" })
             : Response.json({
                   sub: "user-1",
                   email: "alice@example.com",
-                  role: "admin",
+                  role,
                   preferred_username: "alice",
               }),
     );
@@ -456,6 +456,16 @@ describe("Pollinations OAuth", () => {
     });
 });
 
+it("denies team members access to admin dashboards", async () => {
+    const dashboard = createPollinationsAuth({
+        ...config,
+        fetch: userUpstream("team"),
+    });
+    await expect(authenticatedSession(dashboard)).rejects.toThrow(
+        "Expected session cookie",
+    );
+});
+
 it("encrypts the identity token and rejects a session after admin access is revoked", async () => {
     const upstream = userUpstream();
     const auth = createPollinationsAuth({ ...config, fetch: upstream });
@@ -521,37 +531,40 @@ it("reuses a checked cookie for 60 seconds and renews it without extending expir
     expect(upstream).toHaveBeenCalledOnce();
 });
 
-it.each([
-    401,
-    403,
-    500,
-    503,
-    "network",
-    "timeout",
-])("distinguishes UserInfo failure %s from revoked access", async (failure) => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    const upstream = userUpstream();
-    const auth = createPollinationsAuth({ ...config, fetch: upstream });
-    const session = await authenticatedSession(auth);
-    vi.setSystemTime(Date.now() + 60_000);
-    if (typeof failure === "string")
-        upstream.mockRejectedValueOnce(new Error(String(failure)));
-    else
-        upstream.mockResolvedValueOnce(new Response(null, { status: failure }));
-    const request = new Request("https://kpi.pollinations.ai/auth/session", {
-        headers: { Cookie: `pollinations_session=${session}` },
-    });
-    const result = await auth.handle(request);
-    expect(result?.status).toBe(failure === 401 || failure === 403 ? 401 : 503);
-    expect(result?.headers.get("Set-Cookie")).toBeNull();
-    if (result?.status === 503) {
-        expect(await result.json()).toEqual({
-            error: new AuthUnavailableError().message,
-        });
-        // The same cookie works when Enter recovers.
-        expect((await auth.handle(request))?.status).toBe(200);
-    }
-});
+it.each([401, 403, 500, 503, "network", "timeout"])(
+    "distinguishes UserInfo failure %s from revoked access",
+    async (failure) => {
+        vi.useFakeTimers({ toFake: ["Date"] });
+        const upstream = userUpstream();
+        const auth = createPollinationsAuth({ ...config, fetch: upstream });
+        const session = await authenticatedSession(auth);
+        vi.setSystemTime(Date.now() + 60_000);
+        if (typeof failure === "string")
+            upstream.mockRejectedValueOnce(new Error(String(failure)));
+        else
+            upstream.mockResolvedValueOnce(
+                new Response(null, { status: failure }),
+            );
+        const request = new Request(
+            "https://kpi.pollinations.ai/auth/session",
+            {
+                headers: { Cookie: `pollinations_session=${session}` },
+            },
+        );
+        const result = await auth.handle(request);
+        expect(result?.status).toBe(
+            failure === 401 || failure === 403 ? 401 : 503,
+        );
+        expect(result?.headers.get("Set-Cookie")).toBeNull();
+        if (result?.status === 503) {
+            expect(await result.json()).toEqual({
+                error: new AuthUnavailableError().message,
+            });
+            // The same cookie works when Enter recovers.
+            expect((await auth.handle(request))?.status).toBe(200);
+        }
+    },
+);
 
 it("shows a retryable login error when UserInfo is temporarily unavailable", async () => {
     const upstream = userUpstream()

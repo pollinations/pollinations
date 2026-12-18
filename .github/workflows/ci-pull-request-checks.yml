@@ -3,15 +3,101 @@ name: CI / Pull request checks
 "on":
   pull_request:
     branches: [main, master]
+  merge_group:
 
 permissions:
   contents: read
 
-# HEAD is the pull request merge commit. With fetch-depth 2 its first parent
-# (HEAD^1) is the base branch tip, so `git diff HEAD^1 HEAD` is the pull
-# request diff without fetching the full repository history.
+# HEAD is the pull request merge commit, or in the merge queue this pull
+# request's squashed commit. With fetch-depth 2 its first parent (HEAD^1) is the
+# base branch tip or the queue entry ahead, so `git diff HEAD^1 HEAD` is the
+# pull request diff without fetching the full repository history.
 
 jobs:
+  weaver:
+    name: Test PR classification and gist enrichment
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+      - name: Check for Weaver and news changes
+        id: changes
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- apps/agents/weaver .github/workflows/repo-weaver.yml operations/news/scripts operations/news/prompts operations/app-management/ingestion .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/setup-python@v6
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          python-version: '3.11'
+      - name: Install dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: pip install requests pyyaml
+      - name: Test PR classification and gist enrichment
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          python3 -m unittest discover -s apps/agents/weaver
+          python3 -m unittest operations/news/scripts/test_news.py
+
+  gpu-tunnels:
+    name: Test GPU tunnel recovery
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for GPU or workflow changes
+        id: changes
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- operations/infrastructure/gpu .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+          if ! git diff --quiet HEAD^1 HEAD -- operations/infrastructure/gpu/zonos .github/workflows/ci-pull-request-checks.yml; then
+            echo "zonos=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Test ZONOS reference decoder
+        if: steps.changes.outputs.zonos == 'true'
+        run: |
+          if [ ! -x /usr/bin/ffmpeg ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          timeout 30 sh operations/infrastructure/gpu/zonos/test-decode-reference.sh
+
+      - name: Check GPU setup shell syntax
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          for script in operations/infrastructure/gpu/watch-tunnel.sh operations/infrastructure/gpu/*/setup-vast.sh; do
+            bash -n "$script" || exit
+          done
+
+      - name: Test tunnel watchdog thresholds and process isolation
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 -m unittest operations/infrastructure/gpu/test_tunnel_watchdog.py
+
+      - name: Test GPU backend sizing
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/flux/test_dimensions.py
+
+      - name: Test Flux GPU thread runner
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/flux/test_threads.py
+
+      - name: Test Z-Image backend sizing
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/zimage/test_dimensions.py
+
+      - name: Test Z-Image Config D schedule
+        if: steps.changes.outputs.changed == 'true'
+        run: python3 operations/infrastructure/gpu/zimage/test_schedule.py
+
   lint:
     name: Lint and build
     runs-on: ubuntu-latest
@@ -27,6 +113,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
           cache: 'npm'
 
       - name: Install dependencies
@@ -35,23 +122,6 @@ jobs:
       - name: Validate app catalog
         run: node operations/app-management/app.js validate
 
-      - name: Get changed files
-        id: changed-files
-        run: |
-          # Get only added/modified files (exclude deleted files)
-          # Also exclude paths that biome.jsonc ignores (node_modules, dist, etc.)
-          FILES=$(git diff --diff-filter=d --name-only HEAD^1 HEAD | grep -E '\.(js|ts|jsx|tsx|json|jsonc)$' | grep -v -E '(node_modules|dist|build|\.next|\.cache|out|package-lock\.json|secrets)/' | grep -v 'package-lock\.json$' || true)
-          echo "Changed files:"
-          echo "$FILES"
-          echo "files<<EOF" >> $GITHUB_OUTPUT
-          echo "$FILES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
-          if [ -n "$FILES" ]; then
-            echo "any_changed=true" >> $GITHUB_OUTPUT
-          else
-            echo "any_changed=false" >> $GITHUB_OUTPUT
-          fi
-
       - name: Verify SDK package lock
         run: |
           if ! git diff --quiet HEAD^1 HEAD -- \
@@ -59,18 +129,19 @@ jobs:
             npm ci --ignore-scripts --prefix packages/sdk
           fi
 
-      - name: Run Biome on changed files
-        if: steps.changed-files.outputs.any_changed == 'true'
+      - name: Check formatting on changed files
+        shell: bash
         run: |
-          echo "Running Biome on changed files:"
-          echo "${{ steps.changed-files.outputs.files }}"
-          echo "${{ steps.changed-files.outputs.files }}" | xargs npx biome check --write --no-errors-on-unmatched
-
-      - name: Check for formatting changes
-        if: steps.changed-files.outputs.any_changed == 'true'
-        run: |
+          # Keep paths as data, including whitespace, quotes and leading dashes.
+          git diff --diff-filter=d --name-only -z HEAD^1 HEAD -- \
+            '*.js' '*.ts' '*.jsx' '*.tsx' '*.json' '*.jsonc' \
+            ':(exclude,glob)**/package-lock.json' \
+            ':(exclude,glob)**/node_modules/**' ':(exclude,glob)**/dist/**' ':(exclude,glob)**/build/**' \
+            ':(exclude,glob)**/.next/**' ':(exclude,glob)**/.cache/**' ':(exclude,glob)**/out/**' ':(exclude,glob)**/secrets/**' |
+            sed -z 's|^|./|' |
+            xargs -0 -r node_modules/.bin/biome check --write --no-errors-on-unmatched
           if [[ -n $(git status --porcelain) ]]; then
-            echo "❌ Biome found formatting issues. Run 'npm run format' locally."
+            echo "❌ Biome found formatting issues. Run 'npm run format:changed' locally."
             git diff
             exit 1
           else
@@ -83,26 +154,48 @@ jobs:
       - name: Test UI
         run: npm test --workspace @pollinations/ui
 
+      # polli-cli is not a workspace; it has its own package-lock.json.
+      - name: Test polli CLI
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- \
+            packages/polli-cli .github/workflows/ci-pull-request-checks.yml \
+            .github/workflows/deploy-pollinations-site.yml; then
+            npm ci --prefix packages/polli-cli
+            npm test --prefix packages/polli-cli
+          fi
+
+      - name: Test Barbara
+        run: npm test --prefix apps/mama-barbara
+
+      - name: Test production D1 migration gate
+        run: python3 .github/scripts/test_production_d1_schema.py
+
       - name: Test maintenance scripts
         run: >-
           node --test
           .github/scripts/*.test.mjs
+          apps/agents/pr-review-fixer/agent.test.ts
+          apps/agents/triage-router/agent.test.ts
           enter.pollinations.ai/scripts/*.test.mjs
           enter.pollinations.ai/observability/scripts/*.test.mjs
           operations/app-management/*.test.js
           operations/app-management/ingestion/*.test.js
-          operations/deployment/*.test.cjs
-          operations/community-monitor/*.test.mjs
-          operations/model-evals/*.test.js
-          operations/model-monitor/src/*.test.js
+          operations/app-management/performance/*.test.js
+          operations/infrastructure/deployment/*.test.cjs
+          operations/monitoring/community-leaderboards/*.test.js
+          operations/monitoring/model-evals/*.test.js
+          operations/dashboards/model-monitor/src/*.test.js
 
-      - name: Test model catalog and accounting compatibility
-        run: npx vitest run --config apps/model-compatibility.vitest.config.ts
+      - name: Test shared providers and agent configurations
+        run: npx vitest run --config shared/vitest.config.ts
+
+      - name: Test Economics public calculations and UI
+        run: npm run test:public --workspace economics-web
 
       - name: Get changed files that affect the enter frontend build
         id: enter-frontend
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(enter.pollinations.ai/|shared/|packages/(sdk|ui)/)'; then
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(enter\.pollinations\.ai/|shared/|packages/(sdk|ui)/|package(-lock)?\.json$)'; then
             echo "any_changed=true" >> $GITHUB_OUTPUT
           else
             echo "any_changed=false" >> $GITHUB_OUTPUT
@@ -115,6 +208,10 @@ jobs:
         working-directory: enter.pollinations.ai
         run: npm run build:frontend
 
+      # Reuses packages/ui/dist built by Economics pretest:public above.
+      - name: Test UI package exports
+        run: node --test packages/ui/scripts/package-exports.test.mjs
+
   enter:
     name: Test enter.pollinations.ai
     runs-on: ubuntu-latest
@@ -126,73 +223,65 @@ jobs:
         with:
           fetch-depth: 2
 
-      - name: Get changed TypeScript files in enter.pollinations.ai
-        id: enter-ts-files
+      # Code, config and the UI packages Enter builds against, including
+      # deleted files and the old paths of renamed ones.
+      - name: Get changed files that affect enter.pollinations.ai
+        id: enter-files
         run: |
-          FILES=$(git diff --diff-filter=d --name-only HEAD^1 HEAD | grep -E '^(enter.pollinations.ai/|shared/).*\.(ts|tsx)$' || true)
-          echo "Changed TypeScript files:"
+          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^((enter\.pollinations\.ai|shared|packages/(sdk|ui))/.*\.(ts|tsx|mts|js|mjs|json)|package(-lock)?\.json|\.github/workflows/ci-pull-request-checks\.yml)$' || true)
+          echo "Changed files that affect enter.pollinations.ai:"
           echo "$FILES"
-          echo "files<<EOF" >> $GITHUB_OUTPUT
-          echo "$FILES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
           if [ -n "$FILES" ]; then
             echo "any_changed=true" >> $GITHUB_OUTPUT
           else
             echo "any_changed=false" >> $GITHUB_OUTPUT
           fi
 
+      - name: Check for API example validation changes
+        id: enter-docs
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- enter.pollinations.ai shared gen.pollinations.ai/scripts/generate-apidocs.ts gen.pollinations.ai/scripts/validate-request-examples.ts gen.pollinations.ai/package.json package.json package-lock.json .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Setup Node.js
-        if: steps.enter-ts-files.outputs.any_changed == 'true'
+        if: steps.enter-files.outputs.any_changed == 'true' || steps.enter-docs.outputs.changed == 'true'
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
           cache: 'npm'
 
       - name: Install dependencies
-        if: steps.enter-ts-files.outputs.any_changed == 'true'
+        if: steps.enter-files.outputs.any_changed == 'true' || steps.enter-docs.outputs.changed == 'true'
         run: npm ci
 
       - name: Test enter.pollinations.ai
-        if: steps.enter-ts-files.outputs.any_changed == 'true'
+        if: steps.enter-files.outputs.any_changed == 'true'
         working-directory: enter.pollinations.ai
         run: npm test
 
-      - name: Typecheck changed files only
-        if: steps.enter-ts-files.outputs.any_changed == 'true'
+      - name: Validate Enter API request examples
+        if: steps.enter-files.outputs.any_changed != 'true' && steps.enter-docs.outputs.changed == 'true'
         working-directory: enter.pollinations.ai
-        run: |
-          echo "Running typecheck and filtering for changed files..."
+        run: npm test -- test/docs-redirect.test.ts
 
-          # Run typecheck, capture output (don't fail yet)
-          npx tsc --noEmit 2>&1 | tee /tmp/typecheck-output.txt || true
-
-          # Check if any errors are in the changed files
-          CHANGED_FILES="${{ steps.enter-ts-files.outputs.files }}"
-          FOUND_ERROR=false
-
-          while IFS= read -r file; do
-            [ -z "$file" ] && continue
-            enter_file="${file#enter.pollinations.ai/}"
-            # Look for this file in the typecheck output
-            if grep -q "$enter_file\|$file" /tmp/typecheck-output.txt 2>/dev/null; then
-              echo "❌ Type error in changed file: $file"
-              grep -E "$enter_file|$file" /tmp/typecheck-output.txt || true
-              FOUND_ERROR=true
-            fi
-          done <<< "$CHANGED_FILES"
-
-          if [ "$FOUND_ERROR" = true ]; then
-            echo ""
-            echo "❌ Type errors found in changed files. Please fix them."
-            exit 1
-          else
-            echo "✅ No type errors in changed files"
-          fi
+      # npm test's pretest has already built the UI packages tsc resolves.
+      - name: Typecheck
+        if: steps.enter-files.outputs.any_changed == 'true'
+        working-directory: enter.pollinations.ai
+        run: npm run typecheck
 
   gen:
-    name: Test gen.pollinations.ai
+    name: Test gen.pollinations.ai (${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    # Every test file starts its own Workers runtime, so the files are split
+    # across three runners. A fourth runner saved only ~20 s (#18135).
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
 
     steps:
       - name: Checkout code
@@ -203,7 +292,8 @@ jobs:
       - name: Get changed files that affect gen.pollinations.ai
         id: gen-files
         run: |
-          FILES=$(git diff --diff-filter=d --name-only HEAD^1 HEAD | grep -E '^(gen.pollinations.ai/|shared/)' || true)
+          # Include imported docs and old paths of deleted or renamed inputs.
+          FILES=$(git diff --no-renames --name-only HEAD^1 HEAD | grep -E '^(gen\.pollinations\.ai/|shared/|packages/ui/src/(styles/tokens\.css|brand/(lockup-horizontal-white|mark)\.svg)$|pollinations\.ai/public/legal/SUBPROCESSORS\.md$|packages/polli-cli/(README|SKILL|TASKS)\.md$|\.claude/skills/(bring-your-own-pollen|pollinations-api|pollinations-sdk|quest-contributor)/SKILL\.md$|(BRING_YOUR_OWN_MODEL|BRING_YOUR_OWN_POLLEN|BUILD_YOUR_OWN_AGENT|CODING_HARNESSES)\.md$|package(-lock)?\.json$|\.github/workflows/ci-pull-request-checks\.yml$)' || true)
           echo "Changed files that affect gen.pollinations.ai:"
           echo "$FILES"
           echo "files<<EOF" >> $GITHUB_OUTPUT
@@ -220,6 +310,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
           cache: 'npm'
 
       - name: Install dependencies
@@ -228,11 +319,139 @@ jobs:
 
       - name: Test gen.pollinations.ai
         if: steps.gen-files.outputs.any_changed == 'true'
-        run: npm test --workspace pollinations-gen
+        run: npm test --workspace pollinations-gen -- --shard=${{ matrix.shard }}/3
 
       - name: Typecheck gen.pollinations.ai
-        if: steps.gen-files.outputs.any_changed == 'true'
+        if: steps.gen-files.outputs.any_changed == 'true' && matrix.shard == 1
         run: npm run typecheck --workspace pollinations-gen
+
+  media-docs:
+    name: Test media.pollinations.ai
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for API example validation changes
+        id: changes
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- media.pollinations.ai shared enter.pollinations.ai/drizzle gen.pollinations.ai/scripts/generate-apidocs.ts gen.pollinations.ai/scripts/validate-request-examples.ts gen.pollinations.ai/package.json package.json package-lock.json .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          check-latest: true
+          cache: 'npm'
+
+      - name: Install workspace dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: npm ci
+
+      # Integration tests and API request examples; Enter is stubbed per test.
+      - name: Test media.pollinations.ai
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: media.pollinations.ai
+        run: npm test
+
+  infra-watch:
+    name: Test Infra Watch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for Infra Watch changes
+        id: changes
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- operations/monitoring/infra-watch shared enter.pollinations.ai/drizzle .github/workflows/ci-pull-request-checks.yml package.json package-lock.json; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-node@v5
+        if: steps.changes.outputs.changed == 'true'
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: |
+            package-lock.json
+            operations/monitoring/infra-watch/package-lock.json
+
+      - name: Install dependencies
+        if: steps.changes.outputs.changed == 'true'
+        run: |
+          npm ci
+          npm ci --prefix operations/monitoring/infra-watch
+
+      - name: Test Infra Watch
+        if: steps.changes.outputs.changed == 'true'
+        run: npm test --prefix operations/monitoring/infra-watch
+
+  # The production deploy runs these suites only after a merge. Select servers
+  # the way it does: the app folder plus its deploy.json `watch` paths.
+  mcp:
+    name: Test MCP servers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          check-latest: true
+
+      - name: Get changed MCP servers
+        id: mcp
+        run: |
+          # --no-renames keeps the old path of a file moved out of a server.
+          git diff --no-renames --name-only HEAD^1 HEAD > "$RUNNER_TEMP/changed.txt"
+          FILTER="--changed=$RUNNER_TEMP/changed.txt"
+          # A change to this workflow tests every server.
+          if grep -qx '.github/workflows/ci-pull-request-checks.yml' "$RUNNER_TEMP/changed.txt"; then
+            FILTER=
+          fi
+          if [ -z "$FILTER" ] || grep -q '^packages/mcp/' "$RUNNER_TEMP/changed.txt"; then
+            echo "core=true" >> "$GITHUB_OUTPUT"
+          fi
+          # apps/mcp/pollinations is the hosted server built on packages/mcp.
+          APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps $FILTER)
+          APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(apps.filter(({ name }) => /(^|-)mcp$/.test(name)).map(({ path }) => path).join(" "))' "$APPS")
+          echo "MCP applications: $APPS"
+          echo "apps=$APPS" >> "$GITHUB_OUTPUT"
+
+      - name: Test packages/mcp
+        if: steps.mcp.outputs.core == 'true'
+        run: |
+          npm ci --prefix packages/mcp
+          npm test --prefix packages/mcp
+
+      # Installs each server as its deploy.json `install` does.
+      - name: Test changed MCP applications
+        if: steps.mcp.outputs.apps != ''
+        env:
+          APPS: ${{ steps.mcp.outputs.apps }}
+        run: |
+          for app in $APPS; do
+            echo "::group::$app"
+            (cd "$app" && bash -c "$(node -p 'require("./deploy.json").install')" && npm test)
+            echo "::endgroup::"
+          done
 
   website:
     name: Build pollinations.ai
@@ -247,7 +466,7 @@ jobs:
       - name: Get changed files that affect the website
         id: website-files
         run: |
-          if git diff --name-only HEAD^1 HEAD | grep -qE '^(pollinations.ai/|packages/(sdk|ui)/)'; then
+          if git diff --name-only HEAD^1 HEAD | grep -qE '^(pollinations\.ai/|packages/(sdk|ui)/|package(-lock)?\.json$)'; then
             echo "any_changed=true" >> $GITHUB_OUTPUT
           else
             echo "any_changed=false" >> $GITHUB_OUTPUT
@@ -258,6 +477,7 @@ jobs:
         uses: actions/setup-node@v5
         with:
           node-version: '24'
+          check-latest: true
           cache: 'npm'
 
       - name: Install dependencies
@@ -276,13 +496,53 @@ jobs:
         if: steps.website-files.outputs.any_changed == 'true'
         run: npm test --prefix pollinations.ai
 
+  # The only Windows job: the Ubuntu jobs cannot see polli-cli's platform
+  # assumptions (paths, /dev/null, chmod, symlinks).
+  windows:
+    name: Test polli-cli on Windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check for polli-cli or workflow changes
+        id: changes
+        shell: bash
+        run: |
+          if ! git diff --quiet HEAD^1 HEAD -- packages/polli-cli .github/workflows/ci-pull-request-checks.yml; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Setup Node.js
+        if: steps.changes.outputs.changed == 'true'
+        uses: actions/setup-node@v5
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: packages/polli-cli/package-lock.json
+
+      # Separate steps: pwsh only fails a step on the last command's exit code.
+      - name: Install polli-cli dependencies
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm ci
+
+      - name: Test polli-cli
+        if: steps.changes.outputs.changed == 'true'
+        working-directory: packages/polli-cli
+        run: npm test
+
   # Carries the status-check name required by the main branch ruleset so the
   # jobs above gate merges without a ruleset change.
   gate:
     name: Check formatting and linting
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [lint, enter, gen, website]
+    needs: [weaver, gpu-tunnels, lint, enter, gen, media-docs, infra-watch, mcp, website, windows]
     if: always()
 
     steps:

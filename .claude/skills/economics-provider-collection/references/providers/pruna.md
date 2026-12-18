@@ -33,7 +33,7 @@ Collection steps:
    the same month boundary whenever the portal does not expose historical burn.
 4. Download every statement and top-up invoice. Preserve a zero statement as
    contextual provider evidence, not evidence for a nonzero usage amount.
-5. Reconcile provider usage against `economics_pollen_usage` by month. Use the Pollen rows as
+5. Reconcile provider usage against `economics_pollen_usage` by month. Use the usage rows as
    internal model/request context; do not substitute their estimated cost for a
    provider total when the two sources disagree.
 6. Match top-up invoices and receipts to Wise separately from provider usage.
@@ -47,7 +47,7 @@ Known traps:
   them to calendar months.
 - If historical usage is unavailable, retain an explicit `unallocated`
   provider row and keep the amount-evidence gap open.
-- Do not allocate a provider total to models from Pollen proportions unless the
+- Do not allocate a provider total to models from usage proportions unless the
   provider total itself is verified and the allocation is explicitly labeled.
 
 Monthly close result:

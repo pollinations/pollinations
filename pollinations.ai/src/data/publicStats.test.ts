@@ -5,11 +5,46 @@ import {
     compareAppUsage,
     type DirectoryApp,
     isBuzz,
+    loadWeeklyApps,
     selectWeeklyApps,
     type WeeklyAppUsage,
 } from "./publicStats";
 
 afterEach(() => vi.unstubAllGlobals());
+
+it("finds a weekly app beyond the first 1000 directory entries", async () => {
+    const owner = "catalog-owner";
+    const app = {
+        name: "Beyond the first 1000",
+        web_url: "https://extra.example",
+        language: "en",
+        github_username: owner,
+    };
+    const rows = [
+        ...Array.from({ length: 1_000 }, (_, index) => ({
+            name: `App ${index}`,
+            web_url: `https://app-${index}.example`,
+        })),
+        app,
+    ];
+    const fetch = vi.fn(async (url: string) => {
+        const { pathname, searchParams } = new URL(url);
+        if (pathname === "/stats/app_directory_public") {
+            expect(searchParams.has("offset")).toBe(false);
+            return Response.json({
+                data: rows.slice(0, Number(searchParams.get("limit"))),
+            });
+        }
+        expect(pathname).toBe("/stats/app_top_weekly");
+        return Response.json({
+            data: [{ app_name: app.name, app_url: app.web_url, owner }],
+        });
+    });
+    vi.stubGlobal("fetch", fetch);
+
+    await expect(loadWeeklyApps()).resolves.toEqual([app]);
+    expect(fetch).toHaveBeenCalledTimes(2);
+});
 
 describe("app identity", () => {
     it("keeps same-name apps at different URLs distinct", () => {
@@ -47,28 +82,21 @@ describe("BYOP-only popularity", () => {
         expect(isBuzz(app(flag, "250"))).toBe(true);
     });
 
-    it.each([
-        false,
-        0,
-        "false",
-        "",
-    ])("ignores developer totals for flag %s", (flag) => {
-        expect(byopRequests24h(app(flag, 999999))).toBeNull();
-        expect(isBuzz(app(flag, 999999))).toBe(false);
-    });
+    it.each([false, 0, "false", ""])(
+        "ignores developer totals for flag %s",
+        (flag) => {
+            expect(byopRequests24h(app(flag, 999999))).toBeNull();
+            expect(isBuzz(app(flag, 999999))).toBe(false);
+        },
+    );
 
-    it.each([
-        null,
-        "",
-        " ",
-        "invalid",
-        -1,
-        Infinity,
-        NaN,
-    ])("treats invalid or missing usage %s as unknown", (requests) => {
-        expect(byopRequests24h(app(true, requests))).toBeNull();
-        expect(isBuzz(app(true, requests))).toBe(false);
-    });
+    it.each([null, "", " ", "invalid", -1, Infinity, NaN])(
+        "treats invalid or missing usage %s as unknown",
+        (requests) => {
+            expect(byopRequests24h(app(true, requests))).toBeNull();
+            expect(isBuzz(app(true, requests))).toBe(false);
+        },
+    );
 
     it("preserves measured zero and the popularity threshold", () => {
         expect(byopRequests24h(app(true, "0"))).toBe(0);
@@ -101,6 +129,7 @@ describe("weekly featured apps", () => {
             name,
             web_url,
             github_username: "owner",
+            language: "en",
             byop: "",
             requests_24h: null,
         }) as DirectoryApp;
@@ -144,6 +173,21 @@ describe("weekly featured apps", () => {
         ).toEqual(["Low usage", "No description"]);
     });
 
+    it("features English listings only, bilingual ones included", () => {
+        const catalog = [
+            { ...app("English"), language: "en-US" },
+            { ...app("Bilingual"), language: "zh-TW,en" },
+            { ...app("French"), language: "fr" },
+            { ...app("Untagged"), language: "" },
+        ];
+        expect(
+            selectWeeklyApps(
+                catalog,
+                catalog.map((item) => usage(item)),
+            ).map((item) => item.name),
+        ).toEqual(["English", "Bilingual"]);
+    });
+
     it("caps at eight distinct apps and never fills missing entries from unranked apps", () => {
         const catalog = Array.from({ length: 12 }, (_, i) => app(`App${i}`));
         expect(
@@ -164,14 +208,35 @@ describe("weekly featured apps", () => {
         ).toEqual([]);
     });
 
-    it("requests eight weekly apps, shares the catalog, and retries failed rankings", async () => {
+    it("lists only English apps as newest", async () => {
+        vi.resetModules();
+        const { loadNewestApps } = await import("./publicStats");
+        const dated = (name: string, language: string, approved_date: string) =>
+            ({ ...app(name), language, approved_date }) as DirectoryApp;
+        const catalog = [
+            dated("Old", "en", "2026-01-01"),
+            dated("Japanese", "ja", "2026-03-01"),
+            dated("New", "en-US", "2026-02-01"),
+            dated("Untagged", "", "2026-04-01"),
+        ];
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () => Response.json({ data: catalog })),
+        );
+        expect((await loadNewestApps()).map((item) => item.name)).toEqual([
+            "New",
+            "Old",
+        ]);
+    });
+
+    it("requests a wider weekly ranking, shares the catalog, and retries failed rankings", async () => {
         vi.resetModules();
         const { loadWeeklyApps } = await import("./publicStats");
         const item = app("App");
         let available = false;
         const fetchMock = vi.fn(async (url: string) => {
             if (url.includes("app_top_weekly")) {
-                expect(new URL(url).searchParams.get("limit")).toBe("8");
+                expect(new URL(url).searchParams.get("limit")).toBe("50");
                 return available
                     ? Response.json({ data: [usage(item)] })
                     : new Response("Unavailable", { status: 503 });
@@ -356,8 +421,8 @@ describe("platform stats", () => {
     });
 });
 
-describe("requests in the last hour", () => {
-    it("sums each model's rollup row once, not its retried route attempts", async () => {
+describe("successful API requests in the last hour", () => {
+    it("counts successful final responses across models for regular traffic", async () => {
         vi.resetModules();
         const { loadRequestsLastHour } = await import("./publicStats");
         vi.stubGlobal(
@@ -365,14 +430,32 @@ describe("requests in the last hour", () => {
             vi.fn(async () =>
                 Response.json({
                     data: [
-                        { model: "a", is_rollup: 1, total_requests: 10 },
-                        { model: "a", is_rollup: 0, total_requests: 12 },
-                        { model: "b", is_rollup: 1, total_requests: 5 },
+                        {
+                            model: "a",
+                            is_rollup: 1,
+                            total_requests: 10000,
+                            status_2xx: 2,
+                        },
+                        {
+                            model: "a",
+                            is_rollup: 0,
+                            total_requests: 10000,
+                            status_2xx: 2,
+                        },
+                        {
+                            model: "b",
+                            is_rollup: 1,
+                            total_requests: 5,
+                            status_2xx: 3,
+                        },
                     ],
                 }),
             ),
         );
 
-        await expect(loadRequestsLastHour()).resolves.toBe(15);
+        await expect(loadRequestsLastHour()).resolves.toBe(5);
+        expect(fetch).toHaveBeenCalledWith(
+            "https://gen.pollinations.ai/models/status?minutes=60&traffic=regular",
+        );
     });
 });

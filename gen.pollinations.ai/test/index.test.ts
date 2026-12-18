@@ -28,6 +28,9 @@ function envWithEnter(
     fetch: Fetcher["fetch"] = async () => new Response("enter"),
 ): CloudflareBindings {
     return {
+        ASSETS: {
+            fetch: async () => new Response("Not Found", { status: 404 }),
+        } as unknown as Fetcher,
         ENTER: { fetch } as unknown as Fetcher,
         ENVIRONMENT: "test",
         LOG_LEVEL: "debug",
@@ -69,6 +72,14 @@ async function optionsWorker(
 }
 
 describe("gen worker routing", () => {
+    it("redirects the old Connect script URL to the pinned CDN bundle", async () => {
+        const response = await fetchWorker("/connect.js");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+        );
+    });
+
     it("returns 401 for unauthenticated generation cache misses", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -80,11 +91,14 @@ describe("gen worker routing", () => {
         );
 
         expect(response.status).toBe(401);
+        expect(response.headers.get("WWW-Authenticate")).toBe(
+            'Bearer resource_metadata="https://staging.gen.pollinations.ai/.well-known/oauth-protected-resource"',
+        );
         await expect(response.json()).resolves.toMatchObject({
             error: {
                 code: "UNAUTHORIZED",
                 message:
-                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys",
+                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys. From a terminal, run `npx @pollinations/cli auth login --no-browser` and have the user approve the link it prints",
             },
         });
         await waitOnExecutionContext(ctx);
@@ -111,10 +125,60 @@ describe("gen worker routing", () => {
             error: {
                 code: "UNAUTHORIZED",
                 message:
-                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys",
+                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys. From a terminal, run `npx @pollinations/cli auth login --no-browser` and have the user approve the link it prints",
             },
         });
         await waitOnExecutionContext(ctx);
+    });
+
+    it("lists registered GPU workers only with the GPU token", async () => {
+        const gpuAuth = { authorization: `Bearer ${env.PLN_GPU_TOKEN}` };
+        const registered = await fetchWorker("/register", env, {
+            method: "POST",
+            headers: { ...gpuAuth, "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", type: "flux" }),
+        });
+        expect(registered.status).toBe(200);
+
+        const anonymous = await fetchWorker("/register", env);
+        expect(anonymous.status).toBe(401);
+        await expect(anonymous.json()).resolves.toEqual({
+            success: false,
+            message: "Unauthorized",
+        });
+
+        const listed = await fetchWorker("/register", env, {
+            headers: gpuAuth,
+        });
+        expect(listed.status).toBe(200);
+        await expect(listed.json()).resolves.toContainEqual(
+            expect.objectContaining({
+                type: "flux",
+                url: "https://worker.test",
+            }),
+        );
+    });
+
+    it("accepts either GPU token during a rotation", async () => {
+        const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
+        const status = async (token: string) =>
+            (
+                await fetchWorker("/register", rotating, {
+                    headers: { authorization: `Bearer ${token}` },
+                })
+            ).status;
+
+        expect(await status("new-token")).toBe(200);
+        expect(await status("old-token")).toBe(200);
+        expect(await status("new-token, old-token")).toBe(401);
+        expect(await status(env.PLN_GPU_TOKEN)).toBe(401);
+
+        const blank = await fetchWorker("/register", rotating, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", token: " " }),
+        });
+        expect(blank.status).toBe(401);
     });
 
     it("accepts a 28 MiB inline-image chat body before authentication", async () => {
@@ -143,7 +207,7 @@ describe("gen worker routing", () => {
         expect(response.status).toBe(401);
     });
 
-    it("reports the 32 MiB limit for oversized chat bodies", async () => {
+    it("reports the compact-body limit for oversized chat bodies", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",
             messages: [{ role: "user", content: "A".repeat(33 * 1024 * 1024) }],
@@ -159,8 +223,55 @@ describe("gen worker routing", () => {
 
         expect(response.status).toBe(413);
         await expect(response.json()).resolves.toMatchObject({
-            error: { message: "Request body exceeds the 32 MiB limit" },
+            error: {
+                message: expect.stringContaining(
+                    "Request body exceeds the 16 MiB limit after media offload.",
+                ),
+            },
         });
+    });
+
+    // These routes read the body before authentication, so an anonymous
+    // caller must not be able to make the isolate buffer an oversized one.
+    // Each refusal says what to do instead.
+    it.for([
+        ["/v1/audio/voice-changer", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/voice-isolator", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/speech", 1024 * 1024, "polli upload"],
+        ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
+        ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
+        ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
+        ["/3d/cube", 1024 * 1024, "polli upload"],
+        ["/register", 64 * 1024, "Send only the url and type fields"],
+    ] as const)(
+        "refuses an oversized anonymous body on %s",
+        async ([path, limit, hint]) => {
+            const post = (length: number) =>
+                fetchWorker(path, env, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Content-Length": String(length),
+                    },
+                    body: "{",
+                });
+
+            expect((await post(limit)).status).not.toBe(413);
+            const refused = await post(limit + 1);
+            expect(refused.status).toBe(413);
+            expect(await refused.text()).toContain(hint);
+        },
+    );
+
+    it("refuses an oversized upload streamed without Content-Length", async () => {
+        const response = await fetchWorker("/v1/images/edits", env, {
+            method: "POST",
+            headers: { "Content-Type": "multipart/form-data; boundary=x" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+
+        expect(response.status).toBe(413);
     });
 
     it("serves root metadata for social previews", async () => {
@@ -171,12 +282,74 @@ describe("gen worker routing", () => {
         expect(response.headers.get("X-Robots-Tag")).toBeNull();
 
         const html = await response.text();
-        expect(html).toContain("<title>Docs | pollinations.ai</title>");
+        expect(html).toContain(
+            "<title>AI API Docs for Images, Text, Video and Audio | pollinations.ai</title>",
+        );
         expect(html).toContain('http-equiv="refresh" content="0;url=/docs"');
         expect(html).toContain(
             'property="og:image" content="https://staging.gen.pollinations.ai/og-image.png"',
         );
         expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
+    });
+
+    it.each(["/", "/docs", "/docs/llm.txt", "/llms.txt", "/sitemap.xml"])(
+        "excludes staging %s from indexing while keeping production indexable",
+        async (path) => {
+            for (const environment of ["staging", "production"] as const) {
+                const response = await fetchWorker(path, {
+                    ...envWithEnter(),
+                    ENVIRONMENT: environment,
+                });
+
+                expect(response.status).toBe(200);
+                expect(response.headers.get("X-Robots-Tag")).toBe(
+                    environment === "staging" ? "noindex, nofollow" : null,
+                );
+            }
+        },
+    );
+
+    it("serves gen's icons after the routes", async () => {
+        // Like Cloudflare's asset server: 405 for methods other than GET/HEAD.
+        const ASSETS = {
+            fetch: async (request: Request) =>
+                request.method !== "GET" && request.method !== "HEAD"
+                    ? new Response("Method Not Allowed", { status: 405 })
+                    : new URL(request.url).pathname === "/favicon.ico"
+                      ? new Response("icon")
+                      : new Response("missing", { status: 404 }),
+        } as unknown as Fetcher;
+        const env = { ...envWithEnter(), ASSETS };
+
+        expect(await (await fetchWorker("/favicon.ico", env)).text()).toBe(
+            "icon",
+        );
+        expect((await fetchWorker("/missing.png", env)).status).toBe(404);
+        const post = await fetchWorker("/v1/chat/completion", env, {
+            method: "POST",
+        });
+        expect(post.status).toBe(404);
+    });
+
+    it("answers 405 with Allow for a known path called with the wrong method", async () => {
+        for (const [path, method, allow] of [
+            ["/v1/chat/completions", "GET", "POST"],
+            ["/v1/images/generations", "DELETE", "POST"],
+            ["/v1/models", "POST", "GET, HEAD"],
+            ["/image/a%20cat", "POST", "GET, HEAD"],
+        ]) {
+            const response = await fetchWorker(path, envWithEnter(), {
+                method,
+            });
+            expect(response.status, `${method} ${path}`).toBe(405);
+            expect(response.headers.get("Allow")).toBe(allow);
+            const body = (await response.json()) as {
+                error: { code: string };
+            };
+            expect(body.error.code).toBe("METHOD_NOT_ALLOWED");
+        }
+
+        expect((await fetchWorker("/v1/no-such-endpoint")).status).toBe(404);
     });
 
     it("serves the docs web app manifest", async () => {
@@ -194,7 +367,7 @@ describe("gen worker routing", () => {
             icons: { src: string; purpose?: string }[];
         };
         expect(manifest).toMatchObject({
-            name: "Docs | pollinations.ai",
+            name: "AI API Docs for Images, Text, Video and Audio | pollinations.ai",
             short_name: "Docs",
             start_url: "/docs",
         });
@@ -259,8 +432,87 @@ describe("gen worker routing", () => {
 
         expect(response.status).toBe(200);
         expect(response.headers.get("Content-Type")).toBe("text/plain");
-        await expect(response.text()).resolves.toContain("Disallow: /api/");
+        const body = await response.text();
+        expect(body).toContain("Disallow: /api/");
+        expect(body).toContain(
+            "Content-Signal: search=yes, ai-input=yes, ai-train=yes",
+        );
+        expect(body).toContain(
+            "Sitemap: https://staging.gen.pollinations.ai/sitemap.xml",
+        );
     });
+
+    it("lists the docs home and every docs section in the sitemap", async () => {
+        const response = await fetchWorker("/sitemap.xml");
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Type")).toBe(
+            "application/xml; charset=utf-8",
+        );
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=3600",
+        );
+        expect(response.headers.get("X-Robots-Tag")).toBeNull();
+        const body = await response.text();
+        expect(body).toContain(
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">',
+        );
+        const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
+            (match) => match[1],
+        );
+        expect(locs[0]).toBe("https://staging.gen.pollinations.ai/docs");
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/pollinations-pay",
+        );
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/image",
+        );
+    });
+
+    it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {
+        const response = await fetchWorker("/llms-full.txt");
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Content-Type")).toContain("text/plain");
+        expect(response.headers.get("X-Robots-Tag")).toBeNull();
+        const body = await response.text();
+        expect(body.startsWith("# Pollinations\n")).toBe(true);
+        expect(body).toContain(
+            await (await fetchWorker("/docs/llm.txt")).text(),
+        );
+        expect(body).toContain("\n## Polli CLI Skill\n");
+        expect(body).toContain("\n## Polli CLI Tasks\n");
+        expect(body).not.toContain("allowed-tools:");
+
+        const llms = await fetchWorker("/llms.txt");
+        expect(await llms.text()).toContain("/llms-full.txt");
+    });
+
+    it.each([
+        ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
+        ["https://gen.pollinations.dev", "https://enter.pollinations.dev"],
+        [
+            "https://dev.gen.pollinations.ai",
+            "https://dev.enter.pollinations.ai",
+        ],
+    ])(
+        "keeps agent index account links on the same tier as %s",
+        async (origin, enterOrigin) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`${origin}/llms.txt`),
+                envWithEnter(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            expect(body).toContain(
+                `[Create a secret key](${enterOrigin}/keys)`,
+            );
+            expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
+            expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+        },
+    );
 
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");
@@ -268,17 +520,22 @@ describe("gen worker routing", () => {
         expect(index.headers.get("Content-Type")).toContain("text/plain");
         expect(index.headers.get("X-Robots-Tag")).toBeNull();
         const body = await index.text();
-        expect(body).toContain("/docs/polli-skill.md");
-        expect(body).toContain("/docs/polli-tasks.md");
-        expect(body).toContain("/docs/llm.txt");
-        expect(body).toContain("/docs/llm.txt?section=cli");
-        expect(body).toContain("/docs/llm.txt?section=mcp");
 
         for (const path of [
             "/docs/polli-skill.md",
             "/docs/polli-tasks.md",
             "/docs/llm.txt",
+            "/docs/llm.txt?section=pollinations-pay",
+            "/docs/llm.txt?section=publish-an-agent",
+            "/docs/llm.txt?section=publish-a-model",
+            "/docs/llm.txt?section=sandboxes",
+            "/docs/llm.txt?section=sites",
+            "/docs/llm.txt?section=coding-harnesses",
+            "/docs/llm.txt?section=mcp",
+            "/docs/llm.txt?section=cli",
+            "/docs/llm.txt?section=x402",
         ]) {
+            expect(body).toContain(path);
             const response = await fetchWorker(path);
             expect(response.status).toBe(200);
             expect(response.headers.get("Content-Type")).toContain(
@@ -286,6 +543,190 @@ describe("gen worker routing", () => {
             );
             expect(await response.text()).not.toContain("<html");
         }
+    });
+
+    it("publishes agent skills through Agent Skills well-known discovery", async () => {
+        const index = await fetchWorker("/.well-known/agent-skills/index.json");
+        expect(index.status).toBe(200);
+        expect(index.headers.get("Content-Type")).toContain("application/json");
+        expect(index.headers.get("Access-Control-Allow-Origin")).toBe("*");
+        const body = (await index.json()) as {
+            $schema: string;
+            skills: {
+                name: string;
+                type: string;
+                description: string;
+                url: string;
+                digest: string;
+            }[];
+        };
+        expect(body.$schema).toBe(
+            "https://schemas.agentskills.io/discovery/0.2.0/schema.json",
+        );
+        expect(body.skills.map((s) => s.name)).toEqual([
+            "polli",
+            "pollinations-api",
+            "bring-your-own-pollen",
+            "quest-contributor",
+            "pollinations-sdk",
+        ]);
+        const [polli, apiSkill, byopSkill] = body.skills;
+        expect(polli.description).toMatch(/^Generate images/);
+        expect(apiSkill.description).toMatch(/without installing/);
+        expect(byopSkill.description).toMatch(/Pollinations Pay/);
+        expect(
+            body.skills.find((skill) => skill.name === "pollinations-sdk")
+                ?.description,
+        ).toMatch(/npm package/);
+
+        for (const skill of body.skills) {
+            expect(skill.type).toBe("skill-md");
+            expect(skill.url).toBe(
+                `/.well-known/agent-skills/${skill.name}/SKILL.md`,
+            );
+            expect(skill.description.length).toBeGreaterThan(0);
+            const skillFile = await fetchWorker(skill.url);
+            expect(skillFile.status).toBe(200);
+            expect(skillFile.headers.get("Content-Type")).toContain(
+                "text/markdown",
+            );
+            expect(skillFile.headers.get("Cache-Control")).toBe(
+                "public, max-age=3600",
+            );
+            const bytes = new Uint8Array(await skillFile.arrayBuffer());
+            // Accept CRLF checkouts: git's default core.autocrlf on Windows
+            // gives the bundled bytes CRLF endings; the contract is that the
+            // served file starts with the frontmatter that names the skill.
+            expect(new TextDecoder().decode(bytes)).toMatch(
+                new RegExp(`^---\\r?\\nname: ${skill.name}\\r?\\n`),
+            );
+            const hash = await crypto.subtle.digest("SHA-256", bytes);
+            const hex = [...new Uint8Array(hash)]
+                .map((byte) => byte.toString(16).padStart(2, "0"))
+                .join("");
+            expect(skill.digest).toBe(`sha256:${hex}`);
+        }
+
+        const missing = await fetchWorker(
+            "/.well-known/agent-skills/no-such-skill/SKILL.md",
+        );
+        expect(missing.status).toBe(404);
+
+        const llms = await (await fetchWorker("/llms.txt")).text();
+        for (const path of [
+            "index.json",
+            "pollinations-api/SKILL.md",
+            "pollinations-sdk/SKILL.md",
+            "bring-your-own-pollen/SKILL.md",
+            "quest-contributor/SKILL.md",
+        ]) {
+            expect(llms).toContain(`/.well-known/agent-skills/${path}`);
+        }
+    });
+
+    it("points agents at a first call that needs no account", async () => {
+        // The published skill promised a keyless image on gen.pollinations.ai.
+        // A fresh prompt there needs a key, so an agent following the skill
+        // got a 401 on its first call. These documents must point at the Free
+        // API Classic route, which answers without one.
+        const classicRoute = "https://image.pollinations.ai/prompt/";
+        const llms = await (await fetchWorker("/llms.txt")).text();
+        expect(llms).toContain(classicRoute);
+        const skill = await fetchWorker(
+            "/.well-known/agent-skills/pollinations-api/SKILL.md",
+        );
+        expect(await skill.text()).toContain(classicRoute);
+        const quickStart = await (await fetchWorker("/docs/llm.txt")).text();
+        expect(quickStart).toContain(classicRoute);
+    });
+
+    it("publishes an RFC 9727 API catalog and links it from llms.txt", async () => {
+        const catalog = await fetchWorker("/.well-known/api-catalog");
+        expect(catalog.status).toBe(200);
+        expect(catalog.headers.get("Content-Type")).toContain(
+            "application/linkset+json",
+        );
+        const body = (await catalog.json()) as {
+            linkset: {
+                anchor: string;
+                "service-desc": { href: string; type: string }[];
+                "service-doc": { href: string; type: string }[];
+            }[];
+        };
+        expect(body.linkset).toHaveLength(1);
+        const [linkset] = body.linkset;
+        // The origin follows the serving host (the test worker serves staging).
+        const origin = "https://staging.gen.pollinations.ai";
+        expect(linkset.anchor).toBe(origin);
+        expect(linkset["service-desc"]).toEqual([
+            { href: `${origin}/openapi.json`, type: "application/json" },
+        ]);
+        expect(linkset["service-doc"]).toEqual([
+            { href: `${origin}/docs/llm.txt`, type: "text/plain" },
+        ]);
+        expect(catalog.headers.get("Cache-Control")).toBe(
+            "public, max-age=3600",
+        );
+        expect(catalog.headers.get("Access-Control-Allow-Origin")).toBe("*");
+
+        const head = await fetchWorker(
+            "/.well-known/api-catalog",
+            envWithEnter(),
+            { method: "HEAD" },
+        );
+        expect(head.status).toBe(200);
+        expect(head.headers.get("Link")).toBe(
+            `<${origin}/.well-known/api-catalog>; rel="api-catalog"`,
+        );
+
+        const llms = await fetchWorker("/llms.txt");
+        expect(await llms.text()).toContain("/.well-known/api-catalog");
+    });
+
+    it("serves Markdown at the docs landing for agents that ask for it", async () => {
+        const agentHome = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/markdown" },
+        });
+        expect(agentHome.status).toBe(200);
+        expect(agentHome.headers.get("Content-Type")).toBe(
+            "text/markdown; charset=utf-8",
+        );
+        expect(agentHome.headers.get("Vary")).toBe("Accept");
+        expect(await agentHome.text()).toMatch(/^# Pollinations\n/);
+
+        const caseInsensitive = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "Text/Markdown" },
+        });
+        expect(caseInsensitive.headers.get("Content-Type")).toBe(
+            "text/markdown; charset=utf-8",
+        );
+
+        const rejectedMarkdown = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/html, text/markdown;q=0" },
+        });
+        expect(rejectedMarkdown.headers.get("Content-Type")).toContain(
+            "text/html",
+        );
+
+        const htmlPreferred = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/markdown;q=0.1, text/html;q=0.9" },
+        });
+        expect(htmlPreferred.headers.get("Content-Type")).toContain(
+            "text/html",
+        );
+
+        const markdownPreferred = await fetchWorker("/docs", envWithEnter(), {
+            headers: { Accept: "text/markdown;q=0.9, text/html;q=0.1" },
+        });
+        expect(markdownPreferred.headers.get("Content-Type")).toBe(
+            "text/markdown; charset=utf-8",
+        );
+
+        const browserHome = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
+        });
+        expect(browserHome.headers.get("Content-Type")).toContain("text/html");
+        expect(browserHome.headers.get("Vary")).toBe("Accept");
     });
 
     it("does not expose /api routes on gen", async () => {
@@ -403,25 +844,14 @@ describe("gen worker routing", () => {
         expect(models.every((m) => m.category === "video")).toBe(true);
     });
 
-    it("lists DreamShaper with the sana alias and flat per-image pricing", async () => {
+    it("keeps the hidden DreamShaper out of /image/models", async () => {
         const response = await fetchWorker("/image/models", envWithEnter());
 
         expect(response.status).toBe(200);
-        const models = (await response.json()) as {
-            name: string;
-            aliases?: string[];
-            pricing: Record<string, string>;
-        }[];
-        expect(
-            models.find((model) => model.name === "lykon/dreamshaper-8-lcm"),
-        ).toMatchObject({
-            name: "lykon/dreamshaper-8-lcm",
-            aliases: ["sana", "dreamshaper"],
-            pricing: {
-                completionImageTokens: "0.0001",
-                currency: "pollen",
-            },
-        });
+        const models = (await response.json()) as { name: string }[];
+        expect(models.map((model) => model.name)).not.toContain(
+            "lykon/dreamshaper-8-lcm",
+        );
     });
 
     it("lists Recraft vector with aliases, modalities, and flat pricing", async () => {
@@ -500,24 +930,68 @@ describe("gen worker routing", () => {
         }
     });
 
-    it.each([
-        "/models",
-        "/audio/models",
-    ] as const)("advertises transcription endpoints on %s", async (path) => {
-        const response = await fetchWorker(path, envWithEnter());
-
-        expect(response.status).toBe(200);
+    it("marks paid-only models on the OpenAI-compatible model list", async () => {
+        const response = await fetchWorker("/v1/models", envWithEnter());
         const models = (await response.json()) as {
-            name: string;
-            supported_endpoints?: string[];
-        }[];
-        for (const name of TRANSCRIPTION_MODEL_IDS) {
-            expect(
-                models.find((model) => model.name === name)
-                    ?.supported_endpoints,
-            ).toEqual(["/v1/audio/transcriptions"]);
-        }
+            data: { id: string; paid_only: boolean }[];
+        };
+        const paidOnly = (id: string) =>
+            models.data.find((model) => model.id === id)?.paid_only;
+
+        expect(paidOnly("anthropic/claude-haiku-5.5")).toBe(true);
+        expect(paidOnly("openai/gpt-6-luna")).toBe(false);
+
+        const retrieved = await fetchWorker(
+            "/v1/models/anthropic/claude-haiku-5.5",
+            envWithEnter(),
+        );
+        expect(await retrieved.json()).toMatchObject({ paid_only: true });
     });
+
+    it("marks flat-rate billing on the OpenAI-compatible model list", async () => {
+        const response = await fetchWorker("/v1/models", envWithEnter());
+        const models = (await response.json()) as {
+            data: { id: string; flat_rate?: boolean }[];
+        };
+        // Flat-rate services bill per request, not per token; the richer
+        // `/models` listing already exposes this and callers picking between
+        // per-token and per-request pricing need it on this endpoint too.
+        const flatRateModel = models.data.find(
+            (model) => model.id === "google/lyria-3.5",
+        );
+        expect(flatRateModel?.flat_rate).toBe(true);
+        // Token-billed models omit the flag entirely.
+        const tokenModel = models.data.find(
+            (model) => model.id === "openai/gpt-5-nano",
+        );
+        expect(tokenModel).toBeDefined();
+        expect(tokenModel).not.toHaveProperty("flat_rate");
+
+        const retrieved = await fetchWorker(
+            "/v1/models/google/lyria-3.5",
+            envWithEnter(),
+        );
+        expect(await retrieved.json()).toMatchObject({ flat_rate: true });
+    });
+
+    it.each(["/models", "/audio/models"] as const)(
+        "advertises transcription endpoints on %s",
+        async (path) => {
+            const response = await fetchWorker(path, envWithEnter());
+
+            expect(response.status).toBe(200);
+            const models = (await response.json()) as {
+                name: string;
+                supported_endpoints?: string[];
+            }[];
+            for (const name of TRANSCRIPTION_MODEL_IDS) {
+                expect(
+                    models.find((model) => model.name === name)
+                        ?.supported_endpoints,
+                ).toEqual(["/v1/audio/transcriptions"]);
+            }
+        },
+    );
 
     it("serves fixed request pricing without auth", async () => {
         const response = await fetchWorker("/text/models", envWithEnter());
@@ -613,27 +1087,23 @@ describe("gen worker routing", () => {
         ]);
     });
 
-    it("publishes Sonar as the only Perplexity model", async () => {
+    it("publishes a single canonical Perplexity Sonar model", async () => {
         const response = await fetchWorker("/text/models", envWithEnter());
 
         expect(response.status).toBe(200);
         const models = (await response.json()) as {
             name: string;
             title?: string;
-            description?: string;
         }[];
 
         expect(
-            models.find((model) => model.name === "perplexity/sonar"),
-        ).toMatchObject({
-            title: "Perplexity Sonar Fast Search",
-            description:
-                "Quick web searches with cited answers; keeps it brief",
-        });
-        // Sonar Pro and Reasoning Pro retired into aliases of Sonar.
+            models.find((model) => model.name === "perplexity/sonar")?.title,
+        ).toBe("Sonar Fast Search");
+        // Sonar Pro and Reasoning Pro retired into aliases of Sonar. Other
+        // Perplexity models, such as decision models, may use the prefix.
         expect(
             models
-                .filter((model) => model.name.startsWith("perplexity/"))
+                .filter((model) => model.name.startsWith("perplexity/sonar"))
                 .map((model) => model.name),
         ).toEqual(["perplexity/sonar"]);
         expect(models.some((model) => model.name === "perplexity-deep")).toBe(
@@ -725,33 +1195,36 @@ fixtureTest(
 );
 
 describe("model status", () => {
-    it.each([
-        "all",
-        "regular",
-    ])("proxies %s traffic with a separate 60 second edge cache", async (traffic) => {
-        const upstream = vi
-            .spyOn(globalThis, "fetch")
-            .mockResolvedValueOnce(
-                Response.json({ data: [{ model: "test" }] }),
+    it.each(["all", "regular"])(
+        "proxies %s traffic with a separate 60 second edge cache",
+        async (traffic) => {
+            const upstream = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValueOnce(
+                    Response.json({ data: [{ model: "test" }] }),
+                );
+
+            const response = await fetchWorker(
+                `/models/status?minutes=15${traffic === "regular" ? "&traffic=regular" : ""}`,
             );
+            expect(response.status).toBe(200);
+            expect(response.headers.get("Cache-Control")).toBe(
+                "public, max-age=60",
+            );
+            expect(await response.json()).toEqual({
+                data: [{ model: "test" }],
+            });
 
-        const response = await fetchWorker(
-            `/models/status?minutes=15${traffic === "regular" ? "&traffic=regular" : ""}`,
-        );
-        expect(response.status).toBe(200);
-        expect(response.headers.get("Cache-Control")).toBe(
-            "public, max-age=60",
-        );
-        expect(await response.json()).toEqual({
-            data: [{ model: "test" }],
-        });
-
-        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
-        expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
-        expect(url.searchParams.get("minutes")).toBe("15");
-        expect(url.searchParams.get("traffic")).toBe(traffic);
-        expect(init.cf).toEqual({ cacheTtl: 60, cacheEverything: true });
-    });
+            const [url, init] = upstream.mock.calls[0] as [
+                URL,
+                { cf?: unknown },
+            ];
+            expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
+            expect(url.searchParams.get("minutes")).toBe("15");
+            expect(url.searchParams.get("traffic")).toBe(traffic);
+            expect(init.cf).toEqual({ cacheTtl: 60, cacheEverything: true });
+        },
+    );
 
     it("rejects unsupported traffic groups before contacting Tinybird", async () => {
         const response = await fetchWorker("/models/status?traffic=invalid");
@@ -761,14 +1234,121 @@ describe("model status", () => {
         });
     });
 
+    it("rejects invalid minutes before contacting Tinybird", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const minutes of ["abc", "0", "-5", "1.5", "99999999"]) {
+            const response = await fetchWorker(
+                `/models/status?minutes=${minutes}`,
+            );
+            expect(response.status).toBe(400);
+            expect(await response.json()).toEqual({
+                error: "minutes must be an integer between 1 and 10080",
+            });
+        }
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
     it("passes upstream errors through unchanged", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
-            Response.json({ error: "bad minutes" }, { status: 400 }),
+            Response.json({ error: "upstream exploded" }, { status: 500 }),
         );
 
-        const response = await fetchWorker("/models/status?minutes=abc");
-        expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({ error: "bad minutes" });
+        const response = await fetchWorker("/models/status?minutes=15");
+        expect(response.status).toBe(500);
+        expect(await response.json()).toEqual({ error: "upstream exploded" });
+    });
+
+    it("proxies allowlisted public stats pipes with only their declared params", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ data: [{ app: "a" }] }));
+
+        const response = await fetchWorker(
+            "/stats/app_top_weekly?limit=5&token=x&offset=9",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual({ data: [{ app: "a" }] });
+
+        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
+        expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
+        expect(url.searchParams.get("limit")).toBe("5");
+        expect(url.searchParams.get("offset")).toBeNull();
+        expect(url.searchParams.get("token")).not.toBe("x");
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
+    });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects pipes outside the public stats allowlist", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const pipe of ["generation_event_v2", "constructor", "toString"]) {
+            const response = await fetchWorker(`/stats/${pipe}`);
+            expect(response.status).toBe(404);
+        }
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("serves the 7-day model usage stats the dashboard prices models with", async () => {
+        await env.KV.delete("model-stats-v3");
+        const stats = { data: [{ model: "test", avg_cost_usd: 0.001 }] };
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json(stats));
+
+        const response = await fetchWorker("/models/stats");
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual(stats);
+        expect(String(upstream.mock.calls[0]?.[0])).toContain(
+            "/v0/pipes/public_model_stats.json",
+        );
+    });
+
+    it("retries model usage stats after a failed read instead of caching it", async () => {
+        await env.KV.delete("model-stats-v3");
+        // A successful empty result is still cacheable.
+        const stats = { data: [], rows: 0 };
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(Response.json(stats));
+
+        const bindings = { ...envWithEnter(), KV: env.KV };
+
+        const failed = await fetchWorker("/models/stats", bindings);
+        expect(failed.headers.get("Cache-Control")).toBe("no-store");
+        expect(await failed.json()).toEqual({ data: [] });
+        expect(await env.KV.get("model-stats-v3")).toBeNull();
+
+        const retried = await fetchWorker("/models/stats", bindings);
+        expect(retried.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await retried.json()).toEqual(stats);
     });
 });
 
@@ -1061,15 +1641,15 @@ fixtureTest(
 
                 if (
                     request.url ===
-                    "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation"
+                    "https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer"
                 ) {
                     await expect(request.json()).resolves.toEqual({
-                        model: "qwen3-tts-instruct-flash",
+                        model: "qwen-audio-3.0-tts-flash",
                         input: {
                             text: "Hello Qwen",
-                            voice: "Serena",
+                            voice: "loongeva_v3.6",
                         },
-                        parameters: { instructions: "speak softly" },
+                        parameters: { instruction: "speak softly" },
                     });
 
                     return Response.json({
@@ -1124,18 +1704,18 @@ fixtureTest(
         expect(response.status).toBe(200);
         expect(response.headers.get("content-type")).toBe("audio/wav");
         expect(response.headers.get("x-model-used")).toBe(
-            "qwen/qwen3-tts-instruct-flash",
+            "qwen/qwen-audio-3.0-tts-flash",
         );
         expect(response.headers.get("x-usage-completion-audio-tokens")).toBe(
             "10",
         );
-        expect(response.headers.get("x-tts-voice")).toBe("Serena");
+        expect(response.headers.get("x-tts-voice")).toBe("loongeva_v3.6");
         await response.arrayBuffer();
 
         await waitOnExecutionContext(ctx);
 
         expect(calls).toContain(
-            "https://dashscope-intl.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation",
+            "https://dashscope-intl.aliyuncs.com/api/v1/services/audio/tts/SpeechSynthesizer",
         );
         expect(
             calls.some((url) => new URL(url).hostname === "api.elevenlabs.io"),
@@ -1222,7 +1802,7 @@ fixtureTest(
 );
 
 fixtureTest(
-    "validates CSM input before calling DeepInfra",
+    "rejects CSM input over 200 characters before calling DeepInfra",
     async ({ paidApiKey }) => {
         const deepInfraEndpoint =
             "https://api.deepinfra.com/v1/openai/audio/speech";
@@ -1250,18 +1830,6 @@ fixtureTest(
                 voice: "conversational_a",
                 response_format: "mp3",
                 message: "Maximum is 200",
-            },
-            {
-                input: "Hello",
-                voice: "unknown_voice",
-                response_format: "mp3",
-                message: "Invalid voice for sesame/csm-1b",
-            },
-            {
-                input: "Hello",
-                voice: "conversational_a",
-                response_format: "aac",
-                message: "Unsupported response_format for sesame/csm-1b",
             },
         ];
 
@@ -1414,65 +1982,6 @@ fixtureTest(
 );
 
 fixtureTest(
-    "validates Kokoro voices and formats before calling DeepInfra",
-    async ({ paidApiKey }) => {
-        const deepInfraEndpoint =
-            "https://api.deepinfra.com/v1/openai/audio/speech";
-        const calls: string[] = [];
-
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                const request = new Request(input, init);
-                calls.push(request.url);
-                if (
-                    request.url.startsWith(
-                        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json",
-                    ) ||
-                    request.url.startsWith("http://localhost:7181/")
-                ) {
-                    return Response.json({ data: [] });
-                }
-                throw new Error(`Unexpected fetch: ${request.url}`);
-            },
-        );
-
-        for (const testCase of [
-            { voice: "unknown_voice", response_format: "mp3" },
-            { voice: "af_bella", response_format: "aac" },
-        ]) {
-            const ctx = createExecutionContext();
-            const response = await worker.fetch(
-                new Request(
-                    "https://staging.gen.pollinations.ai/v1/audio/speech",
-                    {
-                        method: "POST",
-                        headers: {
-                            Authorization: `Bearer ${paidApiKey}`,
-                            "Content-Type": "application/json",
-                        },
-                        body: JSON.stringify({
-                            model: "kokoro",
-                            input: "Hello",
-                            ...testCase,
-                        }),
-                    },
-                ),
-                withInlineGenerationCoordinator({
-                    ...env,
-                    DEEPINFRA_API_KEY: "test-deepinfra-key",
-                } as unknown as CloudflareBindings),
-                ctx,
-            );
-
-            expect(response.status).toBe(400);
-            await waitOnExecutionContext(ctx);
-        }
-
-        expect(calls).not.toContain(deepInfraEndpoint);
-    },
-);
-
-fixtureTest(
     "routes Lyria aliases through the Vertex interactions API",
     async ({ paidApiKey }) => {
         const endpoint =
@@ -1592,7 +2101,7 @@ fixtureTest(
                     input: "slow ambient strings",
                     duration: 20,
                 },
-                message: "fixed 30-second clips",
+                message: "Unsupported duration for google/lyria-3-clip-preview",
             },
             {
                 body: {
@@ -2158,6 +2667,8 @@ fixtureTest(
                         unknown
                     >;
                     expect(body.prompt).toBe("warm pads");
+                    // no strength → fal keeps its default init_noise_level.
+                    expect(body.init_noise_level).toBeUndefined();
                     sentAudioUrl = body.audio_url;
 
                     return Response.json({
@@ -2241,6 +2752,108 @@ fixtureTest(
         expect(calls).toContain(a2aEndpoint);
         expect(calls).toContain(resultUrl);
         expect(calls).toContain(falFileUrl);
+    },
+);
+
+fixtureTest(
+    "maps stable-audio-3-medium strength to fal init_noise_level",
+    async ({ paidApiKey }) => {
+        vi.useFakeTimers({ toFake: ["setTimeout"] });
+        const calls: string[] = [];
+        const a2aEndpoint =
+            "https://queue.fal.run/fal-ai/stable-audio-3/medium/audio-to-audio";
+        const statusUrl = `${a2aEndpoint}/requests/a2a-strength/status`;
+        const resultUrl = `${a2aEndpoint}/requests/a2a-strength`;
+        const falFileUrl = "https://v3.fal.media/files/test-a2a-strength.mp3";
+        const referenceAudioUrl =
+            "https://media.pollinations.ai/test-reference-audio";
+        let sentInitNoiseLevel: unknown;
+
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                calls.push(request.url);
+
+                if (request.url === referenceAudioUrl) {
+                    return new Response(new Uint8Array([82, 73, 70, 70]), {
+                        headers: { "Content-Type": "audio/wav" },
+                    });
+                }
+
+                if (request.url === a2aEndpoint) {
+                    const body = (await request.json()) as Record<
+                        string,
+                        unknown
+                    >;
+                    sentInitNoiseLevel = body.init_noise_level;
+
+                    return Response.json({
+                        request_id: "a2a-strength",
+                        status_url: statusUrl,
+                        response_url: resultUrl,
+                    });
+                }
+
+                if (request.url === statusUrl) {
+                    return Response.json({ status: "COMPLETED" });
+                }
+
+                if (request.url === resultUrl) {
+                    return Response.json({
+                        audio: { url: falFileUrl, content_type: "audio/mpeg" },
+                        seed: 1,
+                    });
+                }
+
+                if (request.url === falFileUrl) {
+                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                        headers: { "Content-Type": "audio/mpeg" },
+                    });
+                }
+
+                if (
+                    request.url.startsWith(
+                        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json",
+                    ) ||
+                    request.url.startsWith("http://localhost:7181/")
+                ) {
+                    return Response.json({ data: [] });
+                }
+
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const pending = worker.fetch(
+            new Request("https://staging.gen.pollinations.ai/v1/audio/speech", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${paidApiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: "stable-audio-3-medium",
+                    input: "warm pads",
+                    reference_audio: referenceAudioUrl,
+                    strength: 0.05,
+                }),
+            }),
+            withInlineGenerationCoordinator({
+                ...env,
+                FAL_KEY: "test-fal-key",
+            } as unknown as CloudflareBindings),
+            ctx,
+        );
+        await vi.waitFor(() => expect(calls).toContain(a2aEndpoint));
+        await vi.advanceTimersByTimeAsync(5_000);
+        const response = await pending;
+
+        expect(response.status).toBe(200);
+        await response.arrayBuffer();
+
+        await waitOnExecutionContext(ctx);
+        expect(sentInitNoiseLevel).toBe(0.05);
     },
 );
 
@@ -2391,9 +3004,12 @@ fixtureTest(
                     expect(formData.get("prompt")).toBe("warm pads");
                     expect(formData.get("model")).toBe("stable-audio-3");
                     expect(formData.get("output_format")).toBe("mp3");
-                    // a2a sends the reference clip, not a duration.
+                    // a2a sends the reference clip and still needs a
+                    // duration: the clip does not set the output length.
                     expect(formData.get("audio")).toBeInstanceOf(File);
-                    expect(formData.get("duration")).toBeNull();
+                    expect(formData.get("duration")).toBe("190");
+                    // no strength → Stability's default applies.
+                    expect(formData.get("strength")).toBeNull();
 
                     return Response.json({ id: generationId }, { status: 202 });
                 }
@@ -2461,6 +3077,173 @@ fixtureTest(
         );
     },
     20_000,
+);
+
+fixtureTest(
+    "sends stable-audio-3-large strength and duration on audio-to-audio",
+    async ({ paidApiKey }) => {
+        const generationId = "test-a2a-strength-generation-id";
+        const a2aEndpoint =
+            "https://api.stability.ai/v2beta/audio/stable-audio/audio-to-audio";
+        const referenceAudioUrl =
+            "https://media.pollinations.ai/test-reference-audio";
+        let sentForm: FormData | undefined;
+
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+
+                if (request.url === referenceAudioUrl) {
+                    return new Response(new Uint8Array([82, 73, 70, 70]), {
+                        headers: { "Content-Type": "audio/wav" },
+                    });
+                }
+
+                if (request.url === a2aEndpoint) {
+                    sentForm = await request.formData();
+                    return Response.json({ id: generationId }, { status: 202 });
+                }
+
+                if (
+                    request.url ===
+                    `https://api.stability.ai/v2beta/results/${generationId}`
+                ) {
+                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                        headers: { "Content-Type": "audio/mpeg" },
+                    });
+                }
+
+                if (
+                    request.url.startsWith(
+                        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json",
+                    ) ||
+                    request.url.startsWith("http://localhost:7181/")
+                ) {
+                    return Response.json({ data: [] });
+                }
+
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://staging.gen.pollinations.ai/v1/audio/speech", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${paidApiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: "stable-audio-3-large",
+                    input: "warm pads",
+                    reference_audio: referenceAudioUrl,
+                    duration: 35.5,
+                    strength: 0.3,
+                }),
+            }),
+            withInlineGenerationCoordinator({
+                ...env,
+                STABILITY_API_KEY: "test-stability-key",
+            } as unknown as CloudflareBindings),
+            ctx,
+        );
+
+        expect(response.status).toBe(200);
+        await response.arrayBuffer();
+
+        await waitOnExecutionContext(ctx);
+        expect(sentForm?.get("audio")).toBeInstanceOf(File);
+        expect(sentForm?.get("duration")).toBe("35.5");
+        expect(sentForm?.get("strength")).toBe("0.3");
+    },
+    20_000,
+);
+
+fixtureTest(
+    "rejects strength without reference_audio or on other models",
+    async ({ paidApiKey }) => {
+        const calls: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                calls.push(request.url);
+                return Response.json({ data: [] });
+            },
+        );
+
+        const referenceAudioUrl =
+            "https://media.pollinations.ai/test-reference-audio";
+        const multipartBody = new FormData();
+        multipartBody.append("model", "stable-audio-3-large");
+        multipartBody.append("input", "warm pads");
+        multipartBody.append("strength", "0.5");
+
+        for (const [body, message] of [
+            [
+                JSON.stringify({
+                    model: "stable-audio-3-medium",
+                    input: "warm pads",
+                    strength: 0.5,
+                }),
+                "strength requires reference_audio",
+            ],
+            // multipart parses strength too.
+            [multipartBody, "strength requires reference_audio"],
+            [
+                JSON.stringify({
+                    model: "elevenmusic",
+                    input: "warm pads",
+                    reference_audio: referenceAudioUrl,
+                    strength: 0.5,
+                }),
+                "strength is only supported with model=stability-ai/stable-audio-3-medium or stability-ai/stable-audio-3",
+            ],
+        ] as const) {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(
+                    "https://staging.gen.pollinations.ai/v1/audio/speech",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${paidApiKey}`,
+                            ...(typeof body === "string"
+                                ? { "Content-Type": "application/json" }
+                                : {}),
+                        },
+                        body,
+                    },
+                ),
+                withInlineGenerationCoordinator({
+                    ...env,
+                    FAL_KEY: "test-fal-key",
+                    STABILITY_API_KEY: "test-stability-key",
+                    ELEVENLABS_API_KEY: "test-eleven-key",
+                } as unknown as CloudflareBindings),
+                ctx,
+            );
+
+            const responseText = await response.text();
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(400);
+            expect(JSON.parse(responseText)).toMatchObject({
+                error: { message: expect.stringContaining(message) },
+            });
+        }
+
+        // Rejected before the clip is fetched or any provider is called.
+        expect(
+            calls.some((url) =>
+                [
+                    "media.pollinations.ai",
+                    "queue.fal.run",
+                    "api.stability.ai",
+                    "api.elevenlabs.io",
+                ].includes(new URL(url).hostname),
+            ),
+        ).toBe(false);
+    },
 );
 
 it("lists stable-audio-3-large in audio models", async () => {
@@ -2603,7 +3386,7 @@ fixtureTest(
 
 fixtureTest(
     "routes GPT Transcribe through Azure with duration usage",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const endpoint =
             "https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/test-gpt-transcribe/audio/transcriptions?api-version=2025-04-01-preview";
         const calls: string[] = [];

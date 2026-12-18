@@ -1,19 +1,21 @@
 import {
     CardIcon,
-    Chip,
     ContentHeader,
     EarningsIcon,
+    formatCount,
     Heading,
+    IconTile,
+    type IconTileProps,
     InlineLink,
+    SproutIcon,
     Surface,
-    TargetIcon,
     Text,
 } from "@pollinations/ui";
-import type { ComponentType, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useArt } from "../../art";
 import { useQuestLeaderboard } from "../../data/community";
 
-/** What Pollen is: pay as you go, free Quest credits, and earnings. */
+/** How billing works: pay as you go, free Quest credits, and earnings. */
 export function MoneyMoves() {
     const scene = useArt("home", "quests");
     const { data: quests } = useQuestLeaderboard();
@@ -29,46 +31,33 @@ export function MoneyMoves() {
                     title="One credit for every model, agent and tool."
                 />
                 <ul className="flex flex-col gap-6">
-                    <Item
-                        icon={CardIcon}
-                        title="Pay as you go"
-                        badge={
-                            <Chip
-                                size="lg"
-                                className="bg-brand-accent font-semibold text-brand-dark"
-                            >
-                                1 Pollen = $1
-                            </Chip>
-                        }
-                    >
+                    {/* Paid gold and Quest green, as on the wallet; earnings
+                        land in both, so that row takes the info blue. */}
+                    <Item icon={CardIcon} tone="paid" title="Pay as you go">
                         Top up any time and pay only for what you use.
                     </Item>
-                    <Item icon={TargetIcon} title="Free credits">
-                        Get free Quest Pollen for solving GitHub Quests, trying
-                        models, or building an app or agent.{" "}
+                    <Item icon={SproutIcon} tone="tier" title="Free credits">
+                        Complete Quests to add to your balance: solve GitHub
+                        issues, try models, or build an app or agent.{" "}
                         {quests ? (
                             <>
-                                {quests.totals.contributors.toLocaleString()}{" "}
-                                builders have earned{" "}
-                                {Math.floor(
-                                    quests.totals.totalPollen,
-                                ).toLocaleString()}{" "}
-                                Pollen from GitHub Quests so far.{" "}
+                                {formatCount(quests.totals.contributors)} people
+                                have completed Quests.{" "}
                             </>
                         ) : null}
                         <InlineLink href="https://enter.pollinations.ai/quests">
                             Explore Quests
                         </InlineLink>
                     </Item>
-                    <Item icon={EarningsIcon} title="Earnings">
+                    <Item icon={EarningsIcon} tone="info" title="Earnings">
                         Get a share of what others spend on your{" "}
-                        <InlineLink href="https://gen.pollinations.ai/docs#tag/publish-a-model">
+                        <InlineLink href="https://gen.pollinations.ai/docs/tag/publish-a-model">
                             models
                         </InlineLink>{" "}
                         and{" "}
                         {/* Keep the link's arrow and the full stop on its line. */}
                         <span className="whitespace-nowrap">
-                            <InlineLink href="https://gen.pollinations.ai/docs#tag/connect-user-wallets">
+                            <InlineLink href="https://gen.pollinations.ai/docs/tag/pollinations-pay">
                                 apps
                             </InlineLink>
                             .
@@ -95,28 +84,23 @@ export function MoneyMoves() {
 }
 
 function Item({
-    icon: Icon,
+    icon,
+    tone,
     title,
-    badge,
     children,
 }: {
-    icon: ComponentType<{ className?: string }>;
+    icon: IconTileProps["icon"];
+    tone?: IconTileProps["tone"];
     title: string;
-    badge?: ReactNode;
     children: ReactNode;
 }) {
     return (
         <li className="flex gap-4">
-            <div className="flex size-11 shrink-0 items-center justify-center rounded-xl bg-theme-bg-subtle text-theme-text-strong">
-                <Icon className="size-6" />
-            </div>
+            <IconTile icon={icon} tone={tone} />
             <div className="flex flex-col gap-1">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    <Heading as="h3" size="card">
-                        {title}
-                    </Heading>
-                    {badge}
-                </div>
+                <Heading as="h3" size="card">
+                    {title}
+                </Heading>
                 <Text size="sm">{children}</Text>
             </div>
         </li>

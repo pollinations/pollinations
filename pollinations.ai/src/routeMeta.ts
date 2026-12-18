@@ -1,18 +1,20 @@
+import { SOCIAL_LINKS } from "./copy/content/socialLinks";
+
 type RouteMeta = { title: string; description: string };
 
 export const ROUTE_META: Record<string, RouteMeta> = {
     "/": {
-        title: "Pollinations.ai — Open infrastructure for AI-natives. Models. Agents. Tools. One API.",
+        title: "Pollinations.ai – AI API for Images, Text, Video & Audio",
         description:
-            "The AI-native builder community. Generate images, video, speech, music and text. Build agents and apps.",
+            "One OpenAI-compatible API for image, text, video, audio, 3D, realtime and embedding models, plus agents and MCP tools. Open source, pay as you go.",
     },
     "/play": {
-        title: "Play | pollinations.ai",
+        title: "AI Playground: Images, Video, Audio, 3D and Chat | pollinations.ai",
         description:
-            "Chat with agents or generate images, video and audio in your browser using your own Pollen.",
+            "Chat with agents or generate images, video, audio and 3D models in your browser using your own balance.",
     },
     "/apps": {
-        title: "Apps | pollinations.ai",
+        title: "Apps Built with Pollinations | pollinations.ai",
         description:
             "Discover apps listed by the Pollinations community, from creative experiments to tools used at scale.",
     },
@@ -29,6 +31,10 @@ export const ROUTE_META: Record<string, RouteMeta> = {
         title: "Privacy | pollinations.ai",
         description: "Privacy policy for pollinations.ai",
     },
+    "/subprocessors": {
+        title: "Service Providers | pollinations.ai",
+        description: "Pollinations.ai service providers",
+    },
     "/refunds": {
         title: "Refunds | pollinations.ai",
         description: "Refunds and cancellations policy for pollinations.ai",
@@ -39,6 +45,17 @@ export const NOT_FOUND_META: RouteMeta = {
     title: "Page not found | pollinations.ai",
     description: "The requested page could not be found.",
 };
+
+// The known page a URL path shows, or undefined for the 404 page. The router
+// matches paths in any case and with a trailing slash, so this must too.
+export function knownPage(pathname: string): string | undefined {
+    const path = (
+        pathname !== "/" && pathname.endsWith("/")
+            ? pathname.slice(0, -1)
+            : pathname
+    ).toLowerCase();
+    return path in ROUTE_META ? path : undefined;
+}
 
 export function routeHead(path?: string) {
     const known = path ? ROUTE_META[path] : undefined;
@@ -69,13 +86,27 @@ export function getJsonLd(path: string): string | null {
         return JSON.stringify({
             "@context": "https://schema.org",
             "@type": "Organization",
-            name: "pollinations.ai",
+            name: "Pollinations.ai",
+            alternateName: "Pollinations",
+            legalName: "Myceli.AI OÜ",
             url: "https://pollinations.ai",
             logo: "https://pollinations.ai/icon-512.png",
+            email: "hello@pollinations.ai",
+            address: {
+                "@type": "PostalAddress",
+                streetAddress: "Tornimäe tn 5",
+                postalCode: "10145",
+                addressLocality: "Tallinn",
+                addressRegion: "Harju maakond",
+                addressCountry: "EE",
+            },
             sameAs: [
                 "https://github.com/pollinations",
-                "https://discord.gg/pollinations-ai-885844321461485618",
+                "https://discord.gg/k9F7SyTgqn",
                 "https://x.com/pollinations_ai",
+                SOCIAL_LINKS.linkedin.url,
+                SOCIAL_LINKS.instagram.url,
+                SOCIAL_LINKS.reddit.url,
             ],
             description: ROUTE_META["/"].description,
         });

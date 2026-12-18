@@ -1,7 +1,11 @@
 import { getLogger } from "@logtape/logtape";
-import { claimReward, recordRewards } from "@shared/billing/rewards.ts";
+import {
+    claimReward,
+    recordRewards,
+    rewardKey,
+} from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, or, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { QUEST_GROUPS } from "./quests/index.ts";
 import {
@@ -56,10 +60,34 @@ export async function checkQuestsForUser(
     const sourceResults = await Promise.all(
         groups.map((group) => evaluateGroup(ctx, group, user)),
     );
-    const proposals = sourceResults.flatMap((entry) => entry.proposals);
-    const rewardInputs = proposals.map((proposal) =>
-        toReward(proposal, user.githubId),
+    const candidates = sourceResults.flatMap((entry) => entry.proposals);
+    // The unique key covers the primary sign-in. A linked Google account
+    // may also have earned the quest before the original account was deleted.
+    let linked: SQL | undefined;
+    if (user.githubId != null && user.googleId) {
+        const ids = candidates
+            .filter(
+                ({ quest, idempotencyKey }) =>
+                    !idempotencyKey &&
+                    quest.scope === "perUser" &&
+                    !quest.repeatable,
+            )
+            .map(({ quest }) => quest.id);
+        linked = matchesRewardKeys(user, ids);
+    }
+    const { rewards } = schema;
+    const rows = await db
+        .select({ questId: rewards.questId })
+        .from(rewards)
+        .where(or(eq(rewards.userId, user.id), linked));
+    const earned = new Set(rows.map((row) => row.questId));
+    const proposals = candidates.filter(
+        (proposal) =>
+            proposal.idempotencyKey ||
+            proposal.quest.scope === "once" ||
+            !earned.has(proposal.quest.id),
     );
+    const rewardInputs = proposals.map((proposal) => toReward(proposal, user));
     log.info(
         "QUEST_CHECK_PROPOSALS: userId={userId} count={count} proposals={proposals}",
         {
@@ -87,7 +115,10 @@ export async function checkQuestsForUser(
                 ),
             );
         for (const reward of pending) {
-            await claimReward(ctx.db, { rewardId: reward.id, userId: user.id });
+            await claimReward(ctx.db, {
+                rewardId: reward.id,
+                userId: user.id,
+            });
         }
     }
 
@@ -105,8 +136,53 @@ export async function checkQuestsForUser(
     return result;
 }
 
+function matchesRewardKeys(user: QuestUser, ids: string[]) {
+    const keys = ids.map((id) => rewardKey(id, user));
+    if (user.githubId != null && user.googleId) {
+        for (const id of ids)
+            keys.push(rewardKey(id, { googleId: user.googleId }));
+    }
+    // One bound parameter even for a long list of GitHub issues.
+    return sql`${schema.rewards.idempotencyKey} IN (SELECT value FROM json_each(${JSON.stringify(keys)}))`;
+}
+
+// A replacement account can see which one-time offers are unavailable,
+// without inheriting the deleted account's reward history or balance.
+export async function previousQuestClaims(
+    ctx: QuestEvaluationContext,
+    userId: string,
+): Promise<Record<string, "claimed" | "unclaimed">> {
+    const user = await loadQuestUser(ctx.db, userId);
+    if (!user || (user.githubId == null && !user.googleId)) return {};
+
+    // Discord uses a different identity. GitHub contributions use individual
+    // issues/PRs, so this lookup never needs to fetch the GitHub board.
+    const lists = await Promise.all(
+        QUEST_GROUPS.filter(
+            (group) =>
+                group.id !== "discord-community" &&
+                group.id !== "github-contributions",
+        ).map((group) => group.listQuestCards(ctx)),
+    );
+    const ids = lists
+        .flat()
+        .filter((card) => card.state === "available" && !card.repeatable)
+        .map((card) => card.id);
+    const { rewards } = schema;
+    const rows = await ctx.db
+        .select({ questId: rewards.questId, claimedAt: rewards.claimedAt })
+        .from(rewards)
+        .where(and(isNull(rewards.userId), matchesRewardKeys(user, ids)));
+    const previous: Record<string, "claimed" | "unclaimed"> = {};
+    for (const row of rows) {
+        if (row.questId && previous[row.questId] !== "claimed")
+            previous[row.questId] = row.claimedAt ? "claimed" : "unclaimed";
+    }
+    return previous;
+}
+
 async function loadQuestUser(
-    db: ReturnType<typeof drizzle<typeof schema>>,
+    db: QuestEvaluationContext["db"],
     userId: string,
 ): Promise<QuestUser | null> {
     const rows = await db
@@ -114,8 +190,16 @@ async function loadQuestUser(
             id: schema.user.id,
             githubId: schema.user.githubId,
             githubUsername: schema.user.githubUsername,
+            googleId: schema.account.accountId,
         })
         .from(schema.user)
+        .leftJoin(
+            schema.account,
+            and(
+                eq(schema.account.userId, schema.user.id),
+                eq(schema.account.providerId, "google"),
+            ),
+        )
         .where(eq(schema.user.id, userId))
         .limit(1);
 

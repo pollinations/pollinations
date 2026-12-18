@@ -5,7 +5,7 @@
 # that tunnel through Workers VPC, so this host only needs the scoped tunnel
 # token; never copy a Cloudflare account certificate onto a rental host.
 #
-# Tested with pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel on an RTX 3090.
+# Use pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime on a CUDA 12.6-capable host.
 #
 # Usage:
 #   PLN_GPU_TOKEN=... \
@@ -24,9 +24,9 @@ GIT_BRANCH="${GIT_BRANCH:-main}"
 VENV="${VENV:-/workspace/klein-venv}"
 CACHE_DIR="${CACHE_DIR:-/workspace/hf-cache}"
 TUNNEL_ENABLED="${TUNNEL_ENABLED:-false}"
+COMPILE_TRANSFORMER="${COMPILE_TRANSFORMER:-false}"
 TUNNEL_TOKEN_FILE="/root/.cloudflared_token"
 TUNNEL_ENABLED_FILE="/root/.cloudflared_tunnel_enabled"
-CLOUDFLARED_MIN_VERSION="2026.5.2"
 CLOUDFLARED_METRICS="127.0.0.1:20241"
 
 if [ -z "${PLN_GPU_TOKEN:-}" ]; then
@@ -41,19 +41,16 @@ if [ "$TUNNEL_ENABLED" = true ] && \
     exit 1
 fi
 
-apt-get update -qq
-apt-get install -y -qq curl git screen python3-venv
+# Refuse an old image before installing anything into an existing worker.
+python - <<'PYTHON'
+import torch
 
-cloudflared_version=""
-if command -v cloudflared >/dev/null; then
-    cloudflared_version=$(cloudflared --version 2>/dev/null | awk '{print $3}')
-fi
-if [ -z "$cloudflared_version" ] || \
-    ! dpkg --compare-versions "$cloudflared_version" ge "$CLOUDFLARED_MIN_VERSION"; then
-    curl -fsSL --retry 5 -o /tmp/cloudflared.deb \
-        https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64.deb
-    dpkg -i /tmp/cloudflared.deb >/dev/null
-fi
+if torch.version.cuda != "12.6" or not torch.cuda.is_available():
+    raise RuntimeError("Klein requires the CUDA 12.6 PyTorch image and a working GPU")
+PYTHON
+
+apt-get update -qq
+apt-get install -y -qq curl git screen python3-venv libglib2.0-0 libgl1
 
 if [ -n "$SKIP_CLONE" ]; then
     :
@@ -65,6 +62,8 @@ else
         https://github.com/pollinations/pollinations.git "$WORK_DIR"
 fi
 
+bash "$WORK_DIR/operations/infrastructure/gpu/install-cloudflared.sh"
+
 KLEIN_DIR="$WORK_DIR/operations/infrastructure/gpu/klein"
 mkdir -p "$CACHE_DIR"
 
@@ -74,6 +73,8 @@ fi
 "$VENV/bin/pip" install --upgrade -q pip
 "$VENV/bin/pip" install -q --resume-retries 20 --timeout 60 --retries 10 \
     -r "$KLEIN_DIR/requirements.txt"
+
+"$VENV/bin/python" -c 'from diffusers import Flux2KleinPipeline'
 
 printf '%s' "$PLN_GPU_TOKEN" > /root/.pln_gpu_token
 if [ -n "${CLOUDFLARED_TUNNEL_TOKEN:-}" ]; then
@@ -96,9 +97,12 @@ cat > /root/run-klein.sh <<EOF
 export PLN_GPU_TOKEN="\$(cat /root/.pln_gpu_token)"
 export HF_HUB_CACHE="$CACHE_DIR"
 export HF_XET_HIGH_PERFORMANCE=1
+export COMPILE_TRANSFORMER="$COMPILE_TRANSFORMER"
 cd "$KLEIN_DIR"
 exec "$VENV/bin/python" -u handler.py
 EOF
+
+install -m 700 "$WORK_DIR/operations/infrastructure/gpu/watch-tunnel.sh" /root/watch-tunnel.sh
 
 cat > /root/onstart.sh <<'EOF'
 #!/bin/bash
@@ -118,7 +122,7 @@ if [ ! -s /root/.cloudflared_token ]; then
 fi
 
 screen -dmS cloudflared bash -c 'until curl -fsS --max-time 3 http://127.0.0.1:8000/health >/dev/null; do echo "Waiting for Klein health before joining the production tunnel" >> /root/cloudflared.log; sleep 3; done; while true; do cloudflared tunnel --no-autoupdate --protocol quic --metrics 127.0.0.1:20241 run --token-file /root/.cloudflared_token >> /root/cloudflared.log 2>&1; sleep 5; done'
-screen -dmS cloudflared-watchdog bash -c 'low_checks=0; while true; do sleep 10; connections=$(curl -fsS --max-time 2 http://127.0.0.1:20241/metrics 2>/dev/null | grep "^cloudflared_tunnel_ha_connections " | cut -d" " -f2); if [ "${connections:-0}" -lt 2 ] 2>/dev/null; then low_checks=$((low_checks + 1)); else low_checks=0; fi; if [ "$low_checks" -ge 3 ]; then echo "$(date -u +%FT%TZ) Restarting cloudflared: fewer than two HA connections for 30 seconds" >> /root/cloudflared.log; pid=$(pgrep -x cloudflared | head -n 1); if [ -n "$pid" ]; then kill "$pid"; fi; low_checks=0; sleep 10; fi; done'
+screen -dmS cloudflared-watchdog bash /root/watch-tunnel.sh 127.0.0.1:20241 /root/cloudflared.log 2
 EOF
 chmod 700 /root/run-klein.sh /root/onstart.sh
 
@@ -133,6 +137,7 @@ if [ "$TUNNEL_ENABLED" = true ]; then
     tunnel_ready=false
     reject_tunnel() {
         screen -S cloudflared -X quit 2>/dev/null || true
+        screen -S cloudflared-watchdog -X quit 2>/dev/null || true
         rm -f "$TUNNEL_ENABLED_FILE"
         echo "$1" >&2
         echo "Tunnel stopped and disabled; do not promote this host" >&2

@@ -1,141 +1,133 @@
-import {
-    ContentHeader,
-    InlineLink,
-    LoadingStatus,
-    Textarea,
-} from "@pollinations/ui";
-import { createFileRoute, useSearch } from "@tanstack/react-router";
-import { useMemo, useState } from "react";
-import { PLAY_PAGE } from "../copy/content/play";
-import { LINKS } from "../copy/content/socialLinks";
-import { useAuth } from "../hooks/useAuth";
-import { useModelList } from "../hooks/useModelList";
-import { usePageCopy } from "../hooks/usePageCopy";
+import { PolliProvider, useAuthState } from "@pollinations/sdk/react";
+import { Alert, ContentHeader, GitHubIcon, GoogleIcon } from "@pollinations/ui";
+import { createFileRoute } from "@tanstack/react-router";
+import { useEffect, useRef, useState } from "react";
+import { ENTER_URL, POLLI_APP_KEY } from "../config";
 import { routeHead } from "../routeMeta";
-import { ModelSelector } from "../ui/components/play/ModelSelector";
-import { findModelById } from "../ui/components/play/model-selection";
-import { PlayGenerator } from "../ui/components/play/PlayGenerator";
-import { UserMenu } from "../ui/components/UserMenu";
+import { type ConnectDrafts, takeConnectDraft } from "../ui/play/connect-draft";
+import { Playground } from "../ui/play/Playground";
 import { BottomScene } from "../ui/site/BottomScene";
-import { HeroScene } from "../ui/site/HeroScene";
-import { PageCard } from "../ui/site/PageCard";
+import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
+import { validatePlaySearch } from "./-play-search";
 
 export const Route = createFileRoute("/play")({
     head: () => routeHead("/play"),
-    // The router parses every search value as text.
-    validateSearch: (search: Record<string, unknown>) =>
-        search as { model?: string },
+    validateSearch: validatePlaySearch,
     component: PlayPage,
 });
 
+/**
+ * The playground (formerly playground.pollinations.ai, which now redirects
+ * here). The heading, subtitle and sheet come from the same pattern as /apps
+ * and /community so it reads as one site, not an embed.
+ *
+ * PolliProvider mounts here rather than at the root: route code-splitting
+ * keeps @pollinations/sdk inside this chunk, so every other page stays as
+ * light as it was before.
+ *
+ * Color mode belongs to the shared site chrome, so Play inherits the same
+ * token-driven light/dark choice as every other route.
+ */
 function PlayPage() {
-    const { model } = useSearch({ from: "/play" });
-    const [selectedModel, setSelectedModel] = useState(model ?? "flux");
-    const [prompt, setPrompt] = useState("");
-    const { apiKey, isLoggedIn, login } = useAuth();
-    const {
-        allModels: registryModels,
-        allowedImageModelIds,
-        allowedTextModelIds,
-        allowedAudioModelIds,
-        isLoading: isLoadingModels,
-    } = useModelList(apiKey);
-
-    // Get translated copy
-    const { copy: pageCopy, isTranslating } = usePageCopy(PLAY_PAGE);
-
-    const allModels = useMemo(() => {
-        const typeOrder: Record<string, number> = {
-            image: 0,
-            video: 1,
-            text: 2,
-            audio: 3,
-        };
-        const effectiveType = (m: (typeof registryModels)[0]) =>
-            m.hasVideoOutput
-                ? "video"
-                : m.hasAudioOutput || m.type === "audio"
-                  ? "audio"
-                  : m.type;
-        return [...registryModels].sort(
-            (a, b) =>
-                (typeOrder[effectiveType(a)] ?? 99) -
-                (typeOrder[effectiveType(b)] ?? 99),
-        );
-    }, [registryModels]);
-
-    const currentModel = findModelById(allModels, selectedModel);
-    const isVideoModel = !!currentModel?.hasVideoOutput;
-    const isAudioModel =
-        !isVideoModel &&
-        (!!currentModel?.hasAudioOutput || currentModel?.type === "audio");
-    const isImageModel =
-        !isVideoModel && !isAudioModel && currentModel?.type === "image";
-    const promptPlaceholder = isVideoModel
-        ? pageCopy.videoPlaceholder
-        : isAudioModel
-          ? pageCopy.audioPlaceholder
-          : isImageModel
-            ? pageCopy.imagePlaceholder
-            : pageCopy.textPlaceholder;
-
     return (
-        <>
-            <PageCard className="pb-0 sm:pb-0">
-                {/* The monitor robot, showing off something it just made. */}
-                <HeroScene page="play" compactBottom>
-                    {isTranslating && (
-                        <LoadingStatus>Translating</LoadingStatus>
-                    )}
-                    <ContentHeader
-                        eyebrow={null}
-                        title={pageCopy.createTitle}
-                        subtitle={
-                            <>
-                                {pageCopy.subtitlePrefix}{" "}
-                                <strong>{pageCopy.subtitleBold}</strong>
-                                {pageCopy.subtitleSuffix}
-                            </>
-                        }
-                        variant="page"
-                    />
-                    <div className="flex flex-wrap items-center gap-x-6 gap-y-3 self-start">
-                        <UserMenu />
-                        <InlineLink href={LINKS.enterModels} size="sm">
-                            {pageCopy.pricingLinkText}
-                        </InlineLink>
-                    </div>
-                </HeroScene>
-            </PageCard>
-            <PageCard className="pt-6 sm:pt-8">
-                <div className="relative z-10 flex w-full flex-col gap-6 text-theme-text-base">
-                    <ModelSelector
-                        models={allModels}
-                        selectedModel={currentModel?.id ?? selectedModel}
-                        onSelectModel={setSelectedModel}
-                        allowedImageModelIds={allowedImageModelIds}
-                        allowedTextModelIds={allowedTextModelIds}
-                        allowedAudioModelIds={allowedAudioModelIds}
-                        isLoading={isLoadingModels}
-                        isLoggedIn={isLoggedIn}
-                    />
-                    <Textarea
-                        value={prompt}
-                        rows={7}
-                        onChange={(event) => setPrompt(event.target.value)}
-                        placeholder={promptPlaceholder}
-                        className="min-h-44 lg:min-h-56"
-                    />
-                    <PlayGenerator
-                        selectedModel={selectedModel}
-                        prompt={prompt}
-                        currentModel={currentModel}
-                        apiKey={apiKey}
-                        onLoginRequired={login}
-                    />
-                </div>
-                <BottomScene page="play" />
-            </PageCard>
-        </>
+        <PolliProvider
+            appKey={POLLI_APP_KEY}
+            enterUrl={ENTER_URL}
+            permissions={["profile", "usage"]}
+        >
+            <PlayHero />
+            <div className={postHeroSpacingClassName}>
+                <HydratedPlayground />
+            </div>
+            <BottomScene page="play" />
+        </PolliProvider>
+    );
+}
+
+/**
+ * The playground reads its inputs from the URL once, on mount. Returning from
+ * Connect, the provider first puts back the URL saved before sign-in, so the
+ * playground mounts only after that.
+ */
+function HydratedPlayground() {
+    const { isHydrated } = useAuthState();
+    const restore = useRef<Promise<ConnectDrafts | undefined> | null>(null);
+    const [drafts, setDrafts] = useState<ConnectDrafts>();
+    const [restoreError, setRestoreError] = useState(false);
+    useEffect(() => {
+        if (!isHydrated) return;
+        let active = true;
+        restore.current ??= takeConnectDraft();
+        restore.current.then(
+            (saved) => {
+                if (active) setDrafts(saved ?? {});
+            },
+            () => {
+                if (active) {
+                    setRestoreError(true);
+                    setDrafts({});
+                }
+            },
+        );
+        return () => {
+            active = false;
+        };
+    }, [isHydrated]);
+    return (
+        drafts && (
+            <>
+                {restoreError && (
+                    <Alert intent="warning">
+                        Couldn’t restore the files saved before sign-in.
+                    </Alert>
+                )}
+                <Playground drafts={drafts} />
+            </>
+        )
+    );
+}
+
+function PlayHero() {
+    const { isHydrated, isLoggedIn } = useAuthState();
+    return (
+        // The monitor robot, showing off something it just made.
+        <HeroScene page="play" compactBottom>
+            <ContentHeader
+                eyebrow="API playground"
+                title="Try it out."
+                subtitle={
+                    <>
+                        Try the Pollinations API{" "}
+                        <strong>without writing code</strong>. Every run shows
+                        the request behind it.
+                        {isHydrated && !isLoggedIn && (
+                            <span className="mt-2 block">
+                                <strong>
+                                    Connect your Pollinations account
+                                </strong>{" "}
+                                to start, or create one with{" "}
+                                <span className="inline-flex items-center gap-1 align-[-0.125em]">
+                                    <GitHubIcon
+                                        aria-hidden="true"
+                                        className="size-[1em]"
+                                    />
+                                    GitHub
+                                </span>{" "}
+                                or{" "}
+                                <span className="inline-flex items-center gap-1 align-[-0.125em]">
+                                    <GoogleIcon
+                                        aria-hidden="true"
+                                        className="size-[1em]"
+                                    />
+                                    Google
+                                </span>
+                                .
+                            </span>
+                        )}
+                    </>
+                }
+                variant="page"
+            />
+        </HeroScene>
     );
 }

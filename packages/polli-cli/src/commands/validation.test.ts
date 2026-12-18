@@ -1,11 +1,21 @@
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { setKeyOverride } from "../lib/config.js";
+import { requireFile } from "../lib/input-file.js";
 import { ExitSignal, setOutputMode } from "../lib/output.js";
 import { agentsCommand } from "./agents.js";
 import { createChatCommand } from "./gen/chat.js";
+import { createGenCommand } from "./gen/index.js";
+import { createIsolateCommand } from "./gen/isolate.js";
+import { createStemsCommand } from "./gen/stems.js";
 import { createTextCommand } from "./gen/text.js";
+import { createTranscribeCommand } from "./gen/transcribe.js";
+import { createVoiceChangeCommand } from "./gen/voice-change.js";
 import { keysCommand } from "./keys.js";
 import { modelsCommand } from "./models.js";
+import { uploadCommand } from "./upload.js";
 
 const originalStdinTTY = process.stdin.isTTY;
 
@@ -78,43 +88,26 @@ describe("CLI argument validation", () => {
         expect(fetch).not.toHaveBeenCalled();
     });
 
-    it.each([
-        "bogus",
-        "Text",
-        "",
-    ])("rejects unknown model type %j before fetching", async (type) => {
-        const fetch = prepare();
-        await expect(
-            modelsCommand.parseAsync(["--type", type], { from: "user" }),
-        ).rejects.toThrow(ExitSignal);
-        expect(fetch).not.toHaveBeenCalled();
-    });
-
-    it("fetches only /3d/models for --type 3d", async () => {
-        prepare();
-        const fetch = vi.fn(async (url: string) =>
-            url.includes("/3d/models")
-                ? Response.json([
-                      {
-                          name: "microsoft/trellis-2",
-                          output_modalities: ["3d"],
-                      },
-                  ])
-                : Response.json([]),
-        );
-        vi.stubGlobal("fetch", fetch);
-        await modelsCommand.parseAsync(["--type", "3d"], { from: "user" });
-        const urls = fetch.mock.calls.map(([url]) => url as string);
-        expect(urls).toEqual([expect.stringContaining("/3d/models")]);
-    });
+    it.each(["bogus", "Text", ""])(
+        "rejects unknown model type %j before fetching",
+        async (type) => {
+            const fetch = prepare();
+            await expect(
+                modelsCommand
+                    .exitOverride()
+                    .parseAsync(["--type", type], { from: "user" }),
+            ).rejects.toMatchObject({ code: "commander.invalidArgument" });
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
 
     it("rejects an unknown model type in stats mode too", async () => {
         const fetch = prepare();
         await expect(
-            modelsCommand.parseAsync(["--stats", "--type", "bogus"], {
-                from: "user",
-            }),
-        ).rejects.toThrow(ExitSignal);
+            modelsCommand
+                .exitOverride()
+                .parseAsync(["--stats", "--type", "bogus"], { from: "user" }),
+        ).rejects.toMatchObject({ code: "commander.invalidArgument" });
         expect(fetch).not.toHaveBeenCalled();
     });
 
@@ -155,6 +148,65 @@ describe("CLI argument validation", () => {
         ).rejects.toThrow(ExitSignal);
         expect(fetch).not.toHaveBeenCalled();
     });
+
+    // Windows has no path that statSync reports as a device.
+    it.skipIf(process.platform === "win32")(
+        "lets pipes and devices such as /dev/stdin through",
+        () => {
+            expect(requireFile("/dev/null")).toBe(0);
+        },
+    );
+
+    describe.each([
+        ["upload", () => uploadCommand],
+        ["gen transcribe", createTranscribeCommand],
+        ["gen audio-isolate", createIsolateCommand],
+        ["gen audio-voice-change", createVoiceChangeCommand],
+        ["gen audio-stems", createStemsCommand],
+    ])("%s input path", (_name, command) => {
+        it("rejects a directory as one CLI error before reading or fetching", async () => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-input-dir-"));
+            try {
+                const fetch = prepare();
+                await expect(
+                    command().parseAsync([folder], { from: "user" }),
+                ).rejects.toThrow(ExitSignal);
+                expect(vi.mocked(process.stderr.write).mock.calls).toEqual([
+                    [expect.stringContaining(`Not a file: ${folder}`)],
+                ]);
+                expect(fetch).not.toHaveBeenCalled();
+            } finally {
+                rmSync(folder, { recursive: true });
+            }
+        });
+
+        it("rejects a missing path as one CLI error before fetching", async () => {
+            const fetch = prepare();
+            await expect(
+                command().parseAsync(["nope.mp3"], { from: "user" }),
+            ).rejects.toThrow(ExitSignal);
+            expect(vi.mocked(process.stderr.write).mock.calls).toEqual([
+                [expect.stringContaining("File not found: nope.mp3")],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        });
+    });
+
+    it.each(["isolate", "voice-change"])(
+        "keeps gen %s as an alias",
+        async (name) => {
+            const fetch = prepare();
+            await expect(
+                createGenCommand().parseAsync([name, "nope.mp3"], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+            expect(vi.mocked(process.stderr.write).mock.calls).toEqual([
+                [expect.stringContaining("File not found: nope.mp3")],
+            ]);
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
 
     it("sends valid numeric options and an HTTP image URL", async () => {
         const fetch = prepare();

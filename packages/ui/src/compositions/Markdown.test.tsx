@@ -6,6 +6,7 @@ describe("Markdown", () => {
     test.each([
         ["[Clip](https://example.test/result.MP4?download=1#t=2)", "video"],
         ["[Voice](https://example.test/result.wav)", "audio"],
+        ["[Clip](https://example.mov/result.mov)", "video"],
         [
             "[Generated video](<https://media.pollinations.ai/opaque-id>)",
             "video",
@@ -25,14 +26,32 @@ describe("Markdown", () => {
         const html = renderToStaticMarkup(
             <Markdown>
                 {
-                    "[Docs](https://example.test/docs)\n\n`[Video](https://example.test/result.mp4)`\n\n[Generated video](javascript:alert)"
+                    "[Docs](https://example.test/docs)\n\n[Visit](https://example.mov)\n\n`[Video](https://example.test/result.mp4)`\n\n[Generated video](javascript:alert)"
                 }
             </Markdown>,
         );
         expect(html).toContain('href="https://example.test/docs"');
+        expect(html).toContain('href="https://example.mov"');
         expect(html).toContain("<code");
         expect(html).not.toContain("<video");
         expect(html).not.toContain("javascript:");
+    });
+
+    test("shows media as links when asked, so nothing loads by itself", () => {
+        const html = renderToStaticMarkup(
+            <Markdown media="links">
+                {
+                    "![Chart](https://cdn.example/chart.png)\n\n![][ref]\n\n[Clip](https://cdn.example/clip.mp4)\n\n[Generated audio](https://cdn.example/voice)\n\n[ref]: https://cdn.example/ref.png"
+                }
+            </Markdown>,
+        );
+        expect(html).not.toMatch(/<(img|audio|video|source)\b/);
+        expect(html).not.toContain("src=");
+        expect(html).toContain('href="https://cdn.example/chart.png"');
+        expect(html).toContain(">Chart<");
+        expect(html).toContain('href="https://cdn.example/ref.png"');
+        expect(html).toContain('href="https://cdn.example/clip.mp4"');
+        expect(html).toContain('href="https://cdn.example/voice"');
     });
 
     test("renders fenced code as a labelled, copyable, wrapping panel", () => {

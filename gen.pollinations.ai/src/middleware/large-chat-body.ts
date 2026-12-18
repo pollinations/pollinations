@@ -1,12 +1,16 @@
-import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
+import {
+    getRegistryModelDefinition,
+    resolveModelName,
+} from "@shared/registry/registry.ts";
+import { inputIdKey, storedInputId } from "@shared/stored-input.ts";
 import { JSONParser } from "@streamparser/json";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "../env.ts";
 
 export const MAX_LARGE_CHAT_BODY = 100 * 1024 * 1024;
-const EXISTING_CHAT_BODY_LIMIT = 32 * 1024 * 1024;
-// Validation, caching and the 32 MiB coordinator RPC each copy the compact body.
+// Validation and caching each copy the compact body.
 const MAX_REWRITTEN_BODY = 16 * 1024 * 1024;
 const MAX_MEDIA_DATA_URL = 20 * 1024 * 1024;
 const MAX_UNOFFLOADED_BYTES = MAX_REWRITTEN_BODY + MAX_MEDIA_DATA_URL;
@@ -17,6 +21,7 @@ type InlineMedia = {
     container: Record<string, unknown>;
     field: string;
     dataUrl: string;
+    removeField?: string;
 };
 
 function inlineMedia(value: unknown): InlineMedia | undefined {
@@ -27,6 +32,30 @@ function inlineMedia(value: unknown): InlineMedia | undefined {
     if (type !== "image_url" && type !== "video_url" && type !== "file") return;
     const container = record[type];
     if (typeof container !== "object" || container === null) return;
+    if (type === "file") {
+        const file = container as Record<string, unknown>;
+        const data = file.file_data;
+        if (
+            typeof data === "string" &&
+            data.length > MAX_REWRITTEN_BODY &&
+            file.file_url === undefined
+        ) {
+            const dataUrl = data.startsWith("data:")
+                ? data
+                : file.mime_type === "application/pdf"
+                  ? `data:application/pdf;base64,${data}`
+                  : undefined;
+            if (dataUrl?.startsWith("data:application/pdf;base64,")) {
+                return {
+                    type,
+                    container: file,
+                    field: "file_url",
+                    dataUrl,
+                    removeField: "file_data",
+                };
+            }
+        }
+    }
     const field = type === "file" ? "file_url" : "url";
     const dataUrl = (container as Record<string, unknown>)[field];
     if (typeof dataUrl !== "string" || !dataUrl.startsWith("data:")) return;
@@ -53,6 +82,7 @@ export async function readLargeChatBody(
     let totalBytes = 0;
     let parsedBytes = 0;
     let offloadedBytes = 0;
+    let offloadedFileData = false;
 
     parser.onValue = ({ value, stack }) => {
         if (stack.length === 0) {
@@ -63,10 +93,15 @@ export async function readLargeChatBody(
         if (!media) return;
         if (media.dataUrl.length > MAX_MEDIA_DATA_URL) {
             throw new HTTPException(413, {
-                message: "An inline media item exceeds the 20 MiB limit",
+                message:
+                    "An inline media item exceeds the 20 MiB limit. Pass it as a URL: upload it with `polli upload <file>` or POST https://media.pollinations.ai/upload.",
             });
         }
         media.container[media.field] = "";
+        if (media.removeField) {
+            delete media.container[media.removeField];
+            offloadedFileData = true;
+        }
         pending.push(media);
     };
 
@@ -107,11 +142,14 @@ export async function readLargeChatBody(
                 }
                 if (parsedBytes - offloadedBytes > MAX_UNOFFLOADED_BYTES) {
                     throw new HTTPException(413, {
-                        message: "Request body exceeds the 32 MiB limit",
+                        message: `Request body exceeds the ${MAX_UNOFFLOADED_BYTES / 2 ** 20} MiB limit, excluding offloaded media`,
                     });
                 }
             }
         }
+    } catch (error) {
+        await reader.cancel().catch(() => undefined);
+        throw error;
     } finally {
         reader.releaseLock();
     }
@@ -119,13 +157,30 @@ export async function readLargeChatBody(
     if (!parser.isEnded || typeof parsed !== "object" || parsed === null) {
         throw new HTTPException(400, { message: "Invalid JSON body" });
     }
+    if (offloadedFileData) {
+        const model = (parsed as Record<string, unknown>).model;
+        let provider: string | undefined;
+        if (typeof model === "string") {
+            try {
+                provider = getRegistryModelDefinition(
+                    resolveModelName(model),
+                ).provider;
+            } catch {
+                // The normal model resolver reports an unknown model.
+            }
+        }
+        if (provider !== "openrouter") {
+            throw new HTTPException(413, {
+                message:
+                    "Large inline PDF file_data requires an OpenRouter model",
+            });
+        }
+    }
     const body = JSON.stringify(parsed);
-    if (body.length > MAX_REWRITTEN_BODY) {
+    // UTF-8 bytes, not string length: non-Latin text is larger on the wire.
+    if (Buffer.byteLength(body) > MAX_REWRITTEN_BODY) {
         throw new HTTPException(413, {
-            message:
-                offloadedBytes > 0
-                    ? "Chat content exceeds the 16 MiB limit after media offload"
-                    : "Request body exceeds the 32 MiB limit",
+            message: `Request body exceeds the ${MAX_REWRITTEN_BODY / 2 ** 20} MiB limit after media offload. Pass large images, audio or files as URLs: upload them with \`polli upload <file>\` or POST https://media.pollinations.ai/upload.`,
         });
     }
     return body;
@@ -133,10 +188,13 @@ export async function readLargeChatBody(
 
 /** Large inline media become URLs before Hono or the provider constructs another JSON copy. */
 export const largeChatBody = createMiddleware<Env>(async (c, next) => {
+    // Validation and caching copy bodies Hono reads whole, so larger ones stream.
+    // Bodies without Content-Length (internal /v1/messages and coordinator
+    // replays) keep the 32 MiB body limit.
     const contentLength = Number(c.req.header("content-length"));
     if (
         !Number.isFinite(contentLength) ||
-        contentLength <= EXISTING_CHAT_BODY_LIMIT
+        contentLength <= MAX_REWRITTEN_BODY
     ) {
         return next();
     }
@@ -154,12 +212,8 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
             );
-        if (!match) {
-            throw new HTTPException(400, {
-                message: "Invalid inline media data URL",
-            });
-        }
         if (
+            !match ||
             (type === "image_url" &&
                 !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
             (type === "video_url" && !match[1].startsWith("video/"))
@@ -169,25 +223,25 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             });
         }
         const bytes = Buffer.from(match[2], "base64");
-        const id = createHmac("sha256", c.env.BETTER_AUTH_SECRET)
-            .update("chat-input\0")
-            .update(user.id)
-            .update("\0")
-            .update(match[1])
-            .update("\0")
-            .update(bytes)
-            .digest("hex");
-        if (await c.env.MEDIA.has(id)) {
-            return `https://media.pollinations.ai/${id}`;
-        }
-        const upload = await c.env.MEDIA.upload(new Blob([bytes]).stream(), {
+        if (!bytes.byteLength)
+            throw new HTTPException(400, {
+                message: "Invalid inline media data URL",
+            });
+        const id = storedInputId(
+            inputIdKey(
+                c.env.BETTER_AUTH_SECRET,
+                user.id,
+                c.var.auth.apiKey?.byopClientKeyId ?? null,
+            ),
+            match[1],
+            createHash("sha256").update(bytes).digest("hex"),
+        );
+        return c.env.MEDIA.storeInput(
             id,
-            contentType: match[1],
-            size: bytes.byteLength,
-            uploadedBy: user.id,
-            keyType: "chat-input",
-        });
-        return upload.url;
+            new Blob([bytes]).stream(),
+            bytes.byteLength,
+            match[1],
+        );
     });
 
     const headers = new Headers(c.req.raw.headers);

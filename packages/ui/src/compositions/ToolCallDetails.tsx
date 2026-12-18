@@ -1,4 +1,4 @@
-import { type ReactNode, useState } from "react";
+import { Fragment, type ReactNode, useState } from "react";
 import { cn } from "../lib/cn.ts";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { InlineLink } from "../primitives/InlineLink.tsx";
@@ -20,11 +20,15 @@ export type ToolCallStatus =
     | "denied";
 
 export interface ToolCallDetailsProps {
+    /** The tool's exact name, as the API sent it. */
     name: string;
+    /** Readable row text; the exact name then shows in the details. */
+    label?: string;
     input?: unknown;
     output?: unknown;
     error?: unknown;
-    status?: ToolCallStatus;
+    /** `null` shows no status: the call's outcome was never reported. */
+    status?: ToolCallStatus | null;
     defaultOpen?: boolean;
     className?: string;
 }
@@ -42,15 +46,31 @@ function linkedValue(value: unknown): ReactNode[] {
     const formatted = formattedValue(value);
     const segments = formatted.split(/(https:\/\/[^\s"\\]+)/g);
     let offset = 0;
-    return segments.map((segment) => {
+    return segments.map((segment, index) => {
         const key = `${offset}:${segment}`;
         offset += segment.length;
-        return segment.startsWith("https://") ? (
-            <InlineLink key={key} href={segment}>
-                {segment}
-            </InlineLink>
-        ) : (
-            segment
+        if (!segment.startsWith("https://")) return segment;
+
+        let href = segment;
+        const quotedUrl =
+            segments[index - 1]?.endsWith('"') &&
+            segments[index + 1]?.startsWith('"');
+        let extraClosingParens =
+            (href.match(/\)/g)?.length ?? 0) - (href.match(/\(/g)?.length ?? 0);
+        // Keep balanced URL parentheses, but leave prose delimiters outside the link.
+        while (
+            !quotedUrl &&
+            (/[.,!?;:]$/.test(href) ||
+                (href.endsWith(")") && extraClosingParens > 0))
+        ) {
+            if (href.endsWith(")")) extraClosingParens--;
+            href = href.slice(0, -1);
+        }
+        return (
+            <Fragment key={key}>
+                <InlineLink href={href}>{href}</InlineLink>
+                {segment.slice(href.length)}
+            </Fragment>
         );
     });
 }
@@ -121,6 +141,7 @@ function ToolStatus({ status }: { status: ToolCallStatus }) {
 /** Framework-neutral disclosure for server- or client-executed tool calls. */
 export function ToolCallDetails({
     name,
+    label,
     input,
     output,
     error,
@@ -132,7 +153,7 @@ export function ToolCallDetails({
     const [open, setOpen] = useState(defaultOpen);
     return (
         <div
-            data-tool-status={status}
+            data-tool-status={status ?? undefined}
             className={cn(
                 "polli:overflow-hidden polli:rounded-xl polli:border polli:border-theme-border/35 polli:bg-surface-opaque",
                 className,
@@ -142,15 +163,21 @@ export function ToolCallDetails({
                 type="button"
                 aria-expanded={open}
                 onClick={() => setOpen((current) => !current)}
-                className="polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:gap-2 polli:px-3 polli:py-2.5 polli:text-left polli:hover:bg-theme-bg-hover/50"
+                className="polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:gap-2 polli:px-3 polli:py-2.5 polli:text-left polli:hover:bg-theme-fill-wash"
             >
                 <span className="polli:flex polli:size-7 polli:shrink-0 polli:items-center polli:justify-center polli:rounded-lg polli:bg-theme-bg-active polli:text-theme-text-strong">
                     <ToolIcon className="polli:size-3.5" />
                 </span>
-                <code className="polli:min-w-0 polli:truncate polli:text-xs polli:font-semibold polli:text-theme-text-strong">
-                    {name}
-                </code>
-                <ToolStatus status={status} />
+                {label ? (
+                    <span className="polli:min-w-0 polli:flex-1 polli:truncate polli:text-sm polli:font-semibold polli:text-theme-text-strong">
+                        {label}
+                    </span>
+                ) : (
+                    <code className="polli:min-w-0 polli:flex-1 polli:truncate polli:text-xs polli:font-semibold polli:text-theme-text-strong">
+                        {name}
+                    </code>
+                )}
+                {status && <ToolStatus status={status} />}
                 <ChevronIcon
                     expanded={open}
                     className="polli:size-4 polli:shrink-0 polli:text-theme-text-soft"
@@ -158,6 +185,14 @@ export function ToolCallDetails({
             </button>
             {open && (
                 <div className="polli:flex polli:flex-col polli:gap-4 polli:border-theme-border/30 polli:border-t polli:bg-theme-bg-pale/35 polli:px-3 polli:py-3">
+                    {label && (
+                        <div className="polli:flex polli:flex-col polli:gap-1">
+                            <Text size="xs" tone="muted" weight="bold">
+                                Tool
+                            </Text>
+                            <ToolValue value={name} />
+                        </div>
+                    )}
                     {input !== undefined && (
                         <div className="polli:flex polli:flex-col polli:gap-1">
                             <Text size="xs" tone="muted" weight="bold">

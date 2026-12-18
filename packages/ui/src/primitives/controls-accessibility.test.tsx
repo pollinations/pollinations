@@ -1,23 +1,181 @@
 import { Dialog as ArkDialog } from "@ark-ui/react/dialog";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
     AccountIdentity,
     AccountIdentityLink,
 } from "../compositions/AccountIdentity.tsx";
 import { AccountMenu } from "../compositions/AccountMenu.tsx";
+import { ConfirmationDialog } from "../compositions/ConfirmationDialog.tsx";
+import { FieldStack } from "../compositions/FieldStack.tsx";
 import { MultiSelect } from "../compositions/MultiSelect.tsx";
 import { PeriodPicker } from "../compositions/PeriodPicker.tsx";
-import { AuthAccessItem, ErrorBanner } from "../modules/auth/AuthModal.tsx";
+import { SearchInput } from "../compositions/SearchInput.tsx";
+import { SortMenu } from "../compositions/SortMenu.tsx";
+import {
+    AuthAccessItem,
+    AuthModal,
+    ErrorBanner,
+} from "../modules/auth/AuthModal.tsx";
 import { GitHubSignInButton } from "../modules/auth/GitHubSignInButton.tsx";
+import { GoogleSignInButton } from "../modules/auth/GoogleSignInButton.tsx";
 import { PollinationsSignInButton } from "../modules/auth/PollinationsSignInButton.tsx";
 import { DialogFooter, DialogHeader } from "./Dialog.tsx";
 import { Dropdown } from "./Dropdown.tsx";
 import { DropdownItem } from "./DropdownItem.tsx";
+import { Field } from "./Field.tsx";
 import { IconButton } from "./IconButton.tsx";
+import { Input } from "./Input.tsx";
 import { TableHeaderCell } from "./Table.tsx";
+import { Textarea } from "./Textarea.tsx";
 
 describe("shared control accessibility", () => {
+    it.each([false, true])(
+        "honors cancelDisabled=%s for dialog dismissal",
+        (cancelDisabled) => {
+            const onCancel = vi.fn();
+            const dialog = ConfirmationDialog({
+                open: true,
+                title: "Delete item?",
+                confirmLabel: "Delete",
+                cancelDisabled,
+                onConfirm: () => {},
+                onCancel,
+            });
+            dialog.props.onOpenChange(true);
+            expect(onCancel).not.toHaveBeenCalled();
+            dialog.props.onOpenChange(false);
+            expect(onCancel).toHaveBeenCalledTimes(cancelDisabled ? 0 : 1);
+        },
+    );
+
+    it.each([
+        ["input", Input],
+        ["textarea", Textarea],
+    ] as const)(
+        "connects a styled %s to its field label and error state",
+        (tag, Control) => {
+            const markup = renderToStaticMarkup(
+                <>
+                    <FieldStack label="Prompt" error="Enter a prompt">
+                        <Control />
+                    </FieldStack>
+                    <FieldStack label="Another prompt">
+                        <Control />
+                    </FieldStack>
+                </>,
+            );
+            const labels = [...markup.matchAll(/<label\b[^>]*for="([^"]+)"/g)];
+            const controls = [
+                ...markup.matchAll(new RegExp(`<${tag}\\b[^>]*>`, "g")),
+            ];
+            expect(labels).toHaveLength(2);
+            expect(controls).toHaveLength(2);
+            expect(labels[0][1]).not.toBe(labels[1][1]);
+            controls.forEach(([control], index) => {
+                expect(control).toContain(`id="${labels[index][1]}"`);
+            });
+            expect(controls[0][0]).toContain('aria-invalid="true"');
+            expect(controls[1][0]).not.toContain('aria-invalid="true"');
+        },
+    );
+
+    it.each([
+        ["input", Input, Field.Input],
+        ["textarea", Textarea, Field.Textarea],
+    ] as const)(
+        "preserves wrapped and standalone %s props",
+        (tag, Control, Wrapper) => {
+            const wrapped = renderToStaticMarkup(
+                <Field.Root id="prompt" disabled required>
+                    <Field.Label>Prompt</Field.Label>
+                    <Wrapper asChild>
+                        <Control aria-describedby="custom-help" />
+                    </Wrapper>
+                </Field.Root>,
+            );
+            const controls = [
+                ...wrapped.matchAll(new RegExp(`<${tag}\\b[^>]*>`, "g")),
+            ];
+            expect(controls).toHaveLength(1);
+            expect(controls[0][0]).toContain('id="prompt"');
+            expect(controls[0][0]).toContain('aria-describedby="custom-help"');
+            expect(controls[0][0]).toContain('disabled=""');
+            expect(controls[0][0]).toContain('required=""');
+
+            const standalone = renderToStaticMarkup(
+                <Control id="standalone" aria-label="Prompt" error />,
+            );
+            expect(standalone).toContain('id="standalone"');
+            expect(standalone).toContain('aria-label="Prompt"');
+            expect(standalone).toContain('aria-invalid="true"');
+        },
+    );
+
+    it("names search independently of its hint and announces the current sort", () => {
+        const html = renderToStaticMarkup(
+            <>
+                <SearchInput
+                    label="Search vendors"
+                    placeholder="Vendor or account…"
+                    value="two words "
+                    onChange={vi.fn()}
+                />
+                <SortMenu
+                    label="Sort vendors"
+                    labels={{ name: "Name", added: "Date added" }}
+                    value="added"
+                    onChange={vi.fn()}
+                >
+                    <span>↓</span>
+                </SortMenu>
+            </>,
+        );
+        expect(html).toContain('aria-label="Search vendors"');
+        expect(html).toContain('placeholder="Vendor or account…"');
+        expect(html).toContain('value="two words "');
+        expect(html).toContain('aria-label="Sort vendors by Date added"');
+    });
+
+    it("moves focus through sort options without intercepting selection or dismissal", () => {
+        const onChange = vi.fn();
+        const dropdown = SortMenu({
+            label: "Sort keys",
+            labels: { name: "Name", added: "Date added", budget: "Budget" },
+            value: "added",
+            onChange,
+            children: "Sort",
+        });
+        const close = vi.fn();
+        const menu = dropdown.props.children(close);
+        const focus = vi.fn();
+        const items = [0, 1, 2].map((index) => ({ focus: () => focus(index) }));
+        for (const [key, from, to] of [
+            ["ArrowDown", 0, 1],
+            ["ArrowDown", 2, 0],
+            ["ArrowUp", 0, 2],
+            ["Home", 1, 0],
+            ["End", 1, 2],
+            ["Enter", 1, null],
+            ["Escape", 1, null],
+        ] as const) {
+            const preventDefault = vi.fn();
+            menu.props.onKeyDown({
+                key,
+                target: items[from],
+                currentTarget: { querySelectorAll: () => items },
+                preventDefault,
+            });
+            expect(preventDefault).toHaveBeenCalledTimes(to === null ? 0 : 1);
+            expect(focus.mock.calls).toEqual(to === null ? [] : [[to]]);
+            focus.mockClear();
+        }
+        expect(onChange).not.toHaveBeenCalled();
+        menu.props.children[2].props.onClick();
+        expect(onChange).toHaveBeenCalledWith("budget");
+        expect(close).toHaveBeenCalledOnce();
+    });
+
     it("names dropdown dialogs from their own triggers", () => {
         const markup = renderToStaticMarkup(
             <div>
@@ -141,7 +299,7 @@ describe("shared control accessibility", () => {
                 name="Alex Morgan"
                 avatarUrl="/avatar.png"
                 dashboardHref="https://dev.enter.pollinations.ai/pollen"
-                secondaryContent="10 Pollen"
+                secondaryContent="10 credits"
             >
                 <DropdownItem>Disconnect</DropdownItem>
             </AccountMenu>,
@@ -160,7 +318,7 @@ describe("shared control accessibility", () => {
         const descriptionId = button?.match(/aria-describedby="([^"]+)"/)?.[1];
         expect(descriptionId).toBeTruthy();
         expect(button).toContain(`id="${descriptionId}"`);
-        expect(button).toContain("10 Pollen");
+        expect(button).toContain("10 credits");
     });
 
     it("leaves an unlinked avatar inside the menu trigger", () => {
@@ -268,9 +426,17 @@ describe("shared control accessibility", () => {
         expect(footerMarkup).toContain("Cancel");
         expect(footerMarkup).toContain('data-testid="dialog-footer"');
     });
-    it("names provider sign-in actions and exposes their pending state", () => {
+    it("keeps full-screen sign-in open on outside clicks and allows deliberate dismissal", () => {
+        const onClose = vi.fn();
+        const dialog = AuthModal({ children: "Sign in", onClose });
+        expect(dialog.props.closeOnInteractOutside).toBe(false);
+        dialog.props.onOpenChange(false);
+        expect(onClose).toHaveBeenCalledOnce();
+    });
+
+    it("names provider sign-in actions and keeps them focusable while pending", () => {
         const ready = renderToStaticMarkup(<PollinationsSignInButton />);
-        expect(ready).toContain("Connect with Pollinations");
+        expect(ready).toContain("Sign in with Pollinations");
         expect(ready).not.toContain('aria-busy="true"');
         expect(ready).not.toContain('disabled=""');
 
@@ -281,7 +447,8 @@ describe("shared control accessibility", () => {
         );
         expect(pending).toContain("Checking sign-in…");
         expect(pending).toContain('aria-busy="true"');
-        expect(pending).toContain('disabled=""');
+        expect(pending).toContain('aria-disabled="true"');
+        expect(pending).not.toContain('disabled=""');
 
         const githubReady = renderToStaticMarkup(<GitHubSignInButton />);
         expect(githubReady).toContain("Sign in with GitHub");
@@ -291,7 +458,22 @@ describe("shared control accessibility", () => {
         );
         expect(githubPending).toContain("Signing in…");
         expect(githubPending).toContain('aria-busy="true"');
-        expect(githubPending).toContain('disabled=""');
+        expect(githubPending).not.toContain('disabled=""');
+
+        const googlePending = renderToStaticMarkup(
+            <GoogleSignInButton isSigningIn />,
+        );
+        expect(renderToStaticMarkup(<GoogleSignInButton />)).toContain(
+            "Sign in with Google",
+        );
+        expect(googlePending).toContain('aria-busy="true"');
+        expect(googlePending).not.toContain('disabled=""');
+
+        // Their pending props are the API; `loading` would be overwritten.
+        // @ts-expect-error use isSigningIn
+        expect(<GitHubSignInButton loading />).toBeTruthy();
+        // @ts-expect-error use isPending
+        expect(<PollinationsSignInButton loading />).toBeTruthy();
     });
 
     it("announces authentication errors", () => {
@@ -321,4 +503,29 @@ it("renders editable and required permissions as labelled native checkboxes", ()
     expect(editable).toContain('checked=""');
     expect(editable).not.toContain('disabled=""');
     expect(required).toContain('disabled=""');
+});
+
+it("keeps permission help outside checkbox labels with an explicit label association", () => {
+    const html = renderToStaticMarkup(
+        <AuthAccessItem
+            checked
+            onChange={() => {}}
+            info={<button type="button">Help</button>}
+        >
+            Receive earnings
+        </AuthAccessItem>,
+    );
+    const inputId = html.match(/<input[^>]*id="([^"]+)"/)?.[1];
+    expect(inputId).toBeDefined();
+    expect(html).toContain(`<label for="${inputId}"`);
+    const labels = [...html.matchAll(/<label[^>]*>([\s\S]*?)<\/label>/g)].map(
+        (match) => match[1],
+    );
+    expect(labels.some((label) => label.includes('type="checkbox"'))).toBe(
+        true,
+    );
+    expect(labels.some((label) => label.includes("Receive earnings"))).toBe(
+        true,
+    );
+    expect(labels.every((label) => !label.includes("<button"))).toBe(true);
 });

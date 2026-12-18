@@ -5,12 +5,12 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
-    statSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { expectOwnerOnly } from "../testing/file-mode.js";
 import { configurePi, disablePi, pi, piAgentDir } from "./pi.js";
 import type { HarnessContext } from "./types.js";
 
@@ -77,10 +77,10 @@ describe("pi harness", () => {
 
         expect(read(skillFile())).toContain("name: polli");
 
-        expect(statSync(modelsFile()).mode & 0o777).toBe(0o600);
-        expect(statSync(authFile()).mode & 0o777).toBe(0o600);
-        expect(statSync(settingsFile()).mode & 0o777).toBe(0o600);
-        expect(statSync(skillFile()).mode & 0o777).toBe(0o600);
+        expectOwnerOnly(modelsFile());
+        expectOwnerOnly(authFile());
+        expectOwnerOnly(settingsFile());
+        expectOwnerOnly(skillFile());
 
         expect(pi.status(ctx)).toMatchObject({
             configured: true,
@@ -180,6 +180,21 @@ describe("pi harness", () => {
 
         disablePi(ctx);
         expect(existsSync(modelsFile())).toBe(false);
+    });
+
+    it("keeps edits made between repeated on runs", () => {
+        configurePi(ctx, settings);
+        const auth = readJson(authFile());
+        auth.anthropic = { type: "api_key", key: "sk-added" };
+        writeFileSync(authFile(), JSON.stringify(auth));
+        configurePi(ctx, { ...settings, model: "kimi" });
+        configurePi(ctx, settings);
+
+        expect(disablePi(ctx).outcome).toBe("stripped");
+        expect(readJson(authFile())).toEqual({
+            anthropic: { type: "api_key", key: "sk-added" },
+        });
+        expect(snapshotFiles()).toHaveLength(0);
     });
 
     it("honors PI_CODING_AGENT_DIR", () => {

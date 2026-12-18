@@ -54,3 +54,24 @@ jobs:
           : "${COMMUNITY_WEBHOOK_URL:?COMMUNITY_WEBHOOK_URL is required}"
           read -ra boards <<< "$BOARDS"
           node post.mjs "${boards[@]}"
+
+  # A failed run alerts the maintainers' channel through infra-watch's
+  # webhook: nothing else records that the leaderboards were posted. The
+  # heartbeat's environment holds that webhook (main only).
+  alert:
+    needs: post
+    if: failure()
+    environment:
+      name: infra-watch-heartbeat
+      deployment: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Alert the maintainers
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          curl -fsS -H 'content-type: application/json' \
+            -d "{\"content\":\"Community leaderboards failed to post today: $RUN_URL\"}" \
+            "$DISCORD_WEBHOOK_URL"

@@ -690,6 +690,14 @@ export const STALE_JOBS = {
         ping: true,
         effect: "kept sandboxes end, expired Azure ones run on",
     },
+    // The weekly evals workflow, by the newest run it published to the
+    // evals branch: a Monday run, its hours of scoring and a day to spare.
+    "model-evals": {
+        name: "weekly model evals",
+        maxSeconds: 8 * 24 * 60 * 60,
+        ping: false,
+        effect: "score gaps and the Trust tab not updated",
+    },
 };
 // The STALE_JOBS rows gen reports by heartbeat instead of Tinybird.
 export const GEN_HEARTBEATS = ["community-catalog", "sandbox-keeper"];

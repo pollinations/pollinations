@@ -305,7 +305,7 @@ export function compactCard(key, incident, options) {
         details.push(
             closed
                 ? "Fresh update received"
-                : `${info.ageSeconds >= 86400 ? "No update in the last day" : `Last update ${duration(info.ageSeconds * 1000)} ago`} · Limit ${duration(job.maxSeconds * 1000)} · ${job.effect}`,
+                : `${info.ageSeconds >= 86400 && job.maxSeconds < 86400 ? "No update in the last day" : `Last update ${duration(info.ageSeconds * 1000)} ago`} · Limit ${duration(job.maxSeconds * 1000)} · ${job.effect}`,
         );
     } else return renderCard(key, incident, options);
     const label = closed

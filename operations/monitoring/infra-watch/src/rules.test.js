@@ -1168,6 +1168,23 @@ test("a job is stale past its table's max age, after 3 checks, pinging as the ta
         { now: 0 },
     );
     assert.match(plain(card.text), /No update in the last day/);
+    // The weekly evals are allowed 8 days, and show their exact age.
+    const evals = jobsStale([
+        { source: "model-evals", age_seconds: 8 * 86_400 },
+        { source: "model-evals", age_seconds: 9 * 86_400 },
+    ]);
+    assert.deepEqual(evals["stale:model-evals"].ageSeconds, 9 * 86_400);
+    const late = compactCard(
+        "stale:model-evals",
+        { kind: "JOB_STALE", openedAt: 0, info: evals["stale:model-evals"] },
+        { now: 0 },
+    );
+    assert.equal(late.ping, false);
+    assert.equal(late.title, "weekly model evals · Missing updates");
+    assert.match(
+        late.text,
+        /Last update 216 h 00 min ago · Limit 192 h 00 min/,
+    );
 });
 
 test("GPU pool counts flag capacity below the expected fleet and allow replacements", () => {

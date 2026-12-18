@@ -51,6 +51,67 @@ function tagEnd(html, start) {
     return -1;
 }
 
+// HTML comments and the bodies of <script>/<style> are not markup, so a
+// "<link>" inside them must not become a feed candidate. Tags are copied
+// whole so a "<script>" inside a quoted attribute value stays part of the tag.
+const RAW_TEXT_TAGS = ["script", "style"];
+
+function rawTextTagAt(html, index, name) {
+    const end = index + 1 + name.length;
+    if (html.slice(index, end).toLowerCase() !== `<${name}`) return false;
+    const next = html[end];
+    return (
+        next === undefined ||
+        next === "/" ||
+        next === ">" ||
+        /\s/.test(next)
+    );
+}
+
+function pageMarkup(html) {
+    let out = "";
+    let index = 0;
+    for (;;) {
+        const start = html.indexOf("<", index);
+        if (start < 0) return out + html.slice(index);
+        out += html.slice(index, start);
+        if (html.startsWith("<!--", start)) {
+            const close = html.indexOf("-->", start + 4);
+            if (close < 0) return out;
+            index = close + 3;
+            continue;
+        }
+        const raw = RAW_TEXT_TAGS.find((name) =>
+            rawTextTagAt(html, start, name),
+        );
+        if (raw) {
+            const openEnd = tagEnd(html, start + 1 + raw.length);
+            if (openEnd < 0) return out;
+            const closing = new RegExp(`</${raw}\\b`, "gi");
+            closing.lastIndex = openEnd;
+            const closeStart = closing.exec(html);
+            if (!closeStart) return out;
+            const closeEnd = tagEnd(
+                html,
+                closeStart.index + 2 + raw.length,
+            );
+            if (closeEnd < 0) return out;
+            index = closeEnd;
+            continue;
+        }
+        const next = html[start + 1] ?? "";
+        if (/[a-zA-Z!/?]/.test(next)) {
+            const end = tagEnd(html, start + 1);
+            if (end < 0) return out + html.slice(start);
+            out += html.slice(start, end);
+            index = end;
+        } else {
+            out += "<";
+            index = start + 1;
+        }
+    }
+}
+
 function declaredFeeds(html, base) {
     const feeds = [];
     // An unclosed "<link" runs to the end of the page and ends the scan, so a
@@ -160,8 +221,9 @@ export const discoverTools = [
             const direct = describeFeed(page.text, page.url);
             if (direct) return { url: page.url, feeds: [direct] };
 
+            const markup = pageMarkup(page.text);
             const candidates = [
-                ...declaredFeeds(page.text, documentBase(page.text, page.url)),
+                ...declaredFeeds(markup, documentBase(markup, page.url)),
                 // Conventional paths sit at the site root. Resolving them against a post
                 // URL would probe /2024/01/post/feed instead of /feed.
                 ...CONVENTIONAL_PATHS.map(

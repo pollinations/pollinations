@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { existsSync, statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { printEstimate } from "../../lib/estimate.js";
@@ -75,8 +75,14 @@ export function createImageCommand() {
             if (opts.estimate)
                 return printEstimate(opts.model, {
                     kind: "image",
-                    width: Number(opts.width ?? 1024),
-                    height: Number(opts.height ?? 1024),
+                    width:
+                        opts.width === undefined
+                            ? undefined
+                            : Number(opts.width),
+                    height:
+                        opts.height === undefined
+                            ? undefined
+                            : Number(opts.height),
                     references: opts.image?.length ?? 0,
                     resolution: opts.resolution,
                 });
@@ -96,7 +102,28 @@ export function createImageCommand() {
                     .toLowerCase();
                 const extension =
                     EXTENSION_BY_CONTENT_TYPE[contentType] ?? "png";
-                const output = opts.output ?? `image.${extension}`;
+                let output = opts.output ?? `image.${extension}`;
+
+                // The inferred default name can collide with an existing
+                // directory (for example `image.jpg`). Saving there would fail
+                // after the paid request, so pick an unused sibling filename.
+                if (opts.output === undefined) {
+                    try {
+                        if (
+                            statSync(output, {
+                                throwIfNoEntry: false,
+                            })?.isDirectory()
+                        ) {
+                            let index = 1;
+                            while (existsSync(`image-${index}.${extension}`)) {
+                                index += 1;
+                            }
+                            output = `image-${index}.${extension}`;
+                        }
+                    } catch {
+                        // Fall through to the normal save path.
+                    }
+                }
 
                 const buffer = Buffer.from(await res.arrayBuffer());
                 writeFileSync(output, buffer);

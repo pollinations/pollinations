@@ -156,7 +156,7 @@ const templateSource = (id: string) => {
 const TemplateName = ({ id, size }: { id: string; size?: Size }) => (
     <>
         {templateTitle(id, size)}{" "}
-        <span className="font-normal opacity-60">({templateSource(id)})</span>
+        <span className="font-normal text-theme-text-muted">({templateSource(id)})</span>
     </>
 );
 

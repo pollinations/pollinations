@@ -41,6 +41,7 @@ const VIDEO_FRAME_LIMITS = [
     ["bytedance/seedance-2.5-flash", 2],
     ["bytedance/seedance-2.5-flash:openrouter", 2],
     ["bytedance/seedance-2.6", 2],
+    ["bytedance/seedance-2.6:openrouter", 2],
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],
@@ -77,7 +78,6 @@ describe("video frame capabilities", () => {
     it.each([
         ["bytedance/seedance-2.0", 3],
         ["bytedance/seedance-2.5", 10],
-        ["bytedance/seedance-2.6", 10],
         ["alibaba/wan-3.0", 5],
         ["minimax/minimax-h3-max", 3],
     ] as const)("limits %s to %i reference audio clips", (model, limit) => {
@@ -105,8 +105,6 @@ describe("video frame capabilities", () => {
         ["bytedance/seedance-2.0", "reference_videos", 3],
         ["bytedance/seedance-2.5", "reference_images", 30],
         ["bytedance/seedance-2.5", "reference_videos", 10],
-        ["bytedance/seedance-2.6", "reference_images", 30],
-        ["bytedance/seedance-2.6", "reference_videos", 10],
     ] as const)(
         "limits %s %s to %i independently of frames",
         (model, field, limit) => {

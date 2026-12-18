@@ -52,7 +52,7 @@
     },
     "bytedance/seedance-2.6": {
         "reason": "Expose the optional soundtrack; start in landscape when omitted dimensions would yield a square.",
-        "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
+        "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
         "defaultRatio": "16:9",
         "soundToggleDefault": true
     },

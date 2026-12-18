@@ -2909,32 +2909,30 @@ const IMAGE_BASE_SERVICES = {
     },
     "bytedance/seedance-2.6": {
         aliases: ["seedance-2.6"],
-        provider: "fal",
+        provider: "vercel",
         publisher: "ByteDance",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal bills per 1,000 video tokens (2026-12-18): $0.0226 at 720p and
-        // $0.0248 at 1080p, or $0.0136 and $0.0148 when a reference video is
-        // an input, whose seconds count too (each output second is listed at that
-        // rate; the receipt covers the input). These are the 16:9 per-second
-        // equivalents (width x height x 24 / 1024 tokens a second). Charges
-        // use fal's reported units at its live endpoint price.
-        cost: {
-            completionVideoSeconds: 0.48816, // per sec at 720p
+        billing: {
+            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
         },
+        // Vercel AI Gateway rates per million video tokens (2026-12-18), which
+        // cover input and output video. OpenRouter lists the same rates; fal
+        // charges about twice as much.
+        cost: { completionVideoTokens: perMillion(11.7) },
         ...defineCostVariants(
             {
                 "1080p": {
-                    completionVideoSeconds: 1.20528,
+                    completionVideoTokens: perMillion(12.8),
                 },
                 video_in_720p: {
-                    completionVideoSeconds: 0.29376,
+                    completionVideoTokens: perMillion(7),
                 },
                 video_in_1080p: {
-                    completionVideoSeconds: 0.71928,
+                    completionVideoTokens: perMillion(7.7),
                 },
             },
             ({ input }) => {
@@ -2999,22 +2997,12 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        // Vercel passes omni_reference_task_type to ModelArk.
         videoTasks: ["auto", "reference", "edit", "extend"],
         frameConflicts: "all",
-        // fal: 50 files in total; videos and audio clips each 1.8-30.2 s,
-        // 30.2 s combined.
-        maxReferenceImages: 30,
-        maxReferenceVideos: 10,
-        maxReferenceAudios: 10,
-        audioInputConstraints: {
-            min_seconds: 1.8,
-            max_seconds: 30.2,
-            max_total_seconds: 30.2,
-        },
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
-        billedSecondsFollowReference: true,
     },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],

@@ -128,7 +128,7 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra", "none", "low"],
         ["openai/gpt-6.1-sol", "none", "low"],
         ["openai/gpt-5-nano", "max", "high"],
-        ["openai/gpt-5-nano:openai", "max", "high"],
+        ["openai/gpt-5-nano:openrouter:azure", "max", "high"],
         ["openai/gpt-6-sol", "none", "none"],
         ["openai/gpt-6-sol", "minimal", "low"],
         ["openai/gpt-6-astra:aws", "none", "none"],
@@ -165,17 +165,18 @@ describe("direct Responses transport", () => {
         },
     );
 
-    it("keeps the GPT-5 Nano backup on Standard for native Responses", () => {
+    it("pins the GPT-5 Nano Responses fallback to OpenRouter Azure Standard", () => {
         const input = request({
-            model: "openai/gpt-5-nano:openai",
+            model: "openai/gpt-5-nano:openrouter:azure",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);
-        if (!target) throw new Error("expected direct OpenAI target");
-        expect(target.endpoint).toBe("https://api.openai.com/v1/responses");
+        if (!target) throw new Error("expected direct OpenRouter target");
+        expect(target.endpoint).toBe("https://openrouter.ai/api/v1/responses");
         expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
-            model: "gpt-5-nano-2025-08-07",
+            model: "openai/gpt-5-nano-2025-08-07",
             service_tier: "default",
+            provider: { only: ["azure"], allow_fallbacks: false },
             store: false,
         });
     });
@@ -359,6 +360,46 @@ describe("direct Responses transport", () => {
             responseBody: body,
         });
     });
+
+    it("keeps an Azure prompt refusal terminal while preserving its upstream status", async () => {
+        const input = request();
+        await expect(
+            callDirectResponses(input, authorizedTarget(input), async () =>
+                Response.json(
+                    { error: { code: "content_filter" } },
+                    { status: 400 },
+                ),
+            ),
+        ).rejects.toMatchObject({ status: 422, upstreamStatus: 400 });
+    });
+
+    it.each(["openai/gpt-5.6-luna:aws", "openai/gpt-5.6-luna:openai"])(
+        "checks the output cap before sending to %s",
+        async (model) => {
+            const input = request({ model, stream: true });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected a direct Responses target");
+            const fetcher = vi.fn(
+                async () => new Response("data: [DONE]\\n\\n"),
+            );
+            const send = (limit: number) =>
+                callDirectResponses(
+                    { ...input, max_output_tokens: limit },
+                    { ...target, aws: undefined, authConfigured: true },
+                    fetcher,
+                );
+            for (const limit of [1, 15]) {
+                await expect(send(limit)).rejects.toMatchObject({
+                    status: 400,
+                    upstreamStatus: undefined,
+                    message: expect.stringContaining("at least 16"),
+                });
+            }
+            expect(fetcher).not.toHaveBeenCalled();
+            await send(16);
+            expect(fetcher).toHaveBeenCalledOnce();
+        },
+    );
 
     it("keeps gpt-5.6-luna recovery on Standard in native Responses", () => {
         const input = request({
@@ -755,6 +796,51 @@ describe("direct Responses transport", () => {
         expect(output).toContain('"sequence_number":8');
         expect(output).toContain('"code":"usage_missing"');
         expect(output).not.toContain("[DONE]");
+    });
+
+    it("ends a stream at an output item gen would reject as history", async () => {
+        const done = (item: unknown) =>
+            `event: response.output_item.done\ndata: ${JSON.stringify({
+                type: "response.output_item.done",
+                item,
+            })}\n\n`;
+        const call = {
+            type: "function_call",
+            call_id: "call_1",
+            name: "web_search",
+            arguments: "{}",
+        };
+        const result = {
+            type: "function_call_output",
+            call_id: "call_1",
+            output: "found",
+        };
+        for (const bad of [
+            // An MCP tool result passed through as an object, not text.
+            {
+                ...result,
+                output: { isError: true, content: [{ type: "text" }] },
+            },
+            // A second result for a call that already has one.
+            result,
+        ]) {
+            const source = new Response(done(call) + done(result) + done(bad))
+                .body as ReadableStream<Uint8Array<ArrayBuffer>>;
+            const output = await new Response(
+                requireResponsesStreamUsage(source),
+            ).text();
+            expect(output.split("response.output_item.done")).toHaveLength(
+                // Two valid items, each named in its event and data lines.
+                5,
+            );
+            expect(output).toContain('"code":"invalid_output_item"');
+        }
+        const empty = new Response(
+            "event: response.output_item.done\ndata: null\n\n",
+        ).body as ReadableStream<Uint8Array<ArrayBuffer>>;
+        expect(
+            await new Response(requireResponsesStreamUsage(empty)).text(),
+        ).toContain('"code":"invalid_output_item"');
     });
 
     it("accepts response.failed with null usage as an unbillable outcome", () => {

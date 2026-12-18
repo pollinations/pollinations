@@ -68,10 +68,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -121,6 +117,11 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 tag = "v9"
 deleted_classes = ["GenerationCoordinator"]
 
+# The community catalog is rebuilt by the minute cron into KV only.
+[[migrations]]
+tag = "v10"
+deleted_classes = ["CommunityCatalog"]
+
 [vars]
 ENVIRONMENT = "development"
 LOG_LEVEL = "trace"
@@ -136,7 +137,7 @@ BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
 AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
 AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-staging"
-AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
+AZURE_SANDBOX_IMAGE = "3755c6b9-badf-45f0-8cec-6de417fec162"
 [dev]
 port = 8788
 
@@ -250,10 +251,9 @@ binding = "KLEIN_VPC"
 tunnel_id = "c340d8d9-c1f3-4a13-8115-38b59faac3d5"
 remote = true
 
-[[env.production.vpc_networks]]
-binding = "ZONOS3_VPC"
-tunnel_id = "0eb4c30b-3f12-453f-ad43-f0c6e810ee72"
-remote = true
+[[env.production.services]]
+binding = "ZONOS3_CONTAINER"
+service = "pollinations-zonos"
 
 [[env.production.d1_databases]]
 remote = true
@@ -319,10 +319,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.production.durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[env.production.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -372,11 +368,17 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 tag = "v9"
 deleted_classes = ["GenerationCoordinator"]
 
+# The community catalog is rebuilt by the minute cron into KV only.
+[[env.production.migrations]]
+tag = "v10"
+deleted_classes = ["CommunityCatalog"]
+
 [[env.production.analytics_engine_datasets]]
 binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
 
 [env.production.vars]
+GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai", "https://flux-vast-04.pollinations.ai" = "https://flux-backup-47389078.myceli.ai" }
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
@@ -404,9 +406,12 @@ BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
 AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
 AZURE_SANDBOX_CLIENT_ID = "6917c58e-9b41-45bb-9685-0972f7fbd35f"
 AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-production"
-AZURE_SANDBOX_IMAGE = "bfc9e318-3cb1-4a00-8c3c-eafb1b671ee8"
-# Staging routes
+AZURE_SANDBOX_IMAGE = "0ba892f0-3cbd-4c29-bd87-3825c9792479"
+
+# Build inputs only. deploy-isolated-staging.mjs supplies the .dev account and resources.
 [env.staging]
+workers_dev = false
+preview_urls = false
 
 [[env.staging.queues.producers]]
 binding = "MEDIA_LIBRARY_RECEIPTS"
@@ -419,101 +424,6 @@ max_batch_timeout = 2
 retry_delay = 60
 max_retries = 10
 dead_letter_queue = "pollinations-media-receipts-staging-dlq"
-
-[env.staging.images]
-binding = "IMAGES"
-
-# Refreshes the community catalog each minute; renews sandboxes every 5 minutes.
-[env.staging.triggers]
-crons = ["* * * * *", "*/5 * * * *"]
-
-[[env.staging.routes]]
-pattern = "staging.gen.myceli.ai"
-zone_name = "myceli.ai"
-custom_domain = true
-
-[[env.staging.routes]]
-pattern = "staging.gen.pollinations.ai"
-zone_name = "pollinations.ai"
-custom_domain = true
-
-# User sites and sandbox ports (src/sites.ts and src/routes/e2b.ts).
-[[env.staging.routes]]
-pattern = "*--staging.pollinations.app/*"
-zone_name = "pollinations.app"
-
-[[env.staging.services]]
-binding = "ENTER"
-service = "pollinations-enter-staging"
-
-[[env.staging.services]]
-binding = "POLLINATIONS_MCP"
-service = "pollinations-mcp-staging"
-
-[[env.staging.services]]
-binding = "POLLINATIONS_CODE_MCP"
-service = "pollinations-mcp-code-staging"
-
-[[env.staging.services]]
-binding = "ASK_JEV_MCP"
-service = "ask-jev-mcp-staging"
-
-[[env.staging.services]]
-binding = "FFMPEG_MCP"
-service = "pollinations-ffmpeg-mcp-staging"
-
-[[env.staging.services]]
-binding = "EXA_MCP"
-service = "pollinations-exa-mcp-staging"
-
-[[env.staging.services]]
-binding = "COMPOSIO_MCP"
-service = "pollinations-composio-mcp-staging"
-
-[[env.staging.services]]
-binding = "COMPUTER_MCP"
-service = "pollinations-computer-mcp-staging"
-
-[[env.staging.services]]
-binding = "MACHINES_MCP"
-service = "pollinations-machines-mcp-staging"
-
-[[env.staging.services]]
-binding = "CALCULATORS_MCP"
-service = "pollinations-calculators-mcp-staging"
-
-[[env.staging.dispatch_namespaces]]
-binding = "CODE_AGENTS"
-namespace = "pollinations-code-agents-staging"
-
-[env.staging.dispatch_namespaces.outbound]
-# Keep deploying Gen's outbound bindings independent of the public staging account API.
-service = "pollinations-code-agent-outbound-staging"
-parameters = ["CODE_AGENT_CONTEXT"]
-
-# User sites (src/sites.ts): enter uploads them, gen serves their hosts.
-[[env.staging.dispatch_namespaces]]
-binding = "SITES"
-namespace = "pollinations-hosting-staging"
-
-[[env.staging.d1_databases]]
-binding = "DB"
-database_name = "staging-pollinations-enter-db"
-database_id = "2cb1cf1a-a18a-4cad-a4bb-be64e3c0e39f"
-migrations_dir = "../enter.pollinations.ai/drizzle"
-
-[[env.staging.kv_namespaces]]
-binding = "KV"
-id = "ba22195551794751b9792e4e67eb074a"
-
-[[env.staging.services]]
-binding = "MEDIA"
-service = "pollinations-media-staging"
-entrypoint = "MediaUpload"
-
-[[env.staging.r2_buckets]]
-binding = "TEXT_BUCKET"
-bucket_name = "pollinations-text-enter"
 
 # Requests to port hosts of sandboxes that do not exist, in total at one
 # location; see forwardPort in src/routes/e2b.ts.
@@ -553,103 +463,15 @@ name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
 
-[[env.staging.durable_objects.bindings]]
-name = "SANDBOX_CAPACITY"
-class_name = "SandboxCapacity"
-
-[[env.staging.durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[env.staging.durable_objects.bindings]]
-name = "COMMUNITY_MODEL_RATE_LIMITER"
-class_name = "CommunityModelRateLimiter"
-
-[[env.staging.durable_objects.bindings]]
-name = "GENERATION_COORDINATOR"
-class_name = "GenerationCoordinatorV2"
-
-[[env.staging.durable_objects.bindings]]
-name = "AZURE_PORT_WAKE"
-class_name = "AzurePortWake"
-
-[[env.staging.migrations]]
-tag = "v1"
-new_classes = ["PollenRateLimiter"]
-
-[[env.staging.migrations]]
-tag = "v2"
-new_sqlite_classes = ["GenerationCoordinator"]
-
-[[env.staging.migrations]]
-tag = "v3"
-new_classes = ["CommunityModelRateLimiter"]
-
-[[env.staging.migrations]]
-tag = "v4"
-deleted_classes = ["PollenRateLimiter"]
-
-[[env.staging.migrations]]
-tag = "v5"
-new_sqlite_classes = ["AzurePortWake"]
-
-[[env.staging.migrations]]
-tag = "v6"
-new_sqlite_classes = ["SandboxCapacity"]
-
-# Staging ran the closed #21244, which created this class. Staging only.
-[[env.staging.migrations]]
-tag = "v7"
-new_sqlite_classes = ["GenerationAuthAdmission"]
-
-[[env.staging.migrations]]
-tag = "v8"
-deleted_classes = ["GenerationAuthAdmission"]
-
-# Production adds the same class as v7; staging's v7 and v8 are taken.
-[[env.staging.migrations]]
-tag = "v9"
-new_sqlite_classes = ["CommunityCatalog"]
-
-# A fresh namespace for coordinators; the old one holds ~83M empty objects.
-[[env.staging.migrations]]
-tag = "v10"
-new_sqlite_classes = ["GenerationCoordinatorV2"]
-
-# Drops the ~83M empty objects stored before deleteAll().
-[[env.staging.migrations]]
-tag = "v11"
-deleted_classes = ["GenerationCoordinator"]
-
-[[env.staging.analytics_engine_datasets]]
-binding = "REFUSAL_METRICS"
-dataset = "rate_limit_refusals_staging"
-
 [env.staging.vars]
-REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "staging"
 BEDROCK_SHIELD_INLINE = "on"
-D1_CALL_TELEMETRY = "on"
-SITES_HOST_SUFFIX = "--staging.pollinations.app"
-SANDBOX_DOMAIN = "pollinations.app"
-GENERATION_EXECUTION_ORIGIN = "https://staging.gen.pollinations.ai"
-LOG_LEVEL = "debug"
-LOG_FORMAT = "json"
 TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
-AWS_BEDROCK_REGION = "us-east-1"
 BEDROCK_GUARDRAIL_ID = "utmttwfzrzp8"
 BEDROCK_GUARDRAIL_VERSION = "2"
 BEDROCK_SENSITIVE_GUARDRAIL_ID = "w8m8kctnvi7b"
 BEDROCK_SENSITIVE_GUARDRAIL_VERSION = "1"
-# Azure sandboxes: as in production, with staging's own login and group.
-AZURE_SANDBOX_TENANT_ID = "f542dd61-ecf3-4524-8905-30f2e2a2e967"
-AZURE_SANDBOX_CLIENT_ID = "e1653f2d-5948-466a-bf34-1addc9f45b15"
-AZURE_SANDBOX_GROUP_URL = "https://management.eastus.azuredevcompute.io/subscriptions/7725a3f5-6483-4079-ba51-a317aa4fc09e/resourceGroups/rg-pollinations-sandboxes/sandboxGroups/pollisbx-staging"
-AZURE_SANDBOX_IMAGE = "fcab7587-ab59-46ce-932d-5c237c8ac747"
-# Staging OAuth lockdown — must match enter.pollinations.ai staging allowlist.
-# Request-time gate in shared/auth/api-key.ts fails closed without it. Issue #11137.
-STAGING_ALLOWED_GITHUB_IDS = "36901823,5099901,235942848,248917639,241978997,118118458,189873015,314960022"
-STAGING_ALLOWED_EMAILS = "elliot@pollinations.ai,thomash@pollinations.ai,polli@pollinations.ai,elliot@myceli.ai,thomas@myceli.ai,polli@myceli.ai,thaferlach@gmail.com,elliotfouchy@gmail.com,x402-holding-staging-20260930@pollinations.invalid"
+
 [env.test]
 
 [[env.test.queues.producers]]
@@ -747,10 +569,6 @@ name = "SANDBOX_CAPACITY"
 class_name = "SandboxCapacity"
 
 [[env.test.durable_objects.bindings]]
-name = "COMMUNITY_CATALOG"
-class_name = "CommunityCatalog"
-
-[[env.test.durable_objects.bindings]]
 name = "COMMUNITY_MODEL_RATE_LIMITER"
 class_name = "CommunityModelRateLimiter"
 
@@ -800,6 +618,11 @@ new_sqlite_classes = ["GenerationCoordinatorV2"]
 tag = "v9"
 deleted_classes = ["GenerationCoordinator"]
 
+# The community catalog is rebuilt by the minute cron into KV only.
+[[env.test.migrations]]
+tag = "v10"
+deleted_classes = ["CommunityCatalog"]
+
 [env.test.vars]
 ENVIRONMENT = "test"
 LOG_LEVEL = "trace"
@@ -816,6 +639,8 @@ AWS_ACCESS_KEY_ID = "not-a-secret-workers-test-only"
 AWS_SECRET_ACCESS_KEY = "not-a-secret-workers-test-only"
 AWS_REGION = "us-east-1"
 AZURE_MYCELI_PROD_API_KEY = "not-a-secret-workers-test-only"
+AZURE_MYCELI_PROD_EASTUS_B_API_KEY = "not-a-secret-workers-test-only"
+AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_EASTUS2_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_IMG_WESTUS3_API_KEY = "not-a-secret-workers-test-only"
 AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY = "not-a-secret-workers-test-only"
@@ -828,6 +653,7 @@ FIREWORKS_API_KEY = "not-a-secret-workers-test-only"
 FIREWORKS_NEO_API_KEY = "not-a-secret-workers-test-only"
 FAL_KEY = "not-a-secret-workers-test-only"
 INFERENCEPORT_API_KEY = "not-a-secret-workers-test-only"
+SANDFLOW_API_KEY = "not-a-secret-workers-test-only"
 STABILITY_API_KEY = "not-a-secret-workers-test-only"
 GOOGLE_CLIENT_EMAIL = "test@example.com"
 GOOGLE_PRIVATE_KEY = "not-a-secret-workers-test-only"

@@ -46,10 +46,12 @@ const baseParams: ImageParams = {
  * status inline, so no polling). Captures each call's model slug + input.
  * `metricsDuration` is echoed as the reported output length; pass undefined to
  * exercise the requested-duration fallback (per-video models like wan-fast).
+ * `video` replaces the downloaded output.
  */
 function mockReplicateFetch(
     calls: ReplicateCall[],
-    metricsDuration: number | undefined = 5,
+    metricsDuration: number | undefined,
+    video?: Response,
 ) {
     return vi
         .spyOn(globalThis, "fetch")
@@ -82,6 +84,7 @@ function mockReplicateFetch(
                 );
             }
             if (href === VIDEO_URL) {
+                if (video) return video;
                 return new Response(new Uint8Array([0, 0, 0, 24]), {
                     status: 200,
                     headers: { "Content-Type": "video/mp4" },
@@ -109,6 +112,36 @@ afterEach(() => {
 });
 
 describe("wanVideoModel billing usage", () => {
+    it.each([undefined, "4"])(
+        "streams before the download ends (length %s)",
+        async (length) => {
+            setReplicateEnv();
+            let source!: ReadableStreamDefaultController<Uint8Array>;
+            const video = new ReadableStream<Uint8Array>({
+                start(controller) {
+                    source = controller;
+                    source.enqueue(Uint8Array.of(1, 2));
+                },
+            });
+            mockReplicateFetch(
+                [],
+                7,
+                new Response(video, {
+                    headers: length ? { "content-length": length } : {},
+                }),
+            );
+            const result = await callWanProAPI("a wave", baseParams);
+            expect(result.length).toBe(length ? 4 : undefined);
+            expect(result.trackingData.usage?.completionVideoSeconds).toBe(7);
+            const reader = result.stream.getReader();
+            expect((await reader.read()).value).toEqual(Uint8Array.of(1, 2));
+            source.enqueue(Uint8Array.of(3, 4));
+            source.close();
+            expect((await reader.read()).value).toEqual(Uint8Array.of(3, 4));
+            expect((await reader.read()).done).toBe(true);
+        },
+    );
+
     it("bills video seconds only (audio bundled) for wan-pro at locked 720p", async () => {
         setReplicateEnv();
         const calls: ReplicateCall[] = [];
@@ -363,6 +396,138 @@ describe("wanVideoModel reference-to-video routing", () => {
                 reference_images: [REF_IMAGE_URL],
             }),
         ).rejects.toMatchObject({ status: 400 });
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+});
+
+describe("wanVideoModel task_type", () => {
+    it("edit sends the source to wan-2.7-videoedit without a duration", async () => {
+        setReplicateEnv();
+        const calls: ReplicateCall[] = [];
+        // A live 3 s edit reported 6 billed seconds: source plus output.
+        mockReplicateFetch(calls, 6);
+
+        const result = await callWanProAPI("make it snow", {
+            ...baseParams,
+            task_type: "edit",
+            reference_videos: [REF_VIDEO_URL],
+            reference_images: [REF_IMAGE_URL],
+        });
+
+        expect(calls[0].model).toBe("wan-video/wan-2.7-videoedit");
+        expect(calls[0].input).toEqual({
+            prompt: "make it snow",
+            video: REF_VIDEO_URL,
+            resolution: "720p",
+            reference_image: REF_IMAGE_URL,
+            seed: 42,
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "alibaba/wan-2.7",
+            usage: { completionVideoSeconds: 6 },
+        });
+    });
+
+    it("refuses to bill an edit whose receipt has no output length", async () => {
+        setReplicateEnv();
+        mockReplicateFetch([], undefined);
+        await expect(
+            callWanProAPI("make it snow", {
+                ...baseParams,
+                task_type: "edit",
+                reference_videos: [REF_VIDEO_URL],
+            }),
+        ).rejects.toThrow(/no output length/);
+    });
+
+    it("extend continues the source on wan-2.7-i2v at the I2V rate", async () => {
+        setReplicateEnv();
+        const calls: ReplicateCall[] = [];
+        mockReplicateFetch(calls, 8);
+
+        const result = await callWanProAPI("keep walking", {
+            ...baseParams,
+            resolution: "1080p",
+            duration: 8,
+            task_type: "extend",
+            reference_videos: [REF_VIDEO_URL],
+        });
+
+        expect(calls[0].model).toBe("wan-video/wan-2.7-i2v");
+        expect(calls[0].input).toEqual({
+            prompt: "keep walking",
+            first_clip: REF_VIDEO_URL,
+            resolution: "1080p",
+            duration: 8,
+            seed: 42,
+        });
+        const billed = calculateUsageBilling({
+            model: "alibaba/wan-2.7",
+            usage: result.trackingData.usage ?? {},
+            servedBy: IMAGE_SERVICES["alibaba/wan-2.7"],
+            input: {
+                resolution: "1080p",
+                hasReferenceVideo: true,
+                ...result.trackingData.pricingInput,
+            },
+        });
+        expect(billed.costVariant).toBe("1080p_image");
+        expect(billed.cost.totalCost).toBeCloseTo(1.2);
+    });
+
+    it.each([
+        ["edit", { reference_videos: [REF_VIDEO_URL, REF_VIDEO_URL] }],
+        [
+            "edit",
+            {
+                reference_videos: [REF_VIDEO_URL],
+                reference_images: [REF_IMAGE_URL, REF_IMAGE_URL],
+            },
+        ],
+        [
+            "extend",
+            {
+                reference_videos: [REF_VIDEO_URL],
+                reference_images: [REF_IMAGE_URL],
+            },
+        ],
+    ] as const)(
+        "%s rejects references it would drop: %j",
+        async (task_type, refs) => {
+            setReplicateEnv();
+            const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+            await expect(
+                callWanProAPI("x", {
+                    ...baseParams,
+                    task_type,
+                    ...refs,
+                    reference_videos: [...refs.reference_videos],
+                    reference_images:
+                        "reference_images" in refs
+                            ? [...refs.reference_images]
+                            : undefined,
+                }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchSpy).not.toHaveBeenCalled();
+        },
+    );
+
+    it("Wan 2.2 on Replicate refuses an edit instead of dropping the source", async () => {
+        setReplicateEnv();
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+        await expect(
+            callWanFastAPI("x", {
+                ...baseParams,
+                model: "alibaba/wan-2.2-fast:replicate",
+                task_type: "edit",
+                reference_videos: [REF_VIDEO_URL],
+            }),
+        ).rejects.toMatchObject({
+            status: 400,
+            message: expect.stringMatching(/task_type=edit/),
+        });
         expect(fetchSpy).not.toHaveBeenCalled();
     });
 });

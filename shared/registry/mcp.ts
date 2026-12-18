@@ -1,3 +1,4 @@
+import { signInApp } from "../auth/api-key-metadata.ts";
 import { DEFAULT_DECISION_MODEL } from "../decision-model.ts";
 import {
     type BillingRateDefinition,
@@ -17,9 +18,32 @@ export const MCP_USAGE_HEADERS = {
 // Gen overwrites this header before forwarding a user-scoped MCP request.
 // Private MCP Workers use it to select the caller's connected accounts.
 export const MCP_USER_ID_HEADER = "x-pollinations-user-id";
+
+/**
+ * The MCP user id for a caller. Each agent and each app a user signed in to
+ * gets its own connected accounts and Computer, apart from the owner's. An
+ * agent is keyed by its listing id, which never changes: a model name can be
+ * renamed away and taken by another agent.
+ */
+export function mcpUserId(
+    userId: string,
+    apiKey: Parameters<typeof signInApp>[0],
+    managedAgentId?: string,
+): string {
+    if (managedAgentId) return `${userId}:agent:${managedAgentId}`;
+    const app = signInApp(apiKey);
+    return app ? `${userId}:app:${app}` : userId;
+}
 // The caller's linked GitHub account as `id+username`, the local part of its
 // noreply address. Gen overwrites it too.
 export const MCP_USER_GITHUB_HEADER = "x-pollinations-user-github";
+
+export const COMPOSIO_ROUTER_TOOLS = new Set([
+    "COMPOSIO_SEARCH_TOOLS",
+    "COMPOSIO_GET_TOOL_SCHEMAS",
+    "COMPOSIO_MANAGE_CONNECTIONS",
+    "COMPOSIO_MULTI_EXECUTE_TOOL",
+]);
 
 type McpServerDefinitionBase = {
     id: string;
@@ -33,8 +57,6 @@ type McpServerDefinitionBase = {
     binding: McpBindingName;
     pricing: McpPricingDefinition;
     userScoped?: boolean;
-    /** Agents run code their author wrote, so their run tokens are refused. */
-    agents?: false;
     accountPath?: string;
     hasGuide?: true;
     /**
@@ -296,9 +318,14 @@ export const MCP_SERVERS = [
         // Keeps the 0.0002 launch price, below the estimated cost.
         priceMultiplier: COMPOSIO_TOOL_CALL_PRICE / COMPOSIO_TOOL_CALL_COST,
         billing: "usage_receipt",
+        // Only multi-execute is billed; discovery holds nothing.
+        toolCallCosts: {
+            COMPOSIO_SEARCH_TOOLS: 0,
+            COMPOSIO_GET_TOOL_SCHEMAS: 0,
+            COMPOSIO_MANAGE_CONNECTIONS: 0,
+        },
         provider: "composio",
         userScoped: true,
-        agents: false,
         accountPath: "/account#connectors",
         pricing: COMPOSIO_MCP_PRICING,
     },
@@ -313,6 +340,11 @@ export const MCP_SERVERS = [
         // Keeps the 0.0002 preview price, below the estimated cost.
         priceMultiplier: COMPUTER_TOOL_CALL_PRICE / COMPUTER_TOOL_CALL_COST,
         billing: "usage_receipt",
+        // One command per call, so the hold is its price.
+        toolCallCosts: {
+            bash: COMPUTER_TOOL_CALL_COST,
+            javascript: COMPUTER_TOOL_CALL_COST,
+        },
         provider: "cloudflare",
         userScoped: true,
         pricing: COMPUTER_MCP_PRICING,
@@ -409,16 +441,15 @@ export const MCP_SERVERS = [
         id: "pollinations-code",
         alpha: true,
         forwardAuthorization: true,
-        agents: false,
         name: "Pollinations Code",
         description:
-            "Run JavaScript that combines Pollinations discovery and generation tools.",
+            "Run JavaScript that combines the tools of every other hosted MCP server.",
         binding: "POLLINATIONS_CODE_MCP",
         priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
-                "Generation uses the selected model's listed rate. No additional execution fee.",
+                "Each call inside the code is billed at that server's rate. No additional execution fee.",
             rates: [],
         },
     },
@@ -495,10 +526,10 @@ export const MCP_SERVERS = [
 
 export type McpServerId = (typeof MCP_SERVERS)[number]["id"];
 
-/** The servers a hosted agent can be given. */
-export const AGENT_MCP_SERVER_IDS = MCP_SERVERS.filter(
-    (server: McpServerDefinition) => server.agents !== false,
-).map(({ id }) => id) as [McpServerId, ...McpServerId[]];
+export const MCP_SERVER_IDS = MCP_SERVERS.map(({ id }) => id) as [
+    McpServerId,
+    ...McpServerId[],
+];
 
 export function getMcpServerDefinition(
     id: string,

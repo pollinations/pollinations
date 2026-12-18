@@ -1,11 +1,12 @@
 import { UpstreamError } from "@shared/error.ts";
 import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
 const H3_MAX_MODEL = "minimax/minimax-h3-max";
@@ -20,6 +21,12 @@ const H3_MAX_TURBO_TEXT_ENDPOINT =
     "https://queue.fal.run/minimax/h3-max-turbo/text-to-video";
 const H3_MAX_TURBO_IMAGE_ENDPOINT =
     "https://queue.fal.run/minimax/h3-max-turbo/image-to-video";
+const H3_MAX_TURBO_R2V_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max-turbo/reference-to-video";
+const H3_MAX_EXTEND_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max/extend-video";
+const H3_MAX_TURBO_EXTEND_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max-turbo/extend-video";
 const H3_POLL_INTERVAL_MS = 2_000;
 const H3_TIMEOUT_MS = 10 * 60 * 1_000;
 const H3_DURATION_SECONDS = 5;
@@ -76,7 +83,7 @@ async function callFalH3API(
     durationSeconds: number,
     actualModel: string,
     providerUnitCost?: number | "lookup",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey)
         throw UpstreamError.fromProvider(500, {
@@ -194,7 +201,7 @@ async function callFalH3API(
         errorLabel: `Failed to download ${title} output`,
     });
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        ...videoBody(videoResponse),
         mimeType:
             result.video.content_type ||
             videoResponse.headers.get("content-type") ||
@@ -213,7 +220,7 @@ async function callFalH3API(
 export async function callMinimaxH3API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const resolution = safeParams.resolution ?? "480p";
     const upstreamResolution =
         H3_RESOLUTIONS[resolution as keyof typeof H3_RESOLUTIONS];
@@ -238,16 +245,50 @@ export async function callMinimaxH3API(
     );
 }
 
+/**
+ * Extends the first reference video by `duration` seconds and returns the
+ * source with the new footage appended. Audio references guide the new part.
+ */
+function extendBody(
+    title: string,
+    prompt: string,
+    safeParams: ImageParams,
+    duration: number,
+    resolution: string,
+) {
+    const [source, ...otherVideos] = safeParams.reference_videos ?? [];
+    if (otherVideos.length || safeParams.reference_images?.length) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${title} extends one source video and accepts only reference_audios besides it.`,
+        });
+    }
+    return {
+        prompt,
+        video_url: source,
+        duration,
+        resolution,
+        seed: safeParams.seed,
+        enable_safety_checker: true,
+        ...(safeParams.aspectRatio
+            ? { aspect_ratio: safeParams.aspectRatio }
+            : {}),
+        ...(safeParams.reference_audios?.length
+            ? { reference_audio_urls: safeParams.reference_audios }
+            : {}),
+    };
+}
+
 async function callFalMinimaxMaxVariant(
     title: string,
     modelId: string,
     textEndpoint: string,
     imageEndpoint: string,
-    r2vEndpoint: string | undefined,
+    r2vEndpoint: string,
+    extendEndpoint: string,
     prompt: string,
     safeParams: ImageParams,
     providerUnitCost: number | "lookup",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
 
     const resolution = safeParams.resolution ?? "480p";
@@ -257,6 +298,17 @@ async function callFalMinimaxMaxVariant(
         throw UpstreamError.fromProvider(400, {
             message: `${title} does not support ${resolution}`,
         });
+    }
+
+    if (safeParams.task_type === "extend") {
+        return callFalH3API(
+            title,
+            extendEndpoint,
+            extendBody(title, prompt, safeParams, duration, upstreamResolution),
+            duration,
+            modelId,
+            providerUnitCost,
+        );
     }
 
     const images = safeParams.image ?? [];
@@ -273,18 +325,11 @@ async function callFalMinimaxMaxVariant(
         });
     }
 
-    if (hasReference && !r2vEndpoint) {
-        throw UpstreamError.fromProvider(400, {
-            message: `${title} does not support reference media`,
-        });
-    }
-
-    const endpoint =
-        hasReference && r2vEndpoint
-            ? r2vEndpoint
-            : hasFrames
-              ? imageEndpoint
-              : textEndpoint;
+    const endpoint = hasReference
+        ? r2vEndpoint
+        : hasFrames
+          ? imageEndpoint
+          : textEndpoint;
     const requestedAspectRatio = safeParams.aspectRatio;
 
     return callFalH3API(
@@ -353,13 +398,14 @@ async function callFalMinimaxMaxVariant(
 export async function callMinimaxH3MaxAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max",
         H3_MAX_MODEL,
         H3_MAX_TEXT_ENDPOINT,
         H3_MAX_IMAGE_ENDPOINT,
         H3_MAX_R2V_ENDPOINT,
+        H3_MAX_EXTEND_ENDPOINT,
         prompt,
         safeParams,
         "lookup",
@@ -369,13 +415,14 @@ export async function callMinimaxH3MaxAPI(
 export async function callMinimaxH3MaxTurboAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max Turbo",
         H3_MAX_TURBO_MODEL,
         H3_MAX_TURBO_TEXT_ENDPOINT,
         H3_MAX_TURBO_IMAGE_ENDPOINT,
-        undefined,
+        H3_MAX_TURBO_R2V_ENDPOINT,
+        H3_MAX_TURBO_EXTEND_ENDPOINT,
         prompt,
         safeParams,
         "lookup",

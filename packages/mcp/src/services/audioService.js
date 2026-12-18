@@ -29,7 +29,15 @@ function publicAudioUrl(source) {
 }
 
 /** Fetch the audio bytes we were asked to process from a validated public URL. */
-async function fetchPublicAudio(source, maxMb) {
+async function fetchPublicAudio(source, maxMb, context) {
+    // Check the key with gen first, so a request without a valid key cannot
+    // make this server fetch a URL it names.
+    const keyCheck = await fetchResponseWithAuth(
+        buildUrl("/account/key"),
+        {},
+        context,
+    );
+    await keyCheck.body?.cancel().catch(() => undefined);
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.
@@ -46,7 +54,7 @@ async function fetchPublicAudio(source, maxMb) {
         response.type === "opaqueredirect" ||
         (response.status >= 300 && response.status < 400)
     ) {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(
             "Source audio URL redirects. Use the final, directly accessible HTTPS URL.",
         );
@@ -79,6 +87,7 @@ async function transformSpeech(params, context, { endpoint, name }) {
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(source),
         SPEECH_TRANSFORM_MAX_MB,
+        context,
     );
 
     const form = new FormData();
@@ -108,6 +117,7 @@ export async function transcribeAudio(params, context) {
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(params.source),
         TRANSCRIPTION_MAX_MB,
+        context,
     );
 
     const form = new FormData();
@@ -115,6 +125,9 @@ export async function transcribeAudio(params, context) {
     if (params.model) form.append("model", params.model);
     if (params.language) form.append("language", params.language);
     if (params.prompt) form.append("prompt", params.prompt);
+    if (params.temperature !== undefined) {
+        form.append("temperature", String(params.temperature));
+    }
     if (params.response_format) {
         form.append("response_format", params.response_format);
     }
@@ -211,6 +224,12 @@ export const audioTools = [
                 .string()
                 .optional()
                 .describe("Audio model. Use listModels with type=audio"),
+            reference_video: z
+                .url()
+                .optional()
+                .describe(
+                    "Public HTTP(S) video URL for sound effects where supported",
+                ),
             duration: z
                 .number()
                 .optional()
@@ -289,6 +308,12 @@ export const audioTools = [
                 .describe(
                     "Optional text to guide transcription style or spelling",
                 ),
+            temperature: z
+                .number()
+                .min(0)
+                .max(1)
+                .optional()
+                .describe("Sampling temperature where supported (0-1)"),
             response_format: z
                 .enum([
                     "json",

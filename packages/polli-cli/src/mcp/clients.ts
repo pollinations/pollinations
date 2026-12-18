@@ -248,7 +248,9 @@ const yamlClient = (adapter: {
     ): { installed: string[]; removed: string[] } => {
         const path = file(ctx);
         const doc = parseDocument(readTextIfExists(path) ?? "");
-        if (doc.errors.length) throw doc.errors[0];
+        // Parser errors quote the file, which can hold an API key.
+        if (doc.errors.length)
+            throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
         if (doc.contents === null) doc.contents = doc.createNode({}) as never;
         if (
             !isMap(doc.contents) ||
@@ -407,6 +409,20 @@ const jsonClients: McpClientAdapter[] = [
         target: {
             file: (ctx) =>
                 join(ctx.home, ".codeium", "windsurf", "mcp_config.json"),
+            table: "mcpServers",
+            entry: (server, key) => ({
+                serverUrl: server.url,
+                headers: bearerHeader(key),
+            }),
+        },
+    }),
+    jsonClient({
+        id: "antigravity",
+        label: "Antigravity",
+        description: "Antigravity (~/.gemini/config/mcp_config.json)",
+        target: {
+            file: (ctx) =>
+                join(ctx.home, ".gemini", "config", "mcp_config.json"),
             table: "mcpServers",
             entry: (server, key) => ({
                 serverUrl: server.url,
@@ -861,6 +877,7 @@ const PRIORITY = [
     "gemini",
     "copilot",
     "windsurf",
+    "antigravity",
     "cline",
     "amp",
     "kiro",

@@ -197,10 +197,7 @@ function isTokenCount(value: unknown): value is number {
 function invalidOpenRouterImageUsage(
     usage: OpenRouterImageUsage | undefined,
 ): never {
-    logError(
-        "OpenRouter returned invalid image billing usage:",
-        JSON.stringify(usage),
-    );
+    logError("OpenRouter returned invalid image billing usage");
     throw UpstreamError.fromProvider(502, {
         message: "OpenRouter returned invalid image billing usage",
         responseBody: JSON.stringify(usage),
@@ -412,7 +409,6 @@ export async function callOpenRouterSeedreamProAPI(
 
     logOps("Seedream 4.5 Pro generation complete", {
         referenceImages: safeParams.image.length,
-        providerUsage: data.usage,
     });
 
     return {
@@ -758,7 +754,6 @@ export async function callOpenRouterGrokImagineImage2API(
 
     logOps("Grok Imagine Image 2.0 generation complete", {
         referenceImages: inputReferences.length,
-        providerCost: data.usage?.cost,
     });
 
     return {
@@ -1036,14 +1031,13 @@ export async function callOpenRouterGeminiImageAPI(
                 usage,
             },
         );
-    } catch (error) {
-        logError("Failed to add Gemini image EXIF metadata:", error);
+    } catch {
+        logError("Failed to add Gemini image EXIF metadata");
     }
 
     logOps("Gemini image generation complete", {
         actualModel: safeParams.model,
         referenceImages: safeParams.image.length,
-        providerCost: data.usage?.cost,
     });
 
     return {
@@ -1163,7 +1157,6 @@ export async function callOpenRouterRecraftFlashAPI(
     }
     logOps("Recraft Flash generation complete", {
         aspectRatio,
-        providerCost: data.usage?.cost,
     });
 
     return {
@@ -1241,7 +1234,6 @@ export async function callOpenRouterRecraftVectorAPI(
 
     logOps("Recraft vector generation complete", {
         edit: Boolean(referenceImage),
-        providerUsage: data.usage,
     });
 
     return {

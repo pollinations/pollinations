@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import agent, { resetSignalCache } from "./agent.ts";
 
+test.beforeEach(resetSignalCache);
+
 const RESPONSES = ["/v1/chat/completions", "/v1/responses"];
 
 const MODELS = [
@@ -38,7 +40,7 @@ const MODELS = [
     },
     // balanced pool
     {
-        id: "deepseek/deepseek-v4.1-flash",
+        id: "deepseek/deepseek-v4.1-flash-1017",
         context_length: 1048576,
         input_modalities: ["text", "image"],
         supported_endpoints: RESPONSES,
@@ -134,8 +136,49 @@ function chatRequest(body: Record<string, unknown>) {
     });
 }
 
+test("consecutive callers share only public health and use their own model permissions", async () => {
+    let healthCalls = 0;
+    for (const id of ["openai/gpt-oss-20b", "openai/gpt-5-nano"]) {
+        const { pollinations, forwarded } = harness({
+            models: MODELS.filter((model) => model.id === id),
+        });
+        await agent({
+            request: responsesRequest({ input: "Hello" }),
+            pollinations: (path, init) => {
+                if (path.startsWith("/models/status")) healthCalls++;
+                return pollinations(path, init);
+            },
+        });
+        assert.equal(forwarded[0].model, id);
+    }
+    assert.equal(healthCalls, 1);
+});
+
+test("health failures are retried and successful health expires after a minute", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"] });
+    const { pollinations } = harness({});
+    let calls = 0;
+    async function route() {
+        return agent({
+            request: responsesRequest({ input: "Hello" }),
+            pollinations: (path, init) => {
+                if (path.startsWith("/models/status") && ++calls === 1)
+                    return Promise.reject(new Error("health unavailable"));
+                return pollinations(path, init);
+            },
+        });
+    }
+    assert.equal((await route()).status, 200);
+    await route();
+    t.mock.timers.tick(59_999);
+    await route();
+    assert.equal(calls, 2);
+    t.mock.timers.tick(1);
+    await route();
+    assert.equal(calls, 3);
+});
+
 test("a short plain request goes to the cheapest healthy fast model that serves the endpoint", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({});
     const response = await agent({
         request: responsesRequest({ input: "Say hello in one word." }),
@@ -153,7 +196,6 @@ test("a short plain request goes to the cheapest healthy fast model that serves 
 });
 
 test("a chat-style body is answered through the Responses API", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({});
     const response = await agent({
         request: chatRequest({
@@ -173,10 +215,9 @@ test("a chat-style body is answered through the Responses API", async () => {
 });
 
 test("a 422 escalates without losing images, roles, or instructions", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({
         respond: (body) =>
-            body.model === "deepseek/deepseek-v4.1-flash"
+            body.model === "deepseek/deepseek-v4.1-flash-1017"
                 ? new Response("unprocessable", { status: 422 })
                 : Response.json({ ok: true }),
     });
@@ -211,7 +252,6 @@ test("a 422 escalates without losing images, roles, or instructions", async () =
 });
 
 test("an empty vision pool never falls back to a text-only model", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({
         models: MODELS.map((model) => ({
             ...model,
@@ -241,7 +281,6 @@ test("an empty vision pool never falls back to a text-only model", async () => {
 });
 
 test("adding a JSON trace removes the original content length", async () => {
-    resetSignalCache();
     const { pollinations } = harness({
         respond: () =>
             new Response('{"output":[]}', {
@@ -260,7 +299,6 @@ test("adding a JSON trace removes the original content length", async () => {
 });
 
 test("streamed answers keep their bytes and content length", async () => {
-    resetSignalCache();
     const stream = "data: [DONE]\n\n";
     const { pollinations } = harness({
         respond: () =>
@@ -280,7 +318,6 @@ test("streamed answers keep their bytes and content length", async () => {
 });
 
 test("a long coding request goes to the strongest healthy deep model", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({});
     const input =
         "```ts\nexport function tally(rows: number[]) {\n  return rows.reduce((a, b) => a + b, 0);\n}\n```\n" +
@@ -301,7 +338,6 @@ test("a long coding request goes to the strongest healthy deep model", async () 
 });
 
 test("an image request is routed to a vision model even at fast tier", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({});
     const response = await agent({
         request: responsesRequest({
@@ -324,12 +360,11 @@ test("an image request is routed to a vision model even at fast tier", async () 
         pollinations,
     });
 
-    assert.equal(forwarded[0].model, "deepseek/deepseek-v4.1-flash");
+    assert.equal(forwarded[0].model, "deepseek/deepseek-v4.1-flash-1017");
     assert.equal(response.headers.get("x-router-tier"), "balanced");
 });
 
 test("a degrading model loses to a slower but healthy sibling", async () => {
-    resetSignalCache();
     const status = healthy().map((row) =>
         row.model === "openai/gpt-oss-20b"
             ? { ...row, status_2xx: 10, errors_5xx: 90 }
@@ -351,7 +386,6 @@ test("a degrading model loses to a slower but healthy sibling", async () => {
 });
 
 test("a 5xx from the chosen model escalates one tier and reports it", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({
         respond: (body) =>
             body.model === "openai/gpt-oss-20b"
@@ -364,16 +398,15 @@ test("a 5xx from the chosen model escalates one tier and reports it", async () =
     });
 
     assert.equal(forwarded.length, 2);
-    assert.equal(forwarded[1].model, "deepseek/deepseek-v4.1-flash");
+    assert.equal(forwarded[1].model, "deepseek/deepseek-v4.1-flash-1017");
     assert.equal(
         response.headers.get("x-router-escalated-to"),
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1017",
     );
     assert.equal(response.status, 200);
 });
 
 test("the answer carries the routing trace in its body", async () => {
-    resetSignalCache();
     const { pollinations } = harness({
         respond: () =>
             Response.json({ output: [], model: "openai/gpt-oss-20b" }),
@@ -393,7 +426,6 @@ test("the answer carries the routing trace in its body", async () => {
 });
 
 test("the original request is forwarded unchanged apart from the model", async () => {
-    resetSignalCache();
     const { pollinations, forwarded } = harness({});
     const body = {
         input: "Say hello in one word.",

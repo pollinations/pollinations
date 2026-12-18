@@ -1,0 +1,24 @@
+DESCRIPTION >
+    Regular single-model traffic for the 7/30/90-day fallback panels.
+    Billed successes include primaries (empty backup) for the share denominator.
+    Costs are event estimates before provider credits. Paid base excludes app markup.
+    Errors with a recorded cost stay separate from successful requests.
+
+TOKEN "tinybird_read" READ
+
+SCHEMA >
+    `day` Date,
+    `environment` LowCardinality(String),
+    `model` LowCardinality(String),
+    `funding_source` LowCardinality(String),
+    `backup` LowCardinality(String),
+    `billed_successes` AggregateFunction(sum, UInt64),
+    `fallback_successes` AggregateFunction(sum, UInt64),
+    `fallback_cost` AggregateFunction(sum, Float64),
+    `fallback_base` AggregateFunction(sum, Float64),
+    `failed_cost` AggregateFunction(sum, Float64)
+
+ENGINE AggregatingMergeTree
+ENGINE_PARTITION_KEY toYYYYMM(day)
+ENGINE_SORTING_KEY day, environment, model, funding_source, backup
+ENGINE_TTL day + toIntervalDay(92)

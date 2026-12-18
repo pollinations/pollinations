@@ -221,7 +221,6 @@ async function runPrunaPrediction<TInput>(
             signal,
         });
         logOps(`${displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
         });
         if (typeof result.output !== "string" || result.output.length === 0) {
@@ -231,7 +230,7 @@ async function runPrunaPrediction<TInput>(
         }
         return result;
     } catch (err) {
-        logError(`${displayName} prediction failed:`, err);
+        logError(`${displayName} prediction failed`);
         throw toReplicateUpstreamError(err, `${displayName} generation failed`);
     }
 }
@@ -300,8 +299,6 @@ export async function callPrunaImageAPI(
 ): Promise<ImageGenerationResult> {
     const input = buildPImageInput(prompt, safeParams);
 
-    logOps("p-image input:", { ...input, prompt: prompt.slice(0, 80) });
-
     return generateDeepInfraImage("prunaai/p-image", input);
 }
 
@@ -327,11 +324,6 @@ export async function callPrunaImageEditAPI(
 
     const input: PImageEditInput = { prompt, images };
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;
-
-    logOps("p-image-edit input:", {
-        prompt: prompt.slice(0, 80),
-        images: `[${images.length} image references]`,
-    });
 
     return generateDeepInfraImage("prunaai/p-image-edit", input);
 }
@@ -410,12 +402,6 @@ async function generatePrunaVideo(
     if (safeParams.fps) input.fps = safeParams.fps >= 36 ? 48 : 24;
     if (safeParams.seed !== undefined) input.seed = safeParams.seed;
 
-    logOps(`${displayName} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        image: input.image ? "[data uri]" : undefined,
-    });
-
     const { output, videoOutputDurationSeconds } =
         safeParams.model === "prunaai/p-video:replicate"
             ? await runPrunaPrediction("prunaai/p-video", input, displayName)
@@ -485,11 +471,8 @@ async function readSourceVideoDuration(url: string): Promise<number> {
         if (duration && Number.isFinite(duration) && duration > 0) {
             return duration;
         }
-    } catch (error) {
-        logOps(
-            "Could not read the source video duration:",
-            (error as Error).name,
-        );
+    } catch {
+        logOps("Could not read the source video duration");
     } finally {
         input.dispose();
     }

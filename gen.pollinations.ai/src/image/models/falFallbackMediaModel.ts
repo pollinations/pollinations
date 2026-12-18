@@ -1,10 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
-import {
-    FalError,
-    runFalJob,
-    runFalJobResponse,
-} from "../../model3d/models/falClient.ts";
+import { FalError, runFalJobResponse } from "../../model3d/models/falClient.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
@@ -20,9 +16,10 @@ import {
     downloadUserImage,
     readImageDimensions,
 } from "../utils/imageDownload.ts";
+import { videoBody } from "../utils/videoBody.ts";
 import { FLUX3_ASPECT_RATIOS } from "./openRouterImageModel.ts";
 import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
-import type { VideoGenerationResult } from "./veoVideoModel.ts";
+import type { StreamedVideoGenerationResult } from "./veoVideoModel.ts";
 
 const RATIOS = ["1:1", "16:9", "9:16", "4:3", "3:4", "3:2", "2:3"] as const;
 const WAN_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
@@ -53,7 +50,7 @@ function toUpstreamError(error: unknown, label: string): UpstreamError {
     });
 }
 
-async function download(file: FalFile | undefined, label: string) {
+async function downloadFile(file: FalFile | undefined, label: string) {
     if (!file?.url)
         throw UpstreamError.fromProvider(502, {
             message: `${label} returned no output`,
@@ -62,12 +59,17 @@ async function download(file: FalFile | undefined, label: string) {
         errorLabel: `Failed to download ${label} output`,
     });
     return {
-        buffer: Buffer.from(await response.arrayBuffer()),
+        response,
         mimeType:
             file.content_type ||
             response.headers.get("content-type") ||
             undefined,
     };
+}
+
+async function download(file: FalFile | undefined, label: string) {
+    const { response, mimeType } = await downloadFile(file, label);
+    return { buffer: Buffer.from(await response.arrayBuffer()), mimeType };
 }
 
 // A supported aspectRatio wins unless the caller set width or height.
@@ -93,6 +95,10 @@ type FalImageFallback = {
     label: string;
     textEndpoint: string;
     editEndpoint: string;
+    /** Bill fal's reported units at its live unit price. */
+    providerPriced?: boolean;
+    /** The endpoint's schema has no seed field. */
+    noSeed?: boolean;
 };
 
 const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
@@ -105,6 +111,13 @@ const IMAGE_CONFIGS: Record<string, FalImageFallback> = {
         label: "fal FLUX.2 Klein 4B",
         textEndpoint: "fal-ai/flux-2/klein/4b",
         editEndpoint: "fal-ai/flux-2/klein/4b/edit",
+    },
+    "meta/muse-image-2": {
+        label: "Muse Image 2",
+        textEndpoint: "meta/muse-image-2",
+        editEndpoint: "meta/muse-image-2/edit",
+        providerPriced: true,
+        noSeed: true,
     },
 };
 
@@ -119,26 +132,31 @@ export async function callFalFallbackImage(
         });
     }
     const editing = params.image.length > 0;
+    const endpoint = editing ? config.editEndpoint : config.textEndpoint;
+    const input = {
+        prompt,
+        ...(editing ? { image_urls: params.image } : {}),
+        image_size: { width: params.width, height: params.height },
+        num_images: 1,
+    };
     let result: Record<string, unknown>;
+    let providerBilling: { units: number; unitCost: number } | undefined;
     try {
-        result = await runFalJob(
+        const apiKey = requireFalKey();
+        const unitCost = config.providerPriced
+            ? await falUnitPrice(endpoint, apiKey)
+            : undefined;
+        const response = await runFalJobResponse(
             {
-                endpoint: editing ? config.editEndpoint : config.textEndpoint,
-                input: withSeed(
-                    {
-                        prompt,
-                        ...(editing ? { image_urls: params.image } : {}),
-                        image_size: {
-                            width: params.width,
-                            height: params.height,
-                        },
-                        num_images: 1,
-                    },
-                    params,
-                ),
+                endpoint,
+                input: config.noSeed ? input : withSeed(input, params),
             },
-            requireFalKey(),
+            apiKey,
         );
+        if (unitCost !== undefined) {
+            providerBilling = { units: falBillableUnits(response), unitCost };
+        }
+        result = (await response.json()) as Record<string, unknown>;
     } catch (error) {
         throw toUpstreamError(error, config.label);
     }
@@ -163,6 +181,7 @@ export async function callFalFallbackImage(
                 actualModel: params.model,
                 // fal prices Seedream edits per output image; references are free.
                 usage: { completionImageTokens: 1 },
+                ...(providerBilling ? { providerBilling } : {}),
             },
         };
     } catch (error) {
@@ -247,12 +266,94 @@ type FalVideoConfig = {
     billsRejectedVideos?: boolean;
     // Charge fal's reported units at the endpoint's live price.
     providerPriced?: boolean;
+    // The endpoints' schemas have no seed field.
+    noSeed?: boolean;
+    // Endpoint and input for task_type or reference media requests, when the
+    // model serves them on their own endpoints. Billed on fal's reported
+    // units at the endpoint's live price.
+    mediaRequest?: (params: ImageParams) => FalMediaRequest | undefined;
 };
+
+type FalMediaRequest = {
+    endpoint: string;
+    input: Record<string, unknown>;
+    noSeed?: boolean;
+};
+
+const MUSE_VIDEO = "meta/muse-video-2";
+
+// Muse edits videos (or follows them as references) on video-to-video,
+// continues one on continue-video (output is only the new part), and
+// follows images and audio on reference-to-video.
+function museMediaRequest(params: ImageParams): FalMediaRequest | undefined {
+    const videos = params.reference_videos ?? [];
+    const references = {
+        ...(params.reference_images?.length
+            ? { reference_image_urls: params.reference_images }
+            : {}),
+        ...(params.reference_audios?.length
+            ? { reference_audio_urls: params.reference_audios }
+            : {}),
+    };
+    if (params.task_type === "extend") {
+        if (videos.length > 1) {
+            throw UpstreamError.fromProvider(400, {
+                message:
+                    "Muse Video 2 extends one source video; other reference_videos are not supported.",
+            });
+        }
+        return {
+            endpoint: `${MUSE_VIDEO}/continue-video`,
+            input: {
+                video_url: videos[0],
+                duration: params.duration ?? 5,
+                ...references,
+            },
+        };
+    }
+    if (videos.length) {
+        // An edit keeps fal's output length unless the caller sets one.
+        const duration =
+            params.task_type === "edit"
+                ? params.duration
+                : (params.duration ?? 5);
+        return {
+            endpoint: `${MUSE_VIDEO}/video-to-video`,
+            input: {
+                video_urls: videos,
+                ...(duration !== undefined ? { duration } : {}),
+                ...(params.aspectRatio
+                    ? { aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS) }
+                    : {}),
+                ...references,
+            },
+        };
+    }
+    if (!params.reference_images?.length && !params.reference_audios?.length)
+        return undefined;
+    return {
+        endpoint: `${MUSE_VIDEO}/reference-to-video`,
+        input: {
+            duration: params.duration ?? 5,
+            aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS),
+            ...references,
+        },
+    };
+}
 
 const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "x-ai/grok-imagine-video:fal": {
         textEndpoint: "xai/grok-imagine-video/text-to-video",
         imageEndpoint: "xai/grok-imagine-video/image-to-video",
+        // An edit keeps the source's length and shape: send only the source.
+        mediaRequest: (params) =>
+            params.task_type === "edit" && params.reference_videos?.[0]
+                ? {
+                      endpoint: "xai/grok-imagine-video/edit-video",
+                      input: { video_url: params.reference_videos[0] },
+                      noSeed: true,
+                  }
+                : undefined,
         input: (params, duration) => ({
             duration,
             resolution: "720p",
@@ -269,6 +370,10 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
             resolution: params.resolution ?? "720p",
             ...(!hasImage ? { aspect_ratio: aspectRatio(params) } : {}),
         }),
+        // Settle on fal's weighted billable units at the endpoint's live
+        // price, like the grok-imagine-video:fal sibling: the registry's
+        // per-second sheet stays the quote, the receipt settles.
+        providerPriced: true,
     },
     "alibaba/wan-2.6:fal": {
         textEndpoint: "wan/v2.6/text-to-video",
@@ -303,6 +408,19 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
                 : {}),
             ...(params.image[1] ? { end_image_url: params.image[1] } : {}),
         }),
+        // Renders 81 frames (~5 s at 16 fps) in the source's shape; resampling
+        // reads the source at 16 fps so its motion keeps its speed.
+        mediaRequest: (params) =>
+            params.reference_videos?.[0]
+                ? {
+                      endpoint: "fal-ai/wan/v2.2-a14b/video-to-video",
+                      input: {
+                          video_url: params.reference_videos[0],
+                          resolution: "480p",
+                          resample_fps: true,
+                      },
+                  }
+                : undefined,
     },
     "bytedance/seedance-1-pro-fast": {
         textEndpoint: "fal-ai/bytedance/seedance/v1/pro/fast/text-to-video",
@@ -327,6 +445,21 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
                 : {}),
         }),
         providerPriced: true,
+    },
+    // Always renders 720p with sound; image-to-video follows the source ratio.
+    [MUSE_VIDEO]: {
+        textEndpoint: `${MUSE_VIDEO}/text-to-video`,
+        imageEndpoint: `${MUSE_VIDEO}/image-to-video`,
+        mediaRequest: museMediaRequest,
+        input: (params, duration, hasImage) => ({
+            duration,
+            resolution: "720p",
+            ...(!hasImage
+                ? { aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS) }
+                : {}),
+        }),
+        providerPriced: true,
+        noSeed: true,
     },
     // Renders 5 seconds only; image-to-video follows the source ratio.
     "kandinskylab/kandinsky-6.0-lite": {
@@ -364,11 +497,18 @@ async function inputImageRatio(
 export async function callFalFallbackVideo(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const config = VIDEO_CONFIGS[params.model];
     if (!config) {
         throw UpstreamError.fromProvider(400, {
             message: `Unsupported Fal video fallback: ${params.model}`,
+        });
+    }
+    const media = config.mediaRequest?.(params);
+    // Never drop a task or source video the route has no endpoint for.
+    if (!media && (params.task_type || params.reference_videos?.length)) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${params.model} cannot serve ${params.task_type ? `task_type=${params.task_type}` : "reference_videos"}.`,
         });
     }
     const image = params.image[0];
@@ -378,27 +518,33 @@ export async function callFalFallbackVideo(
         completionVideoSeconds: duration,
     };
     try {
-        const endpoint = image ? config.imageEndpoint : config.textEndpoint;
+        const endpoint =
+            media?.endpoint ??
+            (image ? config.imageEndpoint : config.textEndpoint);
         const apiKey = requireFalKey();
-        const unitCost = config.providerPriced
-            ? await falUnitPrice(endpoint, apiKey)
-            : undefined;
+        const unitCost =
+            config.providerPriced || media
+                ? await falUnitPrice(endpoint, apiKey)
+                : undefined;
         const imageRatio =
-            image && config.imageRatios
+            !media && image && config.imageRatios
                 ? await inputImageRatio(image, config.imageRatios)
                 : undefined;
+        const input = media
+            ? { prompt, ...media.input }
+            : {
+                  prompt,
+                  ...config.input(params, duration, Boolean(image)),
+                  ...(image ? { image_url: image } : {}),
+                  ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
+              };
         const response = await runFalJobResponse(
             {
                 endpoint,
-                input: withSeed(
-                    {
-                        prompt,
-                        ...config.input(params, duration, Boolean(image)),
-                        ...(image ? { image_url: image } : {}),
-                        ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
-                    },
-                    params,
-                ),
+                input:
+                    config.noSeed || media?.noSeed
+                        ? input
+                        : withSeed(input, params),
             },
             apiKey,
         );
@@ -422,9 +568,12 @@ export async function callFalFallbackVideo(
             // Weighted fal billing units are not video seconds.
             usage.completionVideoSeconds = seconds;
         }
-        const { buffer, mimeType } = await download(result.video, params.model);
+        const { response: video, mimeType } = await downloadFile(
+            result.video,
+            params.model,
+        );
         return {
-            buffer,
+            ...videoBody(video),
             mimeType: mimeType || "video/mp4",
             durationSeconds: usage.completionVideoSeconds,
             trackingData: {
@@ -471,7 +620,7 @@ const MIRELO_ENDPOINT = "mirelo-ai/sfx2.0/video-to-video";
 export async function callMireloSfxAPI(
     prompt: string,
     params: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     if (params.image.length > 0) {
         throw new UpstreamError(400, {
             message: `${params.model} does not accept image inputs; pass the video as reference_videos.`,
@@ -507,10 +656,12 @@ export async function callMireloSfxAPI(
         );
         const units = falBillableUnits(response);
         const result = (await response.json()) as { video?: FalFile[] };
-        const { buffer } = await download(result.video?.[0], params.model);
+        const { response: video } = await downloadFile(
+            result.video?.[0],
+            params.model,
+        );
         return {
-            buffer,
-            mimeType: "video/mp4",
+            ...videoBody(video),
             durationSeconds: units,
             trackingData: {
                 actualModel: params.model,

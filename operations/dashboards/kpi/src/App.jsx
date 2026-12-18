@@ -283,6 +283,10 @@ function Dashboard({ accountUser }) {
                         previous={previousWeek?.registrations}
                     />
                     <Tile
+                        label="Total accounts"
+                        value={currentWeek?.totalAccounts}
+                    />
+                    <Tile
                         label="Activated (D7)"
                         value={currentWeek?.activations}
                         current={currentWeek?.activations}

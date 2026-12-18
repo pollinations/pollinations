@@ -1,8 +1,13 @@
 import { env, SELF } from "cloudflare:test";
 import * as schema from "@shared/db/better-auth.ts";
+import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, vi } from "vitest";
-import { expireKeyCreationCooldown, test } from "./fixtures.ts";
+import {
+    createApiKeyViaApi,
+    expireKeyCreationCooldown,
+    test,
+} from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 
@@ -311,6 +316,101 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         expect(res.status).toBe(401);
     });
 
+    async function requestCode(
+        sessionToken: string,
+        apiKey: string,
+        clientId?: string,
+    ) {
+        return SELF.fetch(`${BASE}/api/oauth/code`, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Cookie: `better-auth.session_token=${sessionToken}`,
+            },
+            body: JSON.stringify({
+                apiKey,
+                clientId,
+                redirectUri: REDIRECT_URI,
+                codeChallenge: await s256(VERIFIER),
+                codeChallengeMethod: "S256",
+            }),
+        });
+    }
+
+    test("refuses another user's key, an App Key and an unknown key without issuing a code", async ({
+        sessionToken,
+        pubApiKey,
+    }) => {
+        const other = await createTestApiKey();
+        for (const apiKey of [other.key, pubApiKey, "sk_unknown"]) {
+            const response = await requestCode(sessionToken, apiKey);
+            expect(response.status).toBe(400);
+        }
+        expect(
+            (await env.KV.list({ prefix: "oauth-code:" })).keys,
+        ).toHaveLength(0);
+    }, 30000);
+
+    test("a registered client cannot use an unattributed key or another app's key with the same redirect", async ({
+        sessionToken,
+        accountToken,
+        apiKey,
+    }) => {
+        const registration = {
+            name: "first-app",
+            type: "publishable" as const,
+            redirectUris: [REDIRECT_URI],
+        };
+        const first = await createApiKeyViaApi(accountToken, registration);
+        const second = await createApiKeyViaApi(accountToken, {
+            ...registration,
+            name: "second-app",
+        });
+        const consent = {
+            name: "first-grant",
+            consent: {
+                requestedClientId: first.key,
+                redirectUri: REDIRECT_URI,
+            },
+        };
+        const grant = await createApiKeyViaApi(accountToken, consent);
+        for (const [key, clientId] of [
+            [apiKey, first.key],
+            [grant.key, second.key],
+            [grant.key, undefined],
+        ] as const) {
+            const response = await requestCode(sessionToken, key, clientId);
+            expect(response.status).toBe(400);
+        }
+        expect(
+            (await env.KV.list({ prefix: "oauth-code:" })).keys,
+        ).toHaveLength(0);
+    }, 30000);
+
+    test("refuses an App Key whose owner was banned after the grant was minted", async ({
+        sessionToken,
+        accountToken,
+    }) => {
+        const app = await createTestApiKey({
+            type: "publishable",
+            metadata: { redirectUris: [REDIRECT_URI] },
+        });
+        const grant = await createApiKeyViaApi(accountToken, {
+            name: "banned-app-grant",
+            consent: { requestedClientId: app.key, redirectUri: REDIRECT_URI },
+        });
+        await env.DB.prepare("UPDATE user SET banned = 1 WHERE id = ?")
+            .bind(app.userId)
+            .run();
+
+        const response = await requestCode(sessionToken, grant.key, app.key);
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Unknown client_id");
+        expect(
+            (await env.KV.list({ prefix: "oauth-code:" })).keys,
+        ).toHaveLength(0);
+    }, 30000);
+
     test("full flow: register client, create code, exchange for token", async ({
         sessionToken,
         mocks,
@@ -344,7 +444,17 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         );
         expect(metaRes.status).toBe(200);
 
-        // Consent approve: park the minted key behind a code
+        // Mint the key with the same app binding as the consent page.
+        const grant = {
+            name: "alp-test-grant",
+            consent: {
+                requestedClientId: client.key,
+                redirectUri: REDIRECT_URI,
+            },
+            accountPermissions: ["profile"],
+            expiresIn: 3600,
+        };
+        const { key: apiKey } = await createApiKeyViaApi(accountToken, grant);
         const codeRes = await SELF.fetch(`${BASE}/api/oauth/code`, {
             method: "POST",
             headers: {
@@ -352,7 +462,7 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
                 Cookie: `better-auth.session_token=${sessionToken}`,
             },
             body: JSON.stringify({
-                apiKey: "sk_minted_by_consent",
+                apiKey,
                 clientId: client.key,
                 redirectUri: REDIRECT_URI,
                 scope: "profile",
@@ -383,10 +493,18 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
             expires_in: number;
             scope: string;
         };
-        expect(token.access_token).toBe("sk_minted_by_consent");
+        expect(token.access_token).toBe(apiKey);
         expect(token.token_type).toBe("bearer");
         expect(token.expires_in).toBe(3600);
         expect(token.scope).toBe("profile");
+
+        // The client_id names the app; signing in doesn't use it as a key.
+        const clientRow = await drizzle(env.DB, {
+            schema,
+        }).query.apikey.findFirst({
+            where: (key, { eq }) => eq(key.id, client.id),
+        });
+        expect(clientRow?.lastRequest).toBeNull();
 
         await mocks.clear();
         expect(
@@ -403,24 +521,13 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
 
     test("keyless client: code binds to its redirect and PKCE, not to a pk_", async ({
         sessionToken,
+        apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
 
         async function createKeylessCode(): Promise<string> {
-            const res = await SELF.fetch(`${BASE}/api/oauth/code`, {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json",
-                    Cookie: `better-auth.session_token=${sessionToken}`,
-                },
-                body: JSON.stringify({
-                    apiKey: "sk_minted_by_consent",
-                    redirectUri: REDIRECT_URI,
-                    codeChallenge: await s256(VERIFIER),
-                    codeChallengeMethod: "S256",
-                }),
-            });
+            const res = await requestCode(sessionToken, apiKey);
             expect(res.status).toBe(200);
             return ((await res.json()) as { code: string }).code;
         }
@@ -436,7 +543,7 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         expect(tokenRes.status).toBe(200);
         expect(
             ((await tokenRes.json()) as { access_token: string }).access_token,
-        ).toBe("sk_minted_by_consent");
+        ).toBe(apiKey);
 
         // A keyless code can't be redeemed as some App Key's code...
         const asKeyed = await SELF.fetch(
@@ -463,6 +570,7 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
 
     test("rejects an unregistered redirect_uri", async ({
         sessionToken,
+        apiKey,
         mocks,
         accountToken,
     }) => {
@@ -486,7 +594,7 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
                 Cookie: `better-auth.session_token=${sessionToken}`,
             },
             body: JSON.stringify({
-                apiKey: "sk_minted_by_consent",
+                apiKey,
                 clientId: client.key,
                 redirectUri: "https://evil.example/cb",
                 codeChallenge: await s256(VERIFIER),
@@ -494,10 +602,14 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
             }),
         });
         expect(codeRes.status).toBe(400);
+        expect(await codeRes.text()).toContain(
+            "redirect_uri is not registered",
+        );
     }, 30000);
 
     test("rejects extra query params on a registered redirect_uri (exact match)", async ({
         sessionToken,
+        apiKey,
         mocks,
         accountToken,
     }) => {
@@ -530,7 +642,7 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
                 Cookie: `better-auth.session_token=${sessionToken}`,
             },
             body: JSON.stringify({
-                apiKey: "sk_minted_by_consent",
+                apiKey,
                 clientId: client.key,
                 redirectUri: `${REDIRECT_URI}?next=https://evil.example`,
                 codeChallenge: await s256(VERIFIER),
@@ -538,6 +650,9 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
             }),
         });
         expect(codeRes.status).toBe(400);
+        expect(await codeRes.text()).toContain(
+            "redirect_uri is not registered",
+        );
     }, 30000);
 
     test("rejects a malformed code_challenge", async ({
@@ -588,7 +703,11 @@ describe("Client ID Metadata Document clients", () => {
         vi.unstubAllGlobals();
     });
 
-    async function createCode(sessionToken: string, redirectUri: string) {
+    async function createCode(
+        sessionToken: string,
+        apiKey: string,
+        redirectUri: string,
+    ) {
         return await SELF.fetch(`${BASE}/api/oauth/code`, {
             method: "POST",
             headers: {
@@ -596,7 +715,7 @@ describe("Client ID Metadata Document clients", () => {
                 Cookie: `better-auth.session_token=${sessionToken}`,
             },
             body: JSON.stringify({
-                apiKey: "sk_minted_by_consent",
+                apiKey,
                 clientId: CLIENT_ID,
                 redirectUri,
                 codeChallenge: await s256(VERIFIER),
@@ -607,13 +726,14 @@ describe("Client ID Metadata Document clients", () => {
 
     test("full flow: listed loopback redirect on any port, then token exchange", async ({
         sessionToken,
+        apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
         serveClientMetadata();
         const redirectUri = "http://127.0.0.1:53682/callback";
 
-        const codeRes = await createCode(sessionToken, redirectUri);
+        const codeRes = await createCode(sessionToken, apiKey, redirectUri);
         expect(codeRes.status).toBe(200);
         const { code } = (await codeRes.json()) as { code: string };
 
@@ -629,17 +749,19 @@ describe("Client ID Metadata Document clients", () => {
         );
         expect(tokenRes.status).toBe(200);
         const token = (await tokenRes.json()) as { access_token: string };
-        expect(token.access_token).toBe("sk_minted_by_consent");
+        expect(token.access_token).toBe(apiKey);
     }, 30000);
 
     test("rejects a redirect_uri the document does not list", async ({
         sessionToken,
+        apiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
         serveClientMetadata();
         const codeRes = await createCode(
             sessionToken,
+            apiKey,
             "https://evil.example/callback",
         );
         expect(codeRes.status).toBe(400);

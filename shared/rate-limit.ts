@@ -1,14 +1,19 @@
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
-import { routePath } from "hono/route";
+import { matchedRoutes, routePath } from "hono/route";
 import {
     AGENT_RUN_TOKEN_PREFIX,
     verifyAgentRunToken,
 } from "./auth/agent-run-token.ts";
 import { extractApiKey } from "./auth/api-key.ts";
-import { bytesToHex, getRealClientIp } from "./client-ip.ts";
-import { writeRateLimitRefusal } from "./rate-limit-metrics.ts";
+import {
+    bytesToHex,
+    getRealClientIp,
+    hashIp,
+    stripIPv4MappedPrefix,
+} from "./client-ip.ts";
+import { sampleWeight, writeRateLimitRefusal } from "./rate-limit-metrics.ts";
 
 type RateLimitEnv = {
     Bindings: {
@@ -44,6 +49,18 @@ export function actionRateLimit(action: string) {
     return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
 }
 
+// Every Worker's fetch to another zone arrives from this one address
+// (developers.cloudflare.com/fundamentals/reference/http-headers). Cloudflare
+// sets CF-Worker to the calling Worker's domain and Workers cannot change it,
+// so each Worker owner gets its own IP bucket instead of sharing one.
+const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
+
+function ipBucket(c: Context) {
+    const ip = getRealClientIp(c);
+    const worker = c.req.header("cf-worker");
+    return ip === WORKERS_EGRESS_IP && worker ? `worker:${worker}` : ip;
+}
+
 function edgeLimit(
     byIp: boolean,
     binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
@@ -53,7 +70,7 @@ function edgeLimit(
     return createMiddleware<RateLimitEnv>(async (c, next) => {
         const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `${prefix}ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${ipBucket(c)}`;
         if (apiKey) {
             const key = await rateLimitKey(apiKey, c.env.BETTER_AUTH_SECRET);
             await limit(c, binding, `${prefix}${key}`, period);
@@ -115,3 +132,49 @@ export async function limit<E extends { Bindings: object }>(
         });
     }
 }
+
+// A limiter can refuse an attempt that ultimately succeeds. Count the final
+// response separately, with zero weight in existing limiter totals.
+export const recordDenial = createMiddleware<{
+    Bindings: {
+        REFUSAL_METRICS?: AnalyticsEngineDataset;
+        REFUSAL_SERVICE?: string;
+        BETTER_AUTH_SECRET: string;
+    };
+    Variables: { requestId: string };
+}>(async (c, next) => {
+    await next();
+    const status = c.res.status;
+    if (status !== 401 && status !== 403 && status !== 429) return;
+    const { REFUSAL_METRICS, REFUSAL_SERVICE, BETTER_AUTH_SECRET } = c.env;
+    if (!REFUSAL_METRICS || !REFUSAL_SERVICE) return;
+    const label = `response:${status}`;
+    const weight = sampleWeight(label);
+    if (!weight) return;
+    try {
+        const ip = c.req.header("cf-connecting-ip");
+        const ipHash =
+            ip && BETTER_AUTH_SECRET
+                ? await hashIp(stripIPv4MappedPrefix(ip), BETTER_AUTH_SECRET)
+                : undefined;
+        // Gen's proxy catch-all can follow the actual endpoint.
+        const route = matchedRoutes(c).findLast(
+            ({ path }) => path !== "/*" && path !== "*",
+        );
+        const colo = c.req.raw.cf?.colo;
+        REFUSAL_METRICS.writeDataPoint({
+            indexes: [`${REFUSAL_SERVICE}:${label}`],
+            blobs: [
+                REFUSAL_SERVICE,
+                route?.path ?? "/*",
+                label,
+                typeof colo === "string" ? colo : "unknown",
+                c.var.requestId,
+                ipHash ?? "",
+            ],
+            doubles: [0, status, weight],
+        });
+    } catch {
+        // A telemetry failure must never replace a denial.
+    }
+});

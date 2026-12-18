@@ -9,7 +9,11 @@
   "workers_dev": false,
   "compatibility_date": "2026-06-17",
   "compatibility_flags": ["nodejs_compat"],
-  "observability": { "enabled": true },
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
+  },
   // Dynamic Worker loader: each shell exec runs just-bash in a fresh isolate.
   "worker_loaders": [{ "binding": "LOADER" }],
   "services": [
@@ -19,20 +23,5 @@
   "durable_objects": {
     "bindings": [{ "name": "COMPUTER", "class_name": "Computer" }]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Computer"] }],
-  "env": {
-    "staging": {
-      "name": "pollinations-computer-mcp-staging",
-      "workers_dev": false,
-      "observability": { "enabled": true },
-      "worker_loaders": [{ "binding": "LOADER" }],
-      "services": [
-        { "binding": "MEDIA", "service": "pollinations-media-staging", "entrypoint": "MediaUpload" }
-      ],
-      "durable_objects": {
-        "bindings": [{ "name": "COMPUTER", "class_name": "Computer" }]
-      },
-      "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Computer"] }]
-    }
-  }
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Computer"] }]
 }

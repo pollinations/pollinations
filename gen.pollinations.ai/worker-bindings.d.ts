@@ -18,7 +18,7 @@ interface CloudflareBindings {
     VISUALS_MCP: Fetcher;
     PORTKEY?: Fetcher;
     KLEIN_VPC?: Fetcher;
-    ZONOS3_VPC?: Fetcher;
+    ZONOS3_CONTAINER?: Fetcher;
     BETTER_AUTH_SECRET: string;
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
@@ -26,6 +26,7 @@ interface CloudflareBindings {
     OVHCLOUD_API_KEY: string;
     PLN_ENTER_TOKEN: string;
     PLN_GPU_TOKEN: string;
+    GPU_BACKUP_ROUTES?: Record<string, string>;
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;
@@ -33,6 +34,7 @@ interface CloudflareBindings {
     FAL_KEY: string;
     QUIVER_API_KEY?: string;
     INFERENCEPORT_API_KEY?: string;
+    SANDFLOW_API_KEY?: string;
     STABILITY_API_KEY?: string;
     E2B_API_KEY?: string;
     // Azure sandboxes (src/routes/azure-sandboxes.ts): off without the secret.
@@ -86,7 +88,9 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_GUARDRAIL_VERSION?: string;
     BEDROCK_SHIELD_INLINE?: "on";
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
+    AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_API_KEY: string;
+    AZURE_MYCELI_PROD_EASTUS_B_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_SWEDEN_API_KEY: string;
     AZURE_MYCELI_PROD_IMG_15_WESTUS3_API_KEY: string;
@@ -104,6 +108,7 @@ interface CloudflareBindings {
     AZURE_CONTENT_SAFETY_ENDPOINT: string;
     FIREWORKS_API_KEY: string;
     FIREWORKS_NEO_API_KEY: string;
+    FIREWORKS_API_KEY_2?: string;
     GEMINI_API_KEY?: string;
     GOOGLE_CLIENT_EMAIL: string;
     GOOGLE_PRIVATE_KEY: string;
@@ -120,7 +125,6 @@ interface CloudflareBindings {
     PERPLEXITY_API_KEY: string;
     REPLICATE_API_TOKEN: string;
     XAI_API_KEY: string;
-    COMMUNITY_CATALOG: DurableObjectNamespace;
     COMMUNITY_MODEL_RATE_LIMITER: DurableObjectNamespace;
     ACTION_RATE_LIMITER?: RateLimit;
     EDGE_RATE_LIMITER?: RateLimit;

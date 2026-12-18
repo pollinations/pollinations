@@ -3140,11 +3140,7 @@ export async function generateXaiSpeech(opts: {
 }
 
 export async function generateOpenAISpeech(opts: {
-    modelName:
-        | "openai/tts-1"
-        | "openai/tts-1-hd"
-        | "openai/tts-1:openai"
-        | "openai/tts-1-hd:openai";
+    modelName: "openai/tts-1" | "openai/tts-1-hd";
     text: string;
     voice: string;
     responseFormat: string;
@@ -3152,25 +3148,20 @@ export async function generateOpenAISpeech(opts: {
     apiKey: string;
 }): Promise<Response> {
     const { modelName, text, voice, responseFormat, speed, apiKey } = opts;
-    const direct = modelName.endsWith(":openai");
     if (!apiKey) {
         throw new UpstreamError(500 as ContentfulStatusCode, {
-            message: `${direct ? "OpenAI" : "Azure"} speech service is not configured`,
+            message: "Azure speech service is not configured",
         });
     }
     const characters = [...text].length;
-    const upstreamModel = modelName.slice("openai/".length).split(":")[0];
+    const upstreamModel = modelName.slice("openai/".length);
     const deployment = upstreamModel === "tts-1" ? "tts" : "tts-hd";
-    const endpoint = direct
-        ? "https://api.openai.com/v1/audio/speech"
-        : `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
+    const endpoint = `https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/${deployment}/audio/speech?api-version=2025-04-01-preview`;
     const response = await ensureUpstreamOk(
         await fetch(endpoint, {
             method: "POST",
             headers: {
-                ...(direct
-                    ? { Authorization: `Bearer ${apiKey}` }
-                    : { "api-key": apiKey }),
+                "api-key": apiKey,
                 "Content-Type": "application/json",
             },
             body: JSON.stringify({
@@ -3808,8 +3799,6 @@ async function dispatchAudioGeneration(
             );
         case "openai/tts-1":
         case "openai/tts-1-hd":
-        case "openai/tts-1:openai":
-        case "openai/tts-1-hd:openai":
             return withSafetyHeaders(
                 c,
                 await generateOpenAISpeech({
@@ -3818,9 +3807,7 @@ async function dispatchAudioGeneration(
                     voice,
                     responseFormat,
                     speed,
-                    apiKey: model.endsWith(":openai")
-                        ? c.env.OPENAI_API_KEY
-                        : c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
+                    apiKey: c.env.AZURE_MYCELI_PROD_SWEDEN_API_KEY,
                 }),
             );
         case "zyphra/zonos3-mini":

@@ -15,10 +15,8 @@ describe("Azure TTS", () => {
     it.each([
         ["openai/tts-1", "tts"],
         ["openai/tts-1-hd", "tts-hd"],
-        ["openai/tts-1:openai", null],
-        ["openai/tts-1-hd:openai", null],
     ] as const)(
-        "routes %s to the serving provider and bills characters",
+        "routes %s to Azure and bills characters",
         async (modelName, deployment) => {
             const fetchMock = vi.fn().mockResolvedValue(
                 new Response(new Uint8Array([1, 2, 3]), {
@@ -39,21 +37,12 @@ describe("Azure TTS", () => {
                 fetchMock.mock.calls[0][0],
                 fetchMock.mock.calls[0][1],
             );
-            if (deployment) {
-                expect(request.url).toContain(
-                    `/deployments/${deployment}/audio/speech`,
-                );
-                expect(request.headers.get("api-key")).toBe("test-key");
-            } else {
-                expect(request.url).toBe(
-                    "https://api.openai.com/v1/audio/speech",
-                );
-                expect(request.headers.get("Authorization")).toBe(
-                    "Bearer test-key",
-                );
-            }
+            expect(request.url).toContain(
+                `/deployments/${deployment}/audio/speech`,
+            );
+            expect(request.headers.get("api-key")).toBe("test-key");
             await expect(request.json()).resolves.toEqual({
-                model: modelName.slice("openai/".length).split(":")[0],
+                model: modelName.slice("openai/".length),
                 input: "Hi 🌻",
                 voice: "alloy",
                 response_format: "mp3",
@@ -87,7 +76,7 @@ describe("Azure TTS", () => {
 });
 
 workerTest(
-    "uses direct OpenAI speech when Azure rate limits",
+    "does not fall back to direct OpenAI speech when Azure rate limits",
     async ({ paidApiKey }) => {
         const hosts: string[] = [];
         const fetch = globalThis.fetch;
@@ -99,19 +88,7 @@ workerTest(
                 if (!url.pathname.endsWith("/audio/speech"))
                     return fetch(input, init);
                 hosts.push(url.hostname);
-                if (url.hostname !== "api.openai.com") {
-                    return new Response("rate limited", { status: 429 });
-                }
-                expect(request.headers.get("authorization")).toBe(
-                    `Bearer ${env.OPENAI_API_KEY}`,
-                );
-                await expect(request.json()).resolves.toMatchObject({
-                    model: "tts-1",
-                    speed: 1.5,
-                });
-                return new Response(new Uint8Array([1, 2, 3]), {
-                    headers: { "content-type": "audio/mpeg" },
-                });
+                return new Response("rate limited", { status: 429 });
             });
         const ctx = createExecutionContext();
         try {
@@ -131,16 +108,12 @@ workerTest(
                 withInlineGenerationCoordinator(env),
                 ctx,
             );
-            expect(response.status).toBe(200);
+            expect(response.status).toBe(502);
             expect(hosts).toEqual([
                 "myceli-prod-swedencentral.openai.azure.com",
-                "api.openai.com",
             ]);
-            expect(response.headers.get("x-model-used")).toBe(
+            expect(response.headers.get("x-model-used")).not.toBe(
                 "openai/tts-1:openai",
-            );
-            expect(new Uint8Array(await response.arrayBuffer())).toEqual(
-                new Uint8Array([1, 2, 3]),
             );
         } finally {
             await waitOnExecutionContext(ctx);

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "Polli Pocket Museum",
+    "url": "https://github.com/ismailbanouigu/polli-pocket-museum",
+    "description": "Agent Skill that turns any idea into a keyboard-friendly offline mini-museum, using Pollinations images and a zero-dependency HTML builder.",
+    "language": "en",
+    "category": "build",
+    "platform": "cli",
+    "githubUsername": "ismailbanouigu",
+    "githubUserId": "20683163",
+    "repositoryUrl": "https://github.com/ismailbanouigu/polli-pocket-museum",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-30",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20891",
+    "approvedDate": "2026-12-18",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f6f46ebb-d119-456f-9b41-f4979e978c56"
+  },
+  {
     "emoji": "💬",
     "name": "Polli Chat",
     "url": "https://arpitgoswami.github.io/pollinations-app",

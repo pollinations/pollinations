@@ -393,7 +393,8 @@ async function forwardMyMcp(
             });
         }
         // A call the server answered is billed; its own errors are its owner's.
-        if (isToolCall && upstream.ok) {
+        // MCP answers a tool call with 200; 202 only acknowledges a notification.
+        if (isToolCall && upstream.status === 200) {
             try {
                 await settleUsage(
                     c,

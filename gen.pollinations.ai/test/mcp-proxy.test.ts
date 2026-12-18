@@ -1812,6 +1812,34 @@ test("refuses keys given to apps and unreadable messages, and bills a nameless t
     expect(balance.packBalance).toBeCloseTo(1 - 0.0002, 8);
 });
 
+test("does not bill a saved MCP server's 202 acknowledgement", async () => {
+    const server = mockUserMcpServer(() => new Response(null, { status: 202 }));
+    const mocks = createFetchMock({ server });
+    await mocks.enable("server");
+    onTestFinished(teardownFetchMock);
+    const { key, userId } = await createTestApiKey({
+        user: { packBalance: 1 },
+    });
+    await saveMyMcpServer(userId, "https://mcp.example.com/mcp");
+
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/my/docs",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        },
+    );
+
+    expect(response.status).toBe(202);
+    expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
+        packBalance: 1,
+    });
+});
+
 test("follows a saved MCP server's redirects only on its own origin", async () => {
     const server = mockUserMcpServer((request) => {
         const { host, pathname } = new URL(request.url);

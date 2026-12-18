@@ -114,18 +114,30 @@ export const openLibraryTools = [
             const data = await fetchJsonFn(url);
             const docs = Array.isArray(data.docs) ? data.docs : [];
             return {
-                num_found: data.numFound ?? docs.length,
-                books: docs.slice(0, limit).map((d) => ({
-                    key: d.key ?? null,
-                    title: d.title ?? null,
-                    authors: Array.isArray(d.author_name) ? d.author_name : [],
-                    first_publish_year: d.first_publish_year ?? null,
-                    isbn: Array.isArray(d.isbn) ? d.isbn.slice(0, 3) : [],
-                    subjects: Array.isArray(d.subject)
-                        ? d.subject.slice(0, 5)
-                        : [],
-                    url: d.key ? `https://openlibrary.org${d.key}` : null,
-                })),
+                num_found: data.num_found ?? data.numFound ?? docs.length,
+                books: docs.slice(0, limit).map((d) => {
+                    const key = d.key ?? null;
+                    const workPath = key
+                        ? key.startsWith("/")
+                            ? key
+                            : `/works/${key}`
+                        : null;
+                    return {
+                        key,
+                        title: d.title ?? null,
+                        authors: Array.isArray(d.author_name)
+                            ? d.author_name
+                            : [],
+                        first_publish_year: d.first_publish_year ?? null,
+                        isbn: Array.isArray(d.isbn) ? d.isbn.slice(0, 3) : [],
+                        subjects: Array.isArray(d.subject)
+                            ? d.subject.slice(0, 5)
+                            : [],
+                        url: workPath
+                            ? `https://openlibrary.org${workPath}`
+                            : null,
+                    };
+                }),
             };
         },
     ],

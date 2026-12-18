@@ -1464,7 +1464,7 @@ export class Pollinations {
         return fetchWithTimeout(
             url,
             { headers: this.getHeaders() },
-            this.textTimeout,
+            this.imageTimeout,
             options.signal,
             async (response) => {
                 if (!response.ok) {
@@ -1521,7 +1521,7 @@ export class Pollinations {
                 headers: this.getHeaders("application/json"),
                 body: JSON.stringify(body),
             },
-            this.textTimeout,
+            this.imageTimeout,
             options.signal,
             async (response) => {
                 if (!response.ok) {
@@ -1561,7 +1561,7 @@ export class Pollinations {
                     seed: options.seed,
                 }),
             },
-            this.textTimeout,
+            this.imageTimeout,
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);
@@ -1644,7 +1644,7 @@ export class Pollinations {
                 headers: this.getHeaders(),
                 body: formData,
             },
-            this.textTimeout,
+            this.imageTimeout,
             options.signal,
             async (response) => {
                 if (!response.ok) await this.handleErrorResponse(response);

@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-17",
+  "period_start": "2026-12-17",
+  "period_end": "2026-12-17",
+  "generated_at": "2026-12-18T06:05:35.775517+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/d929d5ad51840d87df83276cc3ae8fb5ff6de085451fe80944ab0e810326694c"
+    }
+  ],
+  "text": "Fixed gateway handling for Azure prompt refusals: they no longer count as route-wide blocks. Community leaderboard success rates now use counted requests, with request counts shown too. One rejected prompt is not a broken route."
+}

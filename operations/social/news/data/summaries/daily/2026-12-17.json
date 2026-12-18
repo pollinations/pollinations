@@ -1,0 +1,201 @@
+{
+  "date": "2026-12-17",
+  "period_start": "2026-12-17",
+  "period_end": "2026-12-17",
+  "title": "New ways to make images, video and 3D objects",
+  "summary": "New image, video, 3D, embedding and decision models arrived alongside clearer Enter accounts and tighter gateway handling.\n\nMuse Image 2 adds image generation and editing with up to 10 references. Muse Video 2 makes 720p video with audio from text or an opening frame. Meshy 7.5 turns a text prompt into an untextured GLB. All three require paid credit, and Meshy is in alpha.\n\nTencent Hy4, Mistral 5 Flash and Mistral 5 Nano add paid-credit options for text and image input, reasoning and tools. Hy4 Preview remains callable as an alias. Kimi K3.1 Pro Highspeed now uses Fireworks Ultra-fast as its primary route, and its reasoning options map to provider reasoning effort.\n\nCohere Embed 5 Fast adds text and image embeddings with six output dimensions. Gemini Decision 2 handles yes/no, choice and rubric decisions across text, images, audio and video. Jev 1.16 adds confidence-weighted choices, scores and yes/no answers. Each has its own endpoint and paid-credit requirements.",
+  "pr_count": 22,
+  "prs": [
+    {
+      "number": 21954,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 22219,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 22445,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23061,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23295,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23330,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23393,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23407,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23408,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23416,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23421,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23422,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23438,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23440,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23441,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23453,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23454,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23455,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23456,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23457,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23494,
+      "date": "2026-12-17"
+    },
+    {
+      "number": 23496,
+      "date": "2026-12-17"
+    }
+  ],
+  "generated_at": "2026-12-18T06:05:35.775517+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Muse Image 2",
+      "text": "Generate an image or edit one with up to 10 reference images using `meta/muse-image-2`. It requires paid credit and produces one image per request. [Browse the model](https://enter.pollinations.ai/models?q=meta/muse-image-2).",
+      "prs": [
+        23453
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "Muse Video 2",
+      "text": "Make a 4 to 30 second, 720p video with audio from text or one opening frame using `meta/muse-video-2`. It requires paid credit. [Browse the model](https://enter.pollinations.ai/models?q=meta/muse-video-2).",
+      "prs": [
+        23454
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "✨",
+      "title": "Meshy 7.5 text-to-3D",
+      "text": "Turn a text prompt of up to 800 characters into an **untextured GLB** with `meshy/meshy-7.5`. This paid-credit alpha model does not accept reference images or a seed. [Browse the model](https://enter.pollinations.ai/models?q=meshy/meshy-7.5).",
+      "prs": [
+        23295
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Gemini Decision 2",
+      "text": "Use Gemini Decision 2 for yes/no, choice and rubric decisions over text, images, audio and video through `/alpha/decisions` or `/v1/chat/completions`. It requires paid credit. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23330
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Jev 1.16 decisions",
+      "text": "Get confidence-weighted choices, scores and yes/no answers with `typesafe/jev-1.16` on `/alpha/decisions` or `/v1/chat/completions`. It requires paid credit and is not available on `/text`. [Browse the model](https://enter.pollinations.ai/models?q=typesafe/jev-1.16).",
+      "prs": [
+        23455
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "✨",
+      "title": "Cohere Embed 5 Fast",
+      "text": "Create text or image embeddings with `cohere/embed-v5.0-fast` on `POST /v1/embeddings`. Choose 256, 512, 768, 1024, 1536 or 2048 output dimensions. [Browse the model](https://enter.pollinations.ai/models?q=cohere/embed-v5.0-fast).",
+      "prs": [
+        22445
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Tencent Hy4",
+      "text": "Use `tencent/hy4` for text and image input, tools and reasoning, with a 1M-token context. It requires paid credit; `tencent/hy4-preview` remains callable as an alias. [Browse the model](https://enter.pollinations.ai/models?q=tencent/hy4).",
+      "prs": [
+        21954
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Mistral 5 Flash",
+      "text": "Try `mistralai/mistral-5-flash` with text or image input, reasoning, tools and a 1,048,576-token context. It requires paid credit. [Browse the model](https://enter.pollinations.ai/models?q=mistralai/mistral-5-flash).",
+      "prs": [
+        23456
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Mistral 5 Nano",
+      "text": "Try `mistralai/mistral-5-nano` with text or image input, reasoning, tools and a 1,048,576-token context. It requires paid credit. [Browse the model](https://enter.pollinations.ai/models?q=mistralai/mistral-5-nano).",
+      "prs": [
+        23457
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🚀",
+      "title": "Kimi Highspeed changes route",
+      "text": "Kimi K3.1 Pro Highspeed now uses Fireworks Ultra-fast as its primary route, with Vercel AI Gateway as a fallback. Its reasoning options now map to provider reasoning effort, including `none` when reasoning is disabled. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        22219
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "📱",
+      "title": "Clearer Enter account details",
+      "text": "Enter's Profile now shows your sign-in method and linked Google, GitHub and Discord identities. Connected apps has clearer descriptions, and support contacts are under Help → Contact. [Open Enter](https://enter.pollinations.ai/keys).",
+      "prs": [
+        23422
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

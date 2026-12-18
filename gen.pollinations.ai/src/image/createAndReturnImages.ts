@@ -1,4 +1,5 @@
 import {
+    collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
     upstreamRequestId,
@@ -571,7 +572,7 @@ async function callFalGPTImage(
         },
     );
     const units = falBillableUnits(response);
-    const result = (await response.json()) as {
+    const result = ((await response.json()) ?? {}) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = result.images?.[0];
@@ -847,13 +848,18 @@ const callGPTImageWithEndpoint = async (
 
     await ensureUpstreamOk(response, endpoint);
 
-    const data = (await response.json()) as {
+    const data = ((await response.json()) ?? {}) as {
         data?: Array<{ b64_json?: string }>;
         usage?: AzureGPTImageUsage;
     };
 
     if (!data.data?.[0]?.b64_json) {
-        throw new Error("Invalid response from GPT Image API");
+        throw new UpstreamError(502, {
+            message: "Invalid response from GPT Image API",
+            requestUrl: new URL(endpoint),
+            upstreamStatus: response.status,
+            upstreamHeaders: collectUpstreamHeaders(response.headers),
+        });
     }
 
     // Convert base64 to buffer

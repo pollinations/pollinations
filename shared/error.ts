@@ -189,12 +189,31 @@ function extractUpstreamMessage(body: string): string {
             parsed?.details?.error?.message ||
             parsed?.error?.message ||
             parsed?.message ||
-            (typeof parsed?.error === "string" ? parsed.error : null);
+            (typeof parsed?.error === "string" ? parsed.error : null) ||
+            extractFastApiDetail(parsed?.detail);
         if (typeof extracted === "string" && extracted) return extracted;
     } catch {
         // Not JSON — fall through to raw body
     }
     return body;
+}
+
+function extractFastApiDetail(detail: unknown): string | null {
+    if (typeof detail === "string") return detail || null;
+    if (!Array.isArray(detail)) return null;
+    const parts = detail.flatMap((item) => {
+        if (typeof item !== "object" || item === null) return [];
+        const { loc, msg } = item as { loc?: unknown; msg?: unknown };
+        if (typeof msg !== "string" || !msg) return [];
+        const path = Array.isArray(loc)
+            ? loc
+                  .filter((segment) => segment !== "body")
+                  .map(String)
+                  .join(".")
+            : "";
+        return [path ? `${path}: ${msg}` : msg];
+    });
+    return parts.length ? parts.join("; ") : null;
 }
 
 /**

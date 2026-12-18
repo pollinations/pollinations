@@ -15,6 +15,7 @@ export const enterPages = [
     ...dashboardPaths,
     "/device",
     "/error",
+    "/merge",
     "/top-up",
     "/edit-key",
     "/privacy",

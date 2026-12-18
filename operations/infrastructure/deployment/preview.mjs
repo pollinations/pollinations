@@ -88,7 +88,7 @@ function dashboardTarget(target, env) {
         return target.href;
     if (
         consent(target, env) ||
-        ["/device", "/edit-key", "/top-up"].includes(target.pathname)
+        ["/device", "/edit-key", "/merge", "/top-up"].includes(target.pathname)
     )
         return target.href;
     const next =
@@ -172,6 +172,7 @@ async function dashboard(request, url, env, ctx) {
         case "GET /api/auth/get-session":
         case "GET /api/auth/list-accounts":
         case "GET /api/account/media":
+        case "GET /api/account-merge":
             if (request.headers.get("Sec-Fetch-Site") === "same-origin")
                 return forward();
             return;
@@ -179,6 +180,9 @@ async function dashboard(request, url, env, ctx) {
         case "POST /api/device/deny":
         case "POST /api/session-token":
         case "POST /api/auth/sign-out":
+        case "POST /api/account-merge/start":
+        case "POST /api/account-merge/confirm":
+        case "DELETE /api/account-merge":
             return sameOrigin && !search ? forward() : denied();
         case "POST /api/device/code":
         case "POST /api/device/token":

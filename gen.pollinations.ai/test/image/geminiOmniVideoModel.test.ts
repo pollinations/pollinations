@@ -6,6 +6,8 @@ import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 
 const FIRST_FRAME_URL = "https://image.example.com/first.png";
 const LAST_FRAME_URL = "https://image.example.com/last.png";
+const SOURCE_VIDEO_URL = "https://media.example.com/source.mp4";
+const SOURCE_VIDEO_BYTES = new Uint8Array([0, 0, 0, 20, 102, 116, 121, 112]);
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const VIDEO_BYTES = Buffer.from("gemini-omni-video");
 
@@ -39,6 +41,11 @@ function mockGeminiOmniFetch(requests: Array<Record<string, unknown>>) {
             if (href === FIRST_FRAME_URL || href === LAST_FRAME_URL) {
                 return new Response(PNG_BYTES, {
                     headers: { "Content-Type": "image/png" },
+                });
+            }
+            if (href === SOURCE_VIDEO_URL) {
+                return new Response(SOURCE_VIDEO_BYTES, {
+                    headers: { "Content-Type": "video/mp4" },
                 });
             }
             if (href.endsWith("/locations/global/interactions")) {
@@ -195,6 +202,124 @@ describe("geminiOmniVideoModel", () => {
         expect(result.trackingData.actualModel).toBe(
             "google/gemini-omni-1.2-flash",
         );
+    });
+
+    // Request shapes verified against Vertex on 2026-12-18 (a 3 s edit kept
+    // its length and reported 5793 input video tokens).
+    it.each([
+        ["edit", [{ type: "video", resolution: "360p" }]],
+        ["extend", [{ type: "video", resolution: "360p", duration: "5s" }]],
+    ] as const)(
+        "sends the source video inline for task_type=%s",
+        async (taskType, responseFormat) => {
+            setGoogleEnv();
+            const requests: Array<Record<string, unknown>> = [];
+            mockGeminiOmniFetch(requests);
+
+            await callGeminiOmniAPI("make the square red", {
+                ...baseParams,
+                resolution: "360p",
+                task_type: taskType,
+                reference_videos: [SOURCE_VIDEO_URL],
+                reference_images: [FIRST_FRAME_URL],
+            });
+
+            expect(requests[0]).toMatchObject({
+                input: [
+                    { type: "text", text: "make the square red" },
+                    {
+                        type: "video",
+                        data: Buffer.from(SOURCE_VIDEO_BYTES).toString(
+                            "base64",
+                        ),
+                        mime_type: "video/mp4",
+                    },
+                    { type: "image", mime_type: "image/png" },
+                ],
+                generation_config: { video_config: { task: taskType } },
+            });
+            // Vertex rejects an aspect ratio for edits; the source sets it.
+            expect(requests[0].response_format).toEqual(responseFormat);
+        },
+    );
+
+    it("uses reference_to_video when reference media guide a new clip", async () => {
+        setGoogleEnv();
+        const requests: Array<Record<string, unknown>> = [];
+        mockGeminiOmniFetch(requests);
+
+        await callGeminiOmniAPI("the cat plays", {
+            ...baseParams,
+            reference_images: [FIRST_FRAME_URL],
+            reference_videos: [SOURCE_VIDEO_URL],
+        });
+
+        expect(requests[0]).toMatchObject({
+            generation_config: {
+                video_config: { task: "reference_to_video" },
+            },
+            response_format: [{ aspect_ratio: "16:9", duration: "5s" }],
+        });
+    });
+
+    it("bills input video and audio tokens from the reported usage", async () => {
+        setGoogleEnv();
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url) =>
+            String(url) === SOURCE_VIDEO_URL
+                ? new Response(SOURCE_VIDEO_BYTES, {
+                      headers: { "Content-Type": "video/mp4" },
+                  })
+                : Response.json({
+                      status: "completed",
+                      usage: {
+                          input_tokens_by_modality: [
+                              { modality: "video", tokens: 5793 },
+                              { modality: "audio", tokens: 96 },
+                              { modality: "text", tokens: 28 },
+                          ],
+                          output_tokens_by_modality: [
+                              { modality: "video", tokens: 5793 },
+                          ],
+                      },
+                      steps: [
+                          {
+                              content: [
+                                  {
+                                      type: "video",
+                                      data: VIDEO_BYTES.toString("base64"),
+                                  },
+                              ],
+                          },
+                      ],
+                  }),
+        );
+
+        const result = await callGeminiOmniAPI("make the square red", {
+            ...baseParams,
+            task_type: "edit",
+            reference_videos: [SOURCE_VIDEO_URL],
+        });
+
+        expect(result.trackingData.usage).toEqual({
+            promptTextTokens: 28,
+            promptVideoTokens: 5793,
+            promptAudioTokens: 96,
+            completionVideoTokens: 5793,
+        });
+    });
+
+    it("rejects more than one video for edit before calling Vertex", async () => {
+        setGoogleEnv();
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+
+        await expect(
+            callGeminiOmniAPI("test", {
+                ...baseParams,
+                task_type: "edit",
+                reference_videos: [SOURCE_VIDEO_URL, SOURCE_VIDEO_URL],
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+        expect(fetchSpy).not.toHaveBeenCalled();
     });
 
     it("rejects an unsupported FPS before calling Vertex", async () => {

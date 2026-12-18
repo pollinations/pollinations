@@ -2300,14 +2300,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.000009,
       "completionVideoTokens": 0.000012,
+      "promptAudioTokens": 0.0000015,
       "promptImageTokens": 0.0000015,
       "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
     },
     "price": {
       "completionTextTokens": 0.000009,
       "completionVideoTokens": 0.000012,
+      "promptAudioTokens": 0.0000015,
       "promptImageTokens": 0.0000015,
       "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
     },
   },
   "google/gemma-4-26b-a4b-it": {

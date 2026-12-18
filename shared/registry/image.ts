@@ -1373,10 +1373,13 @@ const IMAGE_BASE_SERVICES = {
         // Vertex AI pricing verified 2026-11-05:
         // https://cloud.google.com/model-garden/pricing
         // Video output is priced per token: 1931, 5792, 8688 and 17376 tokens per
-        // second at 360p, 720p, 1080p and 4k (with audio).
+        // second at 360p, 720p, 1080p and 4k (with audio). Input of every
+        // modality is $1.50/M; input video is up to 5792 tokens per second.
         cost: {
             promptTextTokens: perMillion(1.5),
             promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
             completionTextTokens: perMillion(9),
             completionVideoTokens: perMillion(12),
         },
@@ -1384,13 +1387,23 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: VIDEO_ORIENTATIONS,
         title: "Gemini Omni 1.2 Flash",
         description:
-            "Create up to 15 seconds of video with synchronized sound at up to 4K, from text or opening and closing images.",
-        inputModalities: ["text", "image"],
+            "Create up to 15 seconds of video with synchronized sound at up to 4K, from text, opening and closing images, or reference images and clips; edit a clip at its own length or extend it (extend returns the clip with the new part appended).",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+        ],
+        maxReferenceImages: 6,
+        maxReferenceVideos: 3,
+        frameConflicts: "all",
         minDuration: 3,
         maxDuration: 15,
         defaultDuration: 5,
+        videoTasks: ["reference", "edit", "extend"],
     },
     "bytedance/seedance-1-pro-fast": {
         aliases: ["seedance-pro"],

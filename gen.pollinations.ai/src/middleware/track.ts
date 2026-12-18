@@ -968,12 +968,28 @@ export async function trackResponse(
         return notBilled({ modelUsed });
     }
 
-    const { modelUsage, output, contentFilterResults } =
+    const { modelUsage, output, contentFilterResults, streamReadError } =
         await extractUsageAndContentFilterResults(
             eventType,
             requestTracking,
             response,
         );
+    if (streamReadError) {
+        log.warn("Upstream stream read failed for model {model}", {
+            model: resolvedModelRequested,
+        });
+        return notBilled({
+            responseStatus: 502,
+            modelUsed,
+            usage: {},
+            contentFilterResults,
+            errorTracking: {
+                errorResponseCode: "upstream_stream_error",
+                errorMessage: "Upstream stream read failed",
+            },
+            streamSummary: summarizeStreamForLog(output),
+        });
+    }
     const billingInput = modelUsage?.pricingInput
         ? { ...pricingInput, ...modelUsage.pricingInput }
         : pricingInput;
@@ -1787,6 +1803,7 @@ async function extractUsageAndContentFilterResultsStream(
     modelUsage: ModelUsage | null;
     output?: unknown;
     contentFilterResults: GenerationEventContentFilterParams;
+    streamReadError?: boolean;
 }> {
     const log = getLogger(["hono", "track", "stream"]);
     const EventSchema = z.object({
@@ -1822,58 +1839,68 @@ async function extractUsageAndContentFilterResultsStream(
     // metadata can sit on any chunk); only the error log is trimmed.
     const streamEvents: unknown[] = [];
     let doneSeen = false;
+    let streamReadError = false;
 
-    for await (const event of extractResponseStream(response, deadline)) {
-        if (event === STREAM_DONE) {
-            doneSeen = true;
-            continue;
-        }
-        const parseResult = EventSchema.safeParse(event);
-        // Optional choice/filter metadata must not invalidate genuine usage.
-        const usageResult = EventSchema.shape.usage.safeParse(
-            (event as { usage?: unknown } | null)?.usage,
-        );
-        streamEvents.push(event);
-
-        const incomingPromptFilterResults =
-            parseResult.data?.prompt_filter_results?.map(
-                (entry) => entry.content_filter_results,
-            ) || [];
-
-        promptFilterResults = mergeContentFilterResults([
-            ...incomingPromptFilterResults,
-            promptFilterResults,
-        ]);
-
-        const incomingCompletionFilterResults =
-            parseResult.data?.choices[0]?.content_filter_results;
-
-        completionFilterResults = mergeContentFilterResults([
-            incomingCompletionFilterResults || {},
-            completionFilterResults,
-        ]);
-
-        if (usageResult.data) {
-            if (usage) {
-                log.warn("Multiple usage objects found in event stream");
+    try {
+        for await (const event of extractResponseStream(response, deadline)) {
+            if (event === STREAM_DONE) {
+                doneSeen = true;
+                continue;
             }
-            usage = openaiUsageToUsage(usageResult.data);
-            hasExplicitCacheHit = hasExplicitPromptCacheHit(usageResult.data);
-            const eventModel = (event as { model?: unknown } | null)?.model;
-            if (typeof eventModel === "string") model = eventModel;
-        }
+            const parseResult = EventSchema.safeParse(event);
+            // Optional choice/filter metadata must not invalidate genuine usage.
+            const usageResult = EventSchema.shape.usage.safeParse(
+                (event as { usage?: unknown } | null)?.usage,
+            );
+            streamEvents.push(event);
 
-        const responsesUsage = getResponsesEventUsage(event);
-        if (responsesUsage) {
-            if (usage) {
-                log.warn("Multiple usage objects found in event stream");
+            const incomingPromptFilterResults =
+                parseResult.data?.prompt_filter_results?.map(
+                    (entry) => entry.content_filter_results,
+                ) || [];
+
+            promptFilterResults = mergeContentFilterResults([
+                ...incomingPromptFilterResults,
+                promptFilterResults,
+            ]);
+
+            const incomingCompletionFilterResults =
+                parseResult.data?.choices[0]?.content_filter_results;
+
+            completionFilterResults = mergeContentFilterResults([
+                incomingCompletionFilterResults || {},
+                completionFilterResults,
+            ]);
+
+            if (usageResult.data) {
+                if (usage) {
+                    log.warn("Multiple usage objects found in event stream");
+                }
+                usage = openaiUsageToUsage(usageResult.data);
+                hasExplicitCacheHit = hasExplicitPromptCacheHit(
+                    usageResult.data,
+                );
+                const eventModel = (event as { model?: unknown } | null)?.model;
+                if (typeof eventModel === "string") model = eventModel;
             }
-            usage = responsesUsage.usage;
-            hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
-            model = responsesUsage.model ?? model;
-            // A Responses stream ends with its usage event, not [DONE].
-            doneSeen = true;
+
+            const responsesUsage = getResponsesEventUsage(event);
+            if (responsesUsage) {
+                if (usage) {
+                    log.warn("Multiple usage objects found in event stream");
+                }
+                usage = responsesUsage.usage;
+                hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
+                model = responsesUsage.model ?? model;
+                // A Responses stream ends with its usage event, not [DONE].
+                doneSeen = true;
+            }
         }
+    } catch (error) {
+        streamReadError = true;
+        log.warn("Upstream stream read failed while tracking: {error}", {
+            error: error instanceof Error ? error.name : "unknown",
+        });
     }
 
     const contentFilterResults = contentFilterResultsToEventParams({
@@ -1889,6 +1916,14 @@ async function extractUsageAndContentFilterResultsStream(
         streamEvents.length > 0 ? { streamEvents, doneSeen } : undefined;
     if (deadline?.aborted && !doneSeen) {
         return { modelUsage: null, output, contentFilterResults };
+    }
+    if (streamReadError) {
+        return {
+            modelUsage: null,
+            output,
+            contentFilterResults,
+            streamReadError: true,
+        };
     }
     if (!servedModel || !usage) {
         log.error("No usage object found in event stream");
@@ -1915,6 +1950,7 @@ async function extractUsageAndContentFilterResults(
     modelUsage: ModelUsage | null;
     output?: unknown;
     contentFilterResults: GenerationEventContentFilterParams;
+    streamReadError?: boolean;
 }> {
     const contentType = response.headers.get("content-type") || "";
     if (

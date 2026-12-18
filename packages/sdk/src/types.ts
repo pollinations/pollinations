@@ -522,6 +522,16 @@ export type AudioModel = "elevenlabs" | "elevenmusic" | string;
 
 /** Options for text-to-speech generation (GET /audio/{text} or POST /v1/audio/speech) */
 export interface AudioGenerateOptions extends RequestOptions {
+    /** Duration alias for stable-audio models. */
+    seconds?: number;
+    /** Sampling steps for stable-audio models. */
+    steps?: number;
+    /** Negative prompt for stable-audio models. */
+    negativePrompt?: string;
+    /** Loop sound effects where supported. */
+    loop?: boolean;
+    /** Prompt influence for sound effects (0–1). */
+    promptInfluence?: number;
     /** Voice to use (server default: 'alloy') */
     voice?: AudioVoice;
     /** Audio model to use (server default: 'openai/tts-1') */
@@ -542,6 +552,8 @@ export interface AudioGenerateOptions extends RequestOptions {
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
+    /** How far audio-to-audio generation may depart from referenceAudio (0–1). */
+    strength?: number;
     /** Speech speed, 0.25 to 4 (`openai/tts-1` and `openai/tts-1-hd`) */
     speed?: number;
     /** Public audio URL for models that support reference audio */

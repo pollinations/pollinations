@@ -428,16 +428,21 @@ describe("ImageParamsSchema", () => {
         ).toBe(false);
     });
 
-    it("accepts reference media on minimax-h3-max and rejects on turbo", () => {
+    it("accepts reference media on minimax-h3-max and turbo, not on h3", () => {
+        for (const model of [
+            "minimax/minimax-h3-max",
+            "minimax/minimax-h3-max-turbo",
+        ]) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model,
+                    reference_videos: "https://media.example/video.mp4",
+                }).success,
+            ).toBe(true);
+        }
         expect(
             ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max",
-                reference_videos: "https://media.example/video.mp4",
-            }).success,
-        ).toBe(true);
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max-turbo",
+                model: "minimax/minimax-h3",
                 reference_videos: "https://media.example/video.mp4",
             }).success,
         ).toBe(false);

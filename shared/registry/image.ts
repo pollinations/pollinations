@@ -6,6 +6,12 @@ import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
 const MUSE_VIDEO_PROMO_END = Date.parse("2027-01-01T00:00:00Z");
+const museVideoRate = () => {
+    const now = Date.now();
+    return now >= MUSE_VIDEO_PROMO_START && now < MUSE_VIDEO_PROMO_END
+        ? 0.04
+        : 0.08;
+};
 const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
 function flux31OpenRouterCost(listPrice: number) {
     return {
@@ -2949,14 +2955,45 @@ const IMAGE_BASE_SERVICES = {
         cost: {
             completionVideoSeconds: 0.094,
         },
+        // fal kling/v4/flash video-to-video and reference-to-video with video
+        // (2026-12-18): $0.063/s on output seconds plus the longer of input
+        // and output seconds.
+        ...defineCostVariants(
+            { video_in: { completionVideoSeconds: 0.063 } },
+            ({ input }) => (input?.hasReferenceVideo ? "video_in" : undefined),
+            {
+                video_in: {
+                    label: "720p with video input",
+                    description:
+                        "Applies with a source or reference video. Billed on output seconds plus the longer of the input and output.",
+                },
+            },
+            "720p",
+            [
+                {
+                    key: "reference_video",
+                    label: "Video input",
+                    values: { "": "No", video_in: "Yes" },
+                },
+            ],
+        ),
         aspectRatios: KLING_FLASH_ASPECT_RATIOS,
         resolutions: ["720p"],
         title: "Kling 4.0 Flash",
         description:
-            "Fast 720p video from text or a starting image with synchronized native audio.",
-        inputModalities: ["text", "image"],
+            "Fast 720p video from text, a starting image or reference media with synchronized native audio; edits a 3-20 second source video.",
+        inputModalities: ["text", "image", "video"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+        ],
+        videoTasks: ["reference", "edit"],
+        maxReferenceImages: 10,
+        maxReferenceVideos: 5,
+        billedSecondsFollowReference: true,
         minDuration: 3,
         maxDuration: 20,
         defaultDuration: 5,
@@ -3240,23 +3277,37 @@ const IMAGE_BASE_SERVICES = {
         paidOnly: true,
         perUserRpm: 2,
         // fal: 50% off from launch until Jan 1. Quote the same rate on failover.
+        // Edit and extend also bill each input video second at this rate.
         cost: {
             get completionVideoSeconds() {
-                const now = Date.now();
-                return now >= MUSE_VIDEO_PROMO_START &&
-                    now < MUSE_VIDEO_PROMO_END
-                    ? 0.04
-                    : 0.08;
+                return museVideoRate();
+            },
+            get promptVideoSeconds() {
+                return museVideoRate();
             },
         },
         resolutions: ["720p"],
         aspectRatios: ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"],
         title: "Muse Video 2",
         description:
-            "Create a video up to thirty seconds long, with sound and dialogue, from text or an opening image.",
-        inputModalities: ["text", "image"],
+            "Create a video up to thirty seconds long, with sound and dialogue, from text, an opening image or reference media; edits a source video or extends it, returning only the new part.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        videoTasks: ["reference", "edit", "extend"],
+        frameConflicts: "all",
+        // fal: each video at least 4 s, 30 s in total; audio uses the first 30 s.
+        maxReferenceImages: 20,
+        maxReferenceVideos: 5,
+        maxReferenceAudios: 5,
+        // fal bills the input video seconds on top of the output.
+        billedSecondsFollowReference: true,
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
@@ -3404,7 +3455,7 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max",
         description:
-            "Guide a video with images, clips, or audio references to create a scene with synchronized sound.",
+            "Guide a video with images, clips, or audio references to create a scene with synchronized sound; extends a source video, returning it with the new footage appended.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -3415,6 +3466,7 @@ const IMAGE_BASE_SERVICES = {
             "reference_videos",
             "reference_audios",
         ],
+        videoTasks: ["reference", "extend"],
         frameConflicts: "all",
         maxReferenceAudios: 3,
         // fal reference-to-video: 2-15 s per clip, 15 s total.
@@ -3473,7 +3525,7 @@ const IMAGE_BASE_SERVICES = {
                 {
                     id: "fal.minimax_h3_max_turbo.provider_units.v1",
                     description:
-                        "Provider cost including the selected resolution",
+                        "Provider cost including resolution and reference media",
                     kind: "video",
                     unit: "provider unit",
                     unitCost: 1,
@@ -3493,10 +3545,26 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: MINIMAX_H3_MAX_ASPECT_RATIOS,
         title: "MiniMax H3 Max Turbo",
         description:
-            "Quickly turn opening and closing images into a clip up to fifteen seconds long with synchronized sound.",
-        inputModalities: ["text", "image"],
+            "Quickly turn opening and closing images or reference media into a clip up to fifteen seconds long with synchronized sound; extends a source video, returning it with the new footage appended.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        videoTasks: ["reference", "extend"],
+        frameConflicts: "all",
+        maxReferenceAudios: 3,
+        // fal reference-to-video: 2-15 s per clip, 15 s total.
+        audioInputConstraints: {
+            min_seconds: 2,
+            max_seconds: 15,
+            max_total_seconds: 15,
+        },
         minDuration: 5,
         maxDuration: 15,
         defaultDuration: 5,

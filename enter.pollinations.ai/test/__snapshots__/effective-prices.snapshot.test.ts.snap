@@ -2857,6 +2857,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionVideoSeconds": 0.094,
     },
+    "costVariants": {
+      "video_in": {
+        "completionVideoSeconds": 0.063,
+      },
+    },
     "price": {
       "completionVideoSeconds": 0.094,
     },
@@ -3190,9 +3195,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "meta/muse-video-2": {
     "cost": {
       "completionVideoSeconds": 0.08,
+      "promptVideoSeconds": 0.08,
     },
     "price": {
       "completionVideoSeconds": 0.08,
+      "promptVideoSeconds": 0.08,
     },
   },
   "meta/muse-video-2:vercel": {

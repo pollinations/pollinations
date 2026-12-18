@@ -11,6 +11,7 @@ import {
     callMireloSfxAPI,
 } from "../../src/image/models/falFallbackMediaModel.ts";
 import { callFluxKleinAPI } from "../../src/image/models/fluxKleinModel.ts";
+import { callMuseVideoVercelAPI } from "../../src/image/models/museVideoVercelModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const STATUS_URL = "https://queue.fal.run/requests/test/status";
@@ -868,6 +869,98 @@ describe("Fal fallback media models", () => {
             });
         },
     );
+
+    const SOURCE = "https://media.pollinations.ai/source.mp4";
+    const REF_IMAGE = "https://media.pollinations.ai/ref.png";
+    it.each([
+        [
+            "edit",
+            { task_type: "edit", reference_videos: [SOURCE] },
+            "meta/muse-video-2/video-to-video",
+            { video_urls: [SOURCE] },
+        ],
+        [
+            "extend",
+            {
+                task_type: "extend",
+                duration: 8,
+                reference_videos: [SOURCE],
+                reference_images: [REF_IMAGE],
+            },
+            "meta/muse-video-2/continue-video",
+            {
+                video_url: SOURCE,
+                duration: 8,
+                reference_image_urls: [REF_IMAGE],
+            },
+        ],
+        [
+            "reference",
+            {
+                task_type: "reference",
+                aspectRatio: "9:16",
+                reference_images: [REF_IMAGE],
+            },
+            "meta/muse-video-2/reference-to-video",
+            {
+                duration: 5,
+                aspect_ratio: "9:16",
+                reference_image_urls: [REF_IMAGE],
+            },
+        ],
+    ] as [string, Partial<ImageParams>, string, Record<string, unknown>][])(
+        "sends Muse Video 2 task %s to its own fal endpoint at that endpoint's price",
+        async (_task, extra, endpoint, body) => {
+            const requests = mockFal(
+                { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+                200,
+                10,
+                0.04,
+            );
+            const resultPromise = callFalFallbackVideo("make it rain", {
+                ...baseParams,
+                model: "meta/muse-video-2",
+                ...extra,
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                new URL(requests[0].url).searchParams.get("endpoint_id"),
+            ).toBe(endpoint);
+            expect(requests[1]).toEqual({
+                url: `https://queue.fal.run/${endpoint}`,
+                body: { prompt: "make it rain", ...body },
+            });
+            expect(result.trackingData.providerBilling).toEqual({
+                units: 10,
+                unitCost: 0.04,
+            });
+        },
+    );
+
+    it("rejects Muse Video 2 extend with a second video", async () => {
+        mockFal({});
+        await expect(
+            callFalFallbackVideo("more", {
+                ...baseParams,
+                model: "meta/muse-video-2",
+                task_type: "extend",
+                reference_videos: [SOURCE, SOURCE],
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it("refuses task_type and reference media on the Vercel Muse route", async () => {
+        await expect(
+            callMuseVideoVercelAPI("edit this", {
+                ...baseParams,
+                model: "meta/muse-video-2:vercel",
+                task_type: "edit",
+                reference_videos: [SOURCE],
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+    });
 
     it("maps Wan 2.2 start and end frames to the Fal turbo endpoint with the start frame's ratio", async () => {
         const requests = mockFal({

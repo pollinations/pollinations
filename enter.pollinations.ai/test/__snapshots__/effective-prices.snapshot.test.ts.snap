@@ -1122,11 +1122,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
       "video_in_1080p": {
         "completionVideoSeconds": 0.71928,
-        "promptVideoSeconds": 0.71928,
       },
       "video_in_720p": {
         "completionVideoSeconds": 0.29376,
-        "promptVideoSeconds": 0.29376,
       },
     },
     "price": {

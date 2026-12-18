@@ -2918,7 +2918,8 @@ const IMAGE_BASE_SERVICES = {
         paidOnly: true,
         // fal bills per 1,000 video tokens (2026-12-18): $0.0226 at 720p and
         // $0.0248 at 1080p, or $0.0136 and $0.0148 when a reference video is
-        // an input, whose seconds count too. These are the 16:9 per-second
+        // an input, whose seconds count too (each output second is listed at that
+        // rate; the receipt covers the input). These are the 16:9 per-second
         // equivalents (width x height x 24 / 1024 tokens a second). Charges
         // use fal's reported units at its live endpoint price.
         cost: {
@@ -2931,11 +2932,9 @@ const IMAGE_BASE_SERVICES = {
                 },
                 video_in_720p: {
                     completionVideoSeconds: 0.29376,
-                    promptVideoSeconds: 0.29376,
                 },
                 video_in_1080p: {
                     completionVideoSeconds: 0.71928,
-                    promptVideoSeconds: 0.71928,
                 },
             },
             ({ input }) => {

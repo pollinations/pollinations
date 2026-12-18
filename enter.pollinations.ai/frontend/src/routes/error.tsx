@@ -33,6 +33,9 @@ const linkErrors: Record<string, string> = {
 
 function ErrorPage() {
     const { error, provider, error_description } = Route.useSearch();
+    const { data: session } = authClient.useSession();
+    // Recovery screens also show while signed in: Connect, or a switch to
+    // another login from AlreadyConnected, keeps the current session.
     if (error === "account_already_linked_to_different_user")
         return <AlreadyConnected provider={provider} />;
     if (error === "EMAIL_ACCOUNT_HAS_GITHUB")
@@ -42,7 +45,6 @@ function ErrorPage() {
     const linkError = Object.hasOwn(linkErrors, error)
         ? linkErrors[error]
         : undefined;
-    const { data: session } = authClient.useSession();
     // A sign-in failure is stale once a session exists (a retried callback,
     // a reused link); account-state errors still apply to the signed-in user.
     if (session?.user && !isBanned && !isStagingInviteOnly && !linkError)

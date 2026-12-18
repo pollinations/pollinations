@@ -17,13 +17,14 @@ export function useSocialSignIn(callbackURL?: string, hintLastUsed = true) {
         const { error } = await authClient.signIn.social({
             provider,
             // Absolute, so the staging gate can check where it returns.
-            callbackURL: new URL(callbackURL ?? "", window.location.href).href,
-            // Preselects the Google account that last signed in here.
+            callbackURL: callbackURL
+                ? new URL(callbackURL, window.location.href).href
+                : window.location.href,
+            // Preselects the Google account that last signed in here. Read
+            // now, not at mount: a sign-out in another tab drops the email.
             loginHint:
-                hintLastUsed &&
-                provider === "google" &&
-                lastUsed?.provider === "google"
-                    ? lastUsed.email
+                hintLastUsed && provider === "google"
+                    ? lastSignIn()?.email
                     : undefined,
         });
         if (error) {

@@ -695,6 +695,19 @@ test("isolated Enter shows both provider profiles and refreshes them without ret
                 body: body ? JSON.stringify(body) : undefined,
             }),
         );
+    // An invitation withdrawn during Connect stops the link.
+    mocks.google.state.user.email = "google-user@example.com";
+    const withdrawn = await isolatedSignIn(
+        "google",
+        allowed,
+        session,
+        "google-user@example.com",
+    );
+    expect(withdrawn.headers.get("location")).toContain("/error");
+    expect(
+        (await providersByEmail("test@example.com")).map((a) => a.providerId),
+    ).toEqual(["github"]);
+    mocks.google.state.user.email = allowed;
     mocks.google.state.user.name = "Google Name";
     // Google joins the account by signing in with its email.
     const join = await isolatedSignIn("google", allowed);

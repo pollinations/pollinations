@@ -53,7 +53,7 @@ type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
     signInProvider?: string | null;
-    // Shown on the card of the login in use.
+    // Shown on the card of the login in use, or alone when no card can show it.
     signOut: ReactNode;
     signInImage?: string | null;
 };
@@ -85,6 +85,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
     if (!accounts)
         return (
             <>
+                {error && props.signOut}
                 {error ? (
                     <Alert intent="danger">{error}</Alert>
                 ) : (
@@ -261,6 +262,9 @@ export function ConnectedAccounts(props: ConnectionProps) {
             {card("google", google)}
             {card("github", github)}
             {card("discord", discord)}
+            {!active && props.signOut && (
+                <div className="flex justify-end">{props.signOut}</div>
+            )}
             {google && (
                 <ConfirmationDialog
                     open={confirmGoogle}

@@ -29,6 +29,7 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
+import { forgetSignInEmail } from "../lib/last-sign-in.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -62,6 +63,7 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
+            forgetSignInEmail();
             window.location.href = "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
@@ -70,6 +72,10 @@ function AccountPage() {
         }
     }
 
+    // Sign out sits on the card of the login in use; an older session that
+    // doesn't know it keeps it on the Profile card.
+    const onLoginCard =
+        signInProvider === "github" || signInProvider === "google";
     const signOut = (
         <Button
             type="button"
@@ -116,11 +122,7 @@ function AccountPage() {
                             />
                         </div>
                     </div>
-                    {/* Sign out sits on the card of the login in use; an
-                        older session that doesn't know it keeps it here. */}
-                    {signInProvider !== "github" &&
-                        signInProvider !== "google" &&
-                        signOut}
+                    {!onLoginCard && signOut}
                 </Surface>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
@@ -135,15 +137,19 @@ function AccountPage() {
                                 githubUsername={githubUsername}
                                 signInProvider={signInProvider}
                                 signInImage={signInImage}
-                                signOut={signOut}
+                                signOut={onLoginCard && signOut}
                             />
                         ) : (
-                            <LoadError
-                                onRetry={retry}
-                                paths={["/account/profile"]}
-                            >
-                                Couldn’t load connection settings.
-                            </LoadError>
+                            <>
+                                {/* No login card to carry it. */}
+                                {onLoginCard && signOut}
+                                <LoadError
+                                    onRetry={retry}
+                                    paths={["/account/profile"]}
+                                >
+                                    Couldn’t load connection settings.
+                                </LoadError>
+                            </>
                         )
                     }
                 </Await>

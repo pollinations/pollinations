@@ -26,6 +26,18 @@ export function rememberSignIn({ session, user }: ClientSession): void {
     }
 }
 
+// Sign-out keeps the provider badge but drops the email: on a shared device
+// the next person shouldn't get it as a hint.
+export function forgetSignInEmail(): void {
+    const last = lastSignIn();
+    if (!last?.email) return;
+    try {
+        localStorage.setItem(KEY, JSON.stringify({ provider: last.provider }));
+    } catch {
+        // Nothing stored to clear.
+    }
+}
+
 export function lastSignIn(): LastSignIn | null {
     try {
         const value = JSON.parse(localStorage.getItem(KEY) ?? "null");

@@ -483,25 +483,23 @@ export function Authorize() {
 
     // The card reads as one sentence: "{title} · {who} · to access your Pollinations account. {step}"
     const title = isDeviceMode ? "Allow your device" : "Allow this app";
-    const deviceCode = (
-        <Text size="sm" weight="semibold" tone="strong" className="font-mono">
-            Code: {user_code}
-        </Text>
+    const subject = isDeviceMode ? (
+        <Surface>
+            <Text
+                size="sm"
+                weight="semibold"
+                tone="strong"
+                className="font-mono"
+            >
+                Code: {user_code}
+            </Text>
+        </Surface>
+    ) : (
+        <AppAttribution
+            attribution={attribution}
+            redirectUrl={parsedRedirectUrl}
+        />
     );
-    // A device login started by a registered app names it, like a redirect.
-    const subject =
-        isDeviceMode && attribution?.found ? (
-            <AppAttribution attribution={attribution} redirectUrl={null}>
-                {deviceCode}
-            </AppAttribution>
-        ) : isDeviceMode ? (
-            <Surface>{deviceCode}</Surface>
-        ) : (
-            <AppAttribution
-                attribution={attribution}
-                redirectUrl={parsedRedirectUrl}
-            />
-        );
     const access = "to access your Pollinations account.";
 
     if (deviceOutcome !== "pending") {

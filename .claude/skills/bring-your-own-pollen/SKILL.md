@@ -102,8 +102,9 @@ await fetch('https://gen.pollinations.ai/v1/chat/completions', {
 
 Generation needs **no scope** — spending is bounded by the `budget` and
 `expiry` the user approved. Scopes gate account data only:
-`profile` (name + email), `usage` (balance + usage), `keys` (create/list/revoke
-keys; device flow and localhost redirects only).
+`profile` (name + email), `usage` (balance + usage), `keys` (account admin:
+list keys, create/edit/revoke keys within its own limits, manage agents and
+models; starts unticked).
 
 ## Device flow — the headless path
 

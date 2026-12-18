@@ -26,8 +26,8 @@ export const accountPermissions = [
 ] as const;
 
 /**
- * Shown wherever a key can get `keys`. Its keys stay within its own limits
- * and budget, but it can see every key and revoke the ones within its limits.
+ * Shown wherever a key can get `keys`. The keys it creates or changes stay
+ * within its own limits; its agents and models don't.
  */
 export function KeysPermissionWarning() {
     return (
@@ -36,8 +36,9 @@ export function KeysPermissionWarning() {
                 className="h-3.5 w-3.5 shrink-0 text-intent-warning-text"
                 aria-hidden="true"
             />
-            Be careful: only allow this for apps you trust. It can see your
-            keys, revoke some of them, and create keys from its own budget.
+            Be careful: only allow this for apps you trust. It can see your keys
+            (not their secrets), create, change or revoke keys within its own
+            limits, and change your agents and models.
         </span>
     );
 }

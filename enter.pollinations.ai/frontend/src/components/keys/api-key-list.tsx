@@ -39,6 +39,7 @@ import type { ApiKey, ApiKeyManagerProps } from "./types.ts";
 const accountPermissionLabels: Record<string, string> = {
     profile: "Profile",
     usage: "Usage",
+    "media:upload": "Upload media",
     keys: "Admin",
     machines: "Machines",
 };

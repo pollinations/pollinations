@@ -646,10 +646,14 @@ test("POST /api/account/keys rejects invalid account permissions", {
         },
         body: JSON.stringify({
             name: "valid-perm-key",
-            accountPermissions: ["usage", "keys"],
+            accountPermissions: ["usage", "media:upload", "keys"],
         }),
     });
     expect(valid.status).toBe(200);
     const validBody = await valid.json();
-    expect(validBody.permissions.account).toEqual(["usage", "keys"]);
+    expect(validBody.permissions.account).toEqual([
+        "usage",
+        "media:upload",
+        "keys",
+    ]);
 });

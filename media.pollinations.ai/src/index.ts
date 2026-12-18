@@ -132,6 +132,7 @@ interface KeyVerifyResponse {
     type: string;
     name: string | null;
     userId: string | null;
+    permissions?: { account?: string[] | null } | null;
     byopApp: { clientKeyId: string } | null;
 }
 
@@ -140,6 +141,7 @@ interface AuthResult {
     name: string | null;
     keyId: string | null;
     userId: string;
+    accountPermissions: string[] | null;
     byopClientKeyId: string | null;
 }
 
@@ -188,6 +190,7 @@ async function verifyApiKey(
         name: data.name ?? null,
         keyId: data.id ?? null,
         userId: data.userId,
+        accountPermissions: data.permissions?.account ?? null,
         byopClientKeyId: data.byopApp?.clientKeyId ?? null,
     };
 }
@@ -620,7 +623,7 @@ api.post(
             },
             403: {
                 description:
-                    "Publishable (pk_) keys and x402 prepaid keys can't upload",
+                    "Publishable (pk_) keys, agent run tokens, x402 prepaid keys, and scoped keys without media:upload can't upload",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -667,9 +670,26 @@ api.post(
         }
         // Publishable keys ship inside public clients, so anyone holding one
         // could host files on the owner's account; uploads are secret-key only.
-        if (authResult.type !== "secret") {
+        // Agent run tokens are handed to generated code, so they can't upload.
+        if (
+            authResult.type !== "secret" ||
+            apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)
+        ) {
             return c.json(
                 { error: "Uploading media requires a secret (sk_) API key" },
+                403,
+            );
+        }
+        // An unrestricted key (no account permissions) can upload. A key
+        // scoped to account permissions needs media:upload.
+        if (
+            authResult.accountPermissions !== null &&
+            !authResult.accountPermissions.includes("media:upload")
+        ) {
+            return c.json(
+                {
+                    error: "Uploading media requires the 'media:upload' account permission",
+                },
                 403,
             );
         }

@@ -14,6 +14,11 @@ export const accountPermissions = [
         label: "See balance, usage, earnings and quests",
     },
     {
+        id: "media:upload",
+        section: "account",
+        label: "Upload media files",
+    },
+    {
         id: "keys",
         section: "account",
         label: "Manage keys, agents and models",

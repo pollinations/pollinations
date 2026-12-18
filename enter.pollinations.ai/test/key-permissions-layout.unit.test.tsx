@@ -214,6 +214,7 @@ describe("key permissions layout", () => {
         expect(html).not.toContain(">Settings<");
         expect(html).not.toContain("Manage keys, agents and models");
         expect(html).not.toContain("Run hosted sandboxes");
+        expect(html).not.toContain("Upload media files");
         expect(html.indexOf("Generate")).toBeLessThan(
             html.indexOf("20% of what"),
         );
@@ -223,11 +224,13 @@ describe("key permissions layout", () => {
         const html = renderToStaticMarkup(<Editor />);
         const [, account, models, sandboxes] = lists(html);
         expect(account.body).toContain("Manage keys, agents and models");
+        expect(account.body).toContain("Upload media files");
         expect(account.body).not.toContain("Run hosted sandboxes");
         expect(models.body).toContain("Generate");
         expect(sandboxes.body).toContain("Run hosted sandboxes");
         expect(sandboxes.body).toContain("Sandboxes are in alpha");
         expect(sandboxes.body).not.toContain("Manage keys, agents and models");
+        expect(sandboxes.body).not.toContain("Upload media files");
         expect(html).not.toContain(">Account access<");
         expect(html).not.toContain(">AI &amp; tools<");
         const cards = [...html.matchAll(/polli-surface-card/g)];

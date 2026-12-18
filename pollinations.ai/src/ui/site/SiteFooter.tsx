@@ -34,7 +34,7 @@ const COLUMNS = [
 
 export function SiteFooter() {
     return (
-        <footer className="site-shell block">
+        <footer className="site-shell">
             <div className="site-gutter grid grid-cols-1 gap-x-10 gap-y-7 pt-8 pb-10 min-[880px]:grid-cols-[minmax(0,1fr)_auto] min-[880px]:gap-y-4 min-[880px]:pt-11 min-[880px]:pb-14">
                 <div className="flex max-w-xs flex-col gap-4">
                     <BrandMark className="size-11 text-theme-text-strong" />
@@ -62,7 +62,7 @@ export function SiteFooter() {
                         ))}
                     </nav>
                 </div>
-                <div className="grid grid-cols-3 gap-x-4 gap-y-6 min-[880px]:col-start-2 min-[880px]:row-span-2 min-[880px]:row-start-1 min-[880px]:flex min-[880px]:flex-wrap min-[880px]:gap-12">
+                <div className="grid grid-cols-3 gap-x-4 min-[880px]:col-start-2 min-[880px]:row-span-2 min-[880px]:row-start-1 min-[880px]:flex min-[880px]:flex-wrap min-[880px]:gap-12">
                     {COLUMNS.map((column) => (
                         <div
                             key={column.heading}

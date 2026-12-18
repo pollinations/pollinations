@@ -2846,6 +2846,35 @@ describe("community endpoint helpers", () => {
             });
         });
 
+        it("rejects an unlabelled binary payload", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(
+                    async () =>
+                        new Response(new Uint8Array([1, 2, 3]), {
+                            headers: {
+                                "content-type": "application/octet-stream",
+                            },
+                        }),
+                ),
+            );
+
+            await expect(
+                callCommunitySpeechEndpoint(
+                    await speechEndpoint(),
+                    {
+                        input: "Hello world",
+                        voice: "alloy",
+                        responseFormat: "mp3",
+                    },
+                    secret,
+                ),
+            ).rejects.toMatchObject({
+                status: 502,
+                message: expect.stringContaining("did not return binary audio"),
+            });
+        });
+
         it("maps connection failures to a provider error", async () => {
             vi.stubGlobal(
                 "fetch",

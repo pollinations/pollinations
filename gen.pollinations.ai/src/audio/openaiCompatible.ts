@@ -57,7 +57,12 @@ export async function openAICompatibleSpeech(opts: {
     // or octet-stream body is labelled from the requested format.
     const contentType =
         response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
-    if (/json|^text\//i.test(contentType)) {
+    // A community endpoint must label its audio, as its registration probe
+    // already requires.
+    if (
+        /json|^text\//i.test(contentType) ||
+        (opts.untrusted && !contentType.startsWith("audio/"))
+    ) {
         await response.body?.cancel().catch(() => undefined);
         throw new UpstreamError(502, {
             message: `Speech endpoint '${modelId}' did not return binary audio (got ${contentType})`,

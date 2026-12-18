@@ -73,8 +73,13 @@ export async function callOpenAICompatibleEmbed(opts: {
         throw invalidResponse(url, "returned invalid embedding data");
     }
 
-    const promptTokens = getOpenAIEmbeddingUsage(body)?.prompt_tokens;
-    if (!promptTokens) {
+    // Community endpoints must report matching prompt and total tokens;
+    // regular providers keep the prompt_tokens-only contract.
+    const promptTokens = opts.untrusted
+        ? getOpenAIEmbeddingUsage(body)?.prompt_tokens
+        : (body as { usage?: { prompt_tokens?: unknown } }).usage
+              ?.prompt_tokens;
+    if (typeof promptTokens !== "number" || !(promptTokens > 0)) {
         throw invalidResponse(
             url,
             "did not return positive prompt token usage required for billing",

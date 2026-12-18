@@ -9,6 +9,7 @@ import { MODEL_USED_HEADER } from "@shared/registry/usage-headers.ts";
 import * as decryptSecretModule from "@shared/secret-encryption.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { generateCommunityEmbeddings } from "../../src/embeddings/communityEndpoint.ts";
+import { callOpenAICompatibleEmbed } from "../../src/embeddings/openai.ts";
 
 const SECRET = "test-better-auth-secret";
 
@@ -356,5 +357,30 @@ describe("generateCommunityEmbeddings", () => {
         } else {
             await expect(call).rejects.toMatchObject({ status: 502 });
         }
+    });
+});
+
+describe("regular embedding providers", () => {
+    afterEach(() => vi.unstubAllGlobals());
+
+    it("bill prompt_tokens without total_tokens", async () => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn(async () =>
+                Response.json({
+                    data: [{ embedding: [0.1], index: 0 }],
+                    usage: { prompt_tokens: 3 },
+                }),
+            ),
+        );
+
+        const result = await callOpenAICompatibleEmbed({
+            url: "https://provider.example/v1/embeddings",
+            headers: {},
+            model: "m",
+            input: ["hello"],
+        });
+
+        expect(result.usage).toEqual({ promptTextTokens: 3 });
     });
 });

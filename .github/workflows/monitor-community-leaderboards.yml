@@ -67,17 +67,11 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v5
-        with:
-          ref: production
-          persist-credentials: false
-          sparse-checkout: operations/monitoring/community-leaderboards
-      - uses: actions/setup-node@v5
-        with:
-          node-version: '24'
       - name: Alert the maintainers
-        working-directory: operations/monitoring/community-leaderboards
         env:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: node alert.mjs
+        run: |
+          curl -fsS -H 'content-type: application/json' \
+            -d "{\"content\":\"Community leaderboards failed to post today: $RUN_URL\"}" \
+            "$DISCORD_WEBHOOK_URL"

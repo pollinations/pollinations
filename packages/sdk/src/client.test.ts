@@ -3411,3 +3411,26 @@ it("forwards the video reference on synchronous and asynchronous audio GETs", as
         );
     }
 });
+
+it("forwards image generation GIF and background options on POST", async () => {
+    const client = newClient();
+    fetchMock.mockImplementation(async () =>
+        makeResponse({ data: [{ b64_json: "AAAA", media_type: "image/gif" }] }),
+    );
+    await client.imageGenerate("a bee", {
+        outputFormat: "gif",
+        frameCount: 8,
+        frameDurationMs: 120,
+        background: "opaque",
+        aspectRatio: "16:9",
+    });
+    expect(bodyOf(fetchMock.mock.calls[0])).toMatchObject({
+        output_format: "gif",
+        frame_count: 8,
+        frame_duration_ms: 120,
+        background: "opaque",
+        aspect_ratio: "16:9",
+    });
+    await client.imageGenerate("a bee");
+    expect(bodyOf(fetchMock.mock.calls[1])).toEqual({ prompt: "a bee" });
+});

@@ -737,6 +737,13 @@ export class Pollinations {
         if (options.reasoning !== undefined) body.reasoning = options.reasoning;
         if (options.seed !== undefined) body.seed = options.seed;
         if (options.quality) body.quality = options.quality;
+        if (options.outputFormat) body.output_format = options.outputFormat;
+        if (options.frameCount !== undefined)
+            body.frame_count = options.frameCount;
+        if (options.frameDurationMs !== undefined)
+            body.frame_duration_ms = options.frameDurationMs;
+        if (options.background) body.background = options.background;
+        if (options.aspectRatio) body.aspect_ratio = options.aspectRatio;
 
         const json = await fetchWithTimeout(
             `${this.baseUrl}/v1/images/generations`,

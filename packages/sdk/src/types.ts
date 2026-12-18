@@ -1643,6 +1643,16 @@ export interface ImageGenerateV1Options extends RequestOptions {
     seed?: number;
     /** Output quality */
     quality?: ImageQuality;
+    /** Output format on supported image models. */
+    outputFormat?: "png" | "webp" | "gif";
+    /** GIF frame count (2–16). */
+    frameCount?: number;
+    /** GIF frame duration in milliseconds (20–2000). */
+    frameDurationMs?: number;
+    /** Background mode on supported models. */
+    background?: "auto" | "opaque" | "transparent";
+    /** Aspect ratio when size is omitted or defaulted. */
+    aspectRatio?: "16:9" | "9:16" | "1:1" | "4:3" | "3:4" | "3:2" | "2:3";
 }
 
 // ============================================================================

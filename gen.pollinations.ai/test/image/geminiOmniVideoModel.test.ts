@@ -1,11 +1,15 @@
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { type FallbackAttempt, withModelFallback } from "../../src/fallback.ts";
+import {
+    type FallbackAttempt,
+    isRetryableFallbackError,
+    withModelFallback,
+} from "../../src/fallback.ts";
 import { createAndReturnVideo } from "../../src/image/createAndReturnVideos.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callGeminiOmniAPI } from "../../src/image/models/geminiOmniVideoModel.ts";
-import type { ImageParams } from "../../src/image/params.ts";
+import { type ImageParams, ImageParamsSchema } from "../../src/image/params.ts";
 import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 
 const FIRST_FRAME_URL = "https://image.example.com/first.png";
@@ -14,6 +18,7 @@ const SOURCE_VIDEO_URL = "https://media.example.com/source.mp4";
 const SOURCE_VIDEO_BYTES = new Uint8Array([0, 0, 0, 20, 102, 116, 121, 112]);
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 const VIDEO_BYTES = Buffer.from("gemini-omni-video");
+const OMNI_ID = "google/gemini-omni-1.2-flash";
 
 const baseParams: ImageParams = {
     model: "google/gemini-omni-1.2-flash",
@@ -367,9 +372,9 @@ describe("geminiOmniVideoModel", () => {
         });
     });
 
-    it("returns 502 when Vertex omits billable video usage", async () => {
+    it("fails without a fallback when Vertex omits billable video usage", async () => {
         setGoogleEnv();
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+        const fetch = vi.spyOn(globalThis, "fetch").mockResolvedValue(
             Response.json({
                 status: "completed",
                 steps: [
@@ -386,9 +391,17 @@ describe("geminiOmniVideoModel", () => {
             }),
         );
 
-        await expect(
-            callGeminiOmniAPI("test", baseParams),
-        ).rejects.toMatchObject({ status: 502 });
+        const error = await withModelFallback(
+            [OMNI_ID, ...IMAGE_SERVICES[OMNI_ID].fallbacks].map((id) => ({
+                id,
+                definition: IMAGE_SERVICES[id as keyof typeof IMAGE_SERVICES],
+            })),
+            () => callGeminiOmniAPI("test", baseParams),
+        ).catch((error: unknown) => error);
+        expect(error).toBeInstanceOf(Error);
+        expect(isRetryableFallbackError(error)).toBe(false);
+        // Only the Vertex call: no second generation on the backup route.
+        expect(fetch).toHaveBeenCalledTimes(1);
     });
 });
 
@@ -468,80 +481,98 @@ describe("Gemini Omni OpenRouter fallback", () => {
         });
     });
 
-    it("serves a Vertex outage from AI Studio, billed at OpenRouter's charge", async () => {
-        const openRouter: Record<string, unknown>[] = [];
-        forceVertexOutage(openRouter);
-        const attempts: FallbackAttempt[] = [];
-        const { result, index } = await runWithFallback(
-            {
-                ...baseParams,
-                resolution: "360p",
-                duration: 3,
-                image: [FIRST_FRAME_URL, LAST_FRAME_URL],
-                reference_images: ["https://image.example.com/ref.png"],
-            },
-            attempts,
-        );
+    const FRAMES = [
+        {
+            type: "image_url",
+            image_url: { url: FIRST_FRAME_URL },
+            frame_type: "first_frame",
+        },
+        {
+            type: "image_url",
+            image_url: { url: LAST_FRAME_URL },
+            frame_type: "last_frame",
+        },
+    ];
+    const REFERENCE_URL = "https://image.example.com/ref.png";
 
-        expect(index).toBe(1);
-        expect(attempts.map(({ candidate }) => candidate.id)).toEqual([
-            OMNI,
-            BACKUP,
-        ]);
-        expect(openRouter).toEqual([
+    it.each<[string, Partial<ImageParams>, Record<string, unknown>]>([
+        [
+            "frames",
+            { image: [FIRST_FRAME_URL, LAST_FRAME_URL] },
+            { frame_images: FRAMES },
+        ],
+        [
+            "reference images",
+            { reference_images: [REFERENCE_URL] },
             {
-                model: OMNI,
-                prompt: "a paper boat",
-                resolution: "360p",
-                aspect_ratio: "16:9",
-                duration: 3,
-                seed: 42,
-                provider: {
-                    only: ["google-ai-studio"],
-                    allow_fallbacks: false,
-                },
-                frame_images: [
-                    {
-                        type: "image_url",
-                        image_url: { url: FIRST_FRAME_URL },
-                        frame_type: "first_frame",
-                    },
-                    {
-                        type: "image_url",
-                        image_url: { url: LAST_FRAME_URL },
-                        frame_type: "last_frame",
-                    },
-                ],
                 input_references: [
-                    {
-                        type: "image_url",
-                        image_url: { url: "https://image.example.com/ref.png" },
-                    },
+                    { type: "image_url", image_url: { url: REFERENCE_URL } },
                 ],
             },
-        ]);
-        expect(result.trackingData).toEqual({
-            actualModel: BACKUP,
-            usage: { completionVideoTokens: 3 * 1931 },
-            providerBilling: { units: 0.069516, unitCost: 1.055 },
-        });
-        const billing = calculateUsageBilling({
-            model: OMNI,
-            usage: result.trackingData.usage,
-            servedBy: IMAGE_SERVICES[BACKUP],
-            quotedBy: IMAGE_SERVICES[OMNI],
-            input: result.trackingData,
-        });
-        expect(billing.cost.totalCost).toBeCloseTo(0.069516 * 1.055, 6);
-        // The caller pays what Vertex would have charged for the same clip.
-        expect(billing.price.totalPrice).toBeCloseTo(0.069516, 6);
-    });
+        ],
+    ])(
+        "serves a Vertex outage with %s from AI Studio, billed at OpenRouter's charge",
+        async (_mode, input, sent) => {
+            // Gen rejects frames combined with reference images, so each mode
+            // runs alone, as it would in production.
+            expect(
+                ImageParamsSchema.safeParse({
+                    model: OMNI,
+                    image: input.image?.join("|"),
+                    reference_images: input.reference_images?.join("|"),
+                }).success,
+            ).toBe(true);
+            const openRouter: Record<string, unknown>[] = [];
+            forceVertexOutage(openRouter);
+            const attempts: FallbackAttempt[] = [];
+            const { result, index } = await runWithFallback(
+                { ...baseParams, resolution: "360p", duration: 3, ...input },
+                attempts,
+            );
 
-    it.each([
+            expect(index).toBe(1);
+            expect(attempts.map(({ candidate }) => candidate.id)).toEqual([
+                OMNI,
+                BACKUP,
+            ]);
+            expect(openRouter).toEqual([
+                {
+                    model: OMNI,
+                    prompt: "a paper boat",
+                    resolution: "360p",
+                    aspect_ratio: "16:9",
+                    duration: 3,
+                    seed: 42,
+                    provider: {
+                        only: ["google-ai-studio"],
+                        allow_fallbacks: false,
+                    },
+                    ...sent,
+                },
+            ]);
+            expect(result.trackingData).toEqual({
+                actualModel: BACKUP,
+                usage: { completionVideoTokens: 3 * 1931 },
+                providerBilling: { units: 0.069516, unitCost: 1.055 },
+            });
+            const billing = calculateUsageBilling({
+                model: OMNI,
+                usage: result.trackingData.usage,
+                servedBy: IMAGE_SERVICES[BACKUP],
+                quotedBy: IMAGE_SERVICES[OMNI],
+                input: result.trackingData,
+            });
+            expect(billing.cost.totalCost).toBeCloseTo(0.069516 * 1.055, 6);
+            // The caller pays Vertex's output price for the same clip.
+            expect(billing.price.totalPrice).toBeCloseTo(0.069516, 6);
+        },
+    );
+
+    it.each<Partial<ImageParams>>([
         { task_type: "edit", reference_videos: [SOURCE_VIDEO_URL] },
         { task_type: "extend", reference_videos: [SOURCE_VIDEO_URL] },
         { reference_videos: [SOURCE_VIDEO_URL] },
-    ] as const)("leaves uploaded video to Vertex: %o", async (input) => {
+    ])("leaves uploaded video to Vertex: %o", async (input) => {
         const openRouter: Record<string, unknown>[] = [];
         forceVertexOutage(openRouter);
         await expect(

@@ -177,10 +177,9 @@ export async function callGeminiOmniAPI(
     const completionVideoTokens = tokensFor(outputUsage, "video");
     const completionReasoningTokens = data.usage?.total_thought_tokens;
     if (!completionVideoTokens) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Gemini Omni API returned no billable video usage",
-            requestUrl: new URL(endpoint),
-        });
+        // Vertex already made the video. Without an upstream status this
+        // error skips the fallback, which would generate and pay again.
+        throw new Error("Gemini Omni API returned no billable video usage");
     }
     const usage = {
         ...(promptTextTokens ? { promptTextTokens } : {}),

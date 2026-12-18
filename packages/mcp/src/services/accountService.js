@@ -49,20 +49,34 @@ async function getBalance(_params, context) {
     ]);
 }
 
-const getUsage = ({ daily, days, limit, model, key }, context) =>
+const getUsage = (
+    { daily, days, limit, model, key, granularity, period, timezone },
+    context,
+) =>
     callAccount(daily ? "/account/usage/daily" : "/account/usage", context, {
         params: daily
-            ? { days, api_key_ids: key?.join(",") }
+            ? {
+                  days,
+                  granularity,
+                  period,
+                  timezone,
+                  api_key_ids: key?.join(","),
+              }
             : {
                   days,
                   limit,
+                  granularity,
+                  period,
+                  timezone,
                   models: model?.join(","),
                   api_key_ids: key?.join(","),
               },
     });
 
-const getEarnings = ({ days }, context) =>
-    callAccount("/account/earnings", context, { params: { days } });
+const getEarnings = ({ days, granularity, period, timezone }, context) =>
+    callAccount("/account/earnings", context, {
+        params: { days, granularity, period, timezone },
+    });
 
 const listQuests = (_params, context) =>
     callAccount("/account/quests", context);
@@ -122,6 +136,12 @@ const siteName = z
         "Site name: 3-32 lowercase letters, digits and hyphens, starting with a letter",
     );
 
+const calendarWindowSchema = {
+    granularity: z.enum(["day", "week", "month"]).optional(),
+    period: z.string().optional().describe("Exact calendar period"),
+    timezone: z.string().optional().describe("IANA time zone; default UTC"),
+};
+
 export const accountTools = [
     [
         "getBalance",
@@ -138,6 +158,7 @@ export const accountTools = [
             "A call to an agent is listed under the models the agent called, not under the agent. " +
             "Requires 'account:usage' permission.",
         {
+            ...calendarWindowSchema,
             daily: z
                 .boolean()
                 .optional()
@@ -171,6 +192,7 @@ export const accountTools = [
         "Show developer earnings from apps using Pollinations Pay and community models, per day and per entity " +
             "(`polli earnings`). Requires 'account:usage' permission.",
         {
+            ...calendarWindowSchema,
             days: z
                 .number()
                 .int()

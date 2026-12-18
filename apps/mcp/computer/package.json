@@ -8,8 +8,7 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "check": "wrangler deploy --dry-run",
-    "deploy": "sops exec-file --no-fifo secrets.vars.json 'wrangler deploy --secrets-file {}'",
-    "deploy:staging": "sops exec-file --no-fifo secrets.vars.json 'wrangler deploy --env staging --secrets-file {}'"
+    "deploy": "sops exec-file --no-fifo secrets.vars.json 'wrangler deploy --secrets-file {}'"
   },
   "dependencies": {
     "@cloudflare/computer": "0.11.4",

@@ -37,7 +37,7 @@ jobs:
       - name: Sync traffic
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_TRAFFIC_ANALYTICS }}
-          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
+          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_TRAFFIC_APPEND_TOKEN }}
           DAYS: ${{ inputs.days || '1' }}
           DATASET: ${{ inputs.dataset || 'all' }}
         run: node operations/data-sync/cloudflare-traffic-to-tinybird.mjs --days "$DAYS" --dataset "$DATASET"

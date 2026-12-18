@@ -18,6 +18,7 @@ import {
     type GenerationModelEntry,
     type GenerationModelRegistry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import type { AuthVariables } from "./auth.ts";
 
@@ -30,6 +31,7 @@ const ENDPOINT_LABEL: Record<EventType, string> = {
 };
 
 export type ModelVariables = {
+    freeModelAdmitted?: boolean;
     model: {
         /** The model string from the request (before resolution) */
         requested: string;
@@ -48,6 +50,8 @@ export type ModelVariables = {
         cacheScope?: string;
         /** Entry that serves the request when this model's upstream fails. */
         fallbackEntries?: GenerationModelEntry[];
+        /** The key excluded at least one linked publisher fallback. */
+        filteredFallbacks?: boolean;
     };
     formData?: FormData;
 };
@@ -124,7 +128,9 @@ function resolveModelEntry(
     const entry = registry.resolve(model);
     if (!entry) {
         throw new HTTPException(400, {
-            message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
+            message:
+                getRetiredModelMessage(model) ??
+                `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
     }
 
@@ -206,10 +212,14 @@ export async function resolveModelDefinition(
     const permitted = callerList ? entries.filter(keyAllows) : entries;
     const [entry, ...alternates] =
         permitted.length > 0 ? permitted : entries.slice(0, 1);
-    // Explicit lists replace configured fallbacks, preserving order and repeats.
+    // Publishers choose distinct models. Internal provider routes instead
+    // serve the authorized public model under its existing permission.
+    const configured = entry.fallbackEntries ?? [];
     const fallbackEntries = callerList
         ? alternates
-        : (entry.fallbackEntries ?? []);
+        : entry.communityEndpoint
+          ? configured.filter(keyAllows)
+          : configured;
     // An agent run executes tools and spends the caller's balance, so its
     // answer belongs to that caller and must never be replayed to another —
     // whether it serves as the primary or as someone's listed alternate.
@@ -228,6 +238,10 @@ export async function resolveModelDefinition(
             communityEndpoint: entry.communityEndpoint,
         }),
         ...(agent && { cacheScope: `agent:${agent.id}` }),
+        ...(!callerList &&
+            fallbackEntries.length < configured.length && {
+                filteredFallbacks: true,
+            }),
         ...(fallbackEntries.length > 0 && { fallbackEntries }),
     };
 }
@@ -274,9 +288,9 @@ export function resolveModel(
         } else if (c.req.method === "POST") {
             const contentType = c.req.header("content-type") || "";
             if (contentType.includes("multipart/form-data")) {
-                let formData: FormData | undefined;
+                let formData = c.var.formData;
                 try {
-                    formData = await c.req.formData();
+                    formData ??= await c.req.formData();
                 } catch {
                     // Form parsing failed, use default
                 }

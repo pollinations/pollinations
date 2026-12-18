@@ -19,11 +19,9 @@ async function trackReferral(
             query: { disableRefresh: true },
         });
         loggedIn = Boolean(session?.user);
-    } catch (error) {
+    } catch {
         // Keep the arrival even when session lookup fails; unknown is not signed out.
-        log.warn("Could not determine referral login status: {error}", {
-            error,
-        });
+        log.warn("Could not determine referral login status");
     }
 
     const response = await fetch(
@@ -58,10 +56,7 @@ export const referralRoutes = new Hono<Env>().post("/", (c) => {
     if (ref && TRACKED_REFERRAL_REFS.includes(ref)) {
         c.executionCtx.waitUntil(
             trackReferral(c.env, ref, c.req.raw.headers, c.get("log")).catch(
-                (error) =>
-                    c.get("log").warn("Referral event ingest failed: {error}", {
-                        error,
-                    }),
+                () => c.get("log").warn("Referral event ingest failed"),
             ),
         );
     }

@@ -33,7 +33,7 @@ import {
     SANDBOX_PROVIDERS,
     sandboxTemplate,
 } from "@shared/registry/sandbox.ts";
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { genFetch } from "../api.ts";
 import { genDocsUrl } from "../config.ts";
 import { generateFunName } from "../lib/fun-name.ts";
@@ -411,79 +411,6 @@ function SandboxCard({
     );
 }
 
-// The page tells the drawer after every load, so its count follows starts,
-// pauses and kills.
-// The running count, shared by the desktop rail and the phone drawer. It
-// loads when the drawer shows and again whenever the dashboard regains
-// focus, and every load of the Sandboxes page reports its list, so starts,
-// pauses and kills show. Only the newest list counts.
-let runningCount: number | undefined;
-let latestLoad = 0;
-const countListeners = new Set<() => void>();
-
-function setCount(list?: Sandbox[]) {
-    runningCount = list?.filter((s) => s.state === "running").length;
-    for (const listener of countListeners) listener();
-}
-
-/** The Sandboxes page's list: newer than any load still on its way. */
-function reportSandboxes(list: Sandbox[]) {
-    latestLoad++;
-    setCount(list);
-}
-
-function loadCount() {
-    const load = ++latestLoad;
-    e2b<Sandbox[]>("/v2/sandboxes").then(
-        (list) => load === latestLoad && setCount(list),
-        () => {},
-    );
-}
-
-/** Another account signed in: drop the last one's count and load anew. */
-export function forgetSandboxCount() {
-    latestLoad++;
-    setCount();
-    if (countListeners.size > 0) loadCount();
-}
-
-function subscribeToCount(listener: () => void) {
-    countListeners.add(listener);
-    if (countListeners.size === 1) {
-        loadCount();
-        window.addEventListener("focus", loadCount);
-    }
-    return () => {
-        countListeners.delete(listener);
-        if (countListeners.size === 0) {
-            window.removeEventListener("focus", loadCount);
-        }
-    };
-}
-
-/** How many sandboxes run, on the drawer's Sandboxes row, with a green play
- * icon as the balances have theirs; nothing at zero. Paused ones cost
- * nothing and pile up, so they stay on the page. */
-export function SidebarSandboxes() {
-    const running = useSyncExternalStore(
-        subscribeToCount,
-        () => runningCount ?? 0,
-        () => 0,
-    );
-    if (running === 0) return null;
-    return (
-        <Chip
-            intent="neutral"
-            size="sm"
-            className="ml-auto gap-1 bg-transparent tabular-nums text-theme-text-soft"
-        >
-            <PlayIcon className="h-3 w-3 shrink-0 text-intent-success-text" />
-            {running}
-            <span className="sr-only"> running</span>
-        </Chip>
-    );
-}
-
 // Your sandboxes, then the templates you start new ones from. Signed out
 // the templates are just a price list; the sign-in banner is the way in.
 export function Sandboxes({ signedIn }: { signedIn: boolean }) {
@@ -520,7 +447,6 @@ export function Sandboxes({ signedIn }: { signedIn: boolean }) {
         // A failed reload keeps the last list it had.
         if (list.status === "fulfilled") {
             setSandboxes(list.value);
-            reportSandboxes(list.value);
         }
         setListError(list.status === "rejected" ? message(list.reason) : null);
     }, [signedIn]);

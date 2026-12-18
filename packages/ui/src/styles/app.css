@@ -53,6 +53,8 @@
 
     html.polli-ui-shell,
     body.polli-ui-shell {
+        /* Reset the body’s 100vh minimum so mobile toolbars leave no outer scroll range. */
+        min-height: 0;
         max-width: none;
         height: 100dvh;
         @apply m-0 overflow-hidden p-0;

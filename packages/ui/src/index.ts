@@ -105,11 +105,16 @@ export {
     PeriodPicker,
     type PeriodPickerProps,
 } from "./compositions/PeriodPicker.tsx";
+export {
+    SearchInput,
+    type SearchInputProps,
+} from "./compositions/SearchInput.tsx";
 export { Section, type SectionProps } from "./compositions/Section.tsx";
 export {
     SocialCount,
     type SocialCountProps,
 } from "./compositions/SocialCount.tsx";
+export { SortMenu, type SortMenuProps } from "./compositions/SortMenu.tsx";
 export { StatCard, type StatCardProps } from "./compositions/StatCard.tsx";
 export {
     ToolCallDetails,
@@ -117,6 +122,7 @@ export {
     type ToolCallStatus,
 } from "./compositions/ToolCallDetails.tsx";
 export { UploadedFileTile } from "./compositions/UploadedMedia.tsx";
+export { VideoPlayer } from "./compositions/VideoPlayer.tsx";
 export { cn } from "./lib/cn-app.ts";
 export { formatCount } from "./lib/format-count.ts";
 export {

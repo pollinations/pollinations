@@ -4,24 +4,37 @@ import { stripMarkupTags } from "./markup.js";
 
 const API_ROOT = "https://api.datacite.org/dois";
 const DESCRIPTION_LIMIT = 8_000;
+// Only a tag-like character after "<" starts markup. Descriptions carry raw
+// comparisons such as p<0.05 ... p>0.01, which a broad <[^>]+> would delete.
 const DOI_PREFIX = /^https?:\/\/(?:dx\.)?doi\.org\//i;
 const DOI_PATTERN = /^10\.\d{4,}(?:\.\d+)*\/[^\s\\?#%]+$/;
-const RESOURCE_TYPES = [
-    "dataset",
-    "software",
-    "text",
-    "preprint",
-    "collection",
-    "model",
-];
+// DataCite's resourceTypeGeneral values, as https://api.datacite.org/resource-types lists them.
+const RESOURCE_TYPES = (
+    "audiovisual award book book-chapter collection computational-notebook " +
+    "conference-paper conference-proceeding data-paper dataset dissertation " +
+    "event image instrument interactive-resource journal journal-article model " +
+    "output-management-plan peer-review physical-object poster preprint " +
+    "presentation project report service software sound standard " +
+    "study-registration text workflow other"
+).split(" ");
 
 function cleanText(val) {
     if (!val) return "";
     return stripMarkupTags(val).replace(/\s+/g, " ").trim();
 }
 
+function truncateCodePoints(text, limit) {
+    const characters = [...text];
+    return characters.length > limit
+        ? characters.slice(0, limit).join("")
+        : text;
+}
+
 function normalizeDoi(input) {
-    const doi = input.trim().replace(DOI_PREFIX, "");
+    const trimmed = input.trim();
+    const doi = DOI_PREFIX.test(trimmed)
+        ? trimmed.replace(DOI_PREFIX, "").split(/[?#]/, 1)[0]
+        : trimmed;
     if (!DOI_PATTERN.test(doi) || doi.includes("..")) {
         throw new Error(
             "Invalid DOI. Use a DataCite DOI such as 10.5281/zenodo.1234567 or https://doi.org/10.5281/zenodo.1234567.",
@@ -90,7 +103,7 @@ function formatDescription(descriptions) {
                 d.descriptionType.toLowerCase() === "abstract",
         ) ?? descriptions[0];
     const text = cleanText(preferred?.description);
-    return text ? text.slice(0, DESCRIPTION_LIMIT) : null;
+    return text ? truncateCodePoints(text, DESCRIPTION_LIMIT) : null;
 }
 
 function formatSubjects(subjects) {
@@ -114,7 +127,7 @@ function formatDetail(item) {
 export const dataciteTools = [
     [
         "datacite_search",
-        "Search DataCite for research datasets, software, preprints, collections, models, and texts by keyword.",
+        "Search DataCite for research outputs such as datasets, software, articles, dissertations and reports by keyword.",
         {
             query: z
                 .string()
@@ -126,7 +139,7 @@ export const dataciteTools = [
                 .enum(RESOURCE_TYPES)
                 .optional()
                 .describe(
-                    "Optional DataCite resource type filter (dataset, software, text, preprint, collection, model)",
+                    "Optional DataCite resource type filter, such as dataset, software, journal-article, dissertation or image",
                 ),
             limit: z
                 .number()
@@ -149,7 +162,14 @@ export const dataciteTools = [
             if (resource_type) {
                 params.set("resource-type-id", resource_type);
             }
-            const data = await fetchJson(`${API_ROOT}?${params}`);
+            let data = await fetchJson(`${API_ROOT}?${params}`);
+            // DataCite reads "Data from: soil" as a search of a field named
+            // "from" and finds nothing. Search again with the colon as text.
+            const literal = query.replace(/(?<!\\):(?=\s)/g, "\\:");
+            if (data?.meta?.total === 0 && literal !== query) {
+                params.set("query", literal);
+                data = await fetchJson(`${API_ROOT}?${params}`);
+            }
             const items = Array.isArray(data?.data) ? data.data : [];
             return {
                 query,

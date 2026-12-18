@@ -184,4 +184,4 @@ async function handleSpeech(request, response) {
     }
 }
 
-createServer(handleSpeech).listen(1920, "127.0.0.1");
+createServer(handleSpeech).listen(1920, process.env.ZONOS_HOST ?? "127.0.0.1");

@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import worker from "../src/index.ts";
 
 // The origin follows the serving host, so staging points at staging enter.
-const ORIGIN = "https://staging.gen.pollinations.ai";
+const ORIGIN = "https://gen.pollinations.dev";
 
 async function fetchWorker(path: string, origin = ORIGIN) {
     const ctx = createExecutionContext();
@@ -25,7 +25,7 @@ describe("RFC 9728 protected resource metadata", () => {
         expect(res.status).toBe(200);
         expect(await res.json()).toEqual({
             resource: ORIGIN,
-            authorization_servers: ["https://staging.enter.pollinations.ai"],
+            authorization_servers: ["https://enter.pollinations.dev"],
             scopes_supported: [
                 "generate",
                 "profile",

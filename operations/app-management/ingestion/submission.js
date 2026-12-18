@@ -147,8 +147,22 @@ function parseSubmission(body) {
     };
 }
 
+// The name and description go into the auto-merged catalog PR's title, body and
+// commit, where GitHub reads "Fixes #123" as an order to close issue #123.
+const CLOSING_REFERENCE =
+    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b\s*:?\s*(?:[\w.-]+\/[\w.-]+#\d|#\d|gh-\d|https:\/\/github\.com\/)/i;
+
 function validateSubmission(submission) {
     const errors = [];
+    for (const [field, value] of [
+        ["App Name", submission.name],
+        ["App Description", submission.description],
+    ]) {
+        if (CLOSING_REFERENCE.test(value))
+            errors.push(
+                `${field} can't contain an issue-closing phrase such as "fixes #123"; reword it.`,
+            );
+    }
     if (!submission.name) errors.push("App Name is required.");
     if (submission.description.length < 20)
         errors.push(

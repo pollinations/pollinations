@@ -536,12 +536,22 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Model not found" },
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
             },
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
             requireAccountPermission(c, "keys");
+            // Each call reads every community listing.
+            await limitAccountAction(
+                c,
+                "community-fallback-candidates",
+                user.id,
+            );
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,

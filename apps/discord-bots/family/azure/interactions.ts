@@ -66,7 +66,7 @@ export function serveInteractions(
             author &&
             /^\d{16,22}$/.test(author.id) &&
             /^[\da-f_]{32,34}$/.test(author.avatar ?? "")
-                ? `https://cdn.discordapp.com/avatars/${author.id}/${author.avatar}.png?size=1024`
+                ? `https://cdn.discordapp.com/avatars/${author.id}/${author.avatar}.jpg?size=1024`
                 : null;
         const url = `https://discord.com/api/v10/webhooks/${interaction.application_id}/${interaction.token}/messages/@original`;
         const say = async (content: string) => {

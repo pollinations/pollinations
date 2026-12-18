@@ -21,6 +21,35 @@ describe("createRunStore", () => {
         expect(listener).toHaveBeenCalledTimes(1);
     });
 
+    it("keeps the last successful download through a failed replacement", () => {
+        const revoke = vi
+            .spyOn(URL, "revokeObjectURL")
+            .mockImplementation(() => {});
+        const store = createRunStore<Result>();
+        const previous = image("blob:a");
+        store.set({
+            result: previous,
+            notice: "Old notice",
+            error: "Old error",
+        });
+
+        store.start("image");
+        expect(store.get()).toMatchObject({
+            running: "image",
+            error: null,
+            notice: null,
+            result: previous,
+        });
+        store.set({ running: null, error: "Provider unavailable" });
+        expect(store.get().result).toBe(previous);
+        expect(revoke).not.toHaveBeenCalled();
+
+        store.start("image");
+        store.set({ result: image("blob:b"), running: null });
+        expect(store.get().result).toEqual(image("blob:b"));
+        expect(revoke).toHaveBeenCalledExactlyOnceWith("blob:a");
+    });
+
     it("revokes the old blob once when a result is replaced", () => {
         const revoke = vi
             .spyOn(URL, "revokeObjectURL")

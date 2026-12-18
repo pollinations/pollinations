@@ -2,7 +2,8 @@
 // picks this cycle's incidents and keeps their quiet periods, and draws each
 // one's card; one AI call only sorts them into posts and writes a sentence
 // under each. No Cloudflare imports, so it is testable with plain Node.
-import { COLOR, panel } from "./rules.js";
+import { mismatchCard } from "./compact.js";
+import { AMBER, panel } from "./rules.js";
 
 // Traffic and fallbacks are read over the last 4 hours.
 export const WINDOW_MINUTES = 240;
@@ -469,7 +470,6 @@ const TITLE = {
     stream: "COMMUNITY MODEL BROKEN: PUBLISHER'S ENDPOINT",
     shared: "COMMUNITY MODELS: LIKELY A GEN PROBLEM",
     fallback: "COMMUNITY MODEL RUNNING ON BACKUP",
-    mismatch: "NEEDS REVIEW: COMMUNITY MODEL NAME MISMATCH",
     listings: "COMMUNITY MODELS HIDDEN OR BACK IN LIST",
     gaps: "COMMUNITY MODELS: SCORE GAP",
     unpublish: "COMMUNITY MODEL FAILING: GOES PRIVATE SOON",
@@ -519,11 +519,6 @@ const ROWS = {
             ]),
         ]),
     ],
-    mismatch: (i) => [
-        ["MODEL", short(i.model)],
-        ["REQUESTED", i.declared],
-        ["REPORTED", i.served],
-    ],
     listings: (i, shown) => [
         ...named("HIDDEN", i.newly.map(health), shown, i.newlyMore),
         ...named("BACK", i.back.map(health), shown, i.backMore),
@@ -556,7 +551,7 @@ const CARD_MAX = 3500;
 const card = (i) => {
     for (let shown = SHOWN; ; shown--) {
         const text = [
-            panel(TITLE[i.kind], ROWS[i.kind](i, shown), COLOR.PRIMARY_WEAK, {
+            panel(TITLE[i.kind], ROWS[i.kind](i, shown), AMBER, {
                 whole: true,
             }),
             ...(i.link ? [`[Full results](${i.link})`] : []),
@@ -623,10 +618,14 @@ export function decision(text, found, observedAt = Date.now()) {
         if (!words) return null;
         const footer = i.to === "community" ? MY_MODELS : "";
         plan[i.to].push({
-            text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
+            ...(i.kind === "mismatch"
+                ? mismatchCard(i, observedAt)
+                : {
+                      text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
+                      color: AMBER,
+                  }),
             owners: i.owners,
             incidents: [i],
-            color: COLOR.PRIMARY_WEAK,
         });
     }
     return plan;

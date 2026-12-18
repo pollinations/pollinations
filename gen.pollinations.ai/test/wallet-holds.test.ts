@@ -571,8 +571,8 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
-    /** Luna Classic's Azure Responses deployment, and the usage events sent. */
-    function mockLunaClassic() {
+    /** Classic's Nemotron deployment, and the usage events sent. */
+    function mockNemotronClassic() {
         const events: Record<string, unknown>[] = [];
         const dispatched: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -583,50 +583,18 @@ describe("text requests through the gateway", () => {
                     return new Response(null, { status: 202 });
                 }
                 if (
-                    new URL(req.url).hostname !==
-                    "myceli-classic-eastus2.openai.azure.com"
+                    req.headers.get("x-portkey-azure-deployment-id") !==
+                    "Nemotron-3.5-Lightning"
                 )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);
-                const response = {
-                    id: "resp_legacy",
-                    object: "response",
-                    created_at: 1,
-                    status: "completed",
-                    model: "gpt-6-luna-classic",
-                    output: [
-                        {
-                            id: "msg_legacy",
-                            type: "message",
-                            role: "assistant",
-                            status: "completed",
-                            content: [
-                                {
-                                    type: "output_text",
-                                    text: "ok",
-                                    annotations: [],
-                                },
-                            ],
-                        },
-                    ],
-                    usage: {
-                        input_tokens: 10,
-                        output_tokens: 5,
-                        total_tokens: 15,
-                    },
-                };
-                return new Response(
-                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", sequence_number: 0, response })}\n\n`,
-                    { headers: { "Content-Type": "text/event-stream" } },
-                );
+                return completion(5);
             },
         );
         return { dispatched, events };
     }
 
-    // Skipped while the Legacy Text API is switched off (fallbackOnly on
-    // openai/gpt-6-luna:classic); re-enable with it.
-    it.skip("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -647,13 +615,16 @@ describe("text requests through the gateway", () => {
         await db.run(sql`
             UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
             WHERE id = ${legacy.id}`);
-        const { dispatched, events } = mockLunaClassic();
+        const { dispatched, events } = mockNemotronClassic();
         const deduct = vi.spyOn(billing, "handleBalanceDeduction");
         const prepare = vi.spyOn(env.DB, "prepare");
 
         const served = await chat(
             legacy.key,
-            request({ model: "openai/gpt-6-luna:classic", max_tokens: 100 }),
+            request({
+                model: "nvidia/nemotron-3.5-lightning:classic",
+                max_tokens: 100,
+            }),
         );
         expect(served.status, served.text).toBe(200);
         expect(dispatched).toHaveLength(1);
@@ -692,9 +663,7 @@ describe("text requests through the gateway", () => {
         expect(budget?.left).toBe(0);
     });
 
-    // Skipped while the Legacy Text API is switched off (fallbackOnly on
-    // openai/gpt-6-luna:classic); re-enable with it.
-    it.skip("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -716,16 +685,20 @@ describe("text requests through the gateway", () => {
         await db.run(sql`
             UPDATE apikey SET id = '89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps'
             WHERE id = ${legacy.id}`);
-        const { dispatched, events } = mockLunaClassic();
-        const lunaClassic = vi.mocked(globalThis.fetch).getMockImplementation();
+        const { dispatched, events } = mockNemotronClassic();
+        const classic = vi.mocked(globalThis.fetch).getMockImplementation();
         const failed: string[] = [];
         vi.mocked(globalThis.fetch).mockImplementation(async (input, init) => {
             const req = new Request(input, init);
             const { hostname } = new URL(req.url);
-            // The listed model before Luna Classic, and any route behind it.
+            // The listed model before Classic, and any route behind it.
+            const azure =
+                hostname.endsWith(".azure.com") ||
+                req.headers.get("x-portkey-azure-resource-name");
             if (
-                hostname === "myceli-prod-eastus.cognitiveservices.azure.com" ||
-                req.headers.get("x-portkey-azure-resource-name")
+                azure &&
+                req.headers.get("x-portkey-azure-deployment-id") !==
+                    "Nemotron-3.5-Lightning"
             ) {
                 failed.push(req.url);
                 return Response.json(
@@ -733,14 +706,14 @@ describe("text requests through the gateway", () => {
                     { status: 503 },
                 );
             }
-            return lunaClassic?.(input, init) as Promise<Response>;
+            return classic?.(input, init) as Promise<Response>;
         });
         const deduct = vi.spyOn(billing, "handleBalanceDeduction");
 
         const served = await chat(
             legacy.key,
             request({
-                model: `${TEXT_MODEL},openai/gpt-6-luna:classic`,
+                model: `${TEXT_MODEL},nvidia/nemotron-3.5-lightning:classic`,
                 max_tokens: 100,
             }),
         );
@@ -760,13 +733,11 @@ describe("text requests through the gateway", () => {
         expect(billed).toHaveLength(1);
         expect(billed[0]).toMatchObject({
             apiKeyId: "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps",
-            modelUsed: "openai/gpt-6-luna:classic",
+            modelUsed: "nvidia/nemotron-3.5-lightning:classic",
         });
     });
 
-    // Skipped while the Legacy Text API is switched off (fallbackOnly on
-    // openai/gpt-6-luna:classic); re-enable with it.
-    it.skip("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -792,14 +763,14 @@ describe("text requests through the gateway", () => {
             WHERE id = ${legacy.id}`);
         const other = await createTestApiKey({ userId: id });
 
-        const { dispatched, events } = mockLunaClassic();
+        const { dispatched, events } = mockNemotronClassic();
         const deduct = vi.spyOn(billing, "handleBalanceDeduction");
         const billedDeductions = () =>
             deduct.mock.calls
                 .map(([params], index) => ({ params, index }))
                 .filter(({ params }) => params.isBilledUsage);
         const body = request({
-            model: "openai/gpt-6-luna:classic",
+            model: "nvidia/nemotron-3.5-lightning:classic",
             max_tokens: 100,
         });
 

@@ -656,16 +656,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
-    // Own resource: abuse from anonymous Classic traffic can't suspend the
-    // paid models on myceli-prod-eastus (Azure notice 3ZFT-Q10)
-    "gpt-6-luna-classic": () =>
-        createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY"),
-            "https://myceli-classic-eastus2.openai.azure.com/openai/deployments/gpt-6-luna-classic/chat/completions?api-version=2025-04-01-preview",
-            // Flex: half price, no latency SLA; Azure answers 429 (unbilled)
-            // when it has no Flex capacity, which Classic shows as busy
-            { ...azureOpenAIParameters, serviceTier: "flex" },
-        ),
 
     // -- AWS Bedrock fallback (GPT-6) ---------------------------------------
     "gpt-6-sol-bedrock": () =>

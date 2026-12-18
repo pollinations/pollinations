@@ -45,7 +45,7 @@ export interface ImageGenerateOptions extends RequestOptions {
     height?: number;
     /** Model-specific output resolution tier (for example, "1k" or "2k") */
     resolution?: string;
-    /** Seed for reproducible generation (default: random) */
+    /** Seed for reproducible generation (server default: 0, so the same request repeats a result) */
     seed?: number;
     /** Enable safety content filters (default: false) */
     safe?: boolean;

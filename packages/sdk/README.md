@@ -443,7 +443,7 @@ Defaults are applied by the API; the SDK sends only options you provide.
 | `model` | string | `'tongyi-mai/z-image-turbo'` | Model to use |
 | `width` | number | `1024` | Width in pixels |
 | `height` | number | `1024` | Height in pixels |
-| `seed` | number | random | Reproducible results |
+| `seed` | number | `0` | Reproducible results |
 | `safe` | boolean | `false` | Safety filter |
 | `quality` | string | `'medium'` | `'low'`, `'medium'`, `'high'`, `'hd'`, `'auto'` |
 | `referenceImage` | string | - | URL for image-to-image |
@@ -588,7 +588,7 @@ await video.saveToFile('clouds.mp4');
 | `model` | string | `'google/veo-3.1-fast'` | `'google/veo-3.1-fast'`, `'bytedance/seedance-2.0'`, `'alibaba/wan-2.6'`, etc. |
 | `duration` | number | - | Duration in seconds (supported range varies by model) |
 | `aspectRatio` | string | - | e.g. `'16:9'`, `'9:16'`, `'1:1'` |
-| `seed` | number | random | Reproducible results |
+| `seed` | number | `0` | Reproducible results |
 | `audio` | boolean | `false` | Include audio (`wan` always has audio) |
 | `referenceImage` | string or string[] | - | Frame URL(s): first is the start frame, second is the optional end frame |
 | `referenceImages` | string or string[] | - | Image URL(s) for visual guidance, separate from frame controls |

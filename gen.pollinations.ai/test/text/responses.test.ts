@@ -835,6 +835,12 @@ describe("direct Responses transport", () => {
             );
             expect(output).toContain('"code":"invalid_output_item"');
         }
+        const empty = new Response(
+            "event: response.output_item.done\ndata: null\n\n",
+        ).body as ReadableStream<Uint8Array<ArrayBuffer>>;
+        expect(
+            await new Response(requireResponsesStreamUsage(empty)).text(),
+        ).toContain('"code":"invalid_output_item"');
     });
 
     it("accepts response.failed with null usage as an unbillable outcome", () => {

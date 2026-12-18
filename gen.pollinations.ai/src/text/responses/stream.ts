@@ -28,7 +28,7 @@ export function createResponsesStreamUsageValidator() {
     let terminalSeen = false;
     let sequenceNumber = -1;
     let validationError: ResponsesStreamError | undefined;
-    const items: Record<string, unknown>[] = [];
+    const functionItems: Record<string, unknown>[] = [];
 
     const parser = createParser({
         onEvent(message) {
@@ -60,12 +60,19 @@ export function createResponsesStreamUsageValidator() {
             const type = eventType(event) ?? message.event;
             if (type === "response.output_item.done") {
                 // Clients send these items back as history, so one gen
-                // would reject there must not reach them at all.
-                const item = (event as { item?: unknown }).item;
+                // would reject there must not reach them at all. Only
+                // function items carry those rules.
+                const item = (event as { item?: unknown } | null)?.item;
                 try {
                     if (!item || typeof item !== "object") throw new Error();
-                    items.push(item as Record<string, unknown>);
-                    completedFunctionCalls(items);
+                    const itemType = (item as { type?: unknown }).type;
+                    if (
+                        itemType === "function_call" ||
+                        itemType === "function_call_output"
+                    ) {
+                        functionItems.push(item as Record<string, unknown>);
+                        completedFunctionCalls(functionItems);
+                    }
                 } catch {
                     validationError = new ResponsesStreamError(
                         "Responses provider returned an invalid output item",

@@ -9,6 +9,7 @@ import {
     extractCohereAzureUsage,
 } from "./cohereAzure.ts";
 import { callCohereBedrockEmbed } from "./cohereBedrock.ts";
+import { callCohereGatewayEmbed } from "./cohereGateway.ts";
 import { callHostedEmbed, extractHostedUsage } from "./hosted.ts";
 import {
     applyGeminiTaskInstruction,
@@ -42,7 +43,11 @@ const EMBEDDING_PROVIDER_MODEL_IDS: Record<EmbeddingServiceId, string> = {
     "openai/text-embedding-3-large:openai": "text-embedding-3-large",
     "cohere/embed-v4.0": "embed-v-4-0",
     "cohere/embed-v5.0-fast": "Cohere-Embed-V5-Fast",
+    "cohere/embed-v5.0-fast:vercel": "cohere/embed-v5.0-fast",
+    "cohere/embed-v5.0-fast:openrouter": "cohere/embed-5-fast",
     "cohere/embed-v5.0-pro": "Cohere-Embed-V5-Pro",
+    "cohere/embed-v5.0-pro:vercel": "cohere/embed-v5.0-pro",
+    "cohere/embed-v5.0-pro:openrouter": "cohere/embed-5-pro",
     "cohere/embed-v4.0:aws": "global.cohere.embed-v4:0",
     "qwen/qwen3-embedding-8b": "Qwen/Qwen3-Embedding-8B",
     "qwen/qwen3-embedding-8b:fireworks":
@@ -60,6 +65,11 @@ export function getEmbeddingProviderModelId(modelName: string): string {
     return modelId;
 }
 
+const EMBED_5_DIMENSIONS = {
+    max: 2048,
+    allowed: [256, 512, 768, 1024, 1536, 2048],
+};
+
 const EMBEDDING_DIMENSIONS: Record<
     EmbeddingServiceId,
     { max: number; allowed?: readonly number[] }
@@ -70,14 +80,12 @@ const EMBEDDING_DIMENSIONS: Record<
     "openai/text-embedding-3-large": { max: 3072 },
     "openai/text-embedding-3-large:openai": { max: 3072 },
     "cohere/embed-v4.0": { max: 1536, allowed: [256, 512, 1024, 1536] },
-    "cohere/embed-v5.0-fast": {
-        max: 2048,
-        allowed: [256, 512, 768, 1024, 1536, 2048],
-    },
-    "cohere/embed-v5.0-pro": {
-        max: 2048,
-        allowed: [256, 512, 768, 1024, 1536, 2048],
-    },
+    "cohere/embed-v5.0-fast": EMBED_5_DIMENSIONS,
+    "cohere/embed-v5.0-fast:vercel": EMBED_5_DIMENSIONS,
+    "cohere/embed-v5.0-fast:openrouter": EMBED_5_DIMENSIONS,
+    "cohere/embed-v5.0-pro": EMBED_5_DIMENSIONS,
+    "cohere/embed-v5.0-pro:vercel": EMBED_5_DIMENSIONS,
+    "cohere/embed-v5.0-pro:openrouter": EMBED_5_DIMENSIONS,
     "cohere/embed-v4.0:aws": {
         max: 1536,
         allowed: [256, 512, 1024, 1536],
@@ -109,7 +117,12 @@ export async function generateEmbeddings(
             serviceDef.provider,
         );
     }
-    if (serviceDef.provider === "azure" || serviceDef.provider === "aws") {
+    if (
+        serviceDef.provider === "azure" ||
+        serviceDef.provider === "aws" ||
+        serviceDef.provider === "vercel" ||
+        serviceDef.provider === "openrouter"
+    ) {
         return await generateCohereEmbeddings(
             env,
             request,
@@ -137,7 +150,7 @@ async function generateCohereEmbeddings(
     env: CloudflareBindings,
     request: EmbeddingRequest,
     responseModel: string,
-    provider: "azure" | "aws",
+    provider: "azure" | "aws" | "vercel" | "openrouter",
 ): Promise<Response> {
     validateDimensions(request.dimensions, responseModel);
     if (request.task_type) {
@@ -149,17 +162,25 @@ async function generateCohereEmbeddings(
     const imageInput =
         inputs.length === 1 ? await inputToCohereImage(inputs[0]) : undefined;
 
-    if (
-        responseModel === "cohere/embed-v5.0-fast" ||
-        responseModel === "cohere/embed-v5.0-pro"
-    ) {
-        const result = await callCohereAzureNativeEmbed(
-            env,
-            request.model,
-            imageInput ?? inputs.map(inputToText),
-            request.dimensions,
-            request.input_type,
-        );
+    if (responseModel.startsWith("cohere/embed-v5.0-")) {
+        const input = imageInput ?? inputs.map(inputToText);
+        const result =
+            provider === "vercel" || provider === "openrouter"
+                ? await callCohereGatewayEmbed(
+                      env,
+                      provider,
+                      request.model,
+                      input,
+                      request.dimensions,
+                      request.input_type,
+                  )
+                : await callCohereAzureNativeEmbed(
+                      env,
+                      request.model,
+                      input,
+                      request.dimensions,
+                      request.input_type,
+                  );
         return embeddingsResponse(
             responseModel,
             toEmbeddingData(result.vectors, request.encoding_format),

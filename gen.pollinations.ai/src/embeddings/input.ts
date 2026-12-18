@@ -162,7 +162,7 @@ export function applyGeminiTaskInstruction(
     );
 }
 
-type CohereImageInput = {
+export type CohereImageInput = {
     image: string;
     text?: string;
 };

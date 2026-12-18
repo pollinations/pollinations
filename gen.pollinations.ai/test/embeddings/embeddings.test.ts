@@ -76,6 +76,8 @@ function createEmbeddingMocks() {
     env.AWS_REGION = "us-east-1";
     env.DEEPINFRA_API_KEY = "test-deepinfra-api-key";
     env.FIREWORKS_NEO_API_KEY = "test-fireworks-neo-api-key";
+    env.AI_GATEWAY_API_KEY = "test-vercel-api-key";
+    env.OPENROUTER_API_KEY = "test-openrouter-api-key";
     process.env.GOOGLE_PROJECT_ID = env.GOOGLE_PROJECT_ID;
 
     return createFetchMock({
@@ -92,6 +94,8 @@ function createEmbeddingMocks() {
         cohereAzure: createCohereAzureMock(),
         fireworks: createHostedMock(FIREWORKS_HOST),
         deepinfra: createHostedMock(DEEPINFRA_HOST),
+        vercel: createCohereGatewayMock("ai-gateway.vercel.sh"),
+        openrouter: createCohereGatewayMock("openrouter.ai"),
         vertex: createVertexMock(),
     });
 }
@@ -377,6 +381,59 @@ function createCohereAzureMock(): MockAPI<{
             state.failPrimary = undefined;
             state.bedrockRequests = [];
             state.bedrockUsage = undefined;
+        },
+    };
+}
+
+// Mirrors the live gateways: the text/image split comes back only for mixed input.
+function createCohereGatewayMock(
+    host: string,
+): MockAPI<{ requests: unknown[] }> {
+    const state: { requests: unknown[] } = { requests: [] };
+    return {
+        state,
+        handlerMap: {
+            [host]: async (request) => {
+                const body = (await request.json()) as {
+                    input: (string | { content: { type: string }[] })[];
+                    dimensions?: number;
+                };
+                state.requests.push(body);
+                const parts = body.input.flatMap((item) =>
+                    typeof item === "string"
+                        ? [{ type: "text" }]
+                        : item.content,
+                );
+                const textTokens =
+                    parts.filter((part) => part.type === "text").length * 2;
+                const imageTokens =
+                    parts.filter((part) => part.type === "image_url").length *
+                    68;
+                return Response.json({
+                    id: "gen-emb-test",
+                    object: "list",
+                    data: body.input.map((_, index) => ({
+                        object: "embedding",
+                        embedding: Array(body.dimensions ?? 2048).fill(0.1),
+                        index,
+                    })),
+                    usage: {
+                        prompt_tokens: textTokens + imageTokens,
+                        total_tokens: textTokens + imageTokens,
+                        ...(textTokens && imageTokens
+                            ? {
+                                  prompt_tokens_details: {
+                                      text_tokens: textTokens,
+                                      image_tokens: imageTokens,
+                                  },
+                              }
+                            : {}),
+                    },
+                });
+            },
+        },
+        reset: () => {
+            state.requests = [];
         },
     };
 }
@@ -1352,6 +1409,95 @@ describe("POST /v1/embeddings", () => {
             });
             expect(billed[0].totalCost).toBeCloseTo(0.00001416, 12);
             expect(billed[0].totalPrice).toBeCloseTo(0.00001062, 12);
+        },
+    );
+
+    test.for([
+        ["text", "vercel"],
+        ["image", "openrouter"],
+        ["text and image", "openrouter"],
+    ] as const)(
+        "Embed 5 Fast falls back from Azure for %s input via %s",
+        async ([modality, gateway], { paidApiKey: apiKey, mocks }) => {
+            await mocks.enable(
+                "tinybird",
+                "tinybirdStats",
+                "cohereAzure",
+                "vercel",
+                "openrouter",
+            );
+            mocks.cohereAzure.state.failPrimary = true;
+            const image = {
+                type: "image_url",
+                image_url: { url: "data:image/png;base64,aGVsbG8=" },
+            };
+            const input =
+                modality === "text"
+                    ? ["Hello", "World"]
+                    : modality === "image"
+                      ? [image]
+                      : [{ type: "text", text: "A caption" }, image];
+            const { response, wait } = await fetchWorker("/v1/embeddings", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${apiKey}`,
+                },
+                body: buildEmbeddingsBody({
+                    model: "cohere/embed-v5.0-fast",
+                    input,
+                    dimensions: 256,
+                    input_type: "query",
+                }),
+            });
+            expect(response.status).toBe(200);
+            const data = await response.json<{
+                data: { embedding: number[] }[];
+            }>();
+            expect(data.data[0].embedding).toHaveLength(256);
+            const vercel = mocks.vercel.state.requests;
+            const openrouter = mocks.openrouter.state.requests;
+            expect(gateway === "vercel" ? vercel : openrouter).toHaveLength(1);
+            expect(gateway === "vercel" ? openrouter : vercel).toHaveLength(0);
+            expect(
+                (gateway === "vercel" ? vercel : openrouter)[0],
+            ).toMatchObject(
+                gateway === "vercel"
+                    ? {
+                          model: "cohere/embed-v5.0-fast",
+                          input: ["Hello", "World"],
+                          dimensions: 256,
+                          providerOptions: {
+                              cohere: { inputType: "search_query" },
+                          },
+                      }
+                    : {
+                          model: "cohere/embed-5-fast",
+                          dimensions: 256,
+                          input_type: "search_query",
+                      },
+            );
+            await wait();
+            const billed = mocks.tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            const text = modality === "image" ? 0 : modality === "text" ? 4 : 2;
+            const images = modality === "text" ? 0 : 68;
+            const fee = gateway === "openrouter" ? 1.055 : 1;
+            expect(billed[0]).toMatchObject({
+                modelUsed: `cohere/embed-v5.0-fast:${gateway}`,
+                modelProviderUsed: gateway,
+            });
+            expect(billed[0].totalCost).toBeCloseTo(
+                ((text * 0.08 + images * 0.4) * fee) / 1_000_000,
+                12,
+            );
+            // Callers keep the Azure price on either gateway.
+            expect(billed[0].totalPrice).toBeCloseTo(
+                (text * 0.06 + images * 0.3) / 1_000_000,
+                12,
+            );
         },
     );
 

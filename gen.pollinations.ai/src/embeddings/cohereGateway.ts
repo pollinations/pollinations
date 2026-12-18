@@ -1,0 +1,132 @@
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
+import type { Usage } from "@shared/registry/registry.ts";
+import { z } from "zod";
+import type { CohereImageInput } from "./input.ts";
+
+// Gateway fallbacks for Cohere Embed 5. Both serve Cohere's own deployment and
+// return the same vectors as Azure for the same input type and dimensions.
+const ENDPOINTS = {
+    openrouter: "https://openrouter.ai/api/v1/embeddings",
+    vercel: "https://ai-gateway.vercel.sh/v1/embeddings",
+};
+
+const responseSchema = z.object({
+    id: z.string().optional(),
+    data: z.array(
+        z.object({ embedding: z.array(z.number()), index: z.number() }),
+    ),
+    usage: z.object({
+        prompt_tokens: z.number().int().nonnegative(),
+        prompt_tokens_details: z
+            .object({
+                text_tokens: z.number().int().nonnegative(),
+                image_tokens: z.number().int().nonnegative(),
+            })
+            .optional(),
+    }),
+    providerMetadata: z
+        .object({
+            gateway: z.object({ generationId: z.string() }).partial(),
+        })
+        .partial()
+        .optional(),
+});
+
+export async function callCohereGatewayEmbed(
+    env: CloudflareBindings,
+    provider: keyof typeof ENDPOINTS,
+    modelId: string,
+    input: string[] | CohereImageInput,
+    dimensions: number | undefined,
+    inputType: "document" | "query" = "document",
+) {
+    const image = Array.isArray(input) ? undefined : input;
+    // Vercel lists Embed 5 as text-only; 503 hands images to the next route.
+    if (provider === "vercel" && image) {
+        throw new UpstreamError(503, {
+            message: "Vercel AI Gateway serves Cohere Embed 5 text input only",
+        });
+    }
+    const apiKey =
+        provider === "vercel" ? env.AI_GATEWAY_API_KEY : env.OPENROUTER_API_KEY;
+    if (!apiKey) throw new Error(`${provider} API key is not configured`);
+
+    const cohereInputType =
+        inputType === "query" ? "search_query" : "search_document";
+    const endpoint = ENDPOINTS[provider];
+    const response = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${apiKey}`,
+        },
+        body: JSON.stringify({
+            model: modelId,
+            input: image
+                ? [
+                      {
+                          content: [
+                              ...(image.text
+                                  ? [{ type: "text", text: image.text }]
+                                  : []),
+                              {
+                                  type: "image_url",
+                                  image_url: { url: image.image },
+                              },
+                          ],
+                      },
+                  ]
+                : input,
+            ...(dimensions ? { dimensions } : {}),
+            // Vercel ignores a top-level input_type and defaults to queries.
+            ...(provider === "vercel"
+                ? {
+                      providerOptions: {
+                          cohere: { inputType: cohereInputType },
+                      },
+                  }
+                : { input_type: cohereInputType }),
+        }),
+    });
+    await ensureUpstreamOk(response, endpoint);
+
+    const parsed = responseSchema.safeParse(
+        await response.json().catch(() => undefined),
+    );
+    const expected = image ? 1 : (input as string[]).length;
+    if (!parsed.success || parsed.data.data.length !== expected) {
+        throw new UpstreamError(502, {
+            message: `Invalid ${provider} Cohere embedding response`,
+            requestUrl: new URL(endpoint),
+        });
+    }
+    const { data, usage, id, providerMetadata } = parsed.data;
+    return {
+        vectors: data,
+        usage: gatewayUsage(usage, image),
+        requestId: id ?? providerMetadata?.gateway?.generationId,
+    };
+}
+
+// The gateways split text and image tokens only for mixed input; a single
+// modality comes back as one prompt_tokens total.
+function gatewayUsage(
+    usage: z.infer<typeof responseSchema>["usage"],
+    image: CohereImageInput | undefined,
+): Usage {
+    const details = usage.prompt_tokens_details;
+    if (details) {
+        return {
+            promptTextTokens: details.text_tokens,
+            promptImageTokens: details.image_tokens,
+        };
+    }
+    if (image?.text) {
+        throw new UpstreamError(502, {
+            message: "Cohere gateway response is missing the text/image split",
+        });
+    }
+    return image
+        ? { promptImageTokens: usage.prompt_tokens }
+        : { promptTextTokens: usage.prompt_tokens };
+}

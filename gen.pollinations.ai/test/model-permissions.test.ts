@@ -1,6 +1,8 @@
 import { env, SELF } from "cloudflare:test";
 import { apikey, user as userTable } from "@shared/db/better-auth.ts";
+import { MCP_SERVERS } from "@shared/registry/mcp.ts";
 import { getAudioModelsInfo } from "@shared/registry/model-info.ts";
+import { isModelCategory } from "@shared/registry/model-permissions.ts";
 import {
     calculatePrice,
     getRegistryModelDefinition,
@@ -824,4 +826,11 @@ test("a caller's list skips every model the key may not use, the first one too",
     const listed = await get("/text?model=perplexity/sonar,openai-fast");
     expect(await listed.text()).toBe("openai/gpt-5-nano");
     expect((await get("/text?model=perplexity/sonar,openai")).status).toBe(403);
+});
+
+test("MCP server IDs do not collide with model categories or registry model IDs/aliases", () => {
+    for (const server of MCP_SERVERS) {
+        expect(isModelCategory(server.id)).toBe(false);
+        expect(() => resolveModelName(server.id)).toThrow();
+    }
 });

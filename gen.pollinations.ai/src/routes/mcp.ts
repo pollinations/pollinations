@@ -39,7 +39,7 @@ import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
-import { auth } from "@/middleware/auth.ts";
+import { auth, requireMcpAccess } from "@/middleware/auth.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { requestIdentity } from "@/middleware/track.ts";
 import {
@@ -329,6 +329,7 @@ export const mcpRoutes = new Hono<Env>()
                 message: `Agents can't use ${server.name}`,
             });
         }
+        requireMcpAccess(c, server);
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.
         if (server.id === "pollinations-code") {

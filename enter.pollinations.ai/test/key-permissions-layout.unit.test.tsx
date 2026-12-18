@@ -249,4 +249,57 @@ describe("key permissions layout", () => {
         expect(html).not.toContain("See your name and email");
         expect(html).not.toContain("Manage keys, agents and models");
     });
+
+    it("lists MCP servers next to model categories and toggles them independently", async () => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(<Editor allowedModels={["text", "computer"]} />);
+        });
+        const button = (name: string) =>
+            renderer.root.find(
+                (node) =>
+                    node.type === "button" && node.children.includes(name),
+            );
+        try {
+            expect(button("Text").props["aria-pressed"]).toBe(true);
+            expect(button("Computer").props["aria-pressed"]).toBe(true);
+            expect(button("Exa Search").props["aria-pressed"]).toBe(false);
+            expect(button("Connectors").props["aria-pressed"]).toBe(false);
+            await act(async () => button("Exa Search").props.onClick());
+            expect(button("Exa Search").props["aria-pressed"]).toBe(true);
+            expect(button("Computer").props["aria-pressed"]).toBe(true);
+            await act(async () => button("Computer").props.onClick());
+            expect(button("Computer").props["aria-pressed"]).toBe(false);
+            expect(button("Exa Search").props["aria-pressed"]).toBe(true);
+        } finally {
+            await act(async () => renderer.unmount());
+            vi.unstubAllGlobals();
+        }
+    });
+
+    it("switches an unrestricted key to explicit categories and servers when an MCP server is deselected", async () => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        let renderer: ReturnType<typeof create>;
+        await act(async () => {
+            renderer = create(<Editor allowedModels={null} />);
+        });
+        const button = (name: string) =>
+            renderer.root.find(
+                (node) =>
+                    node.type === "button" && node.children.includes(name),
+            );
+        try {
+            expect(button("Computer").props["aria-pressed"]).toBe(true);
+            await act(async () => button("Computer").props.onClick());
+            expect(button("Computer").props["aria-pressed"]).toBe(false);
+            expect(button("Connectors").props["aria-pressed"]).toBe(true);
+            expect(button("Text").props["aria-pressed"]).toBe(true);
+            await act(async () => button("Computer").props.onClick());
+            expect(button("Computer").props["aria-pressed"]).toBe(true);
+        } finally {
+            await act(async () => renderer.unmount());
+            vi.unstubAllGlobals();
+        }
+    });
 });

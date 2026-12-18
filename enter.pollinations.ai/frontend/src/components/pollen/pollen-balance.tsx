@@ -17,7 +17,7 @@ import { WalletBalanceCard } from "@pollinations/ui/wallet";
 import { AUTO_TOP_UP_THRESHOLD_POLLEN } from "@shared/billing/auto-top-up.ts";
 import { type PollenPackKey, SERVICE_FEE_NAME } from "@shared/pollen-packs.ts";
 import { Link } from "@tanstack/react-router";
-import type { FC, ReactNode } from "react";
+import { type FC, type ReactNode, useState } from "react";
 import type { BillingOverview } from "../../backend-types.ts";
 import { formatUsd } from "./format-usd.ts";
 import { PaymentTrustBadge } from "./payment-trust-badge.tsx";
@@ -34,11 +34,24 @@ type PollenBalanceProps = {
 };
 
 const BALANCE_DISPLAY_EPSILON = 0.0001;
+export const BALANCE_PRECISION_OPTIONS = [undefined, 4, 6, 8, 10] as const;
+export type BalancePrecision = (typeof BALANCE_PRECISION_OPTIONS)[number];
 export const TERMS_URL = "https://pollinations.ai/terms";
 export const REFUND_POLICY_URL = "https://pollinations.ai/refunds";
 
-function normalizeDisplayBalance(value: number): number {
-    return Math.abs(value) < BALANCE_DISPLAY_EPSILON ? 0 : value;
+export function nextBalancePrecision(
+    current: BalancePrecision,
+): BalancePrecision {
+    const index = BALANCE_PRECISION_OPTIONS.indexOf(current);
+    return BALANCE_PRECISION_OPTIONS[
+        (index + 1) % BALANCE_PRECISION_OPTIONS.length
+    ];
+}
+
+function normalizeDisplayBalance(value: number, precision?: number): number {
+    const threshold =
+        precision === undefined ? BALANCE_DISPLAY_EPSILON : 10 ** -precision;
+    return Math.abs(value) < threshold ? 0 : value;
 }
 
 const TooltipList: FC<{
@@ -79,14 +92,17 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
     tierWeek = 0,
     compact = false,
 }) => {
-    const displayTierBalance = normalizeDisplayBalance(tierBalance);
-    const displayPaidBalance = normalizeDisplayBalance(packBalance);
+    const [precision, setPrecision] = useState<BalancePrecision>(undefined);
+    const displayTierBalance = normalizeDisplayBalance(tierBalance, precision);
+    const displayPaidBalance = normalizeDisplayBalance(packBalance, precision);
     const totalPollen = normalizeDisplayBalance(
         (questPollenRestricted ? 0 : displayTierBalance) + displayPaidBalance,
+        precision,
     );
     const totalWeek = normalizeDisplayBalance(
         paidWeek + (questPollenRestricted ? 0 : tierWeek),
     );
+    const formatBalance = (value: number) => formatUsd(value, precision);
 
     return (
         <div className="flex flex-col gap-3">
@@ -95,7 +111,7 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                 <WalletBalanceCard
                     kind="paid"
                     label="Paid"
-                    value={formatUsd(displayPaidBalance)}
+                    value={formatBalance(displayPaidBalance)}
                     info={
                         <InfoTip
                             label="About Paid balance"
@@ -135,7 +151,7 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                     : undefined
                             }
                         >
-                            {formatUsd(displayTierBalance)}
+                            {formatBalance(displayTierBalance)}
                         </span>
                     }
                     info={
@@ -180,7 +196,7 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                             </span>
                             <div className="flex flex-col items-end leading-tight">
                                 <span className="text-2xl sm:text-3xl font-bold tabular-nums leading-none tracking-tight text-theme-text-strong">
-                                    {formatUsd(totalPollen)}
+                                    {formatBalance(totalPollen)}
                                 </span>
                                 {totalWeek > 0 && (
                                     <span className="mt-1 text-sm font-bold tabular-nums text-intent-success-text">
@@ -192,6 +208,17 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                 )}
                             </div>
                         </div>
+                        <button
+                            type="button"
+                            onClick={() =>
+                                setPrecision(nextBalancePrecision(precision))
+                            }
+                            aria-label={`Balance precision: ${precision === undefined ? "Auto" : `${precision} decimals`}`}
+                            className="self-start text-xs text-theme-text-muted hover:text-theme-text-strong"
+                        >
+                            Precision:{" "}
+                            {precision === undefined ? "Auto" : precision}
+                        </button>
                         {questPollenRestricted && (
                             <p className="flex items-start gap-1.5 text-xs leading-relaxed text-theme-text-muted">
                                 <LockIcon
@@ -200,8 +227,8 @@ export const PollenBalance: FC<PollenBalanceProps> = ({
                                 />
                                 <span>
                                     <span className="font-semibold text-theme-text-strong">
-                                        {formatUsd(displayTierBalance)} Quest
-                                        balance locked.
+                                        {formatBalance(displayTierBalance)}{" "}
+                                        Quest balance locked.
                                     </span>{" "}
                                     Verification needed:{" "}
                                     <InlineLink

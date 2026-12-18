@@ -1,5 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterAll, describe, expect, it, vi } from "vitest";
 import type { BillingOverview } from "../frontend/src/backend-types.ts";
 import { autoTopUpStatus } from "../frontend/src/components/pollen/auto-top-up-status.ts";
@@ -343,6 +344,74 @@ describe("dollar amounts", () => {
         [250_000, "$250K"],
     ])("formats %s credits as %s", (pollen, text) => {
         expect(formatUsd(pollen)).toBe(text);
+    });
+
+    it.each([
+        [1.23456789, 4, "$1.2345"],
+        [1.23456789, 6, "$1.234567"],
+        [1.23456789, 8, "$1.23456789"],
+        [0.00000003, 8, "$0.00000003"],
+        [1234.5678, 4, "$1,234.5678"],
+    ])("shows %s with %s decimals as %s", (pollen, digits, text) => {
+        expect(formatUsd(pollen, digits)).toBe(text);
+    });
+
+    it("cycles the balance precision control through Auto, 4, 6, 8 and 10", async () => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        const router = createRouter({
+            routeTree: createRootRoute(),
+            history: createMemoryHistory(),
+        });
+        let renderer: ReactTestRenderer | undefined;
+        await act(async () => {
+            renderer = create(
+                createElement(
+                    RouterContextProvider,
+                    { router },
+                    createElement(PollenBalance, {
+                        tierBalance: 0.00000003,
+                        packBalance: 1.23456789,
+                    }),
+                ),
+            );
+        });
+        const text = () => JSON.stringify(renderer?.toJSON());
+        const precisionButton = () =>
+            renderer?.root
+                .findAllByType("button")
+                .find((button) =>
+                    String(button.props["aria-label"]).startsWith(
+                        "Balance precision",
+                    ),
+                );
+        const precisionLabel = () => precisionButton()?.props["aria-label"];
+        const clickPrecision = () =>
+            act(async () => precisionButton()?.props.onClick());
+
+        expect(text()).toContain("$1.23");
+        expect(text()).toContain("$0.00");
+        expect(precisionLabel()).toBe("Balance precision: Auto");
+
+        await clickPrecision();
+        expect(text()).toContain("$1.2345");
+        expect(precisionLabel()).toBe("Balance precision: 4 decimals");
+
+        await clickPrecision();
+        expect(text()).toContain("$1.234567");
+        expect(precisionLabel()).toBe("Balance precision: 6 decimals");
+
+        await clickPrecision();
+        expect(text()).toContain("$1.23456792");
+        expect(text()).toContain("$0.00000003");
+        expect(precisionLabel()).toBe("Balance precision: 8 decimals");
+
+        await clickPrecision();
+        expect(precisionLabel()).toBe("Balance precision: 10 decimals");
+
+        await clickPrecision();
+        expect(text()).toContain("$1.23");
+        expect(precisionLabel()).toBe("Balance precision: Auto");
+        await act(async () => renderer?.unmount());
     });
 
     it.each([0.00000003, -0.00000003])(

@@ -114,3 +114,36 @@ it("labels video model health rows as video, not their image event type", async 
         /example-video-model\s+video\s+10/,
     );
 });
+
+it("keeps a model's only request in a short health window", async () => {
+    const model = {
+        model: "low-traffic-model",
+        event_type: "generate.text",
+        total_requests: 1,
+        errors_5xx: 1,
+        is_rollup: 1,
+    };
+    const fetch = vi.fn(async (_url: string) =>
+        Response.json({
+            data: [
+                model,
+                { ...model, provider: "primary", is_rollup: 0 },
+                { ...model, model: "empty-model", total_requests: 0 },
+            ],
+        }),
+    );
+    vi.stubGlobal("fetch", fetch);
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+
+    await modelsCommand.parseAsync(["--stats", "--window", "1"], {
+        from: "user",
+    });
+
+    expect(String(fetch.mock.calls[0][0])).toMatch(
+        /\/models\/status\?minutes=1$/,
+    );
+    expect(JSON.parse(String(write.mock.calls[0][0]))).toEqual([model]);
+});

@@ -100,22 +100,33 @@ function AccountPage() {
                         signOut
                     }
                 >
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <Text tone="strong" weight="semibold">
+                            Account ID
+                        </Text>
+                        <CopyField
+                            size="sm"
+                            label="Copy account ID"
+                            value={user.id}
+                            display={
+                                <>
+                                    {/* Full ID where it fits; short on phones. */}
+                                    <span className="sm:hidden">{`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}</span>
+                                    <span className="hidden sm:inline">
+                                        {user.id}
+                                    </span>
+                                </>
+                            }
+                            className="w-auto! gap-2 whitespace-nowrap px-2"
+                        />
+                    </div>
                     <Text size="sm" tone="muted" className="leading-snug">
                         Emails and receipts go to{" "}
                         <span className="text-theme-text-strong">
                             {user.email}
                         </span>
                     </Text>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                        <Since date={user.createdAt} member />
-                        <CopyField
-                            size="sm"
-                            label="Copy ID for Pollinations account"
-                            value={user.id}
-                            display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
-                            className="w-auto! gap-2 whitespace-nowrap px-2"
-                        />
-                    </div>
+                    <Since date={user.createdAt} member />
                 </AccountCard>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await

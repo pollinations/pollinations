@@ -13,11 +13,6 @@ import type { AttemptCost, WalletHold } from "@/utils/wallet-hold.ts";
 
 export type { UserBalance };
 
-export type ApiKeyBudgetReservation = {
-    apiKeyId: string;
-    amount: number;
-};
-
 export type BalanceVariables = {
     walletHold?: WalletHold;
     /** What one provider attempt is set to cost, when the route can tell before it runs. */
@@ -25,8 +20,6 @@ export type BalanceVariables = {
     balance: {
         getBalance: (userId: string) => Promise<UserBalance>;
         balanceCheckResult?: BalanceCheckResult;
-        apiKeyBudgetEstimate?: number;
-        apiKeyReservation?: ApiKeyBudgetReservation;
     };
 };
 
@@ -57,7 +50,6 @@ export const balance = createMiddleware<BalanceEnv>(async (c, next) => {
         } catch (error) {
             log.error("Failed to get balance for user {userId}", {
                 userId,
-                error: error instanceof Error ? error.message : String(error),
             });
             throw new HTTPException(503, {
                 message: "Unable to verify balance. Please try again shortly.",

@@ -36,6 +36,16 @@ describe("hostname redirects", () => {
         ],
         [
             "GET",
+            "https://pollinations.myceli.ai/apps?category=image",
+            "https://pollinations.ai/apps?category=image",
+        ],
+        [
+            "GET",
+            "https://pollinations.myceli.ai/legal/PRIVACY_POLICY.md",
+            "https://pollinations.ai/legal/PRIVACY_POLICY.md",
+        ],
+        [
+            "GET",
             "https://www.pollinations.ai/apps?category=image",
             "https://pollinations.ai/apps?category=image",
         ],
@@ -50,6 +60,53 @@ describe("hostname redirects", () => {
         expect(await response.text()).toBe("");
         expect(fetchAsset).not.toHaveBeenCalled();
     });
+});
+
+describe("well-known discovery delegation", () => {
+    test.each([
+        ["GET", "/.well-known/api-catalog"],
+        ["HEAD", "/.well-known/api-catalog"],
+        ["GET", "/.well-known/agent-skills/index.json"],
+        ["HEAD", "/.well-known/agent-skills/index.json"],
+        ["GET", "/.well-known/agent-skills/polli/SKILL.md"],
+        ["HEAD", "/.well-known/agent-skills/polli/SKILL.md"],
+    ])("redirects %s %s to gen", async (method, path) => {
+        const fetchAsset = vi.fn();
+        const response = await worker.fetch(
+            new Request(`https://pollinations.ai${path}`, { method }),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("Location")).toBe(
+            `https://gen.pollinations.ai${path}`,
+        );
+        expect(fetchAsset).not.toHaveBeenCalled();
+    });
+
+    test("leaves other methods to the asset layer", async () => {
+        const fetchAsset = vi.fn(async () => new Response("", { status: 405 }));
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/.well-known/api-catalog", {
+                method: "POST",
+            }),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(405);
+        expect(fetchAsset).toHaveBeenCalledOnce();
+    });
+});
+
+test("legal files on the canonical host pass through unchanged", async () => {
+    const file = new Response("# Privacy", {
+        headers: { "Content-Type": "text/markdown; charset=utf-8" },
+    });
+    const response = await worker.fetch(
+        new Request("https://pollinations.ai/legal/PRIVACY_POLICY.md"),
+        { ASSETS: { fetch: async () => file } },
+    );
+    expect(response).toBe(file);
 });
 
 describe("legacy image links", () => {

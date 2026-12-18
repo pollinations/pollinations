@@ -1,7 +1,7 @@
 // Upload catalog and public gallery lookups. File bytes stay in R2.
 
 import { mediaItem, mediaTag } from "@shared/db/media-catalog.ts";
-import { encodeCursor } from "@shared/media-library.ts";
+import { encodeCursor, type MediaType } from "@shared/media-library.ts";
 import { R2_LIFECYCLE_TTL_MS } from "@shared/r2-storage.ts";
 
 export {
@@ -72,6 +72,9 @@ export interface InsertUploadParams {
     ownerUserId: string;
     appKeyId: string | null;
     contentType: string;
+    // Stored file name ("" when none). Markers written before names were
+    // cataloged lack it; the backfill fills those rows.
+    name?: string;
     size: number;
     storedAt: string;
     // May be empty: tags only decide which public galleries list the upload.
@@ -93,6 +96,7 @@ export async function insertUploadCatalogItem(
         ownerUserId: params.ownerUserId,
         appKeyId: params.appKeyId,
         contentType: params.contentType,
+        name: params.name ?? null,
         size: params.size,
         storedAt: params.storedAt,
         createdAt,
@@ -261,17 +265,28 @@ export async function listOwnerMedia(
     params: {
         ownerUserId: string;
         appKeyId: string | null;
-        mediaOnly?: boolean;
+        // Matches part of the file name or of a tag, ignoring ASCII case.
+        q?: string;
+        mediaType?: MediaType;
         limit: number;
         cursor?: { createdAt: Date; id: string };
     },
 ): Promise<CatalogPage> {
     const conditions: SQL[] = [eq(mediaItem.ownerUserId, params.ownerUserId)];
-    if (params.mediaOnly) {
+    if (params.q) {
+        const pattern = `%${params.q.replace(/[\\%_]/g, "\\$&")}%`;
         conditions.push(
-            sql`(${mediaItem.contentType} LIKE 'image/%' OR ${mediaItem.contentType} LIKE 'audio/%' OR ${mediaItem.contentType} LIKE 'video/%')`,
+            sql`(${mediaItem.name} LIKE ${pattern} ESCAPE '\\' OR EXISTS (SELECT 1 FROM ${mediaTag} WHERE ${mediaTag.itemId} = ${mediaItem.id} AND ${mediaTag.tag} LIKE ${pattern} ESCAPE '\\'))`,
         );
     }
+    if (params.mediaType === "other")
+        conditions.push(
+            sql`${mediaItem.contentType} NOT LIKE 'image/%' AND ${mediaItem.contentType} NOT LIKE 'video/%' AND ${mediaItem.contentType} NOT LIKE 'audio/%'`,
+        );
+    else if (params.mediaType)
+        conditions.push(
+            sql`${mediaItem.contentType} LIKE ${`${params.mediaType}/%`}`,
+        );
     if (params.appKeyId !== null) {
         conditions.push(eq(mediaItem.appKeyId, params.appKeyId));
     }

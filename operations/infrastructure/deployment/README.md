@@ -1,19 +1,83 @@
 # Deployment
 
+## Isolated staging
+
+Use **Deploy / Isolated staging** on a trusted branch or run the same script
+from the repository root with the `myceli-staging-deploy` Wrangler profile.
+Protect the GitHub `staging` environment with a required reviewer before adding
+`CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account. Review
+the selected branch before approving a deployment. Neither path synchronizes secrets.
+
+- Run `npm run deploy:isolated-staging -- --service api --generation` to dry-run
+  Enter and Gen. Add `--publish` to apply changes and check the release.
+  Other targets are `enter`, `gen`, `mcp`, `media`, `website`, `composio` and `all`.
+- Publishing Enter, Gen or Media applies pending migrations once to isolated D1.
+  GitHub enables generation on Gen. Omit `--generation` locally to disable
+  generation and MCP calls. Test credits can incur real costs.
+- Gen deploys its nine private MCP Workers first, skipping unchanged versions.
+  The isolated account needs the `pollinations-repo` AI Search index, Browser
+  Rendering and Dynamic Workers. Composio has its own deployment target.
+- `all` deploys the website and then its router (`staging-gate`). Use the
+  same deployment command with `--service staging-gate` for the router alone.
+  The Wrangler staging sections supply build inputs only.
+- Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
+
+GitHub also runs `check-invited-staging.mjs` after publishing Gen (`gen`, `api`
+or `all`). Only that step receives `STAGING_SMOKE_API_KEY` from the protected
+`staging` environment. It checks the invited key, model catalog and a short
+text reply. The key is limited to `openai/gpt-5.4-nano`, no account scopes,
+0.1 credits total and 30 days. An expired or missing key fails the check.
+Renewal needs separate approval.
+
+For generation use `Authorization: Bearer sk_…` from the CLI, the staging
+website or Enter. Third-party browser origins, `X-API-Key`, keys in URLs,
+multipart uploads, image edits and reference inputs on simple GET routes
+stay closed. Text, image, audio and video GET requests use the same live
+Enter check as JSON generation, including before cache hits.
+
+Keep the same comma-separated `STAGING_ALLOWED_EMAILS` and
+`STAGING_ALLOWED_GITHUB_IDS` settings on both Enter and Gen in the isolated
+Cloudflare account. An email or GitHub ID match grants access. Empty lists
+deny all accounts. Signed-in invitees can open any staging image by ID.
+Play uses a staging App Key with only `https://pollinations.dev/play` as its
+redirect. The public client ID lives in `shared/public-urls.ts`.
+The private `composio-staging` Worker uses its own `pollinations_staging`
+project. Keep its credential separate from the shared integration.
+Use only Stripe sandbox settings and a sandbox webhook for
+`https://enter.pollinations.dev/api/webhooks/stripe`.
+
 ## Workflows
 
 | Workflow | Target | Automatic trigger |
 | --- | --- | --- |
 | `deploy-applications.yml` | Repository applications | Relevant push to `production` |
 | `deploy-cloudflare-production.yml` | `enter`, `gen` and `media.pollinations.ai` | Relevant push to `production` |
+| `deploy-isolated-staging.yml` | Isolated `pollinations.dev` | Manual only |
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
+
+### Production D1 access
+
+Before merging, configure these GitHub environments with branch restrictions
+and separate account-owned Cloudflare tokens. Scheduled workflows run from
+`main` as soon as the change lands. Keep each token in its environment only.
+
+| Environment | Allowed branch | Environment secret | D1 permission |
+| --- | --- | --- | --- |
+| `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` | Edit |
+| `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` | Read |
+| `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` | Edit |
+
+Fraud review keeps automatic bans off. Username sync updates user records.
+Verify both scheduled runs and the next required migration in Cloudflare's
+audit logs before retiring D1 access on the shared deployment credential.
+Worker deployments still use that credential, including the Enter reload after Gen.
 
 For a code-only hotfix, dispatch `Deploy / Cloudflare production` from the
 `production` branch and select `enter`, `gen`, or `media`. The workflow
 checks the latest production D1 migration attempt on GitHub. If the target
-and SQL fingerprint match its successful receipt, the migration job can finish
-without contacting D1. With the current Wrangler settings, the fingerprint
+and SQL fingerprint match its successful receipt, the workflow skips the
+protected migration job entirely. With the current Wrangler settings, the fingerprint
 covers top-level SQL migrations. Snapshot and deferred-file edits can reuse
 the receipt. Gen tests and Worker deployment checks still run as usual.
 
@@ -54,6 +118,24 @@ Legacy Chat and React addresses use native Cloudflare Redirect Rules in the
 These rules return HTTP 301, discard the old path and preserve query strings.
 The four DNS records are proxied A records pointing to `192.0.2.1`; no Pages
 project or repository deployment manifest is needed.
+
+Collective memory is GitHub Pages from the `pages` branch of
+`pollinations/collective-memory` at `memory.pollinations.app` (a DNS-only
+CNAME to `pollinations.github.io`; the Sites name `memory` is reserved). A
+Redirect Rule sends `memory.pollinations.ai/*` to the same path on `.app` with
+HTTP 301 and the query string kept.
+
+Map to Isometric, AI Dungeon Master, Product Packaging Designer, Virtual Makeup,
+Changelog Generator, and Opposite Prompt Generator deploy from their standalone
+repositories through [`Deploy / Pollinations Site`](../../../.github/workflows/deploy-pollinations-site.yml).
+Their legacy Pages deployments redirect the old `*.pollinations.ai` hosts to
+the matching `*.pollinations.app` hosts once sign-in and generation are
+verified. The redirects preserve the path and query string.
+
+Serve `https://ai-dungeon-master.pollinations.ai/export-save.html` on the old
+Pages project and exclude this path from the redirect. It exports browser-local
+saves. The new site's sign-in screen can import the file. Retain the old Pages
+projects for rollback.
 
 Health checks expect HTTP 200 by default. Redirect-only apps set `verify_redirect`
 to their destination URL; every checked URL must return HTTP 301 with that exact

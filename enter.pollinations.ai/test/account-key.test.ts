@@ -1,11 +1,18 @@
-import { env, SELF } from "cloudflare:test";
+import {
+    createExecutionContext,
+    env,
+    SELF,
+    waitOnExecutionContext,
+} from "cloudflare:test";
 import { defaultKeyHasher } from "@better-auth/api-key";
 import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
 import * as schema from "@shared/db/better-auth.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
+import worker from "../src/index.ts";
 import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 const endpoint = "/api/account/key";
@@ -165,10 +172,41 @@ test("account reads share a key lookup, and a revoked key cannot write", {
         prepare.mockRestore();
     }
 
-    // Within the 2 seconds the reads may still pass; nothing else does.
+    // Within the 10 seconds the reads may still pass; nothing else does.
     await updateKey(id, { enabled: false });
     expect((await call("POST", "/quests/check")).status).toBe(401);
     expect((await call("GET", "/key")).status).toBe(401);
+});
+
+test("staging rechecks the invitation on every generation key lookup", async ({
+    apiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+    const owner = await authenticateKey(apiKey);
+    const email = owner?.user.email;
+    if (!email) throw new Error("Missing fixture email");
+    for (const [invite, status] of [
+        [email, 200],
+        ["", 403],
+    ] as const) {
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(new URL(endpoint, STAGING_WORKERS.enter), {
+                headers: { Authorization: `Bearer ${apiKey}` },
+            }),
+            {
+                ...env,
+                ENVIRONMENT: "staging",
+                BETTER_AUTH_URL: STAGING_WORKERS.enter,
+                STAGING_ALLOWED_GITHUB_IDS: "",
+                STAGING_ALLOWED_EMAILS: invite,
+            },
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(response.status).toBe(status);
+    }
 });
 
 test("the key lookup budget only reports what it would refuse", async ({
@@ -205,6 +243,41 @@ test("the key lookup budget only reports what it would refuse", async ({
         prepare.mockRestore();
     }
     expect(outcomes).toEqual(["valid", "rejected", "error"]);
+});
+
+test("the key lookup retries once when D1's queue refuses it", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const { key } = await createApiKeyViaApi(accountToken, {
+        name: "overloaded",
+    });
+    const refuse = (message: string) => () => {
+        throw new Error(`D1_ERROR: D1 DB is overloaded. ${message}`);
+    };
+    const queued = refuse("Requests queued for too long.");
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const prepare = vi.spyOn(env.DB, "prepare");
+    try {
+        prepare.mockImplementationOnce(queued);
+        expect((await authenticateKey(key))?.apiKey).toBeTruthy();
+
+        prepare.mockClear();
+        prepare.mockImplementation(queued);
+        await expect(authenticateKey(`${key}x`)).rejects.toThrow(/overloaded/);
+        expect(prepare).toHaveBeenCalledTimes(2);
+
+        // Over its CPU and memory budget, D1 gets no second query.
+        prepare.mockClear();
+        prepare.mockImplementation(
+            refuse("Too many resources consumed within a 10 second window"),
+        );
+        await expect(authenticateKey(`${key}y`)).rejects.toThrow(/resources/);
+        expect(prepare).toHaveBeenCalledTimes(1);
+    } finally {
+        vi.restoreAllMocks();
+    }
 });
 
 test("a failing lookup budget does not stop a valid key", async ({

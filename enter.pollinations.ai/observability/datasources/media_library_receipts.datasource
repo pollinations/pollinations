@@ -8,7 +8,9 @@ SCHEMA >
     `app_id` String `json:$.app_id`,
     `id` String `json:$.id`,
     `stored_at` String `json:$.stored_at`,
-    `received_at` UInt32 `json:$.received_at`
+    `received_at` UInt32 `json:$.received_at`,
+    `model` LowCardinality(String) `json:$.model` DEFAULT '',
+    `content_type` LowCardinality(String) `json:$.content_type` DEFAULT ''
 
 ENGINE MergeTree
 ENGINE_PARTITION_KEY toYYYYMM(toDateTime(received_at))

@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
@@ -23,11 +24,15 @@ import {
 import { parseMetadata } from "./api-key-metadata.ts";
 import { isUserBanned } from "./ban.ts";
 import { parseGithubIdList } from "./github-id-list.ts";
-import { SESSION_TOKEN_PREFIX, verifySessionToken } from "./session-token.ts";
+import {
+    SESSION_TOKEN_PREFIX,
+    type SessionTokenEnv,
+    verifySessionToken,
+} from "./session-token.ts";
 
 const PUBLISHABLE_KEY_PREFIX = "pk";
 const PUBLISHABLE_KEY_REFUSAL =
-    "Publishable keys (pk_) only identify your app and can't authenticate requests. Let users pay through Pollinations Pay: https://gen.pollinations.ai/docs#tag/pollinations-pay. On a server, use a secret key (sk_) from https://enter.pollinations.ai/keys.";
+    "Publishable keys (pk_) only identify your app and can't authenticate requests. Let users pay through Pollinations Pay: https://gen.pollinations.ai/docs/tag/pollinations-pay. On a server, use a secret key (sk_) from https://enter.pollinations.ai/keys.";
 
 export type AuthUser = typeof schema.user.$inferSelect;
 
@@ -56,12 +61,10 @@ export interface ApiKeyAuthResult {
     agentRun?: AgentRunClaims;
 }
 
-export interface ApiKeyAuthBindings {
+export interface ApiKeyAuthBindings extends SessionTokenEnv {
     DB: D1Database;
-    ENVIRONMENT?: string;
     STAGING_ALLOWED_GITHUB_IDS?: string;
     STAGING_ALLOWED_EMAILS?: string;
-    BETTER_AUTH_SECRET?: string;
     INVALID_KEY_RATE_LIMITER?: RateLimit;
     KEY_LOOKUP_BUDGET?: RateLimit;
 }
@@ -127,6 +130,22 @@ function normalizeEmail(value: string | null | undefined): string | null {
     return normalized?.includes("@") ? normalized : null;
 }
 
+/** How many leading characters of a key are stored in plain text as `start`. */
+export const API_KEY_START_LENGTH = 10;
+
+/** A new raw key: `pk_` + 16 or `sk_` + 32 random alphanumerics. */
+export function generateApiKey(prefix: string | undefined): string {
+    const keyLength = prefix === PUBLISHABLE_KEY_PREFIX ? 16 : 32;
+    const chars =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+    const randomBytes = crypto.getRandomValues(new Uint8Array(keyLength));
+    const key = Array.from(
+        randomBytes,
+        (byte) => chars[byte % chars.length],
+    ).join("");
+    return prefix ? `${prefix}_${key}` : key;
+}
+
 export function createApiKeyPlugin() {
     return apiKey({
         enableMetadata: true,
@@ -136,25 +155,10 @@ export function createApiKeyPlugin() {
         minimumNameLength: 1,
         maximumNameLength: 253,
         startingCharactersConfig: {
-            charactersLength: 10,
+            charactersLength: API_KEY_START_LENGTH,
         },
-        customKeyGenerator: (options: {
-            length: number;
-            prefix: string | undefined;
-        }) => {
-            const isPublishable = options.prefix === PUBLISHABLE_KEY_PREFIX;
-            const keyLength = isPublishable ? 16 : 32;
-            const chars =
-                "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
-            const randomBytes = crypto.getRandomValues(
-                new Uint8Array(keyLength),
-            );
-            const key = Array.from(
-                randomBytes,
-                (byte) => chars[byte % chars.length],
-            ).join("");
-            return options.prefix ? `${options.prefix}_${key}` : key;
-        },
+        customKeyGenerator: (options: { prefix: string | undefined }) =>
+            generateApiKey(options.prefix),
         keyExpiration: {
             minExpiresIn: 0,
             // Override Better Auth's 365-day default with JavaScript Date's range.
@@ -193,7 +197,8 @@ export function createApiKeyAuth(
 
 export function extractApiKey(request: Request): string | null {
     const auth = request.headers.get("authorization");
-    const match = auth?.match(/^Bearer (.+)$/);
+    // HTTP auth schemes are case-insensitive and allow one or more spaces.
+    const match = auth?.match(/^Bearer\s+(\S+)\s*$/i);
     if (match?.[1]) return match[1];
 
     // E2B's SDKs send the key in X-API-KEY.
@@ -230,7 +235,7 @@ const BANNED_KEY_CACHE_SECONDS = 30;
 // repeating requests, refused or served, reaches D1 once per window instead of
 // hundreds of times a second. A top-up, budget change, revocation or ban is
 // seen this much later; money is still set aside against the live balance.
-const VALID_KEY_CACHE_SECONDS = 2;
+const VALID_KEY_CACHE_SECONDS = 10;
 // "Last used" is shown to the owner; minute precision is not needed, and a
 // write per request was most of D1's load during the 2026-10-27 floods.
 const LAST_REQUEST_WRITE_INTERVAL_MS = 5 * 60_000;
@@ -480,6 +485,31 @@ export async function findUsableApiKey(
     return row;
 }
 
+export type ClientKey = {
+    key: typeof schema.apikey.$inferSelect;
+    owner: AuthUser;
+};
+
+/**
+ * Resolve a publishable app key (`pk_`) to its row and owner, rejecting keys
+ * that are unknown, unusable, not publishable, or owned by a banned user.
+ * Single source of truth for consent attribution, OAuth client binding and key
+ * minting.
+ */
+export async function findClientKey(
+    env: Pick<ApiKeyAuthBindings, "DB">,
+    clientId: string,
+): Promise<ClientKey | null> {
+    if (!clientId.startsWith(`${PUBLISHABLE_KEY_PREFIX}_`)) return null;
+    const key = await findUsableApiKey(env, clientId);
+    if (!key || key.prefix !== PUBLISHABLE_KEY_PREFIX) return null;
+    const owner = await drizzle(env.DB, { schema }).query.user.findFirst({
+        where: eq(schema.user.id, key.referenceId),
+    });
+    if (!owner || isUserBanned(owner)) return null;
+    return { key, owner };
+}
+
 function isUsable(key: {
     enabled: boolean | null;
     expiresAt: Date | null;
@@ -546,11 +576,9 @@ async function authenticateSessionToken(
     rawToken: string,
     env: ApiKeyAuthBindings,
 ): Promise<ApiKeyAuthResult | null> {
-    if (!env.BETTER_AUTH_SECRET) return null;
-
     let userId: string;
     try {
-        userId = await verifySessionToken(rawToken, env.BETTER_AUTH_SECRET);
+        userId = await verifySessionToken(rawToken, env);
     } catch {
         return null;
     }
@@ -586,7 +614,25 @@ export async function loadActiveApiKeyAuthResult(opts: {
 
 type ApiKeyRow = Awaited<ReturnType<typeof selectApiKeyRow>>;
 
+/**
+ * After a brief stall, D1 keeps refusing part of its queue for a few seconds
+ * while answering the rest normally. One late retry of this read, at a
+ * random point 1–3 s later, can land in that recovery. d1_call_event
+ * records the retried call under its SQL marked "-- retry".
+ */
 async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
+    try {
+        return await queryApiKeyRow(env, where);
+    } catch (error) {
+        if (!isD1Queued(error)) throw error;
+        await new Promise((resolve) =>
+            setTimeout(resolve, 1000 + Math.random() * 2000),
+        );
+        return asD1Retry(() => queryApiKeyRow(env, where));
+    }
+}
+
+async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");

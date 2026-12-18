@@ -27,6 +27,8 @@ export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
      * the wrapped shell layout and replaces the standalone chevron trigger.
      */
     startContent?: ReactNode;
+    /** Use the rounded search treatment for catalog filters. */
+    search?: boolean;
     /** Optional class for the suggestions panel. */
     contentClassName?: string;
 };
@@ -77,6 +79,7 @@ export function EditableCombobox({
     onOpenChange,
     closeOnSelect,
     startContent,
+    search,
     contentClassName,
     className,
     disabled,
@@ -138,6 +141,7 @@ export function EditableCombobox({
                     "polli:relative polli:w-full",
                     hasStartContent &&
                         "polli-input-shell polli:flex polli:min-h-10 polli:flex-wrap polli:items-center polli:gap-2 polli:border polli:rounded-lg polli:px-2 polli:py-1",
+                    search && hasStartContent && "polli-search polli:px-3",
                 )}
             >
                 {startContent}
@@ -151,6 +155,7 @@ export function EditableCombobox({
                             hasStartContent
                                 ? "polli:min-w-28 polli:flex-1 polli:px-1 polli:py-1"
                                 : "polli:w-full polli:pr-10",
+                            search && !hasStartContent && "polli-search",
                             className,
                         )}
                     />

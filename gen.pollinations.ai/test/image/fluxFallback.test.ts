@@ -13,7 +13,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { GenerationJobHead } from "@/middleware/generation-deduplication.ts";
+import type { GenerationJob } from "@/middleware/generation-deduplication.ts";
 import { isRetryableFallbackError } from "../../src/fallback.ts";
 import {
     __resetLatencyStateForTests,
@@ -24,6 +24,7 @@ import {
 import { callSelfHostedServer } from "../../src/image/createAndReturnImages.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 import worker from "../../src/index.ts";
+import { newJobCoordinatorIds } from "../helpers/generation-coordinators.ts";
 
 // Minimal in-memory KV stub matching the subset of KVNamespace we use
 // (same shape as availableServers.test.ts).
@@ -398,9 +399,22 @@ describe("Dreamshaper API response delivery", () => {
     it.each([false, true])(
         "preserves disconnect/rejoin, cache, billing and error attribution (broken body: %s)",
         async (brokenBody) => {
-            const { key, userId } = await createTestApiKey({
-                user: { packBalance: 100 },
-            });
+            // DreamShaper is reserved for the Classic API's account. Both
+            // buckets start above its refill line, so no refill moves them.
+            const userId = INTERNAL_AUTOMATION_USER_ID;
+            const funded = { tierBalance: 50, packBalance: 50 };
+            await drizzle(env.DB)
+                .insert(userTable)
+                .values({
+                    id: userId,
+                    email: "internal@test.local",
+                    name: "internal",
+                    ...funded,
+                    createdAt: new Date(),
+                    updatedAt: new Date(),
+                })
+                .onConflictDoUpdate({ target: userTable.id, set: funded });
+            const { key } = await createTestApiKey({ userId });
             setServerRegistryBinding(env.KV, "test");
             await registerServer("https://dreamshaper-backend.test", "sana");
             const tinybird = createMockTinybird();
@@ -490,15 +504,13 @@ describe("Dreamshaper API response delivery", () => {
             expect(
                 (await getRegisteredServers("sana"))[0].lastMs,
             ).toBeUndefined();
-            const ids = (
-                await listDurableObjectIds(env.GENERATION_COORDINATOR)
-            ).filter((id) => !existingIds.has(id.toString()));
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
                 stub,
                 (_coordinator, state) =>
-                    state.storage.get<GenerationJobHead>("job"),
+                    state.storage.get<GenerationJob>("job"),
             );
             expect(stored).toBeDefined();
             if (!stored) throw new Error("Generation job was not persisted");
@@ -548,7 +560,7 @@ describe("Dreamshaper API response delivery", () => {
                         upstream_status: 200,
                     }),
                 ]);
-                expect(after.packBalance).toBe(before.packBalance);
+                expect(after).toEqual(before);
                 expect(await env.MEDIA.get(stored.cache.key)).toBeNull();
                 expect(
                     (await getRegisteredServers("sana"))[0].lastMs,
@@ -570,12 +582,13 @@ describe("Dreamshaper API response delivery", () => {
                 expect(executions).toBe(1);
                 expect(tinybird.state.events).toHaveLength(1);
                 expect(tinybird.state.events[0].totalPrice).toBeGreaterThan(0);
-                expect(before.packBalance - after.packBalance).toBeCloseTo(
+                // One debit, from the Quest bucket
+                expect(before.tierBalance - after.tierBalance).toBeCloseTo(
                     tinybird.state.events[0].totalPrice,
                     8,
                 );
+                expect(after.packBalance).toBe(before.packBalance);
             }
-            expect(after.tierBalance).toBe(before.tierBalance);
         },
         30_000,
     );

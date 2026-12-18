@@ -490,7 +490,7 @@ describe("modelReconcileRows", () => {
         ).toMatchObject({ status: "needs mapping", providerCashUsd: 50 });
     });
 
-    it("keeps a historical Pollen id apart from the model today's registry aliases it to", () => {
+    it("keeps a historical metered model ID apart from the model today's registry aliases it to", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [
@@ -523,7 +523,7 @@ describe("modelReconcileRows", () => {
         ).toMatchObject({ status: "unallocated", providerCashUsd: null });
     });
 
-    it("joins a retired model id that the registry no longer lists but Pollen still names", () => {
+    it("joins a retired model id that the registry no longer lists but the usage ledger still names", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [
@@ -552,7 +552,7 @@ describe("modelReconcileRows", () => {
         ]);
     });
 
-    it("keeps separately metered Pollen ids apart and splits them by ledger SKU", () => {
+    it("keeps separately metered model IDs apart and splits them by ledger SKU", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [
@@ -595,7 +595,7 @@ describe("modelReconcileRows", () => {
         expect(row.models).toHaveLength(2);
     });
 
-    it("joins a label that serves several Pollen models as one grouped row", () => {
+    it("joins a label that serves several metered models as one grouped row", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [
@@ -783,7 +783,7 @@ describe("modelReconcileRows", () => {
         ]);
     });
 
-    it("never merges two provider meters through a Pollen id that switched upstream mid-month", () => {
+    it("never merges two provider meters through a metered model ID that switched upstream mid-month", () => {
         // June 2026: claude-large ran on Opus 4.6 until the 17th and on Opus 4.8
         // after. Each meter stays its own row; the switching id is shown apart.
         const [row] = modelReconcileRows(
@@ -904,7 +904,7 @@ describe("modelReconcileRows", () => {
         });
     });
 
-    it("shows a reviewed label with no Pollen model as provider only", () => {
+    it("shows a reviewed label with no metered model as provider only", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [
@@ -962,7 +962,7 @@ describe("modelReconcileRows", () => {
         expect(row.buckets.providerOnlyUsd).toBe(0);
     });
 
-    it("identifies paid and Quest Pollen spent on credit-funded usage", () => {
+    it("identifies paid and quest credit spent on credit-funded usage", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [
@@ -1030,7 +1030,7 @@ describe("modelReconcileRows", () => {
             data({ opPollen: [pollen({ cost_paid: 25, price_paid: 30 })] }),
         );
 
-        expect(row.status).toBe("pollen only");
+        expect(row.status).toBe("credit usage only");
         expect(row.providerCashUsd).toBeNull();
         expect(row.providerCreditUsd).toBeNull();
         expect(row.meterGapUsd).toBeNull();
@@ -1039,7 +1039,7 @@ describe("modelReconcileRows", () => {
         expect(row.models[0].status).toBe("missing provider");
     });
 
-    it("shows provider usage without Pollen as needing a mapping", () => {
+    it("shows provider usage without credit usage as needing a mapping", () => {
         const [row] = modelReconcileRows(
             data({ vendorLedger: [cloud({ vendor: "modal", paid: -42 })] }),
         );
@@ -1056,7 +1056,7 @@ describe("modelReconcileRows", () => {
         ]);
     });
 
-    it("keeps provider usage unallocated when the Pollen cost weights are zero", () => {
+    it("keeps provider usage unallocated when the metered cost weights are zero", () => {
         const [row] = modelReconcileRows(
             data({
                 vendorLedger: [cloud({ paid: -20, credit: -80 })],
@@ -1112,12 +1112,12 @@ describe("modelReconcileRows", () => {
         expect(rows[0].meterGapUsd).toBe(0);
     });
 
-    it("counts a source gap only when Pollen usage has no provider data", () => {
+    it("counts a source gap only when credit usage has no provider data", () => {
         const rows = modelReconcileRows(
             data({
                 vendorLedger: [
                     cloud({ model: "claude", paid: -50 }),
-                    // Provider cost with no Pollen usage is a normal cost, not a gap.
+                    // Provider cost with no credit usage is a normal cost, not a gap.
                     cloud({
                         vendor: "mistral",
                         model: "mistral-ocr",

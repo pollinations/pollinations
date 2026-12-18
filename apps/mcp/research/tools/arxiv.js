@@ -108,6 +108,15 @@ export const arxivTools = [
                 );
             const [paper] = (await query({ id_list: clean })).papers;
             if (!paper) throw new Error(`No arXiv paper found for ${clean}.`);
+            // An explicit version must link to that revision, not the latest.
+            if (/v\d+$/.test(clean) && paper.version !== null) {
+                const versionedId = `${paper.id}v${paper.version}`;
+                return {
+                    ...paper,
+                    url: `https://arxiv.org/abs/${versionedId}`,
+                    pdf_url: `https://arxiv.org/pdf/${versionedId}`,
+                };
+            }
             return paper;
         },
     ],

@@ -1,39 +1,5 @@
 import type { ModelInfo } from "@pollinations/sdk";
 
-// Play also reads this optional metadata from catalogs ahead of its installed SDK.
-type PreviewFormat = {
-    mode: string;
-    input_modalities?: string[];
-    frame_defaults?: { frame_count: number; frame_duration_ms: number };
-};
-export type PreviewFormats = Record<string, PreviewFormat>;
-export type ImageFormats = Record<
-    string,
-    PreviewFormat & {
-        mode: "default" | "native" | "selectable";
-        input_modalities: string[];
-    }
->;
-
-export function previewImageFormats(
-    model: ModelInfo & { output_formats?: ImageFormats },
-    preview?: PreviewFormats,
-): ImageFormats | undefined {
-    if (model.output_formats || !preview) return model.output_formats;
-    const formats: ImageFormats = {};
-    for (const [key, entry] of Object.entries(preview)) {
-        const { mode } = entry;
-        if (mode === "default" || mode === "selectable" || mode === "native")
-            formats[key] = {
-                ...entry,
-                mode,
-                input_modalities:
-                    entry.input_modalities ?? model.input_modalities ?? [],
-            };
-    }
-    return formats;
-}
-
 export function imageFormatLabel(value: string) {
     if (value === "webp") return "WebP";
     if (value === "still") return "Model default";
@@ -92,7 +58,7 @@ export function imageResult(
 // Native outputs use the ordinary image request. The SDK can explicitly
 // request GIF, PNG and WebP when the model advertises them.
 export function imageOutput(
-    formatsByName: ImageFormats | undefined,
+    formatsByName: ModelInfo["output_formats"],
     selected?: string,
 ) {
     const native = formats.find(

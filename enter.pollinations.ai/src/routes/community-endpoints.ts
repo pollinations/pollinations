@@ -47,6 +47,7 @@ import {
     testCommunityTranscriptionEndpoint,
     testCommunityVideoEndpoint,
 } from "../services/community-endpoint-openai.ts";
+import { noSuccessSince } from "../services/community-model-health.ts";
 import { requirePrivateForMyMcp } from "../services/prompt-agent.ts";
 import {
     fetchTinybirdRows,
@@ -536,12 +537,22 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 401: { description: "Unauthorized" },
                 403: { description: "Permission denied" },
                 404: { description: "Model not found" },
+                429: {
+                    description:
+                        "Too many requests. Retry after the interval in Retry-After.",
+                },
             },
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
             const db = drizzle(c.env.DB, { schema });
             requireAccountPermission(c, "keys");
+            // Each call reads every community listing.
+            await limitAccountAction(
+                c,
+                "community-fallback-candidates",
+                user.id,
+            );
             const ownerGithubUsername = await requireOwnerGithubUsername(
                 db,
                 user.id,
@@ -1153,6 +1164,19 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                 pendingAt ??= new Date();
             }
             update.visibility = nextVisibility;
+            // Changing visibility or name ends a no-success warning: a model
+            // the owner publishes again starts over, and a renamed one's
+            // calls are counted under its new id from scratch.
+            if (
+                noSuccessSince(endpoint) &&
+                ((input.visibility !== undefined &&
+                    input.visibility !== currentVisibility) ||
+                    (input.name !== undefined && input.name !== endpoint.name))
+            ) {
+                update.hiddenAt = null;
+                update.hiddenReason = null;
+                update.hiddenBy = null;
+            }
             if (
                 endpoint.type === "prompt_agent" ||
                 endpoint.type === "code_agent"

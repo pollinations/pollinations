@@ -98,9 +98,8 @@ async function loadMcpTools(
             // my/<name> becomes my_<name>: tool names allow no slash.
             tools[`mcp__${serverId.replace("/", "_")}__${name}`] = definition;
         }
-        log.info("MCP_SERVER_LOADED: name={name} url={url} tools={tools}", {
+        log.info("MCP_SERVER_LOADED: name={name} tools={tools}", {
             name: serverId,
-            url,
             tools: Object.keys(tools).length,
         });
     } catch (error) {
@@ -128,9 +127,8 @@ async function createAgent(
                 signal,
                 runtime.fetcher,
             ).catch((error) => {
-                log.warn("MCP_SERVER_FAILED: name={name} error={error}", {
+                log.warn("MCP_SERVER_FAILED: name={name}", {
                     name: serverId,
-                    error,
                 });
                 // The caller sees which server broke the run; the text is that
                 // server's reply to the caller's own key.

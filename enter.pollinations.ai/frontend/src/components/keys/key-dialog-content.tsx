@@ -191,8 +191,8 @@ export function KeyDialogContent({
                                 <InlineLink
                                     href={genDocsUrl(
                                         app
-                                            ? "#tag/pollinations-pay"
-                                            : "#tag/authentication",
+                                            ? "/tag/pollinations-pay"
+                                            : "/tag/authentication",
                                     )}
                                 >
                                     Read the guide

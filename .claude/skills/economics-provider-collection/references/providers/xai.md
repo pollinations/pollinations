@@ -61,14 +61,14 @@ Known traps:
   - prepaid top-ups: funding/balance purchases, not usage
 - Exclude prepaid-token top-up lines from usage totals. Treat them as transaction/payment evidence instead.
 - Pending cycle invoices can still represent real usage; status alone should not make usage disappear.
-- Do not use OP Pollen as the provider-usage source. It is the independent
+- Do not use the credit usage ledger as the provider-usage source. It is the independent
   internal meter being reconciled and can have historical tracking gaps.
 - Small amounts move across timezone boundaries, and later exports can add
   historical requests. Verify timezone and source revision separately.
   Preserve both originals and correct the same
   daily entry ID through the batch gate; never append the entire month again
   or overwrite an issued invoice with provisional dashboard usage.
-- For the current open month, supersede provisional Pollen-derived provider
+- For the current open month, supersede provisional usage-derived provider
   rows with exact provider API or dashboard CSV rows. Replace them again with invoice-line rows
   once the monthly cycle invoice closes.
 

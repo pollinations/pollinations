@@ -44,7 +44,7 @@ function ErrorPage() {
     const message = isBanned
         ? "Your Pollinations account is suspended."
         : isStagingInviteOnly
-          ? "Staging is invite-only. Use pollinations.ai to continue."
+          ? "This account doesn’t have access to staging. Try an invited Google or GitHub account."
           : linkError
             ? linkError
             : error === "account_not_linked"
@@ -65,9 +65,15 @@ function ErrorPage() {
                     <Button
                         as="a"
                         icon={<ArrowRightIcon />}
-                        href={linkError ? "/account" : "/"}
+                        href={
+                            linkError || isStagingInviteOnly ? "/account" : "/"
+                        }
                     >
-                        {linkError ? "Back to account" : "Go to dashboard"}
+                        {linkError
+                            ? "Back to account"
+                            : isStagingInviteOnly
+                              ? "Try another account"
+                              : "Go to dashboard"}
                     </Button>
                 )
             }

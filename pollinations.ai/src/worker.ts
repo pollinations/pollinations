@@ -22,6 +22,22 @@ const AGENT_LINKS = [
     '<https://gen.pollinations.ai/.well-known/ai-catalog.json>; rel="describedby"',
 ].join(", ");
 
+/**
+ * Discovery documents that live on gen. Agents and scanners that receive the
+ * marketing domain probe these well-known paths on that origin; a permanent
+ * redirect keeps one source of truth (the same approach enter.pollinations.ai
+ * takes for its API catalog) instead of serving a second copy.
+ */
+const GEN_DISCOVERY_PATHS = new Set([
+    "/.well-known/api-catalog",
+    "/.well-known/agent-skills/index.json",
+]);
+
+// The skills index references SKILL.md files by relative path, so clients
+// resolve them against this origin; redirect the whole prefix, not just the
+// index, or that second request 404s.
+const GEN_DISCOVERY_PREFIXES = ["/.well-known/agent-skills/"];
+
 // Only the homepage has a summary; other pages need their full HTML content.
 const HOME_MARKDOWN = `# ${ROUTE_META["/"].title}\n\n${ROUTE_META["/"].description}\n\nAgent entry point: https://gen.pollinations.ai/llms.txt\n`;
 
@@ -65,10 +81,29 @@ export default {
             return Response.redirect("https://pollinations.ai/play", 301);
         }
 
+        // The Myceli mirror duplicates the site; send it to the canonical host.
+        if (url.hostname === "pollinations.myceli.ai") {
+            url.hostname = "pollinations.ai";
+            return Response.redirect(url.toString(), 301);
+        }
+
         // www is routed only so it can redirect to the canonical apex host.
         if (url.hostname.startsWith("www.")) {
             url.hostname = url.hostname.slice(4);
             return Response.redirect(url.toString(), 301);
+        }
+
+        if (
+            (GEN_DISCOVERY_PATHS.has(url.pathname) ||
+                GEN_DISCOVERY_PREFIXES.some((prefix) =>
+                    url.pathname.startsWith(prefix),
+                )) &&
+            (request.method === "GET" || request.method === "HEAD")
+        ) {
+            return Response.redirect(
+                `https://gen.pollinations.ai${url.pathname}`,
+                308,
+            );
         }
 
         if (

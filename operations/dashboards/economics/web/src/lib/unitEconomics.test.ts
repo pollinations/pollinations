@@ -330,7 +330,7 @@ describe("providerCostCheck", () => {
         expect(
             providerCostCheck(
                 economicsRow({
-                    sourceStatus: "pollen only",
+                    sourceStatus: "credit usage only",
                     providerUsageUsd: null,
                 }),
             ).kind,
@@ -384,7 +384,7 @@ describe("matchesSituation", () => {
             rows.filter((r) => matchesSituation(r, "needs mapping")),
         ).toEqual([mapping]);
         expect(
-            rows.filter((r) => matchesSituation(r, "no Pollen model")),
+            rows.filter((r) => matchesSituation(r, "no metered model")),
         ).toEqual([noModel]);
     });
 });

@@ -4,6 +4,7 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { MCP_MAX_BODY_BYTES } from "../../../shared/mcp-request.ts";
 import worker, { cut } from "./worker.js";
 
 // Keep E2B's runtime fetcher on globalThis.fetch even when undici is present
@@ -165,6 +166,20 @@ test("rejects JSON-RPC batches", async () => {
         }),
     );
     assert.equal(response.status, 400);
+});
+
+test("rejects POST bodies over the 4 MiB cap before parsing", async () => {
+    const response = await worker.fetch(
+        new Request("https://machines-mcp.pollinations.ai", {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${TOKEN}`,
+                "Content-Type": "application/json",
+            },
+            body: `[${" ".repeat(MCP_MAX_BODY_BYTES - 1)}]`,
+        }),
+    );
+    assert.equal(response.status, 413);
 });
 
 test("creates a sandbox, runs node --version, pauses it, runs another command in it, and kills it", async (t) => {

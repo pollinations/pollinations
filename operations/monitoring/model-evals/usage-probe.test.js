@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { createServer } from "node:http";
 import { after, before, describe, test } from "node:test";
+import { fileURLToPath } from "node:url";
 import {
     CORPUS,
     compareUsage,
@@ -231,5 +233,39 @@ describe("runUsageProbe against a fake gen", () => {
         );
         assert.equal(results.length, 1);
         assert.deepEqual(results[0].flags, []);
+    });
+});
+
+describe("usage probe CLI", () => {
+    const script = fileURLToPath(new URL("./usage-probe.js", import.meta.url));
+    const run = (args) =>
+        spawnSync(process.execPath, [script, ...args], { encoding: "utf8" });
+
+    test("rejects a --seed that is not an integer instead of probing with NaN", () => {
+        const result = run([
+            "--pairs",
+            "openai=openai",
+            "--seed",
+            "abc",
+            "--dry-run",
+        ]);
+        // The usage text promises the seed is "printed and saved", so a seed
+        // that cannot be a number has to be refused, not run as NaN: every
+        // request would then send `"seed": null` and the run is unrepeatable.
+        assert.equal(result.status, 1, result.stdout);
+        assert.match(result.stderr, /--seed must be an integer/);
+        assert.doesNotMatch(result.stdout, /Seed NaN/);
+    });
+
+    test("keeps a numeric seed", () => {
+        const result = run([
+            "--pairs",
+            "openai=openai",
+            "--seed",
+            "42",
+            "--dry-run",
+        ]);
+        assert.equal(result.status, 0, result.stderr);
+        assert.match(result.stdout, /^Seed 42:/);
     });
 });

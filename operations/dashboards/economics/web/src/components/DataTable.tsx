@@ -167,14 +167,20 @@ export function withUniqueRowKeys<Row>(
     keyForRow: (row: Row) => string,
 ) {
     const counts = new Map<string, number>();
+    const used = new Set<string>();
     return rows.map((row) => {
         const baseKey = keyForRow(row);
-        const count = counts.get(baseKey) ?? 0;
-        counts.set(baseKey, count + 1);
-        return {
-            key: count === 0 ? baseKey : `${baseKey}#${count + 1}`,
-            row,
-        };
+        // A caller's key can already look generated ("invoice#2"), so keep
+        // bumping until the key is unused instead of trusting the counter.
+        let key = baseKey;
+        let count = counts.get(baseKey) ?? 0;
+        while (used.has(key)) {
+            count += 1;
+            key = `${baseKey}#${count + 1}`;
+        }
+        counts.set(baseKey, count);
+        used.add(key);
+        return { key, row };
     });
 }
 

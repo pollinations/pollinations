@@ -42,6 +42,8 @@ const KEEP_SECONDS = 2 ** 31 - 1;
 // What a new Barbara's key may spend, and the amounts her settings offer.
 const BUDGET = 10;
 const BUDGETS = [5, 10, 25, 50];
+// What the sign-in page starts with: the most a link may ask for (#18601).
+const SIGN_IN_BUDGET = 10;
 // The commit whose kit new Barbaras get; CI deploys with its own.
 const KIT_REF = process.env.KIT_REF || "main";
 
@@ -135,6 +137,12 @@ async function gen<T>(
     return (body ? JSON.parse(body) : undefined) as T;
 }
 
+// The sign-in page with SIGN_IN_BUDGET filled in. /device drops a budget, so
+// this opens /authorize the way /device does. The quotes keep a code like
+// "2E345678" a string when the page reads its search as JSON.
+export const signInUrl = (userCode: string) =>
+    `${ENTER}/authorize?user_code=${encodeURIComponent(JSON.stringify(userCode))}&scope=${encodeURIComponent(SCOPE)}&budget=${SIGN_IN_BUDGET}`;
+
 // Device sign-in (RFC 8628), as `polli auth login` does it.
 async function signIn(from: TgUser) {
     if (signingIn.has(from.id)) return;
@@ -148,21 +156,21 @@ async function signIn(from: TgUser) {
             (r) =>
                 r.json() as Promise<{
                     device_code: string;
-                    verification_uri_complete: string;
+                    user_code: string;
                     interval: number;
                     expires_in: number;
                 }>,
         );
         await say(
             from.id,
-            "Sign in to Pollinations. Your Barbaras run on your account and use your balance. On the next page, clear the expiry and the budget: your Barbaras stop when my access ends or its budget runs out.",
+            `Sign in to Pollinations. Your Barbaras run on your account and use your balance. On the next page, clear the expiry: your Barbaras stop when my access ends. Its budget starts at $${SIGN_IN_BUDGET} for all of them together, computers included; raise or clear it to let them spend more.`,
             {
                 reply_markup: {
                     inline_keyboard: [
                         [
                             {
                                 text: "Connect your Pollinations account",
-                                url: code.verification_uri_complete,
+                                url: signInUrl(code.user_code),
                             },
                         ],
                     ],
@@ -402,20 +410,25 @@ async function setUp(owner: TgUser, bot: TgUser) {
         return signIn(owner);
     }
     try {
-        // A sign-in's budget pays both her computer's rent and the BUDGET
-        // her box key gets from it (setBudget), so it needs both, with a day
-        // of rent to start.
+        // A sign-in's budget pays her computer's rent, and Enter takes her
+        // box key's budget (setBudget) out of it up front. So she gets up to
+        // BUDGET of what's left after a day of rent; budgetWarning tells the
+        // owner when the rent runs low.
         const template = user.size ?? DEFAULT_SIZE;
         const [{ pollenBudget }, pricing] = await Promise.all([
             gen<SignIn>(user.key, "/account/key"),
             gen<Pricing>(user.key, "/alpha/e2b/pricing"),
         ]);
         const rent = rentPerDay(pricing, pricing.templates[template]);
-        if (pollenBudget !== null && pollenBudget < BUDGET + rent) {
+        const hers =
+            pollenBudget === null
+                ? BUDGET
+                : Math.min(BUDGET, Math.floor(pollenBudget - rent));
+        if (hers < 1) {
             waitingBots.set(owner.id, bot);
             return say(
                 owner.id,
-                `My access to your account has a budget of $${pollenBudget.toFixed(2)}. It pays for the $${BUDGET} she can spend and her computer, about $${rent.toFixed(1)} a day, so it can't set her up. Send /signin and clear the budget on the sign-in page, and I'll set her up then.`,
+                `My access to your account has $${pollenBudget?.toFixed(2)} left. Her computer costs about $${rent.toFixed(1)} a day, and she needs at least $1 on top, so it can't set her up. Send /signin and raise or clear the budget on the sign-in page, and I'll set her up then.`,
             );
         }
         await say(
@@ -451,7 +464,7 @@ async function setUp(owner: TgUser, bot: TgUser) {
         user.barbaras.push(b);
         delete user.unfinished;
         save();
-        await setBudget(user.key, b, BUDGET);
+        await setBudget(user.key, b, hers);
         await runInBox(box, SETUP, {
             REF: KIT_REF,
             BOT_TOKEN: token,
@@ -461,7 +474,7 @@ async function setUp(owner: TgUser, bot: TgUser) {
         await tg("setMyDescription", { description: READY }, token);
         await say(
             owner.id,
-            `${bot.first_name} is ready: @${bot.username}\nShe can spend $${BUDGET}. Change that under Settings.`,
+            `${bot.first_name} is ready: @${bot.username}\nShe can spend $${hers}. Change that under Settings.`,
             {
                 reply_markup: {
                     inline_keyboard: [

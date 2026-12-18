@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import type { Env } from "./env.ts";
 import { accountRoutes } from "./routes/account.ts";
-import { publicAgentSyncRoutes } from "./routes/agents.ts";
 import { appLookupRoutes } from "./routes/app-lookup.ts";
 import { deviceRoutes } from "./routes/device.ts";
 import { integrationsRoutes } from "./routes/integrations.ts";
@@ -24,7 +23,6 @@ export const frontendApi = new Hono<Env>()
     .route("/account/media", mediaLibraryRoutes)
     .route("/account/integrations", integrationsRoutes)
     .route("/account/mcp-servers", myMcpServersRoutes)
-    .route("/account/agents", publicAgentSyncRoutes)
     .route("/account", accountRoutes)
     .route("/session-token", sessionTokenRoutes)
     .route("/device", deviceRoutes)

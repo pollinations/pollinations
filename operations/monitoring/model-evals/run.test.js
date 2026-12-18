@@ -28,6 +28,14 @@ function answerFromPrompt(prompt) {
 }
 
 describe("aiw questions", () => {
+    test("rejects invalid counts before generating questions", () => {
+        for (const samples of [0, -1, 0.5, 1001, Number.NaN, Infinity])
+            assert.throws(
+                () => aiw.questions({ rng: createRng(7), samples }),
+                RangeError,
+            );
+    });
+
     test("LAION's reference AIW+ example is worked out the same way", () => {
         const reference =
             "Alice has 3 sisters. Her mother has 1 sister who does not have children - she has 7 nephews and nieces and also 2 brothers. Alice's father has a brother who has 5 nephews and nieces in total, and who has also 1 son. How many cousins does Alice's sister have?";
@@ -399,7 +407,7 @@ describe("runEvals against a real HTTP server", () => {
 
     test("the budget also cuts a model off mid-way, overshooting by at most the requests in flight", async () => {
         requests.length = 0;
-        // Each answer costs 0.2 Pollen; the budget of 1 is crossed after 5.
+        // Each answer costs 0.2 credits; the budget of 1 is crossed after 5.
         const { results, estimatedCost } = await run(
             [model("vendor/right"), model("vendor/wrong")],
             { budget: 1, concurrency: 1 },

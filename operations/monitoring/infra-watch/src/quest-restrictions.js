@@ -2,6 +2,13 @@
 // 1 = restricted, 0 = explicitly cleared by a purchase or maintainer.
 const literal = (value) => `'${value.replaceAll("'", "''")}'`;
 
+// Enter treats any marker as an exemption. Require the exact maintainer
+// instruction before changing existing accounts.
+function holdStatus(marker) {
+    if (marker == null) return "held";
+    return marker === "released" ? "released" : "review";
+}
+
 function domainCondition(domain) {
     if (!/^[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?$/.test(domain))
         throw new Error("Invalid signup domain");
@@ -36,8 +43,35 @@ export function restrictionSql(userIds, approvedIds = []) {
         WHERE id IN (${userIds.map(literal).join(",")}) AND quest_pollen_restricted IS NULL`;
 }
 
-export const releaseDomainSql = (domain) =>
-    `UPDATE user SET quest_pollen_restricted = 0 WHERE ${domainCondition(domain)} AND quest_pollen_restricted IS NOT 0`;
+// Bound the signups examined, even if a hold is months old and few match.
+// The timestamp index includes rowid, which breaks ties within a second.
+const RELEASE_PAGE_SIZE = 500;
+export async function releasePage(db, domain, cursor) {
+    const condition = domainCondition(domain);
+    const { results } = await db
+        .prepare(
+            `SELECT created_at, rowid,
+            CASE WHEN quest_pollen_restricted = 1 AND ${condition} THEN id END AS target
+         FROM user INDEXED BY idx_user_created_at
+         WHERE (created_at, rowid) > (?, ?) AND created_at <= ?
+         ORDER BY created_at, rowid LIMIT ${RELEASE_PAGE_SIZE}`,
+        )
+        .bind(cursor.since, cursor.rowid, cursor.until)
+        .all();
+    const ids = results
+        .filter((row) => row.target)
+        .map((row) => literal(row.target));
+    if (ids.length)
+        await db
+            .prepare(
+                `UPDATE user SET quest_pollen_restricted = 0
+             WHERE id IN (${ids.join(",")}) AND quest_pollen_restricted = 1 AND ${condition}`,
+            )
+            .run();
+    if (results.length < RELEASE_PAGE_SIZE) return null;
+    const last = results.at(-1);
+    return { since: last.created_at, rowid: last.rowid, until: cursor.until };
+}
 
 export async function restrictDomain(db, kv, domain, since) {
     const { results } = await db
@@ -81,7 +115,7 @@ export async function holdDomains(kv, storage, signups, now) {
             }
             await kv.put(`hold:${row.domain}`, "held");
         }
-        rows.push({ ...row, hold: release === null ? "held" : "released" });
+        rows.push({ ...row, hold: holdStatus(release) });
     }
     return rows;
 }
@@ -117,18 +151,19 @@ export async function sweepDomains(db, kv, storage, now) {
 
 // A burst leaving its 24-hour window does not lift its domain's hold.
 // Observe the release markers of these still-open cards, in KV's 100-key batches.
-export async function trackDomainHolds(kv, open, found, unposted, sweeps) {
-    for (const [key, info] of Object.entries(found)) {
-        if (info.kind !== "SIGNUP_BURST" || info.hold !== "released") continue;
-        if (open[key]) open[key] = { ...open[key], info };
-        delete found[key];
-        delete unposted[key];
-    }
+export async function trackDomainHolds(
+    { SETUP_HOLDS: kv, DB: db },
+    open,
+    found,
+    unposted,
+    sweeps,
+    now,
+) {
     const held = Object.entries(open).filter(
         ([key, incident]) =>
             incident.kind === "SIGNUP_BURST" &&
             !found[key] &&
-            incident.info.hold === "held",
+            incident.info.hold !== "released",
     );
     for (let i = 0; i < held.length; i += 100) {
         const batch = held.slice(i, i + 100);
@@ -142,18 +177,73 @@ export async function trackDomainHolds(kv, open, found, unposted, sweeps) {
         }
         for (const [key, incident] of batch) {
             const { info } = incident;
-            if (releases?.get(`release:${info.domain}`) != null) {
-                open[key] = {
-                    ...incident,
-                    info: { ...info, hold: "released" },
+            found[key] = {
+                ...info,
+                burstEnded: true,
+                hold: releases
+                    ? holdStatus(releases.get(`release:${info.domain}`))
+                    : info.hold,
+                sweepPending: sweeps[info.domain]?.followup === true,
+            };
+            // Only a confirmed release below can resume the previous cursor.
+            if (releases) delete found[key].release;
+        }
+    }
+
+    for (const [key, info] of Object.entries(found)) {
+        if (info.kind !== "SIGNUP_BURST") continue;
+        // Discord delivery can lag behind the rolling signup window.
+        if (unposted[key]) info.since = unposted[key].since;
+        if (info.hold !== "released") continue;
+        const incident = open[key];
+        const previous = incident?.info ?? unposted[key];
+        delete found[key];
+        // An existing KV exemption without a held incident authorizes no D1 work.
+        if (!previous || previous.hold === "released") continue;
+
+        const start = incident?.start ?? unposted[key];
+        const since = start?.since;
+        if (
+            start?.domain !== info.domain ||
+            !Number.isSafeInteger(since) ||
+            since <= 0 ||
+            since > now / 1000
+        ) {
+            found[key] = { ...info, hold: "review" };
+            continue;
+        }
+        // Wait for KV propagation, then advance one page per check. A failed
+        // write leaves the cursor on the same page in the saved incident.
+        let cursor = previous.release ?? {
+            since,
+            rowid: 0,
+            until: Math.floor(now / 1000) + 120,
+        };
+        if (now / 1000 >= cursor.until && !sweeps[info.domain]) {
+            try {
+                cursor = await releasePage(db, info.domain, cursor);
+            } catch (error) {
+                // Provider messages can contain SQL or account data.
+                const reason = /overloaded/i.test(error?.message)
+                    ? "D1 overloaded"
+                    : /SQLITE_CONSTRAINT/.test(error?.message)
+                      ? "D1 constraint failed"
+                      : "D1 release failed";
+                cursor = {
+                    ...cursor,
+                    failures: (cursor.failures ?? 0) + 1,
+                    reason,
                 };
-            } else {
-                found[key] = {
-                    ...info,
-                    burstEnded: true,
-                    sweepPending: sweeps[info.domain]?.followup === true,
-                };
+                console.error(`quest release ${info.domain}: ${reason}`);
             }
+        }
+        if (cursor) {
+            // A successful page returns a fresh cursor without failure state.
+            const hold = cursor.failures >= 3 ? "review" : "releasing";
+            found[key] = { ...info, hold, release: cursor };
+        } else {
+            if (incident) open[key] = { ...incident, info };
+            delete unposted[key];
         }
     }
 }

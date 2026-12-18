@@ -1,4 +1,5 @@
 import { bytesToHex } from "@shared/client-ip.ts";
+import { UpstreamError } from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -6,6 +7,7 @@ import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
+import type { StoredInput } from "@/middleware/multipart-inputs.ts";
 import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
@@ -56,8 +58,10 @@ export type GenerationCacheVariables = {
     /** Detached media can hand the cache its only copy of a large provider stream. */
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
-        length: number;
+        length?: number;
     };
+    /** Detached media already in memory, which Media receives as bytes. */
+    generationMediaBytes?: Uint8Array<ArrayBuffer>;
     generationCache?: {
         adapter: GenerationCacheAdapter;
         key: string;
@@ -65,11 +69,13 @@ export type GenerationCacheVariables = {
     /** Native route replayed when a public endpoint only formats its result. */
     generationRequestUrl?: URL;
     generationRequestMethod?: string;
-    /** Normalized POST body passed to the generation executor. */
-    generationRequestBody?: string | Uint8Array;
-    /** Multipart body parsed during model resolution and reused downstream. */
-    formData?: FormData;
-    /** Content type for a normalized multipart body. */
+    /** POST body passed to the generation executor: text, or the parsed form. */
+    generationRequestBody?: string | FormData;
+    /** Uploaded files Media stored for this request, by URL. */
+    storedInputs?: Map<string, StoredInput>;
+    /** Media's refusal of the inputs, raised once the request is tracked. */
+    inputError?: { status: 400 | 413 | 429; message: string };
+    /** Content type for a normalized body. */
     generationRequestContentType?: string;
     /** Canonical body identity used by body-aware cache adapters. */
     generationCacheBody?: string;
@@ -121,22 +127,22 @@ export function normalizedJsonBody(body: string): string {
     }
 }
 
-async function normalizedFormData(formData: FormData): Promise<{
-    body: Uint8Array;
-    contentType: string;
-    identity: string;
-}> {
+async function formDataIdentity(formData: FormData): Promise<string> {
     const identity = new Map<string, unknown[]>();
 
     for (const [name, value] of formData.entries()) {
         if (name.toLowerCase() === "key") continue;
         const values = identity.get(name) ?? [];
         if (value instanceof File) {
-            const bytes = new Uint8Array(await value.arrayBuffer());
+            // The DOM lib's Crypto type hides Workers' DigestStream.
+            const digest = new (
+                crypto as unknown as { DigestStream: typeof DigestStream }
+            ).DigestStream("SHA-256");
+            await value.stream().pipeTo(digest);
             values.push({
                 file: value.name,
                 type: value.type,
-                hash: bytesToHex(await crypto.subtle.digest("SHA-256", bytes)),
+                hash: bytesToHex(await digest.digest),
             });
         } else {
             values.push(value);
@@ -144,60 +150,25 @@ async function normalizedFormData(formData: FormData): Promise<{
         identity.set(name, values);
     }
 
-    const encoded = new Response(formData);
-    return {
-        body: new Uint8Array(await encoded.arrayBuffer()),
-        contentType: encoded.headers.get("content-type") ?? "",
-        identity: stableStringify(Object.fromEntries(identity)),
-    };
+    return stableStringify(Object.fromEntries(identity));
 }
 
-/** Captures one replayable body and one stable identity for every POST route. */
+/** Sets the replayable body and cache identity of a POST generation route. */
 export const prepareGenerationRequest = createMiddleware<GenerationCacheEnv>(
     async (c, next) => {
-        if (c.req.method === "GET" || c.req.method === "HEAD") {
-            return next();
-        }
-
-        if (c.var.generationRequestBody !== undefined) {
-            const body = c.var.generationRequestBody;
-            const identity =
-                typeof body === "string"
-                    ? normalizedJsonBody(body)
-                    : bytesToHex(
-                          await crypto.subtle.digest(
-                              "SHA-256",
-                              body.slice().buffer,
-                          ),
-                      );
-            // A route that already declared its cache identity keeps it: the
-            // replayable body carries fields, such as the response format,
-            // that do not change the generated file.
-            if (c.var.generationCacheBody === undefined) {
-                c.set("generationCacheBody", identity);
-            }
-            return next();
-        }
-
         const contentType = c.req.header("content-type") ?? "";
-        if (
-            c.var.formData ||
-            contentType.toLowerCase().includes("multipart/form-data")
-        ) {
-            let formData = c.var.formData;
-            if (!formData) {
-                try {
-                    formData = await c.req.formData();
-                } catch {
-                    throw new HTTPException(400, {
-                        message: "Invalid multipart form data",
-                    });
-                }
+        // Hono caches the form model.ts already parsed.
+        if (contentType.toLowerCase().includes("multipart/form-data")) {
+            let formData: FormData;
+            try {
+                formData = await c.req.formData();
+            } catch {
+                throw new HTTPException(400, {
+                    message: "Invalid multipart form data",
+                });
             }
-            const normalized = await normalizedFormData(formData);
-            c.set("generationRequestBody", normalized.body);
-            c.set("generationRequestContentType", normalized.contentType);
-            c.set("generationCacheBody", normalized.identity);
+            c.set("generationRequestBody", formData);
+            c.set("generationCacheBody", await formDataIdentity(formData));
             return next();
         }
 
@@ -336,11 +307,26 @@ export function createGenerationExecutionCache(
         await next();
 
         const cacheWrite = capture(c, adapter, cacheKey);
-        if (!cacheWrite) return;
+        if (!cacheWrite) {
+            // Media reaches the caller only through storage.
+            if (
+                adapter.storage !== "media" ||
+                !c.res.ok ||
+                c.res.headers.get("X-Cache") === "HIT"
+            )
+                return;
+            await (c.var.generationMediaStream?.body ?? c.res.body)
+                ?.cancel()
+                .catch(() => undefined);
+            throw UpstreamError.fromProvider(502, {
+                message: `Provider returned an output that cannot be stored (${c.res.headers.get("content-type")})`,
+            });
+        }
 
-        // A streamed result is only successful after Media has the entire body.
-        // Settle before the outer tracking middleware can bill it.
-        if (c.var.generationMediaStream) await cacheWrite;
+        // Media is only successful once stored: settle before the outer
+        // tracking middleware bills it, so nobody pays for a lost output. Text
+        // stores what the caller reads, so it cannot wait here.
+        if (adapter.storage === "media") await cacheWrite;
         execution.registerCacheWrite(cacheWrite);
     });
 }

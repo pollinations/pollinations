@@ -7,7 +7,6 @@ import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { describeRoute, resolver } from "hono-openapi";
 import { z } from "zod";
-import { ADMIN_USER_IDS } from "../auth.ts";
 import type { Env } from "../env.ts";
 import { TOP_UP_QUEST_IDS } from "../services/quests/groups/account-setup.ts";
 import { POLLINATIONS_AI_GITHUB_ID } from "../services/quests/groups/referrals.ts";
@@ -222,7 +221,6 @@ async function fetchQuestBoards(
             before: tinybirdDateTime(now),
             month_start: tinybirdDateTime(monthStart),
             today_start: tinybirdDateTime(todayStart),
-            admin_user_ids: ADMIN_USER_IDS.join(","),
             excluded_github_id: String(POLLINATIONS_AI_GITHUB_ID),
             supporter_quest_ids: [...SUPPORTER_QUEST_IDS].join(","),
         },

@@ -150,7 +150,7 @@ The community report optionally reads `/models/status?minutes=10080&traffic=regu
 
 `YYYY-MM/delivery.json` has one entry per PR (`pr-<number>`), in the month it merged: its state and the Discord message id. The post and its picture are only in Discord. They are written as the PR gists' were: `prompts/summaries/pr.md` writes the PR's note with its picture prompt, and `prompts/posts/discord/pr.md` the text from that note. Each post is one Discord card: a headline linked to the PR, short bullets linking only to the pages in `deploy_posts.py`'s `PAGES` or the app it adds, its Area from the Dev project and its number as labels, a 16:9 picture below, and its author and merge time in the footer. When GitHub supplies all three counts, labels next to the PR number show lines added, lines removed and files changed (🟢 `+122` 🔴 `−28` `5 files`). Every shipped PR is posted; production promotions only carry other PRs and are not.
 
-`held.json` saves the production and master scan cursors and pending PRs before any delivery. Each PR keeps its merge SHA, merge date and remaining targets, with no expiration. The targets come from the scanned production revision: its Cloudflare service filters, the website/E2B/Portkey workflow path lists, and existing application discovery. All required jobs must succeed at commits containing the PR; each job counts on its own, so another job failing in the same run doesn't hold the PR back. Observed successes are removed from the remaining targets and saved, so a later retry does not depend on old Actions records. A skipped service or unrelated manual app deploy cannot release it. Completed runs and their jobs are paginated back to the oldest pending merge as needed. Docs-only promotions have no deployment requirement and can post on the production push. A `master` PR waits for the hand-run `deploy-legacy-caches.yml`: each cache Worker it changes (`text.pollinations.ai/cloudflare-cache/`, `image.pollinations.ai/cloudflare-cache/`, or both for `shared/`) needs a `Deploy master` step that succeeded in a job started after the merge, since each job checks out master as it starts. A master PR that changes neither Worker posts on the next run. Failed or ambiguous sends remain held; the delivery record prevents a retry from sending twice.
+`held.json` saves the production and master scan cursors and pending PRs before any delivery. Each PR keeps its merge SHA, merge date and remaining targets, with no expiration. The targets come from the scanned production revision: its Cloudflare service filters, the website/E2B/Portkey workflow path lists, and existing application discovery. All required jobs must succeed at commits containing the PR; each job counts on its own, so another job failing in the same run doesn't hold the PR back. Observed successes are removed from the remaining targets and saved, so a later retry does not depend on old Actions records. A skipped service or unrelated manual app deploy cannot release it. Completed runs and their jobs are paginated back to the oldest pending merge as needed. Docs-only promotions have no deployment requirement and can post on the production push. A `master` PR waits for the hand-run `deploy-legacy-caches.yml`: each cache Worker it changes (`text.pollinations.ai/cloudflare-cache/`, `image.pollinations.ai/cloudflare-cache/`, or both for `shared/`) needs a `Deploy master` step that succeeded in a run whose `Resolve the protected master branch once for both Workers` step started after the merge, since both deploy legs check out that one resolved revision. A run without that timing releases nothing. A master PR that changes neither Worker posts on the next run. Failed or ambiguous sends remain held; the delivery record prevents a retry from sending twice.
 
 ### Platform envelope
 
@@ -178,6 +178,9 @@ The community report optionally reads `/models/status?minutes=10080&traffic=regu
 | `models` (retiring) | A `RETIRE` row in a PR description (below), from the dailies' `changelog` | its `Effective` date |
 | `api` | The dailies' `changelog` (the docs PR's `api_changes`) | the docs PR's merge day |
 | `daily` | Each daily summary's `daily` items | the day |
+| `daily` (announced) | `operations/news/upcoming.json` on `main`: hand-written `{date, title, text, kind}` items, added by PR | the day the change starts |
+
+Enter's Updates shows an item dated after today as `Upcoming · <date>` on its own highlighted row above the others; on the day it becomes an ordinary card and leaves with the 30-day window. The index picks up a merged `upcoming.json` at its next run (after `news-posts.yml` or at 06:30), or dispatch `news-build-index.yml`.
 
 Announce a decided retirement with a row in the PR description. Registry comments are never read: a provider's deadline (`// Provider retires this route on …`) is an internal reminder, and most end in a reroute.
 
@@ -273,7 +276,7 @@ A preview is the before/after check for any change to a prompt or a script: run 
 | Daily | `posts.py` | 1 (X) | the daily post |
 | Weekly | `posts.py` | 6 (X, LinkedIn, 3 Instagram, Discord) | the weekly posts |
 
-Every picture uses `nanobanana-2-lite` with the character reference `prompts/brand/characters-ref.jpg` (one Polli, one monitor robot, one Nomnom) and the shared style text in `common.IMAGE_STYLE_SUFFIX`, which also says each character appears at most once. The model and community posts have no picture.
+Every picture uses `microsoft/mai-image-2.7-flash`. Before the first image of each run, the generator checks that the live catalog marks the model as Quest-eligible. MAI follows the reference sheet's proportions. Per-PR Discord cards use a 16:9 sheet and daily and weekly pictures use a square sheet. Each prompt includes Polli's single-oval shape from `brand/bee.md` and the shared pixel art style. The model and community posts have no picture.
 
 No picture file is committed. Each post keeps its picture's `url`: the `media.pollinations.ai` copy the image API returns in its `Link` header, kept 30 days (refreshed by reads after day 15), long enough to be posted. Once posted, the picture lives on the platform it went to: Discord, X, LinkedIn or Instagram.
 
@@ -299,7 +302,9 @@ operations/news/prompts/
     visual.md               {visual_style}   the look of every picture, the cast
     bee.md                  {bee_character}  Polli
     links.md                {links}          links posts may use
-    characters-ref.jpg      the character sheet sent with every picture
+    characters-ref.jpg      original character sheet
+    characters-wide.jpg     16:9 reference for Discord PR cards
+    characters-square.jpg   square reference for daily and weekly posts
   summaries/                the texts every post is written from
     pr.md                   each merged PR: its note and picture prompt
     daily.md

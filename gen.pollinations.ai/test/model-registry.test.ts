@@ -2,8 +2,6 @@ import {
     createExecutionContext,
     createScheduledController,
     env,
-    evictDurableObject,
-    runInDurableObject,
     SELF,
     waitOnExecutionContext,
 } from "cloudflare:test";
@@ -13,7 +11,7 @@ import {
     communityModelId,
     PROMPT_AGENT_BASE_URL_PLACEHOLDER,
 } from "@shared/community-endpoints.ts";
-import { communityEndpoint, user } from "@shared/db/better-auth.ts";
+import { communityEndpoint } from "@shared/db/better-auth.ts";
 import {
     calculateUsageBilling,
     getModels,
@@ -23,15 +21,15 @@ import {
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
 import { priceToEventParams } from "@shared/schemas/generation-event.ts";
-import { createTestUser } from "@shared/test/fixtures/index.ts";
-import { eq } from "drizzle-orm";
+import {
+    createTestApiKey,
+    createTestUser,
+} from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
     COMMUNITY_CATALOG_CACHE_KEY,
     type CommunityModelEnv,
-    type CommunityModelSnapshot,
-    communityCatalog,
     getCommunityModelSnapshot,
 } from "../src/community-models.ts";
 import worker from "../src/index.ts";
@@ -40,17 +38,13 @@ import {
     availableModels,
     supportsDirectResponses,
 } from "../src/text/availableModels.ts";
-import {
-    resetGenerationModelRegistryCache,
-    startCatalogInterval,
-} from "./helpers/catalog-cache.ts";
+import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
 // Routes whose configured upstream stopped serving them: still callable for
 // pinned clients, but hidden from every discovery listing (#21180).
 const RETIRED_ROUTES = [
     "meituan/longcat-2.0",
     "poolside/laguna-s-2.1",
-    "qwen/qwen3-vl-235b-a22b-thinking",
     "stepfun/step-3.5-flash",
     "xiaomi/mimo-v2.5",
 ] as const;
@@ -88,15 +82,7 @@ function skewedDbBinding(): CloudflareBindings["DB"] {
     } as unknown as CloudflareBindings["DB"];
 }
 
-// Keep the real coordinator, storage, and D1. Bind the test's observed
-// services into the object's isolate, as the Azure wake fixtures do.
-async function useCatalogBindings(bindings: CloudflareBindings = env) {
-    await runInDurableObject(communityCatalog(env), (catalog) => {
-        Object.assign(catalog, { env: bindings });
-    });
-}
-
-async function insertCatalogAgent() {
+async function insertCatalogAgent(description?: string) {
     const id = crypto.randomUUID();
     const owner = await createTestUser({ githubUsername: "catalog-owner" });
     await drizzle(env.DB)
@@ -106,6 +92,7 @@ async function insertCatalogAgent() {
             ownerUserId: owner,
             name: "test-agent",
             title: "Test agent",
+            description,
             visibility: "public",
             type: "prompt_agent",
             baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
@@ -119,9 +106,105 @@ async function insertCatalogAgent() {
     return { owner, model: communityModelId("catalog-owner", "test-agent") };
 }
 
+describe("Qwen3 VL 235B Thinking retirement", () => {
+    it.each([
+        "qwen/qwen3-vl-235b-a22b-thinking",
+        "qwen3-vl-pro",
+        "qwen3-vl-235b",
+        "qwen3-vl-235b-a22b-thinking",
+        "qwen-vl-pro",
+        "qwen-vision-pro",
+    ])("returns migration guidance for %s", async (model) => {
+        const { key } = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        const headers = {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        };
+        const chat = await SELF.fetch(
+            "https://gen.pollinations.ai/v1/chat/completions",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    model,
+                    messages: [{ role: "user", content: "Hello" }],
+                }),
+            },
+        );
+        const metadata = await SELF.fetch(
+            `https://gen.pollinations.ai/v1/models/${model}`,
+            { headers },
+        );
+        expect(chat.status).toBe(400);
+        expect(metadata.status).toBe(404);
+        const error = {
+            error: {
+                message: `Model "${model}" has been retired. Use "qwen/qwen3.7-plus" instead.`,
+            },
+        };
+        await expect(chat.json()).resolves.toMatchObject(error);
+        await expect(metadata.json()).resolves.toMatchObject(error);
+    });
+
+    it("returns the retirement error on the other text surfaces", async () => {
+        const { key } = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        const model = "qwen-vision-pro";
+        const messages = [{ role: "user", content: "Hello" }];
+        const headers = {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        };
+        const requests: [string, RequestInit][] = [
+            [`/text/Hello?model=${model}`, { headers }],
+            [
+                "/text",
+                {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({ model, messages }),
+                },
+            ],
+            [
+                "/v1/responses",
+                {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({ model, input: "Hello" }),
+                },
+            ],
+            [
+                "/v1/messages",
+                {
+                    method: "POST",
+                    headers,
+                    body: JSON.stringify({ model, messages, max_tokens: 32 }),
+                },
+            ],
+        ];
+        for (const [path, init] of requests) {
+            const response = await SELF.fetch(
+                `https://gen.pollinations.ai${path}`,
+                init,
+            );
+            expect(response.status, path).toBe(400);
+            await expect(response.json(), path).resolves.toMatchObject({
+                error: {
+                    message: `Model "${model}" has been retired. Use "qwen/qwen3.7-plus" instead.`,
+                },
+            });
+        }
+    });
+});
+
 describe("getGenerationModelRegistry", () => {
     it("requires paid credit outside Azure and Fireworks except the approved exceptions", () => {
         const exceptions = new Set([
+            "sandflow/dust-v1-9b",
+            "sandflow/sand3d-instant-v1",
             "tongyi-mai/z-image-turbo",
             "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
@@ -131,6 +214,7 @@ describe("getGenerationModelRegistry", () => {
             "vllm-sr/d3",
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
+            "zyphra/zonos3-mini",
         ]);
         const questModels = [];
         for (const id of getModels()) {
@@ -192,7 +276,10 @@ describe("getGenerationModelRegistry", () => {
             `${visibleId} should be listed`,
         ).toBe(true);
 
-        for (const id of RETIRED_ROUTES) {
+        for (const id of [
+            ...RETIRED_ROUTES,
+            "qwen/qwen3-vl-235b-a22b-thinking",
+        ]) {
             expect(openaiIds.has(id), `${id} should not be in /v1/models`).toBe(
                 false,
             );
@@ -265,7 +352,6 @@ describe("getGenerationModelRegistry", () => {
             ["nvidia/nemotron-3.5-super-vl", "seed", false],
             ["nvidia/nemotron-3.5-super-vl", "logprobs", false],
             ["qwen/qwen3-coder-30b-a3b-instruct", "top_k", false],
-            ["qwen/qwen3-vl-235b-a22b-thinking", "response_format", false],
             ["perplexity/sonar", "search_domain_filter", true],
             // Fireworks and the Azure-hosted Fireworks routes serve one choice
             // per request and answer n>1 with "n must be 1 on serverless".
@@ -273,7 +359,6 @@ describe("getGenerationModelRegistry", () => {
             ["minimax/minimax-m3", "n", false],
             ["nvidia/nemotron-3.5-lightning", "n", false],
             // DeepInfra does honor n.
-            ["deepseek/deepseek-v4.1-flash", "n", true],
             ["openai/gpt-oss-20b", "n", true],
             // Not verified since gpt-oss-20b moved from OVH to DeepInfra.
             ["openai/gpt-oss-20b", "stop", false],
@@ -504,7 +589,8 @@ describe("getGenerationModelRegistry", () => {
 
     it("refreshes the catalog once on the minute tick before concurrent readers arrive", async () => {
         await resetGenerationModelRegistryCache(env);
-        await useCatalogBindings();
+        await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
+        await env.KV.delete("heartbeat:community-catalog");
         const prepare = vi.spyOn(env.DB, "prepare");
         const context = createExecutionContext();
         await worker.scheduled(
@@ -529,8 +615,8 @@ describe("getGenerationModelRegistry", () => {
         expect(keys).toHaveLength(1);
         const secondsUntilExpiry =
             (keys[0].expiration ?? 0) - Math.floor(Date.now() / 1000);
-        expect(secondsUntilExpiry).toBeGreaterThan(60);
-        expect(secondsUntilExpiry).toBeLessThanOrEqual(90);
+        expect(secondsUntilExpiry).toBeGreaterThan(540);
+        expect(secondsUntilExpiry).toBeLessThanOrEqual(600);
         expect(
             Number(await env.KV.get("heartbeat:community-catalog")),
         ).toBeCloseTo(Date.now(), -4);
@@ -538,6 +624,7 @@ describe("getGenerationModelRegistry", () => {
 
     it("dispatches the catalog cron through the Worker service binding", async () => {
         await resetGenerationModelRegistryCache(env);
+        await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
         await (
             exports as unknown as { default: ScheduledFetcher }
         ).default.scheduled({
@@ -548,68 +635,37 @@ describe("getGenerationModelRegistry", () => {
         ).toHaveLength(1);
     });
 
-    it("refreshes the isolate registry within 30 seconds after a cache loss", async () => {
+    it("serves static models without scanning D1 while KV has no catalog", async () => {
         await resetGenerationModelRegistryCache(env);
-        await getGenerationModelRegistry(env);
-        const now = Date.now();
-        const { keys } = await env.KV.list({ prefix: "community-catalog:" });
-        await env.KV.delete(keys[0].name);
-        vi.spyOn(Date, "now").mockReturnValue(now + 30_001);
-        await startCatalogInterval(env);
-        await useCatalogBindings();
+        await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
         const prepare = vi.spyOn(env.DB, "prepare");
 
-        await getGenerationModelRegistry(env);
-
-        expect(prepare).toHaveBeenCalledTimes(1);
-    });
-
-    it("marks a cold reader's publication and preserves it when only the heartbeat write fails", async () => {
-        await getCommunityModelSnapshot(env);
-        const firstHeartbeat = await env.KV.get("heartbeat:community-catalog");
-        expect(Number(firstHeartbeat)).toBeGreaterThan(0);
-        await resetGenerationModelRegistryCache(env);
-        await useCatalogBindings();
-        const put = env.KV.put.bind(env.KV);
-        const failure = new Error("heartbeat write unavailable");
-        vi.spyOn(env.KV, "put").mockImplementation((key, value, options) =>
-            key === "heartbeat:community-catalog"
-                ? Promise.reject(failure)
-                : put(key, value, options),
+        const snapshots = await Promise.all(
+            Array.from({ length: 20 }, () => getCommunityModelSnapshot(env)),
         );
-        const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        const entries = await getCommunityModelSnapshot(env);
-        expect(entries).not.toBeNull();
+        const registry = await getGenerationModelRegistry(env);
+
+        expect(snapshots.every((snapshot) => snapshot === null)).toBe(true);
+        expect(prepare).not.toHaveBeenCalled();
+        expect(registry.resolve(DEFAULT_TEXT_MODEL)).toBeTruthy();
         expect(
-            await getCommunityModelSnapshot({
-                ...env,
-                DB: skewedDbBinding(),
-            }),
-        ).toEqual(entries);
-        expect(await env.KV.get("heartbeat:community-catalog")).toBe(
-            firstHeartbeat,
-        );
-        expect(log).toHaveBeenCalledWith(
-            "Community model catalog heartbeat write failed",
-            failure,
-        );
+            registry.visibleEntries().every((e) => !e.communityEndpoint),
+        ).toBe(true);
     });
 
-    it("serves a fresh D1 snapshot after KV write failure without advancing the heartbeat or extending permissions", async () => {
-        const { owner, model } = await insertCatalogAgent();
+    it("keeps the published catalog and heartbeat when the KV write fails", async () => {
+        await resetGenerationModelRegistryCache(env);
+        const { model } = await insertCatalogAgent();
         await env.KV.put("heartbeat:community-catalog", "123");
+        const before = await env.KV.get(COMMUNITY_CATALOG_CACHE_KEY);
         const originalPut = env.KV.put.bind(env.KV);
-        const failure = new Error("snapshot too large");
-        const put = vi
-            .spyOn(env.KV, "put")
-            .mockImplementation((key, value, options) =>
-                key.startsWith("community-catalog:")
-                    ? Promise.reject(failure)
-                    : originalPut(key, value, options),
-            );
+        const failure = new Error("KV unavailable");
+        vi.spyOn(env.KV, "put").mockImplementation((key, value, options) =>
+            key === COMMUNITY_CATALOG_CACHE_KEY
+                ? Promise.reject(failure)
+                : originalPut(key, value, options),
+        );
         const log = vi.spyOn(console, "error").mockImplementation(() => {});
-        await useCatalogBindings();
-        const prepare = vi.spyOn(env.DB, "prepare");
         const ctx = createExecutionContext();
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -618,196 +674,17 @@ describe("getGenerationModelRegistry", () => {
         );
         await waitOnExecutionContext(ctx);
 
-        expect(
-            prepare.mock.calls.filter(([sql]) =>
-                sql.includes('from "community_endpoint"'),
-            ),
-        ).toHaveLength(1);
-        const snapshot = await getCommunityModelSnapshot(env);
-        if (!snapshot) throw new Error("Missing fresh in-memory snapshot");
-        expect(snapshot.entries.some((entry) => entry.id === model)).toBe(true);
-        expect(prepare).toHaveBeenCalledTimes(1);
-        expect(put).toHaveBeenCalledTimes(1);
-        expect(await env.KV.get("heartbeat:community-catalog")).toBe("123");
         expect(log).toHaveBeenCalledWith(
-            "Community model catalog cache write failed",
-            {
-                bytes: expect.any(Number),
-                error: failure,
-            },
+            "Community model catalog refresh failed",
+            failure,
         );
+        expect(await env.KV.get(COMMUNITY_CATALOG_CACHE_KEY)).toBe(before);
+        expect(await env.KV.get("heartbeat:community-catalog")).toBe("123");
         expect(
-            (await env.KV.list({ prefix: "community-catalog:" })).keys,
-        ).toHaveLength(0);
-
-        await drizzle(env.DB)
-            .update(user)
-            .set({ banned: true })
-            .where(eq(user.id, owner));
-        await useCatalogBindings({ ...env, DB: skewedDbBinding() });
-        const expiresAt = snapshot.expiresAt;
-        const clock = vi.spyOn(Date, "now").mockReturnValue(expiresAt - 1);
-        // Even a registry built one millisecond before expiry must drop this
-        // permission on time when the new D1 scan cannot complete.
-        expect(
-            (await getGenerationModelRegistry(env)).resolve(model),
-        ).toBeTruthy();
-        clock.mockReturnValue(expiresAt);
-        const expired = await getGenerationModelRegistry(env);
-        expect(expired.resolve(model)).toBeNull();
-        expect(expired.resolve(DEFAULT_TEXT_MODEL)).toBeTruthy();
-    });
-
-    it("admits one cold rebuild across readers and the scheduled Worker when publication is unavailable", async () => {
-        await useCatalogBindings();
-        const failedPut = vi
-            .spyOn(env.KV, "put")
-            .mockRejectedValue(new Error("KV unavailable"));
-        vi.spyOn(console, "error").mockImplementation(() => {});
-        await useCatalogBindings();
-        const prepare = vi.spyOn(env.DB, "prepare");
-        const readers = await Promise.all(
-            Array.from({ length: 20 }, () => getCommunityModelSnapshot(env)),
-        );
-        expect(readers.some((entries) => entries !== null)).toBe(true);
-        expect(prepare).toHaveBeenCalledTimes(1);
-        expect(failedPut).toHaveBeenCalledTimes(1);
-        failedPut.mockRestore();
-
-        // The separate scheduled entry point has working KV. After eviction its
-        // new Durable Object instance must still honor the consumed permit.
-        await evictDurableObject(communityCatalog(env));
-        const service = (exports as unknown as { default: ScheduledFetcher })
-            .default;
-        await service.scheduled({ cron: "* * * * *" });
-        expect(
-            (await env.KV.list({ prefix: "community-catalog:" })).keys,
-        ).toHaveLength(0);
-        expect(await env.KV.get("heartbeat:community-catalog")).toBeNull();
-
-        const fallback = await getGenerationModelRegistry(env);
-        expect(fallback.visibleEntries().length).toBeGreaterThan(0);
-        expect(
-            fallback.visibleEntries().every((e) => !e.communityEndpoint),
-        ).toBe(true);
-        expect(prepare).toHaveBeenCalledTimes(1);
-
-        // Start another recovery interval and confirm all readers use the
-        // newly published KV snapshot, even with D1 unavailable to them.
-        await startCatalogInterval(env);
-        await service.scheduled({ cron: "* * * * *" });
-        expect(
-            (await env.KV.list({ prefix: "community-catalog:" })).keys,
-        ).toHaveLength(1);
-        expect(await env.KV.get("heartbeat:community-catalog")).not.toBeNull();
-        await Promise.all(
-            Array.from({ length: 20 }, () =>
-                getCommunityModelSnapshot({
-                    ...env,
-                    DB: skewedDbBinding(),
-                }),
+            (await getCommunityModelSnapshot(env))?.entries.some(
+                (entry) => entry.id === model,
             ),
-        );
-    });
-
-    it("returns static models at the two-second deadline while one slow rebuild continues and publishes", async () => {
-        const { model } = await insertCatalogAgent();
-        await useCatalogBindings();
-        const statements: { raw(): Promise<unknown[][]> } =
-            Object.getPrototypeOf(env.DB.prepare("SELECT 1"));
-        const raw = statements.raw;
-        const scan = vi
-            .spyOn(statements, "raw")
-            .mockImplementation(async function (this: D1PreparedStatement) {
-                await new Promise((resolve) => setTimeout(resolve, 3_000));
-                return raw.call(this);
-            });
-        const start = Date.now();
-        const readers = await Promise.all([
-            getGenerationModelRegistry(env),
-            getGenerationModelRegistry(env),
-        ]);
-        const elapsed = Date.now() - start;
-        expect(elapsed).toBeGreaterThanOrEqual(1_990);
-        expect(elapsed).toBeLessThan(2_500);
-        for (const registry of readers) {
-            expect(registry.resolve(DEFAULT_TEXT_MODEL)).toBeTruthy();
-            expect(registry.resolve(model)).toBeNull();
-        }
-        expect(scan).toHaveBeenCalledTimes(1);
-        expect(await env.KV.get("heartbeat:community-catalog")).toBeNull();
-        await communityCatalog(env).refresh();
-        const recovered = await getGenerationModelRegistry({
-            ...env,
-            DB: skewedDbBinding(),
-        });
-        expect(recovered.resolve(model)).toBeTruthy();
-        expect(scan).toHaveBeenCalledTimes(1);
-        expect(
-            Number(await env.KV.get("heartbeat:community-catalog")),
-        ).toBeGreaterThan(0);
-    });
-
-    it("publishes a 35-second scan to KV and expires it 90 seconds after the scan started", async () => {
-        const { model } = await insertCatalogAgent();
-        await useCatalogBindings();
-        const start = Date.now();
-        const clock = vi.spyOn(Date, "now").mockReturnValue(start);
-        const prepare = env.DB.prepare.bind(env.DB);
-        vi.spyOn(env.DB, "prepare").mockImplementationOnce((sql) => {
-            clock.mockReturnValue(start + 35_000);
-            return prepare(sql);
-        });
-        await communityCatalog(env).refresh();
-        const stored = await env.KV.get<CommunityModelSnapshot>(
-            COMMUNITY_CATALOG_CACHE_KEY,
-            "json",
-        );
-        expect(stored?.expiresAt).toBe(start + 90_000);
-        expect(stored?.entries.some((entry) => entry.id === model)).toBe(true);
-        expect(await env.KV.get("heartbeat:community-catalog")).toBe(
-            String(start + 35_000),
-        );
-        await useCatalogBindings({ ...env, DB: skewedDbBinding() });
-        vi.spyOn(console, "error").mockImplementation(() => {});
-        clock.mockReturnValue(start + 90_000);
-        expect(await getCommunityModelSnapshot(env)).toBeNull();
-    });
-
-    it("coalesces healthy readers while their location still caches a KV miss", async () => {
-        await useCatalogBindings();
-        const prepare = vi.spyOn(env.DB, "prepare");
-        const reader: { get(key: string): Promise<string | null> } = env.KV;
-        vi.spyOn(reader, "get").mockResolvedValue(null);
-        const readers = await Promise.all(
-            Array.from({ length: 20 }, () => getCommunityModelSnapshot(env)),
-        );
-        expect(
-            readers.every((snapshot) => Array.isArray(snapshot?.entries)),
-        ).toBe(true);
-        expect(prepare).toHaveBeenCalledTimes(1);
-        expect(await getCommunityModelSnapshot(env)).toEqual(readers[0]);
-        expect(prepare).toHaveBeenCalledTimes(1);
-    });
-
-    it("admits a new D1 scan at 30 seconds and never inside the interval", async () => {
-        await useCatalogBindings();
-        const prepare = vi.spyOn(env.DB, "prepare");
-        await runInDurableObject(communityCatalog(env), async (catalog) => {
-            const start = Date.now();
-            const clock = vi.spyOn(Date, "now").mockReturnValue(start);
-            try {
-                await catalog.refresh();
-                clock.mockReturnValue(start + 29_999);
-                await catalog.refresh();
-                expect(prepare).toHaveBeenCalledTimes(1);
-                clock.mockReturnValue(start + 30_000);
-                await catalog.refresh();
-                expect(prepare).toHaveBeenCalledTimes(2);
-            } finally {
-                clock.mockRestore();
-            }
-        });
+        ).toBe(false);
     });
 
     it("reports a failed scheduled refresh while preserving the expiring catalog", async () => {
@@ -819,8 +696,6 @@ describe("getGenerationModelRegistry", () => {
             .mockImplementation(() => {});
         const context = createExecutionContext();
         const bindings = { ...env, DB: skewedDbBinding() };
-        await startCatalogInterval(env);
-        await useCatalogBindings(bindings);
         await env.KV.delete("heartbeat:community-catalog");
         await worker.scheduled(
             createScheduledController({ cron: "* * * * *" }),
@@ -850,11 +725,18 @@ describe("getGenerationModelRegistry", () => {
         expect(healthyCount).toBeGreaterThan(0);
 
         await resetGenerationModelRegistryCache(env);
+        await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
         const degradedEnv: CommunityModelEnv = {
             ...env,
             DB: skewedDbBinding(),
         };
-        await useCatalogBindings({ ...env, DB: degradedEnv.DB });
+        const ctx = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            degradedEnv as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
         const degraded = await getGenerationModelRegistry(degradedEnv);
 
         const entries = degraded.visibleEntries();
@@ -886,7 +768,7 @@ it("treats a model as free only when no rate or billing rule can charge", () => 
     ).toBe(false);
 });
 
-it("bills split-out image tokens at the text input rate unless the sheet rates them", () => {
+it("bills split-out cached, cache-write and image tokens at the text input rate unless the sheet rates them", () => {
     const base = getRegistryModelDefinition("openai/gpt-5-nano");
     const textRate = 2e-6;
     const bill = (cost: typeof base.cost) =>
@@ -895,21 +777,39 @@ it("bills split-out image tokens at the text input rate unless the sheet rates t
             servedBy: { ...base, cost, costVariants: undefined },
             usage: {
                 promptTextTokens: 100,
+                promptCachedTokens: 200,
+                promptCacheWriteTokens: 400,
                 promptImageTokens: 300,
                 promptAudioTokens: 50,
             },
         }).cost;
 
     const unrated = bill({ promptTextTokens: textRate });
+    expect(unrated.promptCachedTokens).toBeCloseTo(200 * textRate, 15);
+    expect(unrated.promptCacheWriteTokens).toBeCloseTo(400 * textRate, 15);
     expect(unrated.promptImageTokens).toBeCloseTo(300 * textRate, 15);
-    // The tracked event records the rate the line was billed at.
-    expect(
-        priceToEventParams({ promptTextTokens: textRate })
-            .tokenPricePromptImage,
-    ).toBe(textRate);
-    // Only image tokens fall back; other media still need their own rate.
+    // The tracked event records the rate each line was billed at.
+    expect(priceToEventParams({ promptTextTokens: textRate })).toMatchObject({
+        tokenPricePromptCached: textRate,
+        tokenPricePromptCacheWrite: textRate,
+        tokenPricePromptImage: textRate,
+    });
+    // Other media still need their own rate.
     expect(unrated.promptAudioTokens).toBe(0);
 
-    const rated = bill({ promptTextTokens: textRate, promptImageTokens: 5e-6 });
+    const rated = bill({
+        promptTextTokens: textRate,
+        promptCachedTokens: 0,
+        promptCacheWriteTokens: 3e-6,
+        promptImageTokens: 5e-6,
+    });
+    expect(rated.promptCachedTokens).toBe(0);
+    expect(rated.promptCacheWriteTokens).toBeCloseTo(400 * 3e-6, 15);
     expect(rated.promptImageTokens).toBeCloseTo(300 * 5e-6, 15);
+    expect(
+        priceToEventParams({
+            promptTextTokens: textRate,
+            promptCachedTokens: 0,
+        }).tokenPricePromptCached,
+    ).toBe(0);
 });

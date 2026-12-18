@@ -54,6 +54,8 @@ export default {
 
     /** `samples` fresh questions per family, drawn from the seeded `rng`. */
     questions({ rng, samples }) {
+        if (!Number.isInteger(samples) || samples < 1 || samples > 1000)
+            throw new RangeError("Expected 1 to 1000 samples per family");
         return Object.entries(FAMILIES).flatMap(([family, make]) =>
             Array.from({ length: samples }, () => ({ family, ...make(rng) })),
         );

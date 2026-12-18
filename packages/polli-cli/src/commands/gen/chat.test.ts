@@ -25,6 +25,7 @@ const h = vi.hoisted(() => {
         prompts: 0,
         promptsAfterClose: 0,
         onClose: undefined as (() => void) | undefined,
+        onInterrupt: undefined as (() => void) | undefined,
         lineHandler: undefined as
             | ((line: string) => Promise<void> | void)
             | undefined,
@@ -42,9 +43,14 @@ const h = vi.hoisted(() => {
             state.closed = true;
             state.onClose?.();
         },
+        interrupt() {
+            if (state.onInterrupt) state.onInterrupt();
+            else fakeRl.close();
+        },
         on(event: string, handler: (line: string) => Promise<void> | void) {
             if (event === "line") state.lineHandler = handler;
             if (event === "close") state.onClose = handler as () => void;
+            if (event === "SIGINT") state.onInterrupt = handler as () => void;
             return fakeRl;
         },
     };
@@ -53,6 +59,7 @@ const h = vi.hoisted(() => {
         state.prompts = 0;
         state.promptsAfterClose = 0;
         state.onClose = undefined;
+        state.onInterrupt = undefined;
         state.lineHandler = undefined;
     };
     return { state, fakeRl, reset };
@@ -114,6 +121,39 @@ describe("polli gen chat session lifecycle", () => {
         expect(process.stderr.write).toHaveBeenCalledWith(
             expect.stringContaining("Session ended. 14 tokens used."),
         );
+    });
+
+    it("interrupts the active turn and drops queued input on Ctrl+C", async () => {
+        prepare(async () => new Response(STREAM_OK));
+        let activeSignal: AbortSignal | undefined;
+        let activeStarted = false;
+        let finishActive: () => void = () => {};
+        const fetch = vi.fn(async (_url: string, init: RequestInit) => {
+            if (activeStarted) return new Response(STREAM_OK);
+            activeStarted = true;
+            activeSignal = init.signal ?? undefined;
+            return new Promise<Response>((resolve, reject) => {
+                finishActive = () => resolve(new Response(STREAM_OK));
+                activeSignal?.addEventListener(
+                    "abort",
+                    () => reject(activeSignal?.reason),
+                    { once: true },
+                );
+            });
+        });
+        vi.stubGlobal("fetch", fetch);
+
+        const line = await startSession();
+        const active = line("first");
+        const queued = line("queued");
+        h.fakeRl.interrupt();
+        finishActive();
+        await Promise.all([active, queued]);
+
+        expect(fetch).toHaveBeenCalledTimes(1);
+        expect(activeSignal?.aborted).toBe(true);
+        expect(process.exitCode).toBe(130);
+        expect(h.state.promptsAfterClose).toBe(0);
     });
 
     it("emits one compact JSON object per turn in JSON mode", async () => {
@@ -411,6 +451,23 @@ describe("polli gen chat session lifecycle", () => {
             await line("/exit");
         } finally {
             rmSync(dir, { recursive: true, force: true });
+        }
+    });
+
+    it("creates missing parent folders for an interactive /save path", async () => {
+        const fetch = prepare(async () => new Response(STREAM_OK));
+        const folder = mkdtempSync(join(tmpdir(), "polli-chat-save-nested-"));
+        try {
+            const path = join(folder, "exports", "today", "chat.txt");
+            const line = await startSession();
+            await line("hello");
+            await line(`/save ${path}`);
+            await line("/exit");
+
+            expect(readFileSync(path, "utf-8")).toBe("You: hello\n\nAI: hi");
+            expect(fetch).toHaveBeenCalledTimes(1);
+        } finally {
+            rmSync(folder, { recursive: true, force: true });
         }
     });
 

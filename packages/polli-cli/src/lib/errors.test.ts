@@ -43,12 +43,12 @@ describe("paymentHint", () => {
     );
 
     it.each([
-        [undefined, "https://staging.enter.pollinations.ai"],
-        ["https://billing.example.test", "https://billing.example.test"],
+        ["isolated-staging", undefined, "https://enter.pollinations.dev"],
+        ["", "https://billing.example.test", "https://billing.example.test"],
     ])(
-        "uses the configured billing site for a staging 402 (override %s)",
-        async (override, expected) => {
-            vi.stubEnv("POLLINATIONS_ENV", "staging");
+        "uses the configured billing site for a 402 (profile %s)",
+        async (profile, override, expected) => {
+            vi.stubEnv("POLLINATIONS_ENV", profile);
             vi.stubEnv("POLLINATIONS_ENTER_URL", override);
             vi.resetModules();
             try {

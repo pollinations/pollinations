@@ -12,6 +12,7 @@ import { withByopMarkup } from "@shared/billing/markup.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
     atRequestLimit,
+    HOLD_TTL_SECONDS,
     hasBoughtPack,
     releaseWalletHold,
     reserveWalletHold,
@@ -35,10 +36,13 @@ import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
     audioAttemptCost,
+    HELD_SHARE_OF_OUTPUT_LIMIT,
+    releaseFunds,
     reserveAttemptFunds,
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -142,7 +146,7 @@ describe("wallet hold ledger", () => {
         );
     });
 
-    it("stops counting a hold its request left behind an hour ago", async () => {
+    it("stops counting a hold after 20 minutes but still settles it once", async () => {
         const { userId } = await account({ tier: 0.25 });
         const stale = hold(userId, "tier", 0.25);
         expect(await reserveWalletHold(db, stale)).toBe(true);
@@ -150,11 +154,22 @@ describe("wallet hold ledger", () => {
             false,
         );
         await db.run(sql`
-            UPDATE wallet_hold SET created_at = unixepoch() - 3601
+            UPDATE wallet_hold SET created_at = unixepoch() - 1201
             WHERE id = ${stale.id}`);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.25))).toBe(
             true,
         );
+
+        // A request slower than 20 minutes still pays from its own hold, once.
+        expect(await settleWalletHold(db, userId, stale.id, 0.1)).toMatchObject(
+            {
+                bucket: "tier",
+                tierBalance: 0.15,
+            },
+        );
+        expect(
+            await settleWalletHold(db, userId, stale.id, 0.1),
+        ).toBeUndefined();
     });
 });
 
@@ -217,12 +232,25 @@ describe("requests at once before the first top-up", () => {
         );
     });
 
-    it("frees a slot when a request ends", async () => {
+    it.each([
+        [
+            "a request ends",
+            (userId: string, id: string) => releaseWalletHold(db, userId, id),
+        ],
+        [
+            "a request's hold is 20 minutes old",
+            (_: string, id: string) =>
+                db.run(sql`
+                    UPDATE wallet_hold SET created_at = unixepoch() - 1201
+                    WHERE id = ${id}`),
+        ],
+    ])("frees a slot when %s", async (_, stopCounting) => {
         const { userId } = await account({ tier: 10 });
         const first = hold(userId, "tier", 0.01);
         expect(await reserveWalletHold(db, first)).toBe(true);
         await burst(userId, UNPAID_REQUESTS_AT_ONCE);
-        await releaseWalletHold(db, userId, first.id);
+        expect(await atRequestLimit(db, userId)).toBe(true);
+        await stopCounting(userId, first.id);
         expect(await atRequestLimit(db, userId)).toBe(false);
         expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
             true,
@@ -264,16 +292,22 @@ describe("text attempt cost", () => {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(250);
+        ).toBe(62.5);
     });
 
-    it("sizes the answer by the request's limit, an assumption without one, and the model's own maximum", () => {
+    it("sizes the answer at a quarter of the request's limit, an assumption without one, within the model's own maximum", () => {
         expect(
             textAttemptCost(model(), {
                 messages: messages("hi"),
                 max_tokens: 500,
             }),
-        ).toBe(500);
+        ).toBe(125);
+        expect(
+            textAttemptCost(model({ maxCompletionTokens: 100 }), {
+                messages: messages("hi"),
+                max_tokens: 128_000,
+            }),
+        ).toBe(100);
         expect(textAttemptCost(model(), { messages: messages("hi") })).toBe(
             ASSUMED_OUTPUT_TOKENS,
         );
@@ -385,7 +419,7 @@ describe("text attempt cost", () => {
                 input: "x".repeat(4000),
                 max_output_tokens: 500,
             }),
-        ).toBeGreaterThan(1000 + 500);
+        ).toBeGreaterThan(1000 + 125);
         expect(
             textAttemptCost(reader("decision"), {
                 state: "x".repeat(4000),
@@ -422,7 +456,7 @@ describe("text attempt cost", () => {
                     messages: messages("hi"),
                     max_tokens: 500,
                 }),
-            ).toBe(500);
+            ).toBe(125);
         },
     );
 
@@ -502,9 +536,12 @@ describe("text requests through the gateway", () => {
             ],
             usage: usage(completionTokens),
         });
-    /** The worst case for a hold: the answer uses its whole token limit. */
-    const wholeLimit = (body: Record<string, number>) =>
-        completion(body.max_completion_tokens ?? body.max_tokens);
+    /** The longest answer a hold covers: its held share of the token limit. */
+    const heldLimit = (body: Record<string, number>) =>
+        completion(
+            (body.max_completion_tokens ?? body.max_tokens) *
+                HELD_SHARE_OF_OUTPUT_LIMIT,
+        );
 
     async function startChat(
         key: string,
@@ -547,7 +584,7 @@ describe("text requests through the gateway", () => {
                 }
                 if (
                     new URL(req.url).hostname !==
-                    "myceli-prod-eastus.openai.azure.com"
+                    "myceli-classic-eastus2.openai.azure.com"
                 )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);
@@ -587,7 +624,9 @@ describe("text requests through the gateway", () => {
         return { dispatched, events };
     }
 
-    it("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key with an empty wallet and an exhausted key budget, billing it once", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -653,7 +692,9 @@ describe("text requests through the gateway", () => {
         expect(budget?.left).toBe(0);
     });
 
-    it("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("gives back key budget a failed listed model reserved when the legacy model serves", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -723,7 +764,9 @@ describe("text requests through the gateway", () => {
         });
     });
 
-    it("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
+    // Skipped while the Legacy Text API is switched off (fallbackOnly on
+    // openai/gpt-6-luna:classic); re-enable with it.
+    it.skip("serves the legacy text key on its model without a hold, and refuses another key on the account", async () => {
         const id = INTERNAL_AUTOMATION_USER_ID;
         await db
             .insert(userTable)
@@ -919,7 +962,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             if (dispatched.length + refused >= total) release();
             await gate;
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const results = await Promise.all(
             Array.from({ length: total }, () =>
@@ -1011,9 +1054,7 @@ describe("text requests through the gateway", () => {
             .mockReturnValue(Date.now() + 60_000);
         const first = chat(owner.key, body, env);
         const stub = await vi.waitFor(async () => {
-            const id = (await listDurableObjectIds(namespace)).find(
-                (id) => !existing.has(String(id)),
-            );
+            const [id] = await newJobCoordinatorIds(existing);
             if (!id) throw new Error("Owner has not reached the coordinator");
             const stub = namespace.get(id);
             expect(
@@ -1118,7 +1159,7 @@ describe("text requests through the gateway", () => {
         const { key, userId } = await account({ tier: holdFor(body) * 1.5 });
         const dispatched = mockProvider(async (answered) => {
             if (dispatched.length === 1) throw new TypeError("fetch failed");
-            return wholeLimit(answered);
+            return heldLimit(answered);
         });
         const result = await chat(key, body);
         expect(result.status, result.text).toBe(200);
@@ -1408,7 +1449,7 @@ describe("text requests through the gateway", () => {
         const dispatched = mockProvider(async (body) => {
             // In flight, the hold leaves too little for a second request.
             expect(await heldTotal(userId)).toBeGreaterThan(pack / 2);
-            return wholeLimit(body);
+            return heldLimit(body);
         });
         const result = await chat(key, request());
         expect(result.status, result.text).toBe(200);
@@ -1476,12 +1517,15 @@ describe("priced media and tools", () => {
 
         it("keeps the usual hold however small the key's budget", async () => {
             const balances = { tier: UNSIZED_HOLD, pack: 0 };
-            const { userId } = await account(balances);
+            const { userId, id } = await account(balances);
+            await db.run(
+                sql`UPDATE apikey SET pollen_balance = 0.001 WHERE id = ${id}`,
+            );
             const results = await Promise.allSettled(
                 Array.from({ length: 20 }, () => {
                     const c = attemptContext(
                         userId,
-                        { pollenBalance: 0.001 },
+                        { id, pollenBalance: 0.001 },
                         {
                             "v1:meter:tier": balances.tier,
                             "v1:meter:pack": balances.pack,
@@ -1493,6 +1537,7 @@ describe("priced media and tools", () => {
                 }),
             );
             expect(started(results)).toBe(1);
+            expect(await heldTotal(userId)).toBe(UNSIZED_HOLD);
         });
 
         it("runs one at a time on a Quest balance smaller than the hold, the whole balance set aside", async () => {
@@ -1690,5 +1735,96 @@ describe("priced media and tools", () => {
             const { tierBalance } = await getUserBalance(db, userId);
             expect(tierBalance).toBeCloseTo(tier - price, 8);
         });
+    });
+});
+
+describe("fixed-price account funds", () => {
+    const keyContext = (userId: string, id: string) =>
+        ({
+            env,
+            var: {
+                auth: {
+                    user: { id: userId },
+                    requireUser: () => ({ id: userId }),
+                    apiKey: { id, pollenBalance: 1 },
+                },
+            },
+        }) as unknown as Parameters<typeof requireAccountFunds>[0];
+    const keyBudget = async (id: string) =>
+        db.get<{ balance: number; held: number }>(sql`
+            SELECT pollen_balance AS balance, (
+                SELECT COALESCE(SUM(key_amount), 0) FROM wallet_hold
+                WHERE api_key_id = ${id}
+                    AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
+            ) AS held
+            FROM apikey WHERE id = ${id}`);
+
+    it("sets the key budget aside on the hold and releases it once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = keyContext(userId, id);
+        const reserved = await requireAccountFunds(ctx, 0.5);
+        expect(reserved?.keyReserved).toBe(0.5);
+        expect(await keyBudget(id)).toEqual({ balance: 1, held: 0.5 });
+        await expect(requireAccountFunds(ctx, 0.6)).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+        });
+        await releaseFunds(ctx, reserved);
+        await releaseFunds(ctx, reserved);
+        expect(await keyBudget(id)).toEqual({ balance: 1, held: 0 });
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
+    it("gives the key budget of a request that died back when its hold expires", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = keyContext(userId, id);
+        // The Worker dies here: nothing settles or releases this hold.
+        const dead = await requireAccountFunds(ctx, 1);
+        await expect(requireAccountFunds(ctx, 0.5)).rejects.toMatchObject({
+            errorCode: "KEY_BUDGET_EXHAUSTED",
+        });
+        await db.run(sql`
+            UPDATE wallet_hold SET created_at = unixepoch() - ${HOLD_TTL_SECONDS + 1}
+            WHERE id = ${dead?.id}`);
+        expect(await keyBudget(id)).toEqual({ balance: 1, held: 0 });
+        const next = await requireAccountFunds(ctx, 1);
+        expect(next?.keyReserved).toBe(1);
+        await releaseFunds(ctx, next);
+    });
+
+    it("charges the key budget with the hold's settlement exactly once", async () => {
+        const { userId, id } = await createTestApiKey({
+            user: { packBalance: 10 },
+            pollenBudget: 1,
+        });
+        const ctx = keyContext(userId, id);
+        const reserved = await requireAccountFunds(ctx, 0.5);
+        expect(reserved).toBeDefined();
+        const settle = () =>
+            billing.handleBalanceDeduction({
+                db: db as unknown as Parameters<
+                    typeof billing.handleBalanceDeduction
+                >[0]["db"],
+                isBilledUsage: true,
+                totalPrice: 0.4,
+                userId,
+                apiKeyId: id,
+                apiKeyPollenBalance: 1,
+                walletHoldId: reserved?.id,
+            });
+        expect((await settle()).billedPrice).toBe(0.4);
+        expect((await settle()).billedPrice).toBe(0);
+        await releaseFunds(ctx, reserved);
+        expect(await keyBudget(id)).toEqual({ balance: 0.6, held: 0 });
+        expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+            9.6,
+            8,
+        );
+        expect(await heldTotal(userId)).toBe(0);
     });
 });

@@ -82,7 +82,7 @@ test("read_file returns a line range from main", async (t) => {
             "https://raw.githubusercontent.com/pollinations/pollinations/main/apps/my%20app/a.js",
         );
         assert.equal(init, undefined);
-        return new Response("one\ntwo\nthree\nfour");
+        return new Response("one\ntwo\nthree\nfour\n");
     });
     const c = await client(t, {});
     assert.deepEqual(

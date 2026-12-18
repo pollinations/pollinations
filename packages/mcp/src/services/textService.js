@@ -12,9 +12,11 @@ async function generateText(params, context) {
 
     const {
         messages,
+        metadata,
         model = "openai",
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -34,6 +36,7 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
     } = params;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -50,9 +53,11 @@ async function generateText(params, context) {
 
     const requestBody = {
         messages,
+        metadata,
         model,
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -72,6 +77,7 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
     };
 
     const result = await postChatCompletion(requestBody, context);
@@ -299,6 +305,10 @@ const chatParamsSchema = {
         .describe(
             "Canonical text model or agent name returned by listModels with type=text",
         ),
+    metadata: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe("Caller metadata for endpoint agents, using documented keys"),
     temperature: z
         .number()
         .min(0)
@@ -313,6 +323,12 @@ const chatParamsSchema = {
         .min(1)
         .optional()
         .describe("Maximum tokens to generate"),
+    max_completion_tokens: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe("Maximum completion tokens, including reasoning"),
     top_p: z
         .number()
         .min(0)
@@ -355,6 +371,12 @@ const chatParamsSchema = {
         .optional()
         .describe(
             "Response format. Use 'json_object' for JSON output, 'json_schema' for structured data",
+        ),
+    safe: z
+        .union([z.string(), z.boolean()])
+        .optional()
+        .describe(
+            "Enable safety filters: true, or a comma-separated list of features",
         ),
     reasoning_effort: z
         .enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"])

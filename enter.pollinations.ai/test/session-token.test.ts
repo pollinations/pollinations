@@ -6,7 +6,11 @@ import {
 } from "cloudflare:test";
 import { format } from "node:util";
 import { authenticateApiKeyRequest } from "@shared/auth/api-key.ts";
-import { signSessionToken } from "@shared/auth/session-token.ts";
+import {
+    signSessionToken,
+    verifySessionToken,
+} from "@shared/auth/session-token.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import { expect, vi } from "vitest";
 import { createAuth } from "../src/auth.ts";
 import worker from "../src/index.ts";
@@ -45,6 +49,56 @@ test("a session token acts as the account owner on the account API", async ({
         headers: bearer(token),
     });
     expect(await balance.json()).toHaveProperty("accountBalance");
+});
+
+test("session tokens stay in the issuing deployment even with one signing secret", async ({
+    sessionToken,
+}) => {
+    const token = await mintAccountToken(sessionToken);
+    const userId = await verifySessionToken(token, env);
+    const production = { ...env, ENVIRONMENT: "production" };
+    const staging = {
+        ...env,
+        ENVIRONMENT: "staging",
+        BETTER_AUTH_URL: "https://staging.enter.pollinations.ai",
+        STAGING_ALLOWED_EMAILS: "test@example.com",
+    };
+    const preview = { ...staging, BETTER_AUTH_URL: STAGING_WORKERS.enter };
+    // Legacy Gen has no BETTER_AUTH_URL. The preview uses Enter's origin on both Workers.
+    const deployments = [
+        { enter: production, gen: production },
+        { enter: staging, gen: { ...staging, BETTER_AUTH_URL: undefined } },
+        {
+            enter: preview,
+            gen: { ...preview, BETTER_AUTH_URL: `${STAGING_WORKERS.enter}/` },
+        },
+    ];
+    for (const issuer of deployments) {
+        const signed = await signSessionToken(issuer.enter, userId);
+        for (const receiver of deployments) {
+            const result = await authenticateApiKeyRequest({
+                request: new Request(BASE, { headers: bearer(signed) }),
+                env: receiver.gen,
+            });
+            expect(result?.user?.id).toBe(
+                issuer === receiver ? userId : undefined,
+            );
+        }
+    }
+});
+
+test("local Enter and Gen agree on the audience and require a configured environment", async () => {
+    const local = { ...env, ENVIRONMENT: "local" };
+    const token = await signSessionToken(local, "local-user");
+    await expect(
+        verifySessionToken(token, { ...env, ENVIRONMENT: "development" }),
+    ).resolves.toBe("local-user");
+    await expect(
+        verifySessionToken(token, { ...env, ENVIRONMENT: undefined }),
+    ).rejects.toThrow();
+    await expect(
+        signSessionToken({ ...env, ENVIRONMENT: "" }, "local-user"),
+    ).rejects.toThrow();
 });
 
 test("the account API refuses the session cookie", async ({ sessionToken }) => {
@@ -130,14 +184,17 @@ test("session tokens are refused in the query string, expired, forged or for a b
 
     expect((await profile({}, `?key=${token}`)).status).toBe(401);
 
-    const expired = await signSessionToken({
-        secret: env.BETTER_AUTH_SECRET,
+    const expired = await signSessionToken(
+        env,
         userId,
-        now: Math.floor(Date.now() / 1000) - 3600,
-    });
+        Math.floor(Date.now() / 1000) - 3600,
+    );
     expect((await profile(bearer(expired))).status).toBe(401);
 
-    const forged = await signSessionToken({ secret: "not-the-secret", userId });
+    const forged = await signSessionToken(
+        { ...env, BETTER_AUTH_SECRET: "not-the-secret" },
+        userId,
+    );
     expect((await profile(bearer(forged))).status).toBe(401);
 
     await env.DB.prepare("UPDATE user SET banned = 1 WHERE id = ?")
@@ -201,32 +258,37 @@ test("a failed session lookup reports the database category without query detail
     expect(events[0]).not.toHaveProperty("request_inputs");
 });
 
-test("an existing session without staging access cannot mint a token", async ({
-    sessionToken,
-}) => {
-    const ctx = createExecutionContext();
-    const response = await worker.fetch(
-        new Request(`${BASE}/api/session-token`, {
-            method: "POST",
-            headers: {
-                Cookie: `better-auth.session_token=${sessionToken}`,
+test.for([BASE, STAGING_WORKERS.enter])(
+    "an existing session without staging access cannot mint a token on %s",
+    async (origin, { sessionToken }) => {
+        const ctx = createExecutionContext();
+        const prefix = origin === BASE ? "" : "__Secure-";
+        const response = await worker.fetch(
+            new Request(`${origin}/api/session-token`, {
+                method: "POST",
+                headers: {
+                    Cookie: `${prefix}better-auth.session_token=${sessionToken}`,
+                    Origin: origin,
+                },
+            }),
+            {
+                ...env,
+                ENVIRONMENT: "staging",
+                BETTER_AUTH_URL: origin,
+                STAGING_ALLOWED_GITHUB_IDS: "",
+                STAGING_ALLOWED_EMAILS:
+                    origin === BASE ? "" : "other@example.com",
             },
-        }),
-        {
-            ...env,
-            ENVIRONMENT: "staging",
-            STAGING_ALLOWED_GITHUB_IDS: "",
-            STAGING_ALLOWED_EMAILS: "",
-        },
-        ctx,
-    );
-    expect(response.status).toBe(403);
-    const body = await response.json();
-    expect(body).toMatchObject({
-        success: false,
-        error: { message: "staging is invite-only" },
-        status: 403,
-    });
-    expect(body).not.toHaveProperty("token");
-    await waitOnExecutionContext(ctx);
-});
+            ctx,
+        );
+        expect(response.status).toBe(403);
+        const body = await response.json();
+        expect(body).toMatchObject({
+            success: false,
+            error: { message: "staging is invite-only" },
+            status: 403,
+        });
+        expect(body).not.toHaveProperty("token");
+        await waitOnExecutionContext(ctx);
+    },
+);

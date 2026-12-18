@@ -4,9 +4,10 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
+import { StringDecoder } from "node:string_decoder";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
-import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
@@ -33,7 +34,16 @@ import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
-import { arrayBufferToBase64 } from "@/util.ts";
+import { inlineImageIdentity } from "@/userImage.ts";
+
+/** The most reference images any image model takes in one edit. */
+export const MAX_EDIT_IMAGES = Math.max(
+    ...Object.values(IMAGE_SERVICES)
+        .filter((definition) => definition.category === "image")
+        .map(
+            (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
+        ),
+);
 
 // --- Helpers ---
 
@@ -149,6 +159,14 @@ function collectPassthrough(
     return result;
 }
 
+/**
+ * A stored upload or an inline data URI counts by its content, so the same
+ * image shares one cache entry however and by whom it was sent.
+ */
+function inputIdentity(c: Context<Env>, url: string) {
+    return c.var.storedInputs?.get(url) ?? inlineImageIdentity(url) ?? url;
+}
+
 /** Parse edits input from multipart or JSON. */
 async function parseEditInput(c: Context): Promise<{
     prompt: string;
@@ -163,37 +181,22 @@ async function parseEditInput(c: Context): Promise<{
     const contentType = c.req.header("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
-        let formData: FormData;
-        try {
-            formData = c.get("formData") || (await c.req.formData());
-        } catch {
+        // Media has already stored the uploaded files; their fields hold URLs.
+        const formData = c.get("formData");
+        if (!formData)
             throw new UpstreamError(400, {
                 message: "Invalid multipart form data",
             });
-        }
-        const promptField = formData.get("prompt");
-        // A file in the prompt field is not a prompt: passing it on reaches
-        // string helpers and used to surface as a 500.
-        if (typeof promptField !== "string" || !promptField)
+        const prompt = formData.get("prompt");
+        if (typeof prompt !== "string" || !prompt)
             throw new UpstreamError(400, {
                 message: "Missing required field: prompt",
             });
-        const prompt = promptField;
 
-        const imageUrls: string[] = [];
-        for (const entry of [
+        const imageUrls = [
             ...formData.getAll("image"),
             ...formData.getAll("image[]"),
-        ]) {
-            if (typeof entry === "string") {
-                imageUrls.push(entry);
-            } else if (entry instanceof File) {
-                const base64 = arrayBufferToBase64(await entry.arrayBuffer());
-                imageUrls.push(
-                    `data:${entry.type || "image/png"};base64,${base64}`,
-                );
-            }
-        }
+        ].filter((entry) => typeof entry === "string");
         if (!imageUrls.length)
             throw new UpstreamError(400, {
                 message: "Missing required field: image",
@@ -314,9 +317,18 @@ export async function prepareImageEditRequest(
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
     // Leave random seed selection to execution so retries without a seed still join.
-    const identity = normalizedJsonBody(JSON.stringify(body));
-    c.set("generationRequestBody", identity);
-    c.set("generationCacheBody", identity);
+    c.set("generationRequestBody", JSON.stringify(body));
+    c.set(
+        "generationCacheBody",
+        normalizedJsonBody(
+            JSON.stringify({
+                ...body,
+                image: body.image.map(({ image_url }) => ({
+                    image_url: inputIdentity(c, image_url),
+                })),
+            }),
+        ),
+    );
     c.set("generationRequestContentType", "application/json");
     return body;
 }
@@ -445,6 +457,8 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
             model: c.var.model.requested,
             prompt: safePrompt,
         });
+        // The executor already runs under its caller's cache identity.
+        if (c.var.generationExecution) return next();
         c.set("generationRequestBody", JSON.stringify(body));
         // Only the prompt, the model and the generation parameters change the
         // bytes. Response formatting and caller metadata are left out so they
@@ -459,6 +473,10 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
                         : c.var.model.resolved,
                     ...resolved,
                     ...collectPassthrough(body, ...CACHE_PARAMS),
+                    image:
+                        typeof body.image === "string"
+                            ? inputIdentity(c, body.image)
+                            : body.image?.map((url) => inputIdentity(c, url)),
                 }),
             ),
         );
@@ -482,6 +500,9 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
+        // Tracking reads image usage from headers; it must not clone the
+        // JSON built below, which carries the whole output.
+        c.var.track?.overrideResponseTracking(new Response(null, response));
         const body = c.req.valid("json" as never) as CreateImageRequest;
         const mediaLink = response.headers.get("Link");
         if (mediaLink) c.header("Link", mediaLink);
@@ -510,19 +531,42 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
-        const base64 = arrayBufferToBase64(await response.arrayBuffer());
+        // Stream the base64 between the JSON around it, so a large image or
+        // video is never held in memory whole. b64_json is the first field
+        // after the numeric `created`, so its first match is the split point.
+        const json = JSON.stringify(
+            imageResponse(
+                // Base64 bytes carry no Content-Type, so declare the type
+                // for every media type; without it the SDK falls back to
+                // image/png and mislabels JPEG output.
+                { b64_json: "", media_type: mediaType },
+                body.prompt,
+                usage,
+            ),
+        );
+        const split = json.indexOf('"b64_json":"') + '"b64_json":"'.length;
+        const base64 = new StringDecoder("base64");
+        const encoder = new TextEncoder();
+        const stream = response.body?.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                start(controller) {
+                    controller.enqueue(encoder.encode(json.slice(0, split)));
+                },
+                transform(chunk, controller) {
+                    controller.enqueue(encoder.encode(base64.write(chunk)));
+                },
+                flush(controller) {
+                    controller.enqueue(
+                        encoder.encode(base64.end() + json.slice(split)),
+                    );
+                },
+            }),
+        );
         c.res = withSafetyHeaders(
             c,
-            c.json(
-                imageResponse(
-                    // Base64 bytes carry no Content-Type, so declare the type
-                    // for every media type; without it the SDK falls back to
-                    // image/png and mislabels JPEG output.
-                    { b64_json: base64, media_type: mediaType },
-                    body.prompt,
-                    usage,
-                ),
-            ),
+            c.body(stream ?? json, 200, {
+                "Content-Type": "application/json",
+            }),
         );
     },
 );
@@ -545,6 +589,5 @@ export async function handleImageGeneration(c: Context<Env>) {
         ...collectPassthrough(body, "image"),
         model,
     });
-    c.var.track.overrideResponseTracking(response.clone());
     return withSafetyHeaders(c, response);
 }

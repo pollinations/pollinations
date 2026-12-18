@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { readGpuServers } from "../../../../shared/gpu-registry.ts";
 import {
     AGENT_DAILY_LIMIT,
+    answerFormat,
     brief,
     COMMUNITY_PROMPT,
     decision,
@@ -1178,14 +1179,17 @@ export class Watch extends DurableObject {
                     specs: [],
                     answer: (text) => text,
                     maxTokens: AGENT_MAX_TOKENS,
+                    format: answerFormat(found),
                 },
             ),
             found,
             now,
         );
-        if (!plan) throw new Error("the agent gave no decision");
+        if (!plan) throw new Error("the agent gave no line for every incident");
         // A message Discord rejects stays pending and fails the cycle.
         const rejected = new Set();
+        // The day's listing changes are done once every owner's card is.
+        let listingCards = found.filter((i) => i.kind === "listings").length;
         const linked = plan.community.length ? await this.linkedDiscord() : [];
         for (const [messages, webhook, channel] of [
             [plan.community, "COMMUNITY_WEBHOOK_URL", "community"],
@@ -1202,11 +1206,14 @@ export class Watch extends DurableObject {
                     continue;
                 }
                 for (const k of incident.quiet) state.quiet[k] = now;
-                if (incident.kind === "listings")
+                if (incident.kind === "listings" && !--listingCards)
                     await this.ctx.storage.put("listings", listings.saved);
-                // A told mismatch needs a new check before it is due again.
+                // A told mismatch needs a new check before it is due again,
+                // and a told failure a new probe, however long it waits.
                 if (incident.kind === "mismatch")
                     state.served[incident.model].streak = 1;
+                if (incident.kind === "stream")
+                    state.schedule[incident.model].told = true;
             }
         if (rejected.size) {
             await save();
@@ -1261,21 +1268,30 @@ export class Watch extends DurableObject {
     // The day's community listing changes for the agent, once a day from
     // 12:00 UTC, with the filtered set to save once it has read them. The
     // first day only saves the set. Null when today's are done or can't be
-    // judged yet.
+    // judged yet. Until the set is saved, retries get the same changes, kept
+    // as `pending` beside the set: a model filtered and listed again before
+    // a retry is still told back the next day.
     async listingsToday(gen, catalog, now) {
         const day = new Date(now - LISTINGS_DAY_STARTS_MS)
             .toISOString()
             .slice(0, 10);
         const before = await this.ctx.storage.get("listings");
         if (before?.day === day) return null;
+        if (before?.pending?.saved.day === day) return before.pending;
         const shown = await getJson(`${gen}/models?community=true`);
         const list = Array.isArray(shown) ? shown : shown.data;
         const filtered = filteredModels(catalog);
         if (!filtered) return null;
-        return {
+        const today = {
             changes: before && listingChanges(before.filtered, filtered, list),
             saved: { day, filtered: filtered.map((m) => m.name) },
         };
+        if (before)
+            await this.ctx.storage.put("listings", {
+                ...before,
+                pending: today,
+            });
+        return today;
     }
 
     // Sign-up bursts, each domain held at once; null if they couldn't be

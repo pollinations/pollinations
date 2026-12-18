@@ -247,6 +247,7 @@ const decodedSize = (base64) => {
 
 // An image probe passes with a real image in `b64_json`; a successful
 // response without one is INVALID. A fallback's image is still a success.
+// `modelUsed` is the model that answered, from gen's header.
 export function imageProbeResult(response, body) {
     let parsed;
     try {
@@ -260,6 +261,7 @@ export function imageProbeResult(response, body) {
     return {
         ok: response.ok && hasImage,
         status: response.ok && !hasImage ? "INVALID" : response.status,
+        modelUsed: response.headers.get("x-model-used"),
         requestId: response.headers.get("x-request-id"),
     };
 }
@@ -278,11 +280,12 @@ export async function probe(gen, key, model, previous) {
         ? imageProbeRequest(model, marker, operation)
         : textProbeRequest(model, marker);
     const base = { model: model.name, operation };
+    let res;
     try {
         const result = await withTimeout(
             image ? IMAGE_TIMEOUT_MS : TEXT_TIMEOUT_MS,
             async (signal) => {
-                const res = await fetch(`${gen}${requestPath}`, {
+                res = await fetch(`${gen}${requestPath}`, {
                     method: "POST",
                     headers: {
                         authorization: `Bearer ${key}`,
@@ -299,7 +302,16 @@ export async function probe(gen, key, model, previous) {
         );
         return { ...base, timestamp, ...result };
     } catch {
-        return { ...base, timestamp, ok: false, status: "ERR" };
+        // A body that failed to read keeps what its headers said: a refusal
+        // stays one, and a fallback's failure stays the fallback's.
+        return {
+            ...base,
+            timestamp,
+            ok: false,
+            status: res && !res.ok ? res.status : "ERR",
+            modelUsed: res?.headers.get("x-model-used"),
+            requestId: res?.headers.get("x-request-id"),
+        };
     }
 }
 

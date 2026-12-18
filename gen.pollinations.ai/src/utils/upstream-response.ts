@@ -38,21 +38,25 @@ export function assertStreamContentType(
 }
 
 /**
- * POST to an OpenAI-compatible endpoint, first-party or community: no
- * redirects, a bounded wait, and a failure status throws the provider's error.
+ * POST to an OpenAI-compatible endpoint; a failure status throws the
+ * provider's error. Untrusted (community) endpoints also get no redirects and
+ * a bounded wait.
  */
 export async function postUpstream(
     url: string,
     init: RequestInit,
     label: string,
+    untrusted = false,
 ): Promise<Response> {
     let response: Response;
     try {
         response = await fetch(url, {
             ...init,
             method: "POST",
-            redirect: "manual",
-            signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
+            ...(untrusted && {
+                redirect: "manual",
+                signal: AbortSignal.timeout(COMMUNITY_ENDPOINT_TIMEOUT_MS),
+            }),
         });
     } catch (error) {
         throw new UpstreamError(502, {

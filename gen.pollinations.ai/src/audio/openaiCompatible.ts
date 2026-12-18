@@ -54,6 +54,7 @@ export async function openAICompatibleSpeech(opts: {
             body: JSON.stringify(body),
         },
         "Speech endpoint",
+        opts.untrusted,
     );
 
     // OpenAI documents application/octet-stream, so any binary body is audio;
@@ -98,7 +99,10 @@ export async function openAICompatibleSpeech(opts: {
                 modelId,
                 createAudioTokenUsage([...body.input].length),
             ),
-            ...upstreamRequestIdHeader(response.headers),
+            // A community endpoint's ids are its owner's, not ours to relay.
+            ...(opts.untrusted
+                ? {}
+                : upstreamRequestIdHeader(response.headers)),
         },
     });
 }
@@ -152,6 +156,7 @@ export async function openAICompatibleTranscription(opts: {
             url,
             { headers: opts.headers, body: opts.form },
             "Transcription endpoint",
+            opts.untrusted,
         );
     } catch (error) {
         // Community endpoints that only speak plain json (gpt-4o-transcribe

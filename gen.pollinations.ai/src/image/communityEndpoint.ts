@@ -241,6 +241,7 @@ async function postCommunityMediaJson(
             body,
         },
         label,
+        true,
     );
     return readUpstreamJson(response, url, label);
 }

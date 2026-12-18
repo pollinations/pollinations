@@ -2707,6 +2707,7 @@ describe("community endpoint helpers", () => {
                 expect(request.headers.get("authorization")).toBe(
                     "Bearer sk_saved_token",
                 );
+                expect(request.redirect).toBe("manual");
                 await expect(request.json()).resolves.toEqual({
                     model: "kokoro-1",
                     input: "Hello world",
@@ -2714,7 +2715,10 @@ describe("community endpoint helpers", () => {
                     response_format: "mp3",
                 });
                 return new Response(new Uint8Array(TEST_MP3_BYTES), {
-                    headers: { "Content-Type": "audio/mpeg" },
+                    headers: {
+                        "Content-Type": "audio/mpeg",
+                        "x-request-id": "owner-trace-id",
+                    },
                 });
             });
             vi.stubGlobal("fetch", fetchMock);
@@ -2734,6 +2738,7 @@ describe("community endpoint helpers", () => {
             expect(response.headers.get(MODEL_USED_HEADER)).toBe(
                 "voodoohop/kokoro",
             );
+            expect(response.headers.get("x-upstream-request-id")).toBeNull();
             // 11 code points in "Hello world" — the same character count
             // first-party TTS stores in completionAudioTokens.
             expect(

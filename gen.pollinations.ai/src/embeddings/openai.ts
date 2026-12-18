@@ -58,6 +58,7 @@ export async function callOpenAICompatibleEmbed(opts: {
             }),
         },
         "Embedding endpoint",
+        opts.untrusted,
     );
     const body = await readUpstreamJson(response, url, "Embedding endpoint");
 

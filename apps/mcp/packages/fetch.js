@@ -30,7 +30,7 @@ export async function fetchText(url, body, maxMiB = 8) {
                 ),
         );
     } finally {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
     }
 }
 export async function fetchJson(url, body, maxMiB) {

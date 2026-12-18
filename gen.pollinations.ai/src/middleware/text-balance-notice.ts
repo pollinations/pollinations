@@ -29,6 +29,10 @@ import {
 export const TEXT_BALANCE_NOTICE_ENABLED = true; // 402
 export const TEXT_PERMISSION_NOTICE_ENABLED = true; // 403 model not allowed
 
+// Classifiers always get the plain 402: a moderation client that checks only
+// the status would read the notice as a classification.
+const PLAIN_BALANCE_ERROR_MODELS = new Set(["qwen/qwen3guard-gen-8b"]);
+
 const NOT_YOUR_ACCOUNT =
     "If this isn’t your Pollinations account, contact whoever runs the app or service you’re using.";
 
@@ -43,6 +47,7 @@ function notice(
     if (
         TEXT_BALANCE_NOTICE_ENABLED &&
         c.res.status === 402 &&
+        !PLAIN_BALANCE_ERROR_MODELS.has(c.var.model.resolved) &&
         error instanceof PaymentRequiredError
     )
         return {

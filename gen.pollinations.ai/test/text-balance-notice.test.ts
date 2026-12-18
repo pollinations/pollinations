@@ -643,14 +643,21 @@ it.each([
     },
 );
 
-it.each(["qwen-safety", "qwen3guard-gen-8b"])(
-    "refuses a quest-only key for paid-only QwenGuard through the %s alias",
-    async (requested) => {
+it.each([
+    { requested: "qwen-safety", notice: false },
+    { requested: "qwen3guard-gen-8b", notice: false },
+    // The exception stays narrow: other paid-only models still get the notice.
+    { requested: "inception/mercury-2", notice: TEXT_BALANCE_NOTICE_ENABLED },
+])(
+    "refuses a quest-only key for paid-only $requested, notice=$notice",
+    async ({ requested, notice }) => {
         const caller = await createTestApiKey({
             user: { tierBalance: 100, packBalance: 5 },
             questPollenOnly: true,
         });
-        const upstream = vi.spyOn(globalThis, "fetch");
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(Response.json({ data: [] }));
         const ctx = createExecutionContext();
         const response = await worker.fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
@@ -669,7 +676,7 @@ it.each(["qwen-safety", "qwen3guard-gen-8b"])(
         );
         const text = await response.text();
         await waitOnExecutionContext(ctx);
-        if (TEXT_BALANCE_NOTICE_ENABLED) {
+        if (notice) {
             // The refusal is answered as a chat reply; only the header names it.
             expect(response.status, text).toBe(200);
             expect(response.headers.get("X-Pollinations-Notice")).toBe(
@@ -677,6 +684,7 @@ it.each(["qwen-safety", "qwen3guard-gen-8b"])(
             );
         } else {
             expect(response.status, text).toBe(402);
+            expect(response.headers.get("X-Pollinations-Notice")).toBeNull();
             expect(JSON.parse(text).error.code).toBe("QUEST_POLLEN_ONLY");
         }
         expect(

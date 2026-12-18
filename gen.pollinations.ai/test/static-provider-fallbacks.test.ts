@@ -2266,6 +2266,26 @@ describe("static provider fallbacks", () => {
         expect(billing.price.totalPrice).toBeCloseTo(0.038, 12);
     });
 
+    it("sends Gemini Helium search requests past the Vercel fallback", () => {
+        const vercel = "google/gemini-helium:vercel";
+        const openRouter = "google/gemini-helium:openrouter:ai-studio";
+        expect(TEXT_SERVICES["google/gemini-helium"].fallbacks).toEqual([
+            vercel,
+            openRouter,
+        ]);
+        const search = {
+            model: "google/gemini-helium",
+            messages: [{ role: "user", content: "news" }],
+            tools: [{ type: "google_search" }],
+        };
+        expect(supportsTextFallbackRequest(TEXT_SERVICES[vercel], search)).toBe(
+            false,
+        );
+        expect(
+            supportsTextFallbackRequest(TEXT_SERVICES[openRouter], search),
+        ).toBe(true);
+    });
+
     it("keeps the Gemini Helium Vertex quote when OpenRouter AI Studio serves the fallback", () => {
         const model = "google/gemini-helium";
         const route = "google/gemini-helium:openrouter:ai-studio";
@@ -2277,7 +2297,6 @@ describe("static provider fallbacks", () => {
             paidOnly: true,
             priceMultiplier: 1,
             aliases: ["gemini-4-helium"],
-            fallbacks: [route],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",

@@ -1641,6 +1641,15 @@ export const portkeyConfig: PortkeyConfigMap = {
             "google-vertex/global",
         ),
     "google/gemini-helium": createVertexGeminiConfig("gemini-helium", "global"),
+    "google/gemini-helium:vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "google/gemini-helium",
+            responsesEndpoint: undefined,
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["google"] } },
+            },
+        }),
     "google/gemini-helium:openrouter:ai-studio": createPinnedOpenRouterConfig(
         "google/gemini-helium",
         "google-ai-studio",

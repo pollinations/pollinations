@@ -1137,6 +1137,15 @@ const models: ModelDefinition[] = [
         ),
     },
     {
+        name: "google/gemini-helium:vercel",
+        config: portkeyConfig["google/gemini-helium:vercel"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            mediaToVercelFiles,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
         name: "google/gemini-helium:openrouter:ai-studio",
         config: portkeyConfig["google/gemini-helium:openrouter:ai-studio"],
         transform: pipe(

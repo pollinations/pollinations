@@ -1391,6 +1391,14 @@ export const TEXT_FALLBACKS = {
         },
     },
     "google/gemini-helium": {
+        "google/gemini-helium:vercel": {
+            provider: "vercel",
+            addedDate: new Date("2026-12-18").getTime(),
+            // Vercel serves Helium from Google AI Studio at the Vertex list
+            // rates with no fee (2026-12-18). Its gateway has no Google Search
+            // tool, so search requests skip this route.
+            search: false,
+        },
         "google/gemini-helium:openrouter:ai-studio": {
             supportedParameters: CHAT_PARAMETERS.gemini35,
             provider: "openrouter",

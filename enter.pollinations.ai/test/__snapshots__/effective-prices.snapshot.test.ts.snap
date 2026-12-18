@@ -2491,30 +2491,30 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "heygen/heygen-video-1": {
     "cost": {
-      "completionVideoSeconds": 0.01,
+      "completionVideoSeconds": 0.02,
       "promptImageTokens": 0,
     },
     "costVariants": {
       "768p": {
-        "completionVideoSeconds": 0.01,
+        "completionVideoSeconds": 0.035,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.01,
+      "completionVideoSeconds": 0.02,
       "promptImageTokens": 0,
     },
   },
   "heygen/heygen-video-1:openrouter": {
     "cost": {
-      "completionVideoSeconds": 0.01055,
+      "completionVideoSeconds": 0.0211,
     },
     "costVariants": {
       "768p": {
-        "completionVideoSeconds": 0.01899,
+        "completionVideoSeconds": 0.036925,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.01055,
+      "completionVideoSeconds": 0.0211,
     },
   },
   "hotshotco/hotshot-xl": {

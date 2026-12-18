@@ -3040,16 +3040,16 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal heygen/heygen-video: $0.01/s at 480p and 768p until 2026-10-31,
-        // then $0.02/s (2026-10-24). Charges use fal's reported units at its
+        // fal heygen/heygen-video: $0.02/s at 480p, $0.035/s at 768p
+        // (verified 2026-12-18). Charges use fal's reported units at its
         // live endpoint price, and fal doesn't charge the first frame.
         cost: {
             promptImageTokens: 0,
-            completionVideoSeconds: 0.01, // per sec at 480p
+            completionVideoSeconds: 0.02, // per sec at 480p
         },
         ...defineCostVariants(
             {
-                "768p": { completionVideoSeconds: 0.01 },
+                "768p": { completionVideoSeconds: 0.035 },
             },
             matchResolution("768p"),
             {

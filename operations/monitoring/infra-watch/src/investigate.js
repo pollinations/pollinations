@@ -159,9 +159,13 @@ const TOOL_SPECS = [
 // These alerts report measurements directly, without generated notes.
 export const investigates = (key, kind) =>
     !modelOf(key) &&
-    !["SIGNUP_BURST", "MEMORY_EXCEEDED", "LOCKOUT", "SOURCE_DOWN"].includes(
-        kind,
-    );
+    ![
+        "SIGNUP_BURST",
+        "MEMORY_EXCEEDED",
+        "LOCKOUT",
+        "SOURCE_DOWN",
+        "GPU_BACKUP",
+    ].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));

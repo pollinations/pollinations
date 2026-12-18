@@ -73,7 +73,10 @@ import {
 } from "./models/seedreamReplicateModel.ts";
 import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
-import { callVercelGeminiImageAPI } from "./models/vercelGeminiImageModel.ts";
+import {
+    callVercelGeminiImageAPI,
+    isVercelGeminiImageRoute,
+} from "./models/vercelGeminiImageModel.ts";
 import {
     callNanoBanana3ImageAPI,
     callVertexAIGeminiImageAPI,
@@ -246,7 +249,7 @@ export const callSelfHostedServer = async (
             steps: steps,
         };
 
-        const { response, serverUrl, startedAt } =
+        const { response, serverUrl, routeUrl, startedAt } =
             await fetchFromWeightedServer(poolType, {
                 method: "POST",
                 headers: {
@@ -299,7 +302,7 @@ export const callSelfHostedServer = async (
             // retrying another pool worker after a failed response-body read.
             throw new UpstreamError(502, {
                 message: `Image backend response failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-                requestUrl: new URL(`${serverUrl}/generate`),
+                requestUrl: new URL(`${routeUrl}/generate`),
                 upstreamStatus: response.status,
                 cause,
             });
@@ -956,24 +959,27 @@ const generateImage = async (
         }
 
         case "google/gemini-nano-banana-3":
+        case "google/gemini-nano-banana-3:vercel":
         case "google/gemini-nano-banana-2.1":
         case "google/gemini-nano-banana-2.1:vercel":
         case "google/gemini-2.5-flash-image":
+        case "google/gemini-2.5-flash-image:vercel":
         case "google/gemini-3.1-flash-image":
+        case "google/gemini-3.1-flash-image:vercel":
         case "google/gemini-3.1-flash-lite-image":
-        case "google/gemini-3-pro-image": {
+        case "google/gemini-3.1-flash-lite-image:vercel":
+        case "google/gemini-3-pro-image":
+        case "google/gemini-3-pro-image:vercel": {
             try {
                 if (safeParams.safe) {
                     await requireSafePrompt(prompt);
                 }
 
-                if (safeParams.model === "google/gemini-nano-banana-3") {
-                    return callNanoBanana3ImageAPI(prompt, safeParams);
+                if (isVercelGeminiImageRoute(safeParams.model)) {
+                    return await callVercelGeminiImageAPI(prompt, safeParams);
                 }
-
-                return safeParams.model ===
-                    "google/gemini-nano-banana-2.1:vercel"
-                    ? await callVercelGeminiImageAPI(prompt, safeParams)
+                return safeParams.model === "google/gemini-nano-banana-3"
+                    ? await callNanoBanana3ImageAPI(prompt, safeParams)
                     : await callVertexAIGeminiImageAPI(prompt, safeParams);
             } catch (error) {
                 logError(

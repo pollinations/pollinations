@@ -292,7 +292,7 @@ describe("resolveModelConfig", () => {
             provider: "azure-openai",
             "azure-deployment-id": "gpt-6-astra",
             responsesEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
         });
         expect(result.options.provider).toBeUndefined();
     });

@@ -91,7 +91,7 @@ const SCREENS = {
     },
     toolong: {
         title: "That message is too long",
-        text: "The free API runs GPT-6 Luna with prompts up to 16,000 characters. Shorten it and try again, or use long prompts and stronger models with your own account.",
+        text: "The free API runs Nemotron 3.5 Lightning with prompts up to 16,000 characters. Shorten it and try again, or use long prompts and stronger models with your own account.",
         alt: "Nomnom faces an endless scroll while Polli the bee holds tiny scissors.",
     },
     // gen's JSON reply cut off at the output limit
@@ -103,7 +103,7 @@ const SCREENS = {
     },
     unknown: {
         title: "We don't know that model",
-        text: "The free API runs only GPT-6 Luna. Every other model is on Pollinations.",
+        text: "The free API runs only Nemotron 3.5 Lightning. Every other model is on Pollinations.",
         alt: "Polli the bee reads a map with a question mark next to the puzzled robot.",
     },
 };
@@ -287,7 +287,7 @@ export function promptTooLong(maxChars, json) {
         status: 413,
         headers: { "Content-Type": "text/plain; charset=utf-8" },
         body:
-            `This message is too long for the free Classic API. It runs GPT-6 Luna with prompts up to ${chars} characters (about ${tokens} tokens) and short replies. Shorten the conversation and try again, or [use long prompts and stronger models](${ENTER.text}).\n\n` +
+            `This message is too long for the free Classic API. It runs Nemotron 3.5 Lightning with prompts up to ${chars} characters (about ${tokens} tokens) and short replies. Shorten the conversation and try again, or [use long prompts and stronger models](${ENTER.text}).\n\n` +
             "If you're using someone else's app, ask whoever runs it to switch to a Pollinations API key.",
     };
 }

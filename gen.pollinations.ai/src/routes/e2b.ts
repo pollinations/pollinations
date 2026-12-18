@@ -520,6 +520,7 @@ async function extendLease(
     sandbox: SandboxDetail,
     timeout: unknown,
     idleTimeout?: number | null,
+    topUp = false,
 ): Promise<Response> {
     const startTime = new Date();
     if (typeof timeout !== "number" || !(timeout >= 0)) {
@@ -532,9 +533,15 @@ async function extendLease(
         sandbox.state === "running"
             ? Math.max(Date.parse(sandbox.endAt), now)
             : now;
+    // A connect tops a running lease up only once less than two thirds of
+    // `timeout` is left, so frequent connects (an SDK or MCP call each) don't
+    // each buy a few seconds. polli's ssh proxy renews its 600 s lease every
+    // 300 s, so each renewal still tops it up.
+    const left = Math.floor((paidUntil - now) / 1000);
+    const seconds = topUp && left >= (timeout * 2) / 3 ? left : timeout;
     // E2B silently shortens a lease past the end of the run, so pay only up
     // to it; Azure's runs on to gen's next cron.
-    const until = now + timeout * 1000;
+    const until = now + seconds * 1000;
     const endAt = isAzureSandbox(sandbox.sandboxID)
         ? azureLeaseEnd(until)
         : Math.min(until, runEnd(sandbox, now));
@@ -559,7 +566,7 @@ async function extendLease(
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
-            timeout,
+            timeout: seconds,
             // Azure stores the end it was billed for, not one it works out
             // later: a cron boundary passing in between would add 5 free minutes.
             ...(azure && { idleTimeout, endAt }),
@@ -1068,6 +1075,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                             ? keepLease(sandbox)
                             : (timeout ?? DEFAULT_TIMEOUT_SECONDS),
                         idle,
+                        !until,
                     );
                 const response = paused
                     ? await startWithCapacity(c, sandbox.sandboxID, connect)

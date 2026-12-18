@@ -504,18 +504,22 @@ test("a running sandbox pays only past its lease; pausing gives up the rest", as
         timeout: 600,
     });
     expect(extended.status).toBe(204);
-    // More than half of the 600 s is left, so reconnecting buys nothing.
+    // More than two thirds of the 600 s are left: reconnecting buys nothing.
+    expect((await connect(600)).status).toBe(200);
+    // polli's ssh proxy renews its 600 s lease every 300 s: with half left,
+    // the renewal tops it up again.
+    e2b.sandboxes[0].endAt = inSeconds(300);
     expect((await connect(600)).status).toBe(200);
     // A paused sandbox has given up its lease, so resuming pays it all.
     const paused = await post(owner.key, `/sandboxes/${sandboxID}/pause`);
     expect(paused.status).toBe(204);
     expect((await connect(300)).status).toBe(201);
 
-    await vi.waitFor(() => expect(e2b.leases()).toHaveLength(3));
+    await vi.waitFor(() => expect(e2b.leases()).toHaveLength(4));
     for (const lease of e2b.leases()) {
         expect(lease.totalPrice).toBeCloseTo(LEASE_300S, 5);
     }
-    expect(await questPollen(owner.userId)).toBeCloseTo(10 - 3 * LEASE_300S, 5);
+    expect(await questPollen(owner.userId)).toBeCloseTo(10 - 4 * LEASE_300S, 5);
 });
 
 test("the E2B CLI's deprecated v1 create and connect are paid the same way", async () => {

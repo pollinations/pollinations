@@ -40,11 +40,13 @@ production`, dispatched from the `production` branch) — never
 `wrangler deploy --env production` from a local machine. See AGENTS.md
 "Cloudflare Production Deployment Safety".
 
-From the repository root, run `npm run deploy:isolated-staging` for a dry run of Enter and Gen.
-Verify the generated configs target the isolated account (`0f99c648…`) and the intended .dev domains.
-Add `-- --publish` to deploy when requested. Include `--generation` on both runs to keep generation enabled.
-Without that flag a Gen deploy disables generation and MCP calls. Publishing Enter, Gen or Media applies pending migrations once to isolated D1. No secrets are synchronized.
-The manual GitHub workflow **Deploy / Isolated staging** runs the same script on a trusted branch with generation enabled.
+Use **Deploy / Isolated staging** from `main`. Supply a trusted, same-repository PR number
+to deploy its merge preview, or leave it blank to deploy main. Review the resolved commit
+before approval. If the preview changes, start a new run. Every publish deploys all services,
+applies pending isolated D1 migrations and runs smoke tests. Resetting to main leaves data and migrations intact.
+For a local full dry run, install dependencies in the root and `pollinations.ai`, then run
+`npm run deploy:isolated-staging -- --service all --generation`. Verify the isolated account
+(`0f99c648…`) and .dev domains. No secrets are synchronized.
 The original Wrangler staging configs supply build inputs and target the account containing production. Never deploy them directly.
 
 ## Testing on Staging

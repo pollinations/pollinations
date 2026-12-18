@@ -44,6 +44,7 @@ const env = {
     TMPDIR,
     USER,
     CI: "true",
+    VITE_STAGING_LABEL: process.env.VITE_STAGING_LABEL ?? "LOCAL",
     CLOUDFLARE_ACCOUNT_ID: account,
     WRANGLER_SEND_METRICS: "false",
     WRANGLER_WRITE_LOGS: "false",
@@ -67,7 +68,7 @@ const selected = [
     values.service,
     ...["composio", "media", "website"].filter((name) => values[name]),
 ].filter(Boolean);
-const service = selected[0] ?? "api";
+const service = selected[0] ?? (values.publish ? "all" : "api");
 const plans = {
     all: [
         "media",
@@ -86,6 +87,8 @@ if (
     !(Object.hasOwn(plans, service) || plans.all.includes(service))
 )
     throw new Error("Choose one staging service");
+if (values.publish && service !== "all")
+    throw new Error("Publish all staging services together with --service all");
 const token =
     process.env.GITHUB_ACTIONS &&
     process.env.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING;

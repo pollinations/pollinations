@@ -395,10 +395,13 @@ function createCohereAzureMock(): MockAPI<{
 function createCohereGatewayMock(host: string): MockAPI<{
     requests: unknown[];
     status?: number;
-    omitSplit?: boolean;
+    split?: "missing" | "inconsistent";
 }> {
-    const state: { requests: unknown[]; status?: number; omitSplit?: boolean } =
-        { requests: [] };
+    const state: {
+        requests: unknown[];
+        status?: number;
+        split?: "missing" | "inconsistent";
+    } = { requests: [] };
     return {
         state,
         handlerMap: {
@@ -435,10 +438,16 @@ function createCohereGatewayMock(host: string): MockAPI<{
                     usage: {
                         prompt_tokens: textTokens + imageTokens,
                         total_tokens: textTokens + imageTokens,
-                        ...(textTokens && imageTokens && !state.omitSplit
+                        ...(textTokens &&
+                        imageTokens &&
+                        state.split !== "missing"
                             ? {
                                   prompt_tokens_details: {
-                                      text_tokens: textTokens,
+                                      text_tokens:
+                                          textTokens +
+                                          (state.split === "inconsistent"
+                                              ? 1
+                                              : 0),
                                       image_tokens: imageTokens,
                                   },
                               }
@@ -450,7 +459,7 @@ function createCohereGatewayMock(host: string): MockAPI<{
         reset: () => {
             state.requests = [];
             state.status = undefined;
-            state.omitSplit = undefined;
+            state.split = undefined;
         },
     };
 }
@@ -1572,43 +1581,47 @@ describe("POST /v1/embeddings", () => {
         },
     );
 
-    test("rejects a mixed Embed 5 gateway response without a token split, without charging", async ({
-        paidApiKey: apiKey,
-        mocks,
-    }) => {
-        await mocks.enable(
-            "tinybird",
-            "tinybirdStats",
-            "cohereAzure",
-            "vercel",
-            "openrouter",
-        );
-        mocks.cohereAzure.state.failPrimary = 429;
-        mocks.openrouter.state.omitSplit = true;
-        const { response, wait } = await fetchWorker("/v1/embeddings", {
-            method: "POST",
-            headers: {
-                "content-type": "application/json",
-                authorization: `Bearer ${apiKey}`,
-            },
-            body: buildEmbeddingsBody({
-                model: "cohere/embed-v5.0-fast",
-                input: [
-                    { type: "text", text: "A caption" },
-                    {
-                        type: "image_url",
-                        image_url: { url: "data:image/png;base64,aGVsbG8=" },
-                    },
-                ],
-            }),
-        });
-        expect(response.status).toBe(502);
-        await response.text();
-        await wait();
-        expect(
-            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
-        ).toHaveLength(0);
-    });
+    test.for(["missing", "inconsistent"] as const)(
+        "rejects a mixed Embed 5 gateway response with a %s token split, without charging",
+        async (split, { paidApiKey: apiKey, mocks }) => {
+            await mocks.enable(
+                "tinybird",
+                "tinybirdStats",
+                "cohereAzure",
+                "vercel",
+                "openrouter",
+            );
+            mocks.cohereAzure.state.failPrimary = 429;
+            mocks.openrouter.state.split = split;
+            const { response, wait } = await fetchWorker("/v1/embeddings", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${apiKey}`,
+                },
+                body: buildEmbeddingsBody({
+                    model: "cohere/embed-v5.0-fast",
+                    input: [
+                        { type: "text", text: "A caption" },
+                        {
+                            type: "image_url",
+                            image_url: {
+                                url: "data:image/png;base64,aGVsbG8=",
+                            },
+                        },
+                    ],
+                }),
+            });
+            expect(response.status).toBe(502);
+            await response.text();
+            await wait();
+            expect(
+                mocks.tinybird.state.events.filter(
+                    (event) => event.isBilledUsage,
+                ),
+            ).toHaveLength(0);
+        },
+    );
 
     test("supports DeepInfra Qwen3 embeddings at 4096 dimensions", async ({
         paidApiKey: apiKey,

@@ -13,7 +13,10 @@ const ENDPOINTS = {
 const responseSchema = z.object({
     id: z.string().optional(),
     data: z.array(
-        z.object({ embedding: z.array(z.number()), index: z.number() }),
+        z.object({
+            embedding: z.array(z.number()),
+            index: z.number().int(),
+        }),
     ),
     usage: z.object({
         prompt_tokens: z.number().int().nonnegative(),
@@ -134,6 +137,14 @@ function gatewayUsage(
 ): Usage {
     const details = usage.prompt_tokens_details;
     if (details) {
+        if (
+            details.text_tokens + details.image_tokens !==
+            usage.prompt_tokens
+        ) {
+            throw new UpstreamError(502, {
+                message: "Cohere gateway token split does not match its total",
+            });
+        }
         return {
             promptTextTokens: details.text_tokens,
             promptImageTokens: details.image_tokens,

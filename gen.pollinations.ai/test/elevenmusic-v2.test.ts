@@ -129,6 +129,108 @@ describe("ElevenLabs Music", () => {
         },
     );
 
+    it("bills the paid reference upload when ElevenLabs rejects the compose request", async () => {
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                if (request.url.endsWith("/v1/music/upload")) {
+                    return Response.json({
+                        song_id: "reference-song",
+                        composition_plan: {
+                            chunks: [{ duration_ms: 12_500 }],
+                        },
+                    });
+                }
+                return Response.json(
+                    { detail: { message: "Invalid composition_plan" } },
+                    { status: 422 },
+                );
+            },
+        );
+
+        await expect(
+            generateMusic({
+                modelName: "elevenlabs/music-v2",
+                prompt: "warm indie disco",
+                compositionPlan: { chunks: "not a list" },
+                referenceAudio: new File(["reference"], "reference.mp3", {
+                    type: "audio/mpeg",
+                }),
+                apiKey: "test-eleven-key",
+                log,
+            }),
+        ).rejects.toMatchObject({
+            status: 422,
+            billedUsage: { promptAudioSeconds: 12.5 },
+        });
+    });
+
+    it.each(["compositionPlan", "conditioningRef"])(
+        "rejects a %s too deep to send before paying for the reference upload",
+        async (field) => {
+            const fetchMock = vi.spyOn(globalThis, "fetch");
+            let nested: Record<string, unknown> = {};
+            for (let i = 0; i < 100_000; i++) nested = { 0: nested };
+
+            await expect(
+                generateMusic({
+                    modelName: "elevenlabs/music-v2",
+                    prompt: "warm indie disco",
+                    [field]: nested,
+                    referenceAudio: new File(["reference"], "reference.mp3", {
+                        type: "audio/mpeg",
+                    }),
+                    apiKey: "test-eleven-key",
+                    log,
+                }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
+
+    it("bills the paid reference upload when its response has no song_id", async () => {
+        const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({
+                composition_plan: { chunks: [{ duration_ms: 12_500 }] },
+            }),
+        );
+
+        await expect(
+            generateMusic({
+                modelName: "elevenlabs/music-v2",
+                prompt: "warm indie disco",
+                referenceAudio: new File(["reference"], "reference.mp3", {
+                    type: "audio/mpeg",
+                }),
+                apiKey: "test-eleven-key",
+                log,
+            }),
+        ).rejects.toMatchObject({
+            status: 502,
+            billedUsage: { promptAudioSeconds: 12.5 },
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("bills nothing when a compose request without a reference fails", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json({ detail: "bad plan" }, { status: 422 }),
+        );
+
+        const error = await generateMusic({
+            modelName: "elevenlabs/music-v2",
+            prompt: "warm indie disco",
+            compositionPlan: { chunks: "not a list" },
+            apiKey: "test-eleven-key",
+            log,
+        }).catch((caught: unknown) => caught);
+
+        expect(error).toMatchObject({ status: 422 });
+        expect(
+            (error as { billedUsage?: unknown }).billedUsage,
+        ).toBeUndefined();
+    });
+
     it.each([
         ["elevenlabs/music-v2", "music_v2"],
         ["elevenlabs/music-v2.5", "music_v2_5"],

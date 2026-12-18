@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configureOpenCode, disableOpenCode, opencode } from "./opencode.js";
 import { applyWithSnapshot } from "./snapshot.js";
@@ -23,6 +23,21 @@ const models = [
     { id: "kimi", contextWindow: 64000, input: ["text"] },
 ];
 const settings = { apiKey: "sk_test_key", model: "openai", models };
+
+// Windows refuses symlinks unless Developer Mode or
+// SeCreateSymbolicLinkPrivilege is enabled.
+const canSymlink = (() => {
+    const dir = mkdtempSync(join(tmpdir(), "polli-symlink-"));
+    try {
+        writeFileSync(join(dir, "target"), "");
+        symlinkSync(join(dir, "target"), join(dir, "link"), "file");
+        return true;
+    } catch {
+        return false;
+    } finally {
+        rmSync(dir, { recursive: true, force: true });
+    }
+})();
 
 let home: string;
 let ctx: HarnessContext;
@@ -208,7 +223,7 @@ describe("opencode harness", () => {
         expect(opencode.status(ctx).configured).toBe(false);
     });
 
-    it.each(["absolute", "relative"])(
+    it.skipIf(!canSymlink).each(["absolute", "relative"])(
         "restores an original %s config symlink on off",
         (kind) => {
             mkdirSync(join(home, ".config", "opencode"), { recursive: true });
@@ -228,7 +243,8 @@ describe("opencode harness", () => {
             expect(disableOpenCode(ctx).outcome).toBe("restored");
 
             expect(lstatSync(opencodeJsoncFile()).isSymbolicLink()).toBe(true);
-            expect(readlinkSync(opencodeJsoncFile())).toBe(link);
+            // Windows stores the link with backslashes.
+            expect(readlinkSync(opencodeJsoncFile())).toBe(normalize(link));
             expect(read(target)).toBe(original);
             expect(lstatSync(target).mode).toBe(targetMode);
             chmodSync(target, 0o600);
@@ -238,67 +254,76 @@ describe("opencode harness", () => {
         },
     );
 
-    it("restores the original config symlink when setup fails", () => {
-        mkdirSync(join(home, ".config", "opencode"), { recursive: true });
-        const target = join(home, "invalid-opencode.json");
-        writeFileSync(target, "{");
-        const link = "../../invalid-opencode.json";
-        symlinkSync(link, opencodeFile(), "file");
+    it.skipIf(!canSymlink)(
+        "restores the original config symlink when setup fails",
+        () => {
+            mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+            const target = join(home, "invalid-opencode.json");
+            writeFileSync(target, "{");
+            const link = "../../invalid-opencode.json";
+            symlinkSync(link, opencodeFile(), "file");
 
-        expect(() => configureOpenCode(ctx, settings)).toThrow(
-            "Could not parse OpenCode config",
-        );
+            expect(() => configureOpenCode(ctx, settings)).toThrow(
+                "Could not parse OpenCode config",
+            );
 
-        expect(lstatSync(opencodeFile()).isSymbolicLink()).toBe(true);
-        expect(readlinkSync(opencodeFile())).toBe(link);
-        expect(read(target)).toBe("{");
-        expect(existsSync(legacyKeyFile())).toBe(false);
-        expect(snapshotFiles()).toHaveLength(0);
-    });
+            expect(lstatSync(opencodeFile()).isSymbolicLink()).toBe(true);
+            expect(readlinkSync(opencodeFile())).toBe(normalize(link));
+            expect(read(target)).toBe("{");
+            expect(existsSync(legacyKeyFile())).toBe(false);
+            expect(snapshotFiles()).toHaveLength(0);
+        },
+    );
 
-    it("keeps user edits instead of restoring the original config symlink", () => {
-        mkdirSync(join(home, ".config", "opencode"), { recursive: true });
-        const target = join(home, "opencode-dotfile.json");
-        const original = '{"autoupdate":true}\n';
-        writeFileSync(target, original);
-        symlinkSync(target, opencodeFile(), "file");
-        configureOpenCode(ctx, settings);
-        const edited = readJsonFile(opencodeFile());
-        edited.autoupdate = false;
-        writeFileSync(opencodeFile(), JSON.stringify(edited));
+    it.skipIf(!canSymlink)(
+        "keeps user edits instead of restoring the original config symlink",
+        () => {
+            mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+            const target = join(home, "opencode-dotfile.json");
+            const original = '{"autoupdate":true}\n';
+            writeFileSync(target, original);
+            symlinkSync(target, opencodeFile(), "file");
+            configureOpenCode(ctx, settings);
+            const edited = readJsonFile(opencodeFile());
+            edited.autoupdate = false;
+            writeFileSync(opencodeFile(), JSON.stringify(edited));
 
-        expect(disableOpenCode(ctx).outcome).toBe("stripped");
-        expect(lstatSync(opencodeFile()).isFile()).toBe(true);
-        expect(readJsonFile(opencodeFile()).autoupdate).toBe(false);
-        expect(readJsonFile(opencodeFile()).plugin).toBeUndefined();
-        expect(readJsonFile(opencodeFile()).model).toBeUndefined();
-        expect(read(target)).toBe(original);
-        expect(snapshotFiles()).toHaveLength(0);
-    });
+            expect(disableOpenCode(ctx).outcome).toBe("stripped");
+            expect(lstatSync(opencodeFile()).isFile()).toBe(true);
+            expect(readJsonFile(opencodeFile()).autoupdate).toBe(false);
+            expect(readJsonFile(opencodeFile()).plugin).toBeUndefined();
+            expect(readJsonFile(opencodeFile()).model).toBeUndefined();
+            expect(read(target)).toBe(original);
+            expect(snapshotFiles()).toHaveLength(0);
+        },
+    );
 
-    it("restores snapshots without symlink metadata as regular files", () => {
-        mkdirSync(join(home, ".config", "opencode"), { recursive: true });
-        const target = join(home, "opencode-dotfile.json");
-        const original = '{"autoupdate":true}\n';
-        writeFileSync(target, original);
-        symlinkSync(target, opencodeFile(), "file");
-        configureOpenCode(ctx, settings);
-        const path = join(
-            home,
-            ".pollinations",
-            "harnesses",
-            snapshotFiles()[0],
-        );
-        const snapshot = readJsonFile(path);
-        delete snapshot.files[opencodeFile()].symlink;
-        writeFileSync(path, JSON.stringify(snapshot));
+    it.skipIf(!canSymlink)(
+        "restores snapshots without symlink metadata as regular files",
+        () => {
+            mkdirSync(join(home, ".config", "opencode"), { recursive: true });
+            const target = join(home, "opencode-dotfile.json");
+            const original = '{"autoupdate":true}\n';
+            writeFileSync(target, original);
+            symlinkSync(target, opencodeFile(), "file");
+            configureOpenCode(ctx, settings);
+            const path = join(
+                home,
+                ".pollinations",
+                "harnesses",
+                snapshotFiles()[0],
+            );
+            const snapshot = readJsonFile(path);
+            delete snapshot.files[opencodeFile()].symlink;
+            writeFileSync(path, JSON.stringify(snapshot));
 
-        expect(disableOpenCode(ctx).outcome).toBe("restored");
-        expect(lstatSync(opencodeFile()).isFile()).toBe(true);
-        expect(read(opencodeFile())).toBe(original);
-        expect(read(target)).toBe(original);
-        expect(snapshotFiles()).toHaveLength(0);
-    });
+            expect(disableOpenCode(ctx).outcome).toBe("restored");
+            expect(lstatSync(opencodeFile()).isFile()).toBe(true);
+            expect(read(opencodeFile())).toBe(original);
+            expect(read(target)).toBe(original);
+            expect(snapshotFiles()).toHaveLength(0);
+        },
+    );
 
     it("restores the removed plugin's key file on off", () => {
         mkdirSync(join(home, ".config", "opencode"), { recursive: true });

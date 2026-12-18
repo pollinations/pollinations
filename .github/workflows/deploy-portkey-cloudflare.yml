@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: 'Portkey gateway commit SHA (leave empty for default)'
+        description: 'Merged Portkey gateway main commit SHA (leave empty for default)'
         required: false
         default: ''
 
@@ -19,6 +19,7 @@ permissions:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -29,6 +30,16 @@ jobs:
         with:
           node-version: '24'
           check-latest: true
+
+      - name: Verify the requested gateway revision is on main
+        if: inputs.commit != ''
+        env:
+          REVISION: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          status=$(gh api "repos/pollinations/gateway/compare/$REVISION...main" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
 
       - name: Deploy Portkey Gateway
         env:

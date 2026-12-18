@@ -374,6 +374,30 @@ test("a start from an untracked page stays out of the funnel ratio", async ({
     expect(start?.referrer_host).toBe("pollinations.ai");
 });
 
+test("Infra Watch's sign-in probe starts a sign-in without counting as one", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const started = await SELF.fetch(
+        "http://localhost:3000/api/auth/sign-in/social",
+        {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                "X-Infra-Watch-Probe": "1",
+            },
+            body: JSON.stringify({ provider: "github" }),
+        },
+    );
+    expect(started.status).toBe(200);
+    expect((await started.json()).url).toContain("github.com");
+    expect(
+        mocks.tinybird.state.productEvents.some(
+            (row) => row.event === "sign_in_started",
+        ),
+    ).toBe(false);
+});
+
 test("an external path that collides with one of our routes is not our page", async ({
     mocks,
 }) => {

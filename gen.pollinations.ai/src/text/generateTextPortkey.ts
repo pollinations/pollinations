@@ -2,7 +2,10 @@ import type { ModelDefinition } from "@shared/registry/registry.ts";
 import debug from "debug";
 import { findModelByName } from "./availableModels.js";
 import { sanitizeCohereResponse } from "./cohereCommandAPlus.js";
-import { communityEndpointFetch } from "./communityEndpoint.js";
+import {
+    communityEndpointFetch,
+    limitCommunityBody,
+} from "./communityEndpoint.js";
 import {
     genericOpenAIClient,
     withMistralThinking,
@@ -129,9 +132,10 @@ export async function generateTextPortkey(
     >;
     const responsesFetcher = state.options.responsesFetcher;
     const definition = state.options.modelDef as ModelDefinition | undefined;
+    const stream = state.options.stream === true;
     const communityFetcher =
         definition?.provider === "community"
-            ? communityEndpointFetch
+            ? limitCommunityBody(communityEndpointFetch, stream)
             : undefined;
     const requestConfig =
         typeof directEndpoint === "string"
@@ -163,7 +167,10 @@ export async function generateTextPortkey(
         return await callChatViaResponses(
             state.messages,
             state.options,
-            responsesFetcher ?? communityFetcher,
+            // Only managed agents set this fetcher; their output is publisher code.
+            responsesFetcher
+                ? limitCommunityBody(responsesFetcher, stream)
+                : communityFetcher,
         );
     }
 

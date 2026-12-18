@@ -6,20 +6,24 @@ allowed-tools: Bash(polli *)
 
 # polli — Pollinations CLI
 
-Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and invite-only my-models.
+Thin wrapper around `gen.pollinations.ai`. Generates images, text, audio, video; transcribes speech; manages API keys, usage, quests, agents, and your own community models (my-models).
 
 If `polli` is not installed, run `npm i -g @pollinations/cli@latest` (provides the `polli` binary).
+
+When reporting balances or charges, use **credits**, **paid credit** and **quest credit**. Quote amounts in US dollars. Keep the original field names in JSON.
 
 ## When to use this skill
 
 - User asks to **generate an image / text / audio / video** via pollinations
-- User mentions **polli, pollinations, pollen, pollinations.ai**
+- User mentions **polli, pollinations, pollinations.ai**
 - User wants to **transcribe speech** or run TTS
 - User asks about their **balance, usage, or API keys**
 - User wants to **browse or filter available models**
-- User wants to inspect **quests** or manage invite-only **my-models**
+- User wants to inspect **quests** or manage or check the health of their own community models (**my-models**)
 - User wants to create or update a hosted prompt **agent**
 - User wants to **publish a website or web app** they built
+
+More Pollinations skills (REST API, SDK, Bring Your Own Pollen, quest contributions): `npx skills add https://gen.pollinations.ai`, or read the [skills index](https://gen.pollinations.ai/.well-known/agent-skills/index.json).
 
 For agent-assisted login, use `polli --json auth login --no-browser`. Read stderr while the command runs and show the user the verification URL and user code so they can review access. On approval, stdout contains one JSON result: `{"authenticated":true}`. Tokens are stored locally and never included in that result.
 
@@ -39,8 +43,10 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Generate video | `polli gen video "<prompt>" --output out.mp4` |
 | Generate a 3D model | `polli gen 3d "<prompt>" --output out.glb` (or `--image <url>` for image-only models) |
 | Embed text | `polli gen embeddings "<text>" ["<text2>" ...]` (one vector per line; also reads stdin) |
-| Change a voice | `polli gen voice-change talk.mp3 --voice nova` |
-| Isolate speech | `polli gen isolate interview.mp4` (strips music/noise) |
+| Typed decision | `polli gen decide request.json --json` (`{"state": ..., "questions": {"team": {"type": "choice", "instructions": "...", "criteria": {"billing": null, "support": null}}}}`; types `choice`, `score`, `noul`; also reads stdin) |
+| Change a voice | `polli gen audio-voice-change talk.mp3 --voice nova` |
+| Isolate speech | `polli gen audio-isolate interview.mp4` (strips music/noise) |
+| Split a song into stems | `polli gen audio-stems song.mp3` (`--stems 6` for drums, bass, guitar, piano) |
 | Speech + character timings | `polli gen audio "<text>" --timestamps` (also writes `speech.mp3.json`) |
 | Transcribe audio | `polli gen transcribe path/to.mp3` |
 | Upload a local file | `polli upload path/to.png` (prints public URL) |
@@ -51,12 +57,13 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Model health + latency | `polli models --stats` (default 60m, `--window <min>`) |
 | Check balance | `polli usage` |
 | Developer earnings | `polli earnings` (`--days <n>`) |
-| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --coming-soon`) |
+| List your quests + claim state | `polli quests` (filters: `--open --claimable --claimed --closed --coming-soon`) |
 | Manage prompt agents | `polli agents list` |
-| Manage invite-only community models | `polli my-models list` |
+| Manage your community models | `polli my-models list` |
+| Check a model's success rate, listing status, and failures | `polli my-models health <id>` |
 | Update the CLI | `polli update` (global installs only; npx/local get instructions) |
 | Use Pollinations agents in Zed or JetBrains (ACP) | `polli acp [agent]` as the editor's agent server command; editor MCP servers become agent tools |
-| Connect a coding harness to Pollinations | `polli harness <bloom\|dsh\|hermes\|opencode\|openclaw\|pi\|prime\|tgpt\|vibe> on` (available adapters: `polli harness --help`) |
+| Connect a coding harness to Pollinations | `polli harness <bloom\|claude-code\|codex\|dsh\|hermes\|opencode\|openclaw\|pi\|prime\|tgpt\|vibe> on` (available adapters: `polli harness --help`) |
 | Start a Linux sandbox (alpha) | `polli sandbox create` (`--timeout <seconds>` to keep it running without ssh, `0` until you pause or kill it; `pollinations-large` as the template for 4 vCPU and 8 GB; then `list`, `logs <id>`, `timeout <id> <seconds>`, `pause <id>`, `kill <id>`); the default template comes logged in, with the coding harnesses |
 | ssh / scp / rsync into a sandbox | `ssh <sandbox-id>.polli`. Port forwarding (`ssh -L 3000:localhost:3000 <sandbox-id>.polli`) and VS Code Remote-SSH work. An open connection keeps the sandbox running and paid; it pauses 15–20 minutes after the last one closes (5–10 on Windows) |
 | Publish a static site | `polli sites deploy ./dist --name my-app` (prints `https://my-app.pollinations.app`; then `list`, `delete <name>`) |
@@ -68,7 +75,7 @@ One-time: `polli auth login` (device-flow; creates a key with `profile`, `usage`
 `printf '%s' "$POLLINATIONS_API_KEY" | polli auth login --with-token`. Verify
 with `polli auth status` (or `polli whoami`).
 Override the stored key for a single command with `--key <key>`, or set `POLLINATIONS_API_KEY` in the environment.
-Prefix any command with `POLLINATIONS_ENV=staging` to use staging; it keeps its own login, so run `POLLINATIONS_ENV=staging polli auth login` once. An exported `POLLINATIONS_API_KEY` wins over both logins.
+For isolated staging (pollinations.dev), set `export POLLINATIONS_ENV=isolated-staging` in a dedicated shell. Check `polli auth status` for `isolated-staging` and the .dev hosts before running `polli auth login`. Older versions can ignore the setting and use production. This profile ignores exported production keys and URL overrides. Run the usual commands in that shell.
 
 ## Recipes
 
@@ -149,6 +156,8 @@ polli gen video "a spacecraft landing on mars" --model alibaba/wan-2.2-fast --du
 ```
 Cheapest path: `--model alibaba/wan-2.2-fast` at ~$0.01/sec, **fixed 5-second output** (any `--duration` value is ignored — you always pay for and receive 5 sec). For image-to-video, pass `--image <url>` with a **public HTTPS URL** (local file paths and 404/rate-limited hosts will fail with a server error).
 
+For video models that support guidance media, pass public URLs with `--reference-images`, `--reference-videos`, or `--reference-audios`. These are separate from the start/end frames sent with `--image`. `--estimate` does not support guidance inputs.
+
 **Flag support varies per model and is not enforced client-side.** `--duration`, `--aspect-ratio`, and `--audio` are forwarded to the server but may be silently ignored — verified on `wan-fast` where duration is locked to 5s, `--aspect-ratio 9:16` still returns 16:9, and `--audio` produces no audio track. Always inspect the output (`file`, `ffprobe`) before trusting a flag worked. Check `polli models --type video --json` for per-model capabilities.
 
 **Video is not tracked by `--stats`.** `polli models --type video --stats` returns empty — the stats pipe only records text/image/audio events. To compare video models, fall back to `polli models --type video --json` and look at price/description fields. The same applies to `--type 3d`.
@@ -167,12 +176,13 @@ printf 'first\nsecond\n' | polli gen embeddings          # one input per stdin l
 ```
 Prints one JSON array per input, in input order, one per line (pipe/`jq`-friendly). `--dimensions <n>` (128-4096), `--task-type` (Gemini retrieval hint), and `--input-type query|document` (Cohere) are optional. `--json` prints the full response including `usage`.
 
-### Change or isolate a voice
+### Change, isolate or split audio
 ```bash
-polli gen voice-change talk.mp3 --voice nova --format wav
-polli gen isolate interview.mp4
+polli gen audio-voice-change talk.mp3 --voice nova --format wav
+polli gen audio-isolate interview.mp4
+polli gen audio-stems song.mp3 --stems 6
 ```
-`voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. Both upload the file as multipart form data; ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
+`audio-voice-change` re-speaks a **local** audio file in another voice (preset name or ElevenLabs voice ID) — default output `voice.<format>`. `audio-isolate` strips music/background noise from local audio **or video**, keeping only speech — default output `isolated.mp3`. `audio-stems` splits a **local** audio file (up to 50 MB) into one 128 kbps MP3 per stem in `<name>-stems/` next to the input (or `--output <dir>`): the default `--stems 2` gives vocals and instrumental, `--stems 6` vocals, drums, bass, guitar, piano and other at twice the price (`polli models stem-separation`). `--json` lists the saved stems in `files`. All three upload the file as multipart form data (the old names `voice-change` and `isolate` still work); ElevenLabs requires **at least 4.6 seconds** of audio for isolation, shorter clips fail with the API's `audio_too_short` error.
 
 ### Speech with character-level timestamps
 ```bash
@@ -224,8 +234,9 @@ polli my-models update <id> --description "Updated description"
 polli my-models update <id> --paid-only            # only accept the paid balance; --no-paid-only reverts
 polli my-models update <id> --required-safety privacy,secrets,sexual,violence,shield
 polli my-models delete <id>
+polli my-models health <id>                        # success rate, listed/hidden, 7 days, failures
 ```
-`my-models` manages owned community text, image, and transcription models. Any account can create private models; `communityEndpointsAllowed: true` is required only to publish them. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
+`my-models` manages owned community text, image, video, transcription, speech, and embedding models. Any account can create private models (the default); `communityEndpointsAllowed: true` is required only to publish them. Public models are listed while their latest 50 final calls succeed over 80% of the time; `health` shows that verdict, the last 7 days per day, and failure groups (status, code, host, last message). A `usage_missing` failure means the endpoint did not report `usage` at the end of an answer; report it on every answer, also when streaming. API keys require `account:keys`. Use `account:usage` for narrow read-only usage and `polli quests`; use both permissions when a client needs both read-only account state and admin operations. Quest claiming is dashboard-only; `polli quests` is read-only and account-aware.
 
 ### Register an image my-model
 ```bash
@@ -251,7 +262,7 @@ polli agents update <id> --config agent.json
 polli agents sync <id>
 polli agents delete <id>
 ```
-Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; callers connect apps at https://enter.pollinations.ai/account#connectors); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
+Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
 
 Creating an agent also creates its callable model listing. Managed agents are text-only and free, with no fallbacks or per-user RPM. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
 
@@ -275,10 +286,12 @@ polli keys create --name "my-app" --type publishable --redirect-uri https://app.
 polli keys create --name "server" --models black-forest-labs/flux.1-schnell tongyi-mai/z-image-turbo  # only these two models
 polli keys update <id> --models text black-forest-labs/flux.1-schnell  # every text model plus FLUX.1 Schnell
 polli keys update <id> --all-models  # remove the model restriction
+polli keys update <id> --budget 5 --expires-in 86400  # set remaining budget ($) and a new expiry
+polli keys update <id> --no-budget --no-expiry  # unlimited budget, never expires (needs a caller key without budget or expiry)
 polli keys revoke <id>                                             # id comes from `keys list --verbose`
 ```
 `--models` takes categories (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) and model IDs from `polli models`. A category includes models added later; a model ID allows only that model.
-`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models where that invite-only feature is enabled, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key.
+`--permissions <perms...>` scopes what the new key can do on the account (e.g. `profile usage` lets it call `polli --key <new> usage`). **Without `--permissions`, new scoped keys can generate media but cannot read account state** — `polli --key <new> usage` will 403. Include `keys` to let the new key create, list, and revoke keys itself. Existing keys with `account:keys` can manage my-models, but still need `account:usage` for read-only account state. Publishable app keys default developer earnings off; pass `--earnings` to enable them. To inspect a specific key other than the current one, use `polli keys list --json | jq '.[] | select(.id == "<id>")'`. `keys info` is intentionally scoped to the caller's own key. `keys update` changes only the options you pass: `--name`, `--description`, `--budget`/`--no-budget`, `--expires-in`/`--no-expiry`, `--models`/`--all-models`/`--no-models` (no models, like turning off Generate in the dashboard), `--permissions`/`--no-permissions` (replaces the list) and `--quest-pollen-only`/`--no-quest-pollen-only`. A key cannot update itself. An expiring caller key can't remove or extend past its own expiry (403), so `--no-expiry` from an expiring `polli auth login` key fails. A budgeted caller key pays for budget it adds from its own, and extending a key's expiry takes that key's whole budget again.
 
 ### Connect a coding harness
 Polli defaults to `openai/gpt-6-sol`; `--model <id>` overrides it. Bloom is key-only and keeps its own model selection.
@@ -286,9 +299,14 @@ Polli defaults to `openai/gpt-6-sol`; `--model <id>` overrides it. Bloom is key-
 ```bash
 polli harness --help                # supported harnesses
 polli harness bloom on              # create a dedicated key for Bloom CLI
+polli harness claude-code on        # Anthropic Messages settings file; launch with claude --settings
+polli harness claude-code off       # remove ~/.pollinations/claude-code.json only
+polli harness codex on              # Codex via Codex Router (generic provider + curated model)
+polli harness codex off             # remove Polli-owned router provider/credential/model only
 polli harness dsh on                # login if needed, mint key "polli-harness-dsh", write provider + default model
 polli harness dsh on --model moonshotai/kimi-k2.6 # use the model ID from `polli models`
 polli harness dsh on --no-mcp       # configure the provider and skill without MCP tools
+polli harness dsh on --expires-in 43200 --budget 1.5 --models text # key limits, as in `polli keys create`
 polli harness dsh off               # restore the config backed up before "on"
 polli harness hermes on             # login if needed, mint key "polli-harness-hermes", add provider + Polli skill
 polli harness hermes on --model deepseek/deepseek-v4-flash # use the model ID from `polli models`
@@ -300,17 +318,21 @@ polli harness pi on --model moonshotai/kimi-k2.6 # use the model ID from `polli 
 polli harness pi off                # restore the Pi config backed up before "on"
 polli harness openclaw on           # login if needed, mint key "polli-harness-openclaw", add provider + Polli skill
 polli harness openclaw off          # remove the Pollinations provider, key, and skill
+polli harness prime on              # native Prime Agent provider support
+polli harness prime off             # restore Prime's previous configuration
 polli harness tgpt on               # use tgpt's Pollinations provider with a dedicated key
 polli harness tgpt off              # restore tgpt's previous configuration
 polli harness vibe on               # Mistral Vibe provider, live models, dedicated key, and Polli skill
 polli harness vibe on --model deepseek/deepseek-v4-flash
 polli harness vibe off              # restore Vibe's previous user configuration
 ```
-Each adapter checks that its harness can be launched before login, key creation, or configuration. DSH's official launch uses `npx`, so its adapter checks for `npx`; Bloom, Hermes Agent, OpenCode, OpenClaw, Pi, tgpt, and Mistral Vibe require their installed commands.
+Each adapter checks that its harness can be launched before login, key creation, or configuration. DSH's official launch uses `npx`, so its adapter checks for `npx`; Bloom, Claude Code, Codex (+ Codex Router), Hermes Agent, OpenCode, OpenClaw, Pi, Prime Agent, tgpt, and Mistral Vibe require their installed commands.
+
+`--expires-in`, `--budget` and `--models` limit the key `on` creates (not `--model`, the harness's default model) and always create a new one. `off`, or a later `on` that creates a key, revokes the key polli created before.
 
 Mistral Vibe writes `$VIBE_HOME/config.toml`, `.env`, and `skills/polli/` (default `~/.vibe`), using the native OpenAI-compatible provider. Session titles and smart approval use the selected Pollinations model too. Restart Vibe afterward; project, agent, admin, and environment overrides still take precedence. Setup reformats TOML; `off` restores untouched files or strips only the Pollinations setup after edits. Install with `uv tool install mistral-vibe`.
 
-Bloom already uses Pollinations and only needs a dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`). tgpt's existing Pollinations provider is selected in `~/.config/tgpt/config.conf` with a dedicated key and model. The DSH adapter globally configures the Pollinations provider, hosted Pollinations MCP, and this skill under `$DSH_HOME` (default `~/.dsh`). OpenCode adds a `pollinations` provider (read by both 1.x and 2.x) and stores its dedicated key in the provider's options. OpenClaw adds a `pollinations` provider to `~/.openclaw/openclaw.json`, stores a dedicated key in `env.vars`, and installs this skill under `~/.openclaw/skills/polli/`. Pi writes `~/.pi/agent/models.json`, `auth.json`, and `settings.json`, and installs this skill under `~/.pi/agent/skills/polli/`. Guide: `polli docs` section "Coding Harnesses".
+Bloom already uses Pollinations and only needs a dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`). Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic Messages API and is launched with `claude --settings` so native Claude login stays untouched. Codex goes through Codex Router (`>=0.6.0`): Polli owns a `pollinations` provider and curated model without touching native Codex ChatGPT login. tgpt's existing Pollinations provider is selected in `~/.config/tgpt/config.conf` with a dedicated key and model. The DSH adapter globally configures the Pollinations provider, hosted Pollinations MCP, and this skill under `$DSH_HOME` (default `~/.dsh`). OpenCode adds a `pollinations` provider (read by both 1.x and 2.x) and stores its dedicated key in the provider's options. OpenClaw adds a `pollinations` provider to `~/.openclaw/openclaw.json`, stores a dedicated key in `env.vars`, and installs this skill under `~/.openclaw/skills/polli/`. Pi writes `~/.pi/agent/models.json`, `auth.json`, and `settings.json`, and installs this skill under `~/.pi/agent/skills/polli/`. Guide: `polli docs` section "Coding Harnesses".
 
 ### Read API docs
 ```bash
@@ -322,12 +344,12 @@ polli docs --open                   # open in browser
 ## Output contract
 
 - **Default (human mode):** varies by command — most emit `key: value` pairs or tab-separated tables with a header row. Exceptions: `gen text` prints the full response to stdout; `gen transcribe` prints the transcript as plain text; `gen chat` runs an interactive REPL. Status/progress messages go to stderr, so pipes stay clean.
-- **`--json`:** every command emits machine-parseable JSON to stdout; all human messages go to stderr. **Always prefer `--json` when piping into `jq` or parsing** — it's the only shape with a stable contract.
+- **`--json`:** every command emits machine-parseable JSON to stdout; all human messages go to stderr. **Always prefer `--json` when piping into `jq` or parsing** — it's the only shape with a stable contract. `gen chat` emits one compact JSON object per completed turn, one per line.
 - **Exit codes:** 0 on success, non-zero on auth failure, rate limit, network error, or invalid args. Error messages go to stderr.
 
 ## Agent operating rules
 
-1. **Run `polli auth status` (or `polli whoami`) first** if you don't know whether the user is logged in. Fail fast with a clear "run `polli auth login`" message if not.
+1. **Run `polli --json auth status` (or `polli --json whoami`) first** if you don't know whether the user is logged in. `authenticated: true` (exit 0) confirms the credential. On exit 1, `false` means the key is missing or rejected; `null` means it couldn't be verified, so retry later instead of asking the user to log in again.
 2. **Prefer `--json`** whenever you'll parse the output. Never grep human-formatted tables.
 3. **Don't hardcode model IDs.** Fetch the live list with `polli models --type <type>`. Model availability changes.
 4. **Before picking a model for production use, check `polli models --stats`.** Rule of thumb for "healthy": `err%` ≤ 5, `avg` latency in a reasonable range for the modality (standard text <5s, image <10s, video <60s), and `requests` high enough to be statistically meaningful (ignore rows with <10 requests — noise). **Filter by capability first, then optimize by health** — e.g. for a reasoning task, narrow to models where `reasoning: true` (via `polli models --type text --json`), *then* cross-reference against `--stats` output. The healthiest model overall may not support the capability you need. **Reasoning models are inherently slower — expect 5–50s, not <5s**; when picking among them, prioritize low `err%` and request count over raw latency, and compare latency only within the reasoning-capable subset.

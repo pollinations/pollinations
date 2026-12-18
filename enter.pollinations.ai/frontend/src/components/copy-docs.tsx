@@ -42,7 +42,7 @@ export const CopyDocs: FC<{ section: DocsSection }> = ({ section }) => {
         <span className="inline-flex">
             <Button
                 as="a"
-                href={genDocsUrl(`#tag/${tag}`)}
+                href={genDocsUrl(`/tag/${tag}`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 intent="neutral"

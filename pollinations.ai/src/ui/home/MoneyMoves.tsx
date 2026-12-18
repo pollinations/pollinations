@@ -51,13 +51,13 @@ export function MoneyMoves() {
                     </Item>
                     <Item icon={EarningsIcon} tone="info" title="Earnings">
                         Get a share of what others spend on your{" "}
-                        <InlineLink href="https://gen.pollinations.ai/docs#tag/publish-a-model">
+                        <InlineLink href="https://gen.pollinations.ai/docs/tag/publish-a-model">
                             models
                         </InlineLink>{" "}
                         and{" "}
                         {/* Keep the link's arrow and the full stop on its line. */}
                         <span className="whitespace-nowrap">
-                            <InlineLink href="https://gen.pollinations.ai/docs#tag/pollinations-pay">
+                            <InlineLink href="https://gen.pollinations.ai/docs/tag/pollinations-pay">
                                 apps
                             </InlineLink>
                             .

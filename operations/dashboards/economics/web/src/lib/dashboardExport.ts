@@ -136,7 +136,7 @@ function exportSections(data: Data, now: Date) {
                 costScope:
                     "Subset of Infrastructure, already included in its totals and Runway. Only attributable vendor bills; shared Azure and Cloudflare costs are not allocated to tools.",
                 usageBasis:
-                    "Paid and Quest Pollen consumed, not Stripe cash sales.",
+                    "Paid and quest credit spent on usage. Stripe sales are reported separately.",
             })),
         infrastructure: () =>
             months.map((month) => infrastructureReport(data, month)),

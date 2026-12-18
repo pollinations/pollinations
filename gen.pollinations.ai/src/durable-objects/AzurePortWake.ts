@@ -1,12 +1,18 @@
 import { DurableObject } from "cloudflare:workers";
 import { azureIngressToken } from "../routes/azure-sandboxes.ts";
-import { findSharedPort, type SharedPort, wakePort } from "../routes/e2b.ts";
+import {
+    findSharedPort,
+    type PortWake,
+    type SharedPort,
+    wakePort,
+} from "../routes/e2b.ts";
 import {
     type DiscordJob,
     reportDiscordWakeFailure,
 } from "../routes/sandbox-discord.ts";
 
 const DISCORD_PREFIX = "discord:";
+const DELIVERED_PREFIX = "delivered:";
 type Delivery = { share: SharedPort; job: DiscordJob };
 
 export class AzurePortWake extends DurableObject<CloudflareBindings> {
@@ -16,7 +22,11 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
     async enqueueDiscord(share: SharedPort, job: DiscordJob) {
         const id = DISCORD_PREFIX + job.id;
         await this.ctx.storage.transaction(async (storage) => {
-            if (await storage.get(id)) return;
+            if (
+                (await storage.get(id)) ||
+                (await storage.get(DELIVERED_PREFIX + job.id))
+            )
+                return;
             await storage.put(id, { share, job } satisfies Delivery);
             await storage.setAlarm(Date.now() + 250);
         });
@@ -29,6 +39,14 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
     }
 
     private async deliverDiscordJobs() {
+        // Discord IDs sort by creation time. Reclaim old markers in bounded batches.
+        const { kv } = this.ctx.storage;
+        for (const [key, expiresAt] of kv.list<number>({
+            prefix: DELIVERED_PREFIX,
+            limit: 32,
+        })) {
+            if (expiresAt <= Date.now()) kv.delete(key);
+        }
         const batch = await this.ctx.storage.list<Delivery>({
             prefix: DISCORD_PREFIX,
             limit: 16,
@@ -75,13 +93,15 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
                         await reportDiscordWakeFailure(job).catch(() => {});
                     }
                 }
-                await this.ctx.storage.delete(id);
+                // Keep only the ID through the signature window, never the body or token.
+                kv.put(DELIVERED_PREFIX + job.id, job.expiresAt);
+                kv.delete(id);
             }),
         );
         if (batch.size === 16) await this.ctx.storage.setAlarm(Date.now());
     }
 
-    async wake(share: SharedPort) {
+    async wake(share: PortWake) {
         await this.pending;
         const result = await wakePort(this.env, this.ctx, share, () =>
             this.coordinate(share),
@@ -93,7 +113,7 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
 
     // Paid requests can check their leases concurrently. Serialize the
     // operations that can buy more time, then reread state inside the lock.
-    private coordinate(share: SharedPort) {
+    private coordinate(share: PortWake) {
         const next = this.pending.then(() =>
             wakePort(this.env, this.ctx, share),
         );

@@ -179,6 +179,16 @@ test("alerts go out as a coloured embed; mentions stay outside it", () => {
     assert.deepEqual(quiet.allowed_mentions, { parse: [], users: [] });
 });
 
+test("a D1 escalation only mentions maintainers and adds no second card", () => {
+    const body = payload({ ping: true, notice: "D1 pressure confirmed." }, [
+        "1",
+        "2",
+    ]);
+    assert.equal(body.content, "<@1> <@2> D1 pressure confirmed.");
+    assert.deepEqual(body.allowed_mentions, { parse: [], users: ["1", "2"] });
+    assert.deepEqual(body.embeds, []);
+});
+
 test("a community card pings each owner with a known Discord id and names the rest", () => {
     const ids = discordIds(
         JSON.stringify({

@@ -1,9 +1,10 @@
-import { collectUpstreamHeaders } from "@shared/error.ts";
+import { collectUpstreamHeaders, upstreamRequestId } from "@shared/error.ts";
 import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.ts";
 import debug from "debug";
 import { createParser } from "eventsource-parser";
 import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
 import { classifyTextApiError, textProviderRejection } from "./errors.ts";
+import { withoutGatewayOptions } from "./requestUtils.js";
 import { prepareMessages } from "./textGenerationUtils.js";
 import type {
     ChatCompletion,
@@ -27,12 +28,16 @@ const DONE_EVENT_PATTERN = /data:\s*\[DONE\]/;
 export function withUpstreamRequestUrl(
     completion: ChatCompletion,
     requestUrl: URL,
+    requestId?: string,
 ): ChatCompletion {
+    const hidden = { enumerable: false, configurable: true, writable: true };
     Object.defineProperty(completion, "upstreamRequestUrl", {
         value: requestUrl,
-        enumerable: false,
-        configurable: true,
-        writable: true,
+        ...hidden,
+    });
+    Object.defineProperty(completion, "upstreamRequestId", {
+        value: requestId,
+        ...hidden,
     });
     return completion;
 }
@@ -422,17 +427,9 @@ export async function genericOpenAIClient(
         const preparedMessages = prepareMessages(messages);
         const {
             key: _key,
-            additionalHeaders: _additionalHeaders,
             jsonMode: _jsonMode,
-            modelConfig: _modelConfig,
-            modelDef: _modelDef,
-            normalizeFinishReasonAtTokenLimit:
-                _normalizeFinishReasonAtTokenLimit,
-            portkeyGatewayUrl: _portkeyGatewayUrl,
-            requestedModel: _requestedModel,
-            userApiKey: _userApiKey,
             ...cleanedOptions
-        } = options;
+        } = withoutGatewayOptions(options);
         const requestBody = cleanNullAndUndefined({
             model: modelName,
             messages: preparedMessages,
@@ -573,6 +570,7 @@ export async function genericOpenAIClient(
                     ],
                 },
                 requestUrl,
+                upstreamRequestId(response.headers),
             );
         }
 
@@ -614,7 +612,7 @@ export async function genericOpenAIClient(
                     formattedChoice.finish_reason = "tool_calls";
                 }
                 if (
-                    _normalizeFinishReasonAtTokenLimit &&
+                    options.normalizeFinishReasonAtTokenLimit &&
                     formattedChoice.finish_reason === "stop" &&
                     typeof options.max_tokens === "number" &&
                     typeof data.usage?.completion_tokens === "number" &&
@@ -634,6 +632,7 @@ export async function genericOpenAIClient(
                 choices,
             },
             requestUrl,
+            upstreamRequestId(response.headers),
         );
     } catch (thrown: unknown) {
         const error = toServiceError(thrown);

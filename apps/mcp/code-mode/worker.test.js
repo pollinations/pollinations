@@ -5,9 +5,9 @@ import {
     Client,
     StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
+import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { build } from "esbuild";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 
 const token = "test-mcp-code-client";
@@ -82,7 +82,10 @@ async function fakeGen(req) {
     const id = url.pathname.match(/^\/mcp\/([\w-]+)$/)?.[1];
     // Gen refuses a paid server for a caller without credit.
     if (id === "machines")
-        return Response.json({ error: "Insufficient balance" }, { status: 402 });
+        return Response.json(
+            { error: "Insufficient balance" },
+            { status: 402 },
+        );
     if (!fakeServers[id]) return new Response(null, { status: 404 });
     const auth = req.headers.get("authorization");
     if (req.method === "POST") {
@@ -179,7 +182,9 @@ test("describes a server's live tools, then one tool as TypeScript, without call
     const start = seen.length;
     const listed = value(await run(`async () => codemode.describe("exa")`));
     assert.deepEqual(listed.tools, { web_search: "Search the web" });
-    const types = value(await run(`async () => codemode.describe("exa.web_search")`));
+    const types = value(
+        await run(`async () => codemode.describe("exa.web_search")`),
+    );
     assert.match(types, /declare const exa/);
     assert.match(types, /web_search: \(input: WebSearchInput\)/);
     assert.equal(seen.length, start);

@@ -15,7 +15,7 @@ then choose a server:
 | Server | Endpoint | Use it for | Details |
 | --- | --- | --- | --- |
 | Pollinations | `https://gen.pollinations.ai/mcp/pollinations` | Discover and use models, generate text and media, create embeddings and 3D models, and inspect model status and account balance | [README](https://github.com/pollinations/pollinations/blob/main/packages/mcp/README.md) |
-| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines model discovery and image generation | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
+| Code Mode | `https://gen.pollinations.ai/mcp/pollinations-code` | Run JavaScript that combines the tools of every other hosted MCP server | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/code-mode) |
 | Ask Jev | `https://gen.pollinations.ai/mcp/ask-jev` | Evaluate state with typed choice, score, and probability questions | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ask-jev) |
 | FFmpeg | `https://gen.pollinations.ai/mcp/ffmpeg` | Trim, convert, resize, compress, and remix audio and video | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/ffmpeg) |
 | Exa Search | `https://gen.pollinations.ai/mcp/exa` | Search the live web and fetch clean page content | [Source](https://github.com/pollinations/pollinations/tree/main/apps/mcp/exa) |
@@ -283,10 +283,14 @@ Before a long command, extend the paid lease with `connect_sandbox`; a command's
 
 ### Code Mode MCP
 
-The Code Mode server runs one JavaScript async function in a sandbox. The
-function can call `pollinations.listModels` and `pollinations.generateImage`;
-each execution allows four tool calls, including failures. It needs a funded
-API key, and image calls bill the selected model normally. Endpoint
+The Code Mode server runs one JavaScript async function in a sandbox. Each
+other hosted server is a global whose methods are its tools, such as
+`exa.web_search(...)` or `pollinations.generateImage(...)`;
+`codemode.describe("exa")` lists a server's tools and
+`codemode.describe("exa.web_search")` returns one tool's types. Each
+execution allows 20 calls, describe calls and failures included, within
+240 seconds. It needs a funded API key, and each call is billed and limited
+like a direct call to that server. Endpoint
 `https://gen.pollinations.ai/mcp/pollinations-code`.
 
 ### Visuals MCP

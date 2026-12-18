@@ -405,6 +405,120 @@ describe("large chat route", () => {
         expect(await response.text()).toContain("polli upload");
     });
 
+    it("rejects a key with no allowed models before reading the body", async () => {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 100 },
+            allowedModels: [],
+        });
+        const body = JSON.stringify({
+            model: "openai/gpt-5-nano",
+            messages: [{ role: "user", content: "x".repeat(17 * 1024 * 1024) }],
+        });
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(403);
+        await expect(response.json()).resolves.toMatchObject({
+            error: {
+                message: expect.stringContaining("does not allow any models"),
+            },
+        });
+    });
+
+    it("rejects a key with no budget left", async () => {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 100 },
+            pollenBudget: 0,
+        });
+        const body = JSON.stringify({
+            model: "openai/gpt-5-nano",
+            messages: [{ role: "user", content: "x".repeat(17 * 1024 * 1024) }],
+        });
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(402);
+        await expect(response.json()).resolves.toMatchObject({
+            error: { message: expect.stringContaining("no budget left") },
+        });
+    });
+
+    it("rejects a zero-balance account before offloading media", async () => {
+        const { key } = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        const body = JSON.stringify({
+            model: "openai/gpt-5-nano",
+            messages: [{ role: "user", content: "x".repeat(17 * 1024 * 1024) }],
+        });
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(402);
+        await expect(response.json()).resolves.toMatchObject({
+            error: { message: expect.stringContaining("No spendable balance") },
+        });
+    });
+
+    it("rejects a disallowed file MIME type before storing it", async () => {
+        const { key, userId } = await createTestApiKey({
+            user: { packBalance: 100 },
+        });
+        const bytes = Buffer.alloc(14 * 1024 * 1024, 1);
+        const body = JSON.stringify({
+            model: "thinkingmachines/inkling-small",
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: 2 }, () => ({
+                        type: "file",
+                        file: {
+                            file_url: `data:application/octet-stream;base64,${bytes.toString("base64")}`,
+                        },
+                    })),
+                },
+            ],
+        });
+        expect(body.length).toBeGreaterThan(32 * 1024 * 1024);
+        const response = await SELF.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body,
+            }),
+        );
+        expect(response.status).toBe(400);
+        await expect(response.json()).resolves.toMatchObject({
+            error: { message: expect.stringContaining("Invalid inline media") },
+        });
+        const id = chatInputId(userId, "application/octet-stream", bytes);
+        expect(await env.MEDIA.has(id)).toBe(false);
+    });
+
     it("rejects 17 MiB of text with 413 before any provider call", async () => {
         const { key } = await createTestApiKey({
             user: { packBalance: 100 },

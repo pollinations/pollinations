@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { getAvailableBalance } from "@shared/billing/balance.ts";
 import {
     getRegistryModelDefinition,
     resolveModelName,
@@ -206,17 +207,56 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
     const stream = c.req.raw.body;
     if (!stream) return next();
 
+    const auth = c.var.auth;
+    const apiKey = auth?.apiKey;
+    if (!apiKey || auth?.agentRun) {
+        throw new HTTPException(403, {
+            message:
+                "Large chat uploads require an API key, not an agent run token.",
+        });
+    }
+    const allowedModels = apiKey.permissions?.models;
+    if (Array.isArray(allowedModels) && allowedModels.length === 0) {
+        throw new HTTPException(403, {
+            message: "This API key does not allow any models.",
+        });
+    }
+    if (typeof apiKey.pollenBalance === "number" && apiKey.pollenBalance <= 0) {
+        throw new HTTPException(402, {
+            message: "This API key has no budget left.",
+        });
+    }
+    const user = auth.requireUser();
+    const balance = await c.var.balance.getBalance(user.id);
+    const spendable = apiKey.questPollenOnly
+        ? Math.max(0, balance.packBalance)
+        : getAvailableBalance(balance);
+    if (spendable <= 0) {
+        throw new HTTPException(402, {
+            message: "No spendable balance for this request.",
+        });
+    }
+
     const body = await readLargeChatBody(stream, async (dataUrl, type) => {
-        const user = c.var.auth.requireUser();
         const match =
             /^data:([\w.+-]+\/[\w.+-]+);base64,([A-Za-z0-9+/]+={0,2})$/.exec(
                 dataUrl,
             );
+        const mimeType = match?.[1].toLowerCase();
         if (
             !match ||
+            !mimeType ||
             (type === "image_url" &&
-                !/^image\/(?:jpeg|png|webp|gif)$/.test(match[1])) ||
-            (type === "video_url" && !match[1].startsWith("video/"))
+                !/^image\/(?:jpeg|png|webp|gif)$/.test(mimeType)) ||
+            (type === "video_url" && !mimeType.startsWith("video/")) ||
+            (type === "file" &&
+                ![
+                    "application/pdf",
+                    "text/plain",
+                    "text/markdown",
+                    "text/csv",
+                    "application/json",
+                ].includes(mimeType))
         ) {
             throw new HTTPException(400, {
                 message: "Invalid inline media data URL",
@@ -233,14 +273,14 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
                 user.id,
                 c.var.auth.apiKey?.byopClientKeyId ?? null,
             ),
-            match[1],
+            mimeType,
             createHash("sha256").update(bytes).digest("hex"),
         );
         return c.env.MEDIA.storeInput(
             id,
             new Blob([bytes]).stream(),
             bytes.byteLength,
-            match[1],
+            mimeType,
         );
     });
 

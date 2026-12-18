@@ -213,6 +213,22 @@ test("creates a sandbox, runs node --version, pauses it, runs another command in
             }
 
             if (
+                url.pathname === "/alpha/e2b/sandboxes/sbx_lifecycle" &&
+                req.method === "GET"
+            ) {
+                return Response.json({
+                    sandboxID: "sbx_lifecycle",
+                    templateID: "pollinations",
+                    state: state === "running" ? "running" : "paused",
+                    startedAt: new Date().toISOString(),
+                    endAt: new Date(Date.now() + 300_000).toISOString(),
+                    cpuCount: 2,
+                    memoryMB: 2048,
+                    envdVersion: "0.5.7",
+                });
+            }
+
+            if (
                 url.pathname ===
                     "/alpha/e2b/v2/sandboxes/sbx_lifecycle/connect" &&
                 req.method === "POST"
@@ -348,6 +364,22 @@ test("writes and reads files and lists sandboxes", async (t) => {
         const url = new URL(req.url);
 
         if (
+            url.pathname === "/alpha/e2b/sandboxes/sbx_files" &&
+            req.method === "GET"
+        ) {
+            return Response.json({
+                sandboxID: "sbx_files",
+                templateID: "pollinations",
+                state: "running",
+                startedAt: new Date().toISOString(),
+                endAt: new Date(Date.now() + 300_000).toISOString(),
+                cpuCount: 2,
+                memoryMB: 2048,
+                envdVersion: "0.5.7",
+            });
+        }
+
+        if (
             url.pathname === "/alpha/e2b/v2/sandboxes/sbx_files/connect" &&
             req.method === "POST"
         ) {
@@ -457,6 +489,152 @@ test("writes and reads files and lists sandboxes", async (t) => {
     assert.equal(sandboxes[0].metadata.name, "workbox");
 });
 
+test("commands and file operations keep a running sandbox lease instead of extending it", async (t) => {
+    const connects = [];
+
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+
+        if (
+            url.pathname === "/alpha/e2b/sandboxes/sbx_lease" &&
+            req.method === "GET"
+        ) {
+            return Response.json({
+                sandboxID: "sbx_lease",
+                templateID: "pollinations",
+                state: "running",
+                startedAt: new Date(Date.now() - 1000).toISOString(),
+                endAt: new Date(Date.now() + 120_000).toISOString(),
+                cpuCount: 2,
+                memoryMB: 2048,
+                envdVersion: "0.5.7",
+            });
+        }
+
+        if (
+            url.pathname === "/alpha/e2b/v2/sandboxes/sbx_lease/connect" &&
+            req.method === "POST"
+        ) {
+            connects.push(await req.json());
+            return Response.json({
+                sandboxID: "sbx_lease",
+                envdVersion: "0.5.7",
+                envdAccessToken: "envd_tok",
+                domain: "e2b.app",
+            });
+        }
+
+        if (
+            url.pathname === "/process.Process/Start" &&
+            req.method === "POST"
+        ) {
+            return connectProcessStream({ stdout: "ok\n" });
+        }
+
+        if (url.pathname === "/files" && req.method === "POST") {
+            const path = url.searchParams.get("path");
+            return Response.json([
+                { path, name: path.split("/").pop(), type: "file" },
+            ]);
+        }
+
+        if (url.pathname === "/files" && req.method === "GET") {
+            return new Response("content", { status: 200 });
+        }
+
+        throw new Error(`Unexpected fetch: ${req.method} ${req.url}`);
+    });
+
+    const client = await connectClient({
+        versionNegotiation: { mode: "auto" },
+    });
+    t.after(() => client.close());
+
+    for (const [name, args] of [
+        ["run_command", { sandboxId: "sbx_lease", command: "echo ok" }],
+        [
+            "write_file",
+            { sandboxId: "sbx_lease", path: "/tmp/a.txt", content: "hi" },
+        ],
+        ["read_file", { sandboxId: "sbx_lease", path: "/tmp/a.txt" }],
+    ]) {
+        const result = await client.callTool({ name, arguments: args });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+    }
+
+    assert.equal(connects.length, 3);
+    for (const body of connects) {
+        assert.equal(typeof body.timeout, "number");
+        assert.ok(body.timeout >= 1);
+        assert.ok(
+            body.timeout <= 119,
+            `timeout ${body.timeout}s must stay under the ~120s lease`,
+        );
+    }
+});
+
+test("commands do not pass the keep deadline as a connect timeout", async (t) => {
+    const connects = [];
+
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const req = new Request(input, init);
+        const url = new URL(req.url);
+
+        if (
+            url.pathname === "/alpha/e2b/sandboxes/sbx_kept" &&
+            req.method === "GET"
+        ) {
+            return Response.json({
+                sandboxID: "sbx_kept",
+                templateID: "pollinations",
+                state: "running",
+                startedAt: new Date(Date.now() - 1000).toISOString(),
+                // A keep deadline far past Gen's longest single lease.
+                endAt: new Date(Date.now() + 3_600_000).toISOString(),
+                cpuCount: 2,
+                memoryMB: 2048,
+                envdVersion: "0.5.7",
+            });
+        }
+
+        if (
+            url.pathname === "/alpha/e2b/v2/sandboxes/sbx_kept/connect" &&
+            req.method === "POST"
+        ) {
+            connects.push(await req.json());
+            return Response.json({
+                sandboxID: "sbx_kept",
+                envdVersion: "0.5.7",
+                envdAccessToken: "envd_tok",
+                domain: "e2b.app",
+            });
+        }
+
+        if (
+            url.pathname === "/process.Process/Start" &&
+            req.method === "POST"
+        ) {
+            return connectProcessStream({ stdout: "ok\n" });
+        }
+
+        throw new Error(`Unexpected fetch: ${req.method} ${req.url}`);
+    });
+
+    const client = await connectClient({
+        versionNegotiation: { mode: "auto" },
+    });
+    t.after(() => client.close());
+
+    const result = await client.callTool({
+        name: "run_command",
+        arguments: { sandboxId: "sbx_kept", command: "echo ok" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(connects.length, 1);
+    assert.equal(connects[0].timeout, undefined);
+});
+
 test("returns a key without machines permission error message as a tool error", async (t) => {
     const apiMessage =
         "API key does not have 'account:machines' permission. Allow it at https://enter.pollinations.ai/grant?id=key_123&permission=machines&ref=agent_grant";
@@ -543,6 +721,22 @@ test("connects to an existing sandbox and formats non-zero command exits as tool
     t.mock.method(globalThis, "fetch", async (input, init) => {
         const req = new Request(input, init);
         const url = new URL(req.url);
+
+        if (
+            url.pathname === "/alpha/e2b/sandboxes/sbx_resume" &&
+            req.method === "GET"
+        ) {
+            return Response.json({
+                sandboxID: "sbx_resume",
+                templateID: "pollinations",
+                state: "running",
+                startedAt: new Date().toISOString(),
+                endAt: new Date(Date.now() + 300_000).toISOString(),
+                cpuCount: 2,
+                memoryMB: 2048,
+                envdVersion: "0.5.7",
+            });
+        }
 
         if (
             url.pathname === "/alpha/e2b/v2/sandboxes/sbx_resume/connect" &&

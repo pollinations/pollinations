@@ -1583,6 +1583,40 @@ describe("POST /v1/embeddings", () => {
         },
     );
 
+    test("Embed 5 keeps Vercel's 400 after an Azure 429 instead of trying OpenRouter", async ({
+        paidApiKey: apiKey,
+        mocks,
+    }) => {
+        await mocks.enable(
+            "tinybird",
+            "tinybirdStats",
+            "cohereAzure",
+            "vercel",
+            "openrouter",
+        );
+        mocks.cohereAzure.state.failPrimary = 429;
+        // Vercel rejects oversized input; OpenRouter would truncate it.
+        mocks.vercel.state.status = 400;
+        const { response, wait } = await fetchWorker("/v1/embeddings", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${apiKey}`,
+            },
+            body: buildEmbeddingsBody({
+                model: "cohere/embed-v5.0-fast",
+                input: ["Hello"],
+            }),
+        });
+        expect(response.status).toBe(400);
+        expect(mocks.vercel.state.requests).toHaveLength(1);
+        expect(mocks.openrouter.state.requests).toHaveLength(0);
+        await wait();
+        expect(
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
+    });
+
     test.for(["missing", "inconsistent"] as const)(
         "rejects a mixed Embed 5 gateway response with a %s token split, without charging",
         async (split, { paidApiKey: apiKey, mocks }) => {

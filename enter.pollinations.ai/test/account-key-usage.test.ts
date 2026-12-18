@@ -57,24 +57,32 @@ describe("GET /api/account/key/usage", () => {
         );
         expect(calls).toHaveLength(1);
         expect(calls[0].query.api_key_ids).toBe(myKeyId);
+        expect(calls[0].query.parent_request_id).toBeUndefined();
     });
 
-    test("refuses an agent run holding a token for the key", async ({
+    test("limits an agent run to the calls of its own run", async ({
         accountToken,
+        mocks,
     }) => {
+        await mocks.enable("tinybird");
         const created = await createApiKeyViaApi(accountToken, {
             name: "agent-parent",
         });
+        const parentRequestId = crypto.randomUUID();
         const token = await signAgentRunToken({
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: created.id,
-            parentRequestId: crypto.randomUUID(),
+            parentRequestId,
         });
         const res = await SELF.fetch(
             "http://localhost:3000/api/account/key/usage",
             { headers: { Authorization: `Bearer ${token}` } },
         );
-        expect(res.status).toBe(403);
+        expect(res.status).toBe(200);
+        expect(mocks.tinybird.state.pipeCalls.at(-1)?.query).toMatchObject({
+            api_key_ids: created.id,
+            parent_request_id: parentRequestId,
+        });
     });
 
     test("returns 401 without an API key", async ({ accountToken }) => {

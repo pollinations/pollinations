@@ -48,7 +48,7 @@ Amounts are in US dollars: a `balance` of `12.5` is $12.50. Fields and values na
 
 ### GET /account/key/usage
 
-Usage history for the API key used in the request. No extra scope is required. A key can always read its own usage. For account-wide usage across all keys, use `GET /account/usage` with `account:usage`.
+Usage history for the API key used in the request. No extra scope is required. A key can always read its own usage. An agent run token (`ag_`) gets only the calls made with that token, not those of agents it calls. For account-wide usage across all keys, use `GET /account/usage` with `account:usage`.
 
 ### GET /account/quests
 

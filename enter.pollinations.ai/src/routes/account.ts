@@ -954,6 +954,7 @@ async function respondDetailedUsage(
     params: {
         userId: string;
         apiKeyIds?: string[];
+        parentRequestId?: string;
         models?: string[];
         filenamePrefix: string;
         filenamePeriod: string;
@@ -980,6 +981,7 @@ async function respondDetailedUsage(
                     params.apiKeyIds && params.apiKeyIds.length > 0
                         ? params.apiKeyIds.join(",")
                         : undefined,
+                parent_request_id: params.parentRequestId,
                 models:
                     params.models && params.models.length > 0
                         ? params.models.join(",")
@@ -2839,7 +2841,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get API Key Usage",
             description:
-                "Returns usage history for the API key used in the request. No scope required — a key can always read its own usage. Use `before` with `before_event_id` for stable cursor-based pagination. For account-wide usage across all keys, use `/account/usage` with `account:usage`.",
+                "Returns usage history for the API key used in the request. No scope required — a key can always read its own usage. An agent run token (`ag_`) gets only the calls made with that token, not those of agents it calls. Use `before` with `before_event_id` for stable cursor-based pagination. For account-wide usage across all keys, use `/account/usage` with `account:usage`.",
             responses: {
                 200: {
                     description: "Usage records for this key",
@@ -2863,12 +2865,6 @@ export const accountRoutes = new Hono<Env>()
                 throw new HTTPException(401, {
                     message:
                         "API key required. This endpoint is authenticated by API key only.",
-                });
-            }
-            // An agent run holds a token for the caller's key, not their history.
-            if (c.var.auth.agentRun) {
-                throw new HTTPException(403, {
-                    message: "Agent runs can't read key usage",
                 });
             }
             const user = c.var.auth.requireUser();
@@ -2898,6 +2894,9 @@ export const accountRoutes = new Hono<Env>()
             return respondDetailedUsage(c, log, {
                 userId: user.id,
                 apiKeyIds: [apiKey.id],
+                // An agent run holds a token for the caller's key, not their
+                // history: it sees only the calls made with its own token.
+                parentRequestId: c.var.auth.agentRun?.parentRequestId,
                 filenamePrefix: "pollinations-key-usage",
                 filenamePeriod: usageWindow.filenamePart,
                 format,

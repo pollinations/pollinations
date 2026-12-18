@@ -92,7 +92,7 @@ function AccountPage() {
                         <div className="flex items-center gap-2">
                             <BrandMark
                                 aria-hidden="true"
-                                className="size-5 shrink-0 text-theme-text-soft"
+                                className="size-5 shrink-0 text-theme-text-strong"
                             />
                             <Text tone="strong" weight="semibold">
                                 Pollinations account

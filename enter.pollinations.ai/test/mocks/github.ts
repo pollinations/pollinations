@@ -33,6 +33,9 @@ export type MockGithubState = {
         user: { login: string; databaseId?: number | null } | null;
         assignees?: { login: string; databaseId?: number | null }[];
         labels?: Array<{ name: string }>;
+        // The PRs whose merge actually closed this issue: GitHub's immutable
+        // ClosedEvents, unlike the re-parsed closedByPullRequestsReferences.
+        closedByPrs?: number[];
         closedByPullRequestsReferences?: Array<{
             number: number;
             mergedAt: string | null;
@@ -341,20 +344,28 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                         }),
                     ),
                 },
-                timelineItems: {
-                    nodes: (issue.crossReferencedPullRequests ?? []).map(
-                        (pullRequest) => ({
-                            willCloseTarget: pullRequest.willCloseTarget,
-                            source: {
-                                mergedAt: pullRequest.mergedAt,
-                                repository: {
-                                    nameWithOwner:
-                                        pullRequest.repository ?? REPO,
-                                },
-                            },
-                        }),
-                    ),
-                },
+                // The label reader asks for close events; the search queries
+                // ask for cross-referenced events.
+                timelineItems: labelName
+                    ? {
+                          nodes: (issue.closedByPrs ?? []).map((number) => ({
+                              closer: { number },
+                          })),
+                      }
+                    : {
+                          nodes: (issue.crossReferencedPullRequests ?? []).map(
+                              (pullRequest) => ({
+                                  willCloseTarget: pullRequest.willCloseTarget,
+                                  source: {
+                                      mergedAt: pullRequest.mergedAt,
+                                      repository: {
+                                          nameWithOwner:
+                                              pullRequest.repository ?? REPO,
+                                      },
+                                  },
+                              }),
+                          ),
+                      },
             }));
             const next = start + nodes.length;
             const page = {

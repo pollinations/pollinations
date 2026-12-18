@@ -254,6 +254,9 @@ type DerivedQuestIssue = {
     // Multi-winner quests are reopened after each merge and stay available.
     state: "available" | "completed";
     rewardPerPr: boolean;
+    // The PR numbers whose merge actually closed this issue (close events),
+    // as opposed to the body parse a PR author can edit after the merge.
+    closedByPrs: number[];
     // Earlier merges and app-publish bot PRs are outside the author's PR search.
     historicalPrs: (MergedPr & { githubIds: number[] })[];
 };
@@ -298,6 +301,7 @@ type GitHubIssueNode = {
     labels: { nodes: { name: string }[] };
     assignees: { nodes: GitHubUser[] };
     closedByPullRequestsReferences: { nodes: ClosingPullRequest[] };
+    timelineItems: { nodes: ({ closer: { number: number } | null } | null)[] };
 };
 
 type GitHubPullRequestNode = {
@@ -395,6 +399,9 @@ query QuestIssues($after:String){
           assignees(first:1){ nodes{ databaseId } }
           closedByPullRequestsReferences(first:100){
             nodes{ number title url mergedAt headRefName baseRefName repository{ nameWithOwner } author{ __typename login ... on User{ databaseId } } }
+          }
+          timelineItems(first:100,itemTypes:[CLOSED_EVENT]){
+            nodes{ ... on ClosedEvent{ closer{ ... on PullRequest{ number } } } }
           }
         }
       }
@@ -529,6 +536,21 @@ function mergedClosers(issue: GitHubIssueNode) {
     );
 }
 
+// The PRs whose merge actually closed this issue: GitHub's immutable close
+// events. Unlike closedByPullRequestsReferences — which re-parses the PR
+// bodies an author can still edit after the merge — a close event only
+// exists when the closing reference was live in the PR body when it merged
+// into main, so a reference injected into the body afterwards never counts.
+function actualClosers(issue: GitHubIssueNode): Set<number> {
+    return new Set(
+        issue.timelineItems.nodes.flatMap((event) =>
+            typeof event?.closer?.number === "number"
+                ? [event.closer.number]
+                : [],
+        ),
+    );
+}
+
 function isAppPublishPr(pr: ClosingPullRequest): boolean {
     return (
         pr.author?.__typename === "Bot" &&
@@ -582,26 +604,31 @@ function toDerivedQuestIssue(
             "**This quest can have several winners:** every merged PR",
         ) ||
             body.includes(": every merged agent earns the full reward."));
-    const historicalPrs = mergedClosers(issue).flatMap((pr) => {
-        const early = pr.mergedAt < REWARDS_START;
-        if (early && rewardAmount === 0) return [];
-        const payees = isAppPublishPr(pr)
-            ? (appPublishPayees.get(pr.number) ?? [])
-            : early
-              ? githubIds([pr.author])
-              : [];
-        return payees.length
-            ? [
-                  {
-                      number: pr.number,
-                      title: pr.title,
-                      url: pr.url,
-                      mergedAt: pr.mergedAt,
-                      githubIds: payees,
-                  },
-              ]
-            : [];
-    });
+    // Only a merge that actually closed the issue can pay: a PR whose
+    // closing reference was added to the body after the merge never counts.
+    const closedByPrs = [...actualClosers(issue)];
+    const historicalPrs = mergedClosers(issue)
+        .filter((pr) => closedByPrs.includes(pr.number))
+        .flatMap((pr) => {
+            const early = pr.mergedAt < REWARDS_START;
+            if (early && rewardAmount === 0) return [];
+            const payees = isAppPublishPr(pr)
+                ? (appPublishPayees.get(pr.number) ?? [])
+                : early
+                  ? githubIds([pr.author])
+                  : [];
+            return payees.length
+                ? [
+                      {
+                          number: pr.number,
+                          title: pr.title,
+                          url: pr.url,
+                          mergedAt: pr.mergedAt,
+                          githubIds: payees,
+                      },
+                  ]
+                : [];
+        });
     const state: DerivedQuestIssue["state"] =
         issue.state === "CLOSED" || issue.assignees.nodes.length > 0
             ? "completed"
@@ -614,6 +641,7 @@ function toDerivedQuestIssue(
         rewardAmount,
         state,
         rewardPerPr,
+        closedByPrs,
         historicalPrs,
     };
 }
@@ -1143,10 +1171,17 @@ export async function evaluateUser(
         )
             return [];
 
+        const mergedAt = Date.parse(pr.mergedAt) / 1000;
+
+        // The quest's bounty requires the PR's merge to have actually closed
+        // the quest issue: closingIssuesReferences re-parses the body, so a
+        // reference the author edits in after the merge must not collect
+        // (or block) the bounty — such a PR only earns the default below.
+        // closedByPrs is absent from stale cache entries; that fails closed.
         const quest = closes
             .flatMap((number) => quests.get(number) ?? [])
+            .filter((candidate) => candidate.closedByPrs?.includes(pr.number))
             .sort((a, b) => b.rewardAmount - a.rewardAmount)[0];
-        const mergedAt = Date.parse(pr.mergedAt) / 1000;
         if (
             closes.some((number) => {
                 const earnedAt = earned.get(`github:issue:${number}`);

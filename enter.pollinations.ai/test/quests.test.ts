@@ -123,6 +123,8 @@ function seedQuestIssue(github: MockGithubState, issue: SeedQuestIssue): void {
                       },
                   ]
                 : [],
+        // The PR's merge actually closed the issue: a close event exists.
+        closedByPrs: completedBy !== null ? [completedBy] : [],
     });
 
     if (completedBy !== null && completedByLogin) {
@@ -2409,7 +2411,11 @@ test("app-publish catalog PRs pay the co-authoring submitter; other PRs pay only
             closed: true,
         });
         const issue = mocks.github.state.questIssues.at(-1);
-        if (issue) issue.closedByPullRequestsReferences = [pr];
+        // The merge actually closed the quest: a close event exists.
+        if (issue) {
+            issue.closedByPullRequestsReferences = [pr];
+            issue.closedByPrs = [pr.number];
+        }
     }
 
     await checkQuestsForUser(env, user.id);
@@ -2479,6 +2485,8 @@ test("one GitHub request looks up the commit authors of every app-publish PR", a
                     author: { __typename: "Bot", login: "pollinations-ai" },
                 },
             ];
+            // The merge actually closed the quest: a close event exists.
+            issue.closedByPrs = [prNumber];
         }
     }
 
@@ -2853,6 +2861,21 @@ test("a merged PR pays the highest bounty it closes, else 5; from the 16 Dec 202
         // Its reward-1 label is in the snapshot: 1, not Solid's 3.
         pr(23092, { mergedAt: "2026-12-16T13:56:52Z" }),
     );
+    // Each merge closed the quest issues its body referenced while they were
+    // open: GitHub recorded a close event for every one of them.
+    for (const [issueNumber, prNumber] of [
+        [9400, 9503],
+        [9400, 9507],
+        [9401, 9505],
+        [9402, 9505],
+        [9403, 9506],
+        [9404, 9514],
+        [9404, 9508],
+    ] as const) {
+        mocks.github.state.questIssues
+            .find((issue) => issue.number === issueNumber)
+            ?.closedByPrs?.push(prNumber);
+    }
 
     const prRewards = () => checkPrRewards(user.id);
     const paid = [
@@ -2887,6 +2910,9 @@ test("a merged PR pays the highest bounty it closes, else 5; from the 16 Dec 202
             mergedAt: "2026-11-01T00:00:00Z",
             author: { databaseId: user.githubId },
         });
+    mocks.github.state.questIssues
+        .find((issue) => issue.number === 9401)
+        ?.closedByPrs?.push(9500);
     // Early PRs into a fork or another branch can close a quest but earn nothing.
     seedQuestIssue(mocks.github.state, {
         issueNumber: 9405,
@@ -3091,6 +3117,16 @@ test("a merged PR pays once, whatever changes after it paid", async ({
             closingIssues: [{ number: 9700, repository: "someone/else" }],
         }),
     );
+    // The merge closed both quest issues its body referenced.
+    for (const [issueNumber, prNumber] of [
+        [9700, 9801],
+        [9701, 9801],
+        [9702, 9802],
+    ] as const) {
+        mocks.github.state.questIssues
+            .find((issue) => issue.number === issueNumber)
+            ?.closedByPrs?.push(prNumber);
+    }
     // The first PR, 9800, already earned the one-time reward.
     const paid = [
         { questId: "github:issue:9701", pollenAmount: 25 },
@@ -3131,6 +3167,127 @@ test("a merged PR pays once, whatever changes after it paid", async ({
         if (questPr) questPr.closingIssues = closingIssues;
         expect(await checkPrRewards(user.id)).toEqual(repaid);
     }
+});
+
+test("a closing reference edited into a merged PR after the merge never claims the bounty", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+    const login = user.githubUsername ?? "";
+
+    // A single-winner bounty and a multi-winner per-PR bounty.
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 9750,
+        title: "Quest 9750",
+        goal: "Build it.",
+        reward: 25,
+    });
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 9752,
+        title: "Quest 9752",
+        goal: "**This quest can have several winners:** every merged PR that adds a distinct improvement earns the reward.",
+        reward: 10,
+    });
+
+    // Two merged PRs that closed nothing at merge time: plain fixes.
+    mocks.github.state.mergedPullRequests.push(
+        { number: 9901, authorLogin: login, mergedAt: "2026-11-06T00:00:00Z" },
+        { number: 9903, authorLogin: login, mergedAt: "2026-11-06T00:30:00Z" },
+    );
+    // The author edits each merged PR's body to add a closing reference.
+    // GitHub re-parses the body — the references appear — but no close event
+    // exists: the quest issue was never closed by these merges.
+    for (const [prNumber, closingIssues] of [
+        [9901, [9750]],
+        [9903, [9752]],
+    ] as const) {
+        const edited = mocks.github.state.mergedPullRequests.find(
+            (merged) => merged.number === prNumber,
+        );
+        expect(edited).toBeDefined();
+        if (edited) edited.closingIssues = [...closingIssues];
+    }
+
+    // Control: a merge that really closed the single-winner quest pays its
+    // bounty, and a merged PR of the multi-winner quest that really closed it
+    // pays the per-PR bounty.
+    mocks.github.state.mergedPullRequests.push(
+        {
+            number: 9902,
+            authorLogin: login,
+            mergedAt: "2026-11-06T01:00:00Z",
+            closingIssues: [9750],
+        },
+        {
+            number: 9904,
+            authorLogin: login,
+            mergedAt: "2026-11-06T01:30:00Z",
+            closingIssues: [9752],
+        },
+    );
+    for (const [issueNumber, prNumber] of [
+        [9750, 9902],
+        [9752, 9904],
+    ] as const) {
+        mocks.github.state.questIssues
+            .find((issue) => issue.number === issueNumber)
+            ?.closedByPrs?.push(prNumber);
+    }
+
+    // The injected references pay only the merged-PR default; the genuine
+    // closes collect the bounties.
+    expect(await checkPrRewards(user.id)).toEqual([
+        { questId: "github:issue:9750", pollenAmount: 25 },
+        { questId: "github:merged_pr:9901", pollenAmount: 5 },
+        { questId: "github:merged_pr:9903", pollenAmount: 5 },
+        { questId: "github:merged_pr:9904", pollenAmount: 10 },
+    ]);
+});
+
+test("a reference edited into an older merged PR cannot claim a closed quest's bounty either", async ({
+    mocks,
+    sessionToken: _sessionToken,
+}) => {
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+
+    seedQuestIssue(mocks.github.state, {
+        issueNumber: 9760,
+        title: "Quest 9760",
+        goal: "Build it.",
+        reward: 25,
+        closed: true,
+    });
+    const quest = mocks.github.state.questIssues.at(-1);
+    if (quest) {
+        // GitHub re-parses the older PR's body: the reference shows up in the
+        // direct-closers list, but no close event ever existed.
+        quest.closedByPullRequestsReferences = [
+            {
+                number: 9805,
+                mergedAt: "2026-10-01T00:00:00Z",
+                author: { databaseId: user.githubId },
+            },
+        ];
+        quest.closedByPrs = [];
+    }
+    // The author's pre-cutoff PR, merged long before the reward system, gets
+    // its body edited to add "Closes #9760".
+    mocks.github.state.mergedPullRequests.push({
+        number: 9805,
+        authorLogin: user.githubUsername ?? "",
+        authorId: user.githubId ?? undefined,
+        mergedAt: "2026-10-01T00:00:00Z",
+        closingIssues: [9760],
+    });
+
+    // No issue bounty and no per-PR backfill is recorded: only the one-time
+    // reward every pre-cutoff author earns for their earlier merged PR.
+    expect(await checkPrRewards(user.id)).toEqual([
+        { questId: "merged_pr", pollenAmount: 5 },
+    ]);
 });
 
 test("per-PR quest bounties backfill only unpaid merges and preserve manual credits", async ({
@@ -3254,6 +3411,17 @@ test("per-PR quest bounties backfill only unpaid merges and preserve manual cred
         pr(19704, "2026-11-22T13:00:00Z", 9405),
         pr(19705, "2026-11-22T14:00:00Z", 9405),
     );
+    // The multi-winner quests' merges all closed their quest issue.
+    for (const prNumber of [19697, 19698, 19595, 19701, 19702, 19703]) {
+        mocks.github.state.questIssues
+            .find((issue) => issue.number === 16856)
+            ?.closedByPrs?.push(prNumber);
+    }
+    for (const prNumber of [19704, 19705]) {
+        mocks.github.state.questIssues
+            .find((issue) => issue.number === 9405)
+            ?.closedByPrs?.push(prNumber);
+    }
 
     // Both earlier merges could have earned the one issue-level record.
     // Later merges use the bounty, unless already paid.

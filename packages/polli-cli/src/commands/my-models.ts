@@ -73,7 +73,13 @@ interface MyModelBase {
 interface ProxyMyModel extends MyModelBase {
     type: "proxy";
     paidOnly: boolean;
-    modality: "text" | "image" | "video" | "transcription" | "embedding";
+    modality:
+        | "text"
+        | "image"
+        | "video"
+        | "transcription"
+        | "speech"
+        | "embedding";
     imagePricing: "request" | "tokens";
     completionImagePrice: number;
     completionVideoPrice: number;
@@ -372,7 +378,7 @@ const create = addPriceOptions(
         )
         .option(
             "--modality <modality>",
-            "Model family: text (default), image, video, transcription, or embedding",
+            "Model family: text (default), image, video, transcription, speech, or embedding",
         )
         .option(
             "--image-pricing <mode>",
@@ -533,7 +539,7 @@ const test = new Command("test")
     .option("--model <model>", "Upstream model id (not used for video)")
     .option(
         "--modality <modality>",
-        "Model family: text (default), image, video, transcription, or embedding",
+        "Model family: text (default), image, video, transcription, speech, or embedding",
     )
     .action(async (opts) => {
         const key = requireKey();
@@ -728,7 +734,7 @@ const health = new Command("health")
 
 export const myModelsCommand = new Command("my-models")
     .description(
-        "Manage private and published community text, image, video, transcription, and embedding models",
+        "Manage private and published community text, image, video, transcription, speech, and embedding models",
     )
     .addCommand(list)
     .addCommand(create)

@@ -141,6 +141,7 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
                 ref={scroller}
                 axis="x"
                 tabIndex={0}
+                aria-label="Featured apps"
                 className="apps-featured-rail cursor-grab select-none pb-4 active:cursor-grabbing"
                 onClickCapture={(event) => {
                     if (suppressClick.current) {

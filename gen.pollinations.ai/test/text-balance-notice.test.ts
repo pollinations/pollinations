@@ -642,3 +642,53 @@ it.each([
         await waitOnExecutionContext(ctx);
     },
 );
+
+it.each(["qwen-safety", "qwen3guard-gen-8b"])(
+    "refuses a quest-only key for paid-only QwenGuard through the %s alias",
+    async (requested) => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 5 },
+            questPollenOnly: true,
+        });
+        const upstream = vi.spyOn(globalThis, "fetch");
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${caller.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: requested,
+                    messages: [{ role: "user", content: "Is this safe?" }],
+                }),
+            }),
+            env,
+            ctx,
+        );
+        const text = await response.text();
+        await waitOnExecutionContext(ctx);
+        if (TEXT_BALANCE_NOTICE_ENABLED) {
+            // The refusal is answered as a chat reply; only the header names it.
+            expect(response.status, text).toBe(200);
+            expect(response.headers.get("X-Pollinations-Notice")).toBe(
+                "QUEST_POLLEN_ONLY",
+            );
+        } else {
+            expect(response.status, text).toBe(402);
+            expect(JSON.parse(text).error.code).toBe("QUEST_POLLEN_ONLY");
+        }
+        expect(
+            upstream.mock.calls.some(
+                ([input]) =>
+                    new URL(input instanceof Request ? input.url : input)
+                        .hostname === "oai.endpoints.kepler.ai.cloud.ovh.net",
+            ),
+        ).toBe(false);
+        expect(await getUserBalance(drizzle(env.DB), caller.userId)).toEqual({
+            tierBalance: 100,
+            packBalance: 5,
+        });
+    },
+);

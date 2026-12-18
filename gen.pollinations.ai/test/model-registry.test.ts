@@ -209,7 +209,6 @@ describe("getGenerationModelRegistry", () => {
             "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
-            "qwen/qwen3guard-gen-8b",
             "respan/span-01-lite",
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",

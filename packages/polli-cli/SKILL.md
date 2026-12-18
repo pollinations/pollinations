@@ -122,8 +122,11 @@ Slash commands inside the session: `/exit`, `/clear`, `/save <path>`.
 ### Text-to-speech
 ```bash
 polli gen audio "hello world" --voice nova --output hello.mp3
+polli gen audio "Welcome!" --model google/gemini-3.8-flash-tts --instructions "Read warmly and slowly." --output welcome.wav
 echo "long script" | polli gen audio --voice nova --output out.mp3
 ```
+Use `--instructions` for emotion or speaking style with Gemini TTS or Qwen instruct speech. It cannot be combined with `--timestamps`.
+
 Without `--voice`, the API uses the model's default voice. Voices differ per model: `polli models --type audio --voices` lists each model's voices, so pass the matching `--model` with `--voice`. Format defaults to mp3; `--format opus|aac|flac|wav` to change. Accepts stdin (same as `gen text`). Add `--play` to save and then play the audio back (handy for narration/demos). Playback starts after the file is fully written, and the command blocks until playback finishes — if you want fire-and-forget, wrap in a subshell: `( polli gen audio "..." --play & )`. Player on macOS: `afplay`; on Linux it tries `ffplay`, then `mpv`, then `mpg123` in that order.
 
 ### Generate music (elevenlabs/music-v2)

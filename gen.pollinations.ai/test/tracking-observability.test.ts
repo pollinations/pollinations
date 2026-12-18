@@ -719,6 +719,7 @@ describe("tracking observability", () => {
         await createTestApp(trackingUser, undefined, undefined, {}, undefined, {
             parentApiKeyId: "parent-key-id",
             parentRequestId: "req-parent",
+            managedAgentId: "agent-listing-id",
             depth: 1,
             issuedAt: 0,
             expiresAt: 0,

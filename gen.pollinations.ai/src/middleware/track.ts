@@ -96,6 +96,7 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import type { EmptyChatError } from "@/text/chat/usage.ts";
 import { classifyTextApiError } from "@/text/errors.ts";
 import {
     getResponsesEventUsage,
@@ -111,6 +112,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
@@ -118,6 +120,10 @@ export type ModelUsage = {
     usage: Usage;
     output?: unknown;
     pricingInput?: PricingInput;
+};
+
+type EmptyChatStreamError = EmptyChatError & {
+    reasoningForwarded: Promise<boolean>;
 };
 
 type RequestTrackingData = {
@@ -130,6 +136,7 @@ type RequestTrackingData = {
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
     disconnect?: { deadline: AbortSignal; held: number };
+    emptyChatError?: EmptyChatStreamError;
 };
 
 type ResponseTrackingData = {
@@ -171,6 +178,7 @@ export type TrackVariables = {
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
         overrideResponseTracking: (response: Response) => void;
+        emptyChatError?: EmptyChatStreamError;
         // Service layers register normalized request facts that affect
         // pricing. Consumed once at billing time by selectCostVariant.
         setPricingInput: (input: PricingInput) => void;
@@ -325,6 +333,9 @@ export const track = (eventType: EventType) =>
             overrideResponseTracking: (response: Response) => {
                 responseOverride = response;
             },
+            set emptyChatError(error: EmptyChatStreamError | undefined) {
+                requestTracking.emptyChatError = error;
+            },
             setPricingInput: (input: PricingInput) => {
                 pricingInput = { ...pricingInput, ...input };
             },
@@ -426,7 +437,7 @@ export const track = (eventType: EventType) =>
                             attemptStartTime: attempt.startedAt,
                             balanceTracking: balanceTracking(),
                             responseTracking: {
-                                ...trackJsonErrorUsage(
+                                ...trackUnbilledTextUsage(
                                     eventType,
                                     requestTracking,
                                     attempt.candidate,
@@ -810,30 +821,42 @@ function quotedModel(
         : request.modelDefinition;
 }
 
-function trackJsonErrorUsage(
+function trackUnbilledTextUsage(
     eventType: EventType,
     request: RequestTrackingData,
     candidate: FallbackCandidate,
     error: unknown,
     input?: PricingInput,
 ): Partial<ResponseTrackingData> {
+    if (eventType !== "generate.text" || !(error instanceof Error)) return {};
+
+    // Empty completions carry validated usage in memory, including attempts
+    // superseded by a fallback. Keep each provider's cost off the caller's bill.
+    let output: { usage?: unknown } | undefined;
+    let usage: Usage;
     if (
-        eventType !== "generate.text" ||
-        !(error instanceof Error) ||
-        !("responseBody" in error) ||
-        typeof error.responseBody !== "string"
+        error instanceof UpstreamError &&
+        error.errorCode === "empty_response" &&
+        error.billedUsage
     ) {
-        return {};
+        usage = error.billedUsage;
+        if (isImplausibleProxyUsage(eventType, candidate, usage)) return {};
+        output = error.billedOutput as typeof output;
+    } else {
+        if (
+            !("responseBody" in error) ||
+            typeof error.responseBody !== "string"
+        )
+            return {};
+        try {
+            output = JSON.parse(error.responseBody);
+        } catch {
+            return {};
+        }
+        const parsed = CompletionUsageSchema.safeParse(output?.usage);
+        if (!parsed.success) return {};
+        usage = openaiUsageToUsage(parsed.data);
     }
-    let output: { usage?: unknown };
-    try {
-        output = JSON.parse(error.responseBody);
-    } catch {
-        return {};
-    }
-    const parsed = CompletionUsageSchema.safeParse(output?.usage);
-    if (!parsed.success) return {};
-    const usage = openaiUsageToUsage(parsed.data);
     return {
         usage,
         ...calculateUsageBilling({
@@ -844,7 +867,7 @@ function trackJsonErrorUsage(
             output,
             input: {
                 ...input,
-                hasExplicitCacheHit: hasExplicitPromptCacheHit(parsed.data),
+                hasExplicitCacheHit: hasExplicitPromptCacheHit(output?.usage),
             },
         }),
     };
@@ -884,14 +907,18 @@ export async function trackResponse(
         return notBilled();
     }
     if (!response.ok) {
-        // A failure is billed only when the provider charged for it, which the
-        // handler reports on the error (an xAI video rejected after generation).
+        // Absorb empty responses even when the provider charged for them.
+        // Other failures with billed usage retain their existing charge.
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
+        if (
+            !usage ||
+            billed?.errorCode === "empty_response" ||
+            isImplausibleProxyUsage(eventType, candidate, usage)
+        ) {
             return notBilled({
                 modelUsed,
-                ...trackJsonErrorUsage(
+                ...trackUnbilledTextUsage(
                     eventType,
                     requestTracking,
                     candidate,
@@ -954,7 +981,10 @@ export async function trackResponse(
         eventType === "generate.text"
             ? finishReasonError(output, !!modelUsage)
             : undefined;
-    if (finishError) {
+    // Only the local validator can classify an empty stream. A matching
+    // provider error code alone must never authorize a debit.
+    const emptyChat = modelUsage && requestTracking.emptyChatError;
+    if (finishError && !emptyChat) {
         // Keep the proxy response untouched; only billing and health reflect
         // the upstream protocol's explicit terminal failure.
         const usage = modelUsage?.usage ?? {};
@@ -1085,9 +1115,12 @@ export async function trackResponse(
         input: billingInput,
     });
     return {
-        responseStatus: response.status,
+        responseStatus: emptyChat?.status ?? response.status,
         cacheHit,
-        isBilledUsage: true,
+        isBilledUsage:
+            !emptyChat ||
+            emptyChat.errorCode === "output_token_limit_exceeded" ||
+            (await emptyChat.reasoningForwarded),
         fallbackUsed,
         cost,
         price,
@@ -1099,14 +1132,18 @@ export async function trackResponse(
         modelProviderUsed,
         usage: modelUsage.usage,
         contentFilterResults,
-        errorTracking:
-            eventType === "generate.text"
-                ? zeroUsageNote(
-                      modelProviderUsed,
-                      modelUsage.usage,
-                      modelUsage.output,
-                  )
-                : undefined,
+        errorTracking: emptyChat
+            ? {
+                  errorResponseCode: emptyChat.errorCode,
+                  errorMessage: emptyChat.message,
+              }
+            : eventType === "generate.text"
+              ? zeroUsageNote(
+                    modelProviderUsed,
+                    modelUsage.usage,
+                    modelUsage.output,
+                )
+              : undefined,
     };
 }
 
@@ -1952,6 +1989,7 @@ const ContentFilterResultHeadersSchema = z
     }));
 
 type ErrorData = {
+    upstreamStatus?: number;
     errorResponseCode?: string;
     errorSource?: string;
     errorMessage?: string;
@@ -1963,13 +2001,23 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
     let source: string | undefined;
     let explicitCode: string | undefined;
     if (error instanceof UpstreamError) {
-        if (!(error instanceof UserImageError))
-            source = error.requestUrl?.hostname;
         explicitCode = error.errorCode;
+        if (!(error instanceof UserImageError)) {
+            source = error.requestUrl?.hostname;
+            const code = cloudflare530Code(error);
+            if (code) explicitCode ??= `CLOUDFLARE_${code}`;
+        }
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
+    // Failed fallback attempts can carry the status on a plain service error.
+    const upstreamStatus =
+        error instanceof UserImageError
+            ? undefined
+            : (error as { upstreamStatus?: number } | undefined)
+                  ?.upstreamStatus;
     const category = error ? errorCategory(error) : "other";
     return {
+        upstreamStatus,
         // Prefer the error's explicit code (e.g. content_policy_violation) so
         // analytics can distinguish it from a generic status-derived code.
         errorResponseCode: explicitCode ?? getErrorCode(status),

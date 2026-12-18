@@ -6,7 +6,7 @@ on:
       service:
         description: "Target on pollinations.dev (api = Enter + Gen)"
         type: choice
-        options: [api, enter, gen, mcp, media, website, composio, all]
+        options: [api, enter, gen, mcp, media, website, staging-gate, composio, all]
         default: api
       dry_run:
         description: Build and validate without migrations or publishing
@@ -40,3 +40,8 @@ jobs:
           SERVICE: ${{ inputs.service }}
           CLOUDFLARE_API_TOKEN_ISOLATED_STAGING: ${{ !inputs.dry_run && secrets.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING || '' }}
         run: npm run deploy:isolated-staging -- --service "$SERVICE" --generation ${{ !inputs.dry_run && '--publish' || '' }}
+      - name: Check invited staging access
+        if: ${{ !inputs.dry_run && (inputs.service == 'api' || inputs.service == 'gen' || inputs.service == 'all') }}
+        env:
+          STAGING_SMOKE_API_KEY: ${{ secrets.STAGING_SMOKE_API_KEY }}
+        run: node operations/infrastructure/deployment/check-invited-staging.mjs

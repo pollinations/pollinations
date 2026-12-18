@@ -40,6 +40,7 @@ import logoLightricks from "../../brand/organizations/lightricks.svg";
 import logoLiquidAi from "../../brand/organizations/liquid-ai.svg";
 import logoLykon from "../../brand/organizations/lykon.svg";
 import logoMeituan from "../../brand/organizations/meituan.svg";
+import logoMeshy from "../../brand/organizations/meshy.svg";
 import logoMeta from "../../brand/organizations/meta.svg";
 import logoMicrosoft from "../../brand/organizations/microsoft.svg";
 import logoMinimax from "../../brand/organizations/minimax.svg";
@@ -129,6 +130,7 @@ const logos: Record<string, string> = {
     "Liquid AI": logoLiquidAi,
     "Lykon": logoLykon,
     "Meituan": logoMeituan,
+    "Meshy": logoMeshy,
     "Meta": logoMeta,
     "Microsoft": logoMicrosoft,
     "Microsoft Azure": logoAzure,

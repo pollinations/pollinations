@@ -46,6 +46,6 @@ jobs:
       - name: Sync Search Console
         env:
           GOOGLE_ACCESS_TOKEN: ${{ steps.google.outputs.access_token }}
-          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
+          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_TRAFFIC_APPEND_TOKEN }}
           DAYS: ${{ inputs.days || '3' }}
         run: node operations/data-sync/google-search-console-to-tinybird.mjs --days "$DAYS"

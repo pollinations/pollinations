@@ -13,7 +13,7 @@ import {
 import { reportedInferencePortCost } from "./inferenceport-billing";
 import { mergeFallbacks } from "./merge-fallbacks";
 import { PERPLEXITY_WEB_SEARCH_BILLING } from "./perplexity-billing";
-import { perMillion } from "./price-helpers";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import type { ModelDefinition } from "./registry";
 import { TEXT_FALLBACKS } from "./text-fallbacks";
 import { CHAT_PARAMETERS } from "./text-parameters";
@@ -1153,6 +1153,66 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: false,
     },
+    "mistralai/mistral-5-flash": {
+        supportedParameters: CHAT_PARAMETERS.mistralSmall4,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Mistral",
+        category: "text",
+        addedDate: new Date("2026-12-17").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Mistral endpoint at its 50% launch discount
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
+            promptTextTokens: perMillion(0.105) * 1.055,
+            promptCachedTokens: perMillion(0.0125) * 1.055,
+            promptImageTokens: perMillion(0.105) * 1.055,
+            completionTextTokens: perMillion(0.3) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Mistral 5 Flash",
+        description:
+            "Work through harder reasoning, tool use and image analysis over a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "mistralai/mistral-5-nano": {
+        supportedParameters: CHAT_PARAMETERS.mistralSmall4,
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Mistral",
+        category: "text",
+        addedDate: new Date("2026-12-17").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        perUserRpm: 60,
+        cost: {
+            // OpenRouter's Mistral endpoint at its 50% launch discount
+            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
+            // is an estimate; use the OpenRouter receipt to settle the debit.
+            promptTextTokens: perMillion(0.0525) * 1.055,
+            promptCachedTokens: perMillion(0.00625) * 1.055,
+            promptImageTokens: perMillion(0.0525) * 1.055,
+            completionTextTokens: perMillion(0.15) * 1.055,
+        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        title: "Mistral 5 Nano",
+        description:
+            "Run low-cost reasoning, tool calls and image analysis over a million-token context.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "openai/gpt-audio-mini": {
         supportedParameters: CHAT_PARAMETERS.azureAudio,
         aliases: [
@@ -2016,6 +2076,36 @@ const TEXT_BASE_SERVICES = {
         contextLength: 64000,
         isSpecialized: true,
     },
+    "typesafe/jev-1.16": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "vercel",
+        publisher: "TypeSafe",
+        category: "decision",
+        addedDate: new Date("2026-12-17").getTime(),
+        priceMultiplier: 1, // Billed at cost, no margin.
+        paidOnly: true,
+        cost: {
+            get promptTextTokens() {
+                return jev116InputTokenCost();
+            },
+            completionTextTokens: perMillion(0),
+        },
+        title: "Jev 1.16",
+        description:
+            "Get calibrated confidence for choices, scores, and yes/no answers.",
+        // Its own request shape, so it is offered on the decisions route and
+        // the chat adapter only — /text returns plain content and has nothing
+        // to return here.
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        // Vercel lists 32k for state + questions together.
+        contextLength: 32000,
+        isSpecialized: true,
+    },
     "baseten/bison-1": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2544,6 +2634,37 @@ const TEXT_BASE_SERVICES = {
         title: "Gemini Decision 1",
         description:
             "Score yes/no, multiple-choice, and ordered-scale questions about text, images, audio, and video in one request.",
+        // Same request shape as Jev: decisions route and chat adapter only.
+        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
+        inputModalities: ["text", "image", "audio", "video"],
+        outputModalities: ["text"],
+        tools: false,
+        reasoning: false,
+        contextLength: 262144,
+        maxReferenceImages: 3600,
+        maxReferenceVideos: 10,
+        isSpecialized: true,
+    },
+    "google/gemini-decision-2": {
+        supportedParameters: CHAT_PARAMETERS.typesafeJev,
+        aliases: [],
+        provider: "google",
+        publisher: "Google",
+        category: "decision",
+        addedDate: new Date("2026-12-16").getTime(),
+        priceMultiplier: 1, // Billed at cost, no margin.
+        paidOnly: true,
+        cost: {
+            // All input modalities share the same rate.
+            promptAudioTokens: perMillion(0.1),
+            promptImageTokens: perMillion(0.1),
+            promptVideoTokens: perMillion(0.1),
+            promptTextTokens: perMillion(0.1),
+            completionTextTokens: perMillion(0),
+        },
+        title: "Gemini Decision 2",
+        description:
+            "Return yes/no probabilities across the full 0 to 1 range and spread-aware rubric confidence for text, images, audio, and video.",
         // Same request shape as Jev: decisions route and chat adapter only.
         supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
         inputModalities: ["text", "image", "audio", "video"],
@@ -3190,20 +3311,21 @@ const TEXT_BASE_SERVICES = {
     "moonshotai/kimi-k3.1-pro-highspeed": {
         supportedParameters: CHAT_PARAMETERS.vercelKimiK31,
         aliases: [],
-        provider: "vercel",
+        provider: "fireworks",
         publisher: "Moonshot AI",
         category: "text",
         addedDate: new Date("2026-10-23").getTime(),
         paidOnly: true,
-        priceMultiplier: 1,
-        // Vercel AI Gateway list rates (2026-11-03), no gateway fee. Twice the
-        // Kimi K3.1 Pro rate. Moonshot AI is the only endpoint. Vercel reports
-        // 5-minute cache writes in cache_creation_input_tokens at the input rate.
+        // Users pay half the Fireworks Ultra-fast rate.
+        priceMultiplier: 0.5,
+        // Fireworks Kimi K3.1 Pro Ultra-fast rates (2026-12-13), no cache-write
+        // fee. https://docs.fireworks.ai/serverless/pricing
+        // Cache writes come only from the Vercel fallback; bill them at input.
         cost: {
-            promptTextTokens: perMillion(4),
-            promptCachedTokens: perMillion(0.2),
-            promptCacheWriteTokens: perMillion(4),
-            completionTextTokens: perMillion(20),
+            promptTextTokens: perMillion(5),
+            promptCachedTokens: perMillion(0.5),
+            promptCacheWriteTokens: perMillion(5),
+            completionTextTokens: perMillion(25),
         },
         title: "Kimi K3.1 Pro Highspeed",
         description:
@@ -3272,27 +3394,28 @@ const TEXT_BASE_SERVICES = {
         contextLength: 524288,
         isSpecialized: false,
     },
-    "tencent/hy4-preview": {
-        supportedParameters: CHAT_PARAMETERS.openRouterHy4Preview,
-        aliases: [],
+    "tencent/hy4": {
+        supportedParameters: CHAT_PARAMETERS.openRouterHy4,
+        // OpenRouter removed Hy4 Preview; keep its ID callable.
+        aliases: ["tencent/hy4-preview"],
         provider: "openrouter",
         publisher: "Tencent",
         category: "text",
-        addedDate: new Date("2026-09-12").getTime(),
+        addedDate: new Date("2026-12-11").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Tencent (fp8) route rates (2026-09-12), including
-            // the mandatory 5.5% OpenRouter credit fee (#14895, merged
-            // 2026-09-15, after this branch was created).
-            promptTextTokens: perMillion(0.834) * 1.055,
-            promptCachedTokens: perMillion(0.042) * 1.055,
-            completionTextTokens: perMillion(2.501) * 1.055,
+            // OpenRouter Tencent (fp4) rates at Tencent's 50% launch discount
+            // (2026-12-11), plus the 5.5% OpenRouter credit fee. The discount
+            // ends 2026-12-31 23:59:59 Beijing time (15:59:59 UTC).
+            promptTextTokens: perMillion(0.417) * 1.055,
+            promptCachedTokens: perMillion(0.021) * 1.055,
+            completionTextTokens: perMillion(1.2505) * 1.055,
         },
-        title: "Hy4 Preview",
+        title: "Hy4",
         description:
-            "Plan software changes and call tools at each stage of a coding task.",
-        inputModalities: ["text"],
+            "Plan software changes and call tools at each stage of a coding task, with screenshots and diagrams as input.",
+        inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
@@ -3550,12 +3673,12 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-11-20").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter PrimeIntellect FP4 standard rates plus 5.5% credit fee.
-        // Use the upstream cost receipt for the actual serving route.
+        // OpenRouter PrimeIntellect FP4 standard rates (2026-12-11) plus 5.5%
+        // credit fee. Use the upstream cost receipt for the actual serving route.
         cost: {
-            promptTextTokens: perMillion(0.075) * 1.055,
-            promptCachedTokens: perMillion(0.015) * 1.055,
-            completionTextTokens: perMillion(0.3) * 1.055,
+            promptTextTokens: perMillion(0.06) * 1.055,
+            promptCachedTokens: perMillion(0.012) * 1.055,
+            completionTextTokens: perMillion(0.24) * 1.055,
         },
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Inkling 2 Mini",

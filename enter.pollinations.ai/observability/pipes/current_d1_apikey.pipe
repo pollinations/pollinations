@@ -1,0 +1,18 @@
+TOKEN tinybird_read READ
+
+DESCRIPTION >
+    Latest complete d1_apikey snapshot. Ignore partial uploads and expired rows awaiting cleanup.
+
+NODE current_snapshot
+SQL >
+    SELECT *
+    FROM d1_apikey
+    WHERE synced_at IN (
+        SELECT synced_at
+        FROM d1_apikey
+        WHERE toUnixTimestamp(synced_at) >= toUnixTimestamp(now()) - 48 * 3600
+        GROUP BY synced_at
+        HAVING count() = max(snapshot_rows)
+        ORDER BY synced_at DESC
+        LIMIT 1
+    )

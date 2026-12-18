@@ -82,6 +82,7 @@ jobs:
   deploy:
     needs: detect
     if: needs.detect.outputs.skip != 'true'
+    environment: production
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

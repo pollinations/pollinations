@@ -4,6 +4,21 @@ export const INVITE_REF_COOKIE = "invite_ref";
 
 export const authAdditionalFields = {
     session: {
+        signInProvider: {
+            type: "string",
+            required: false,
+            input: false,
+        },
+        signInName: {
+            type: "string",
+            required: false,
+            input: false,
+        },
+        signInImage: {
+            type: "string",
+            required: false,
+            input: false,
+        },
         googleVerified: {
             type: "boolean",
             input: false,

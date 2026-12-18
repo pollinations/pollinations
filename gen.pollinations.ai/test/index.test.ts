@@ -159,6 +159,30 @@ describe("gen worker routing", () => {
         );
     });
 
+    it("rejects incomplete or mistyped tunnel health reports", async () => {
+        const report = {
+            url: "https://dreamshaper-backend.test",
+            type: "sana",
+            directUrl: "https://dreamshaper-backup.test",
+        };
+        for (const body of [
+            report,
+            { ...report, tunnelHealthy: "false" },
+            { ...report, type: "unknown", tunnelHealthy: false },
+            { ...report, directUrl: 42, tunnelHealthy: false },
+        ]) {
+            const response = await fetchWorker("/register", env, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${env.PLN_GPU_TOKEN}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+            });
+            expect(response.status).toBe(400);
+        }
+    });
+
     it("accepts either GPU token during a rotation", async () => {
         const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
         const status = async (token: string) =>
@@ -750,6 +774,35 @@ describe("gen worker routing", () => {
             "https://staging.gen.pollinations.ai/api/account/keys?limit=10",
         );
         expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    });
+
+    it("keeps account paths inside /account", async () => {
+        let proxiedUrl: string | undefined;
+        const env = envWithEnter(async (request) => {
+            proxiedUrl = new Request(request).url;
+            return new Response("enter");
+        });
+
+        for (const path of [
+            "/account/%2e%2e/x402/keys",
+            "/account/%2E%2E/x402/keys",
+            "/account/.%2e/x402/keys",
+            "/account/../x402/keys",
+        ]) {
+            // Cloudflare passes the path as sent; new Request() would resolve
+            // the dot segments before the worker sees them.
+            const request = new Request(
+                "https://staging.gen.pollinations.ai/account/x",
+            );
+            Object.defineProperty(request, "url", {
+                value: `https://staging.gen.pollinations.ai${path}`,
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(request, env, ctx);
+            await waitOnExecutionContext(ctx);
+            expect(response.status, path).toBe(404);
+        }
+        expect(proxiedUrl).toBeUndefined();
     });
 
     it("forwards account root to enter unchanged", async () => {

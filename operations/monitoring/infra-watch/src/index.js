@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
-import { readGpuServers } from "../../../../shared/gpu-registry.ts";
+import {
+    gpuBackupKey,
+    readGpuServers,
+} from "../../../../shared/gpu-registry.ts";
 import {
     AGENT_DAILY_LIMIT,
     brief,
@@ -26,6 +29,7 @@ import {
     serial,
     withTimeout,
 } from "./delivery.js";
+import { appendIncidents, severity } from "./incident-log.js";
 import {
     allow,
     ask,
@@ -51,9 +55,11 @@ import {
     duration,
     GEN_HEARTBEATS,
     GPU_POOLS,
+    gpuBackupAlerts,
     gpuPoolsMissing,
     groupDatabase,
     HOLD_TTL_SECONDS,
+    incidentKey,
     jobsStale,
     lasted,
     legacyDown,
@@ -64,8 +70,11 @@ import {
     modelOf,
     paymentsFailing,
     pings,
+    recordSignInProbes,
     STRANDED_HOLD_SECONDS,
     signInFailing,
+    signInProbeError,
+    signInProbeFailures,
     step,
     waiting,
 } from "./rules.js";
@@ -159,6 +168,47 @@ const enterHealth = (key) =>
             ? null
             : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
     }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
+
+// Starts a sign-in as the dashboard does and follows the provider's authorize
+// URL without signing in: an error, null when sign-in works, or undefined
+// when rate-limited, which tells nothing. Any other failure counts, a
+// timeout too: only two in a row alert. The header keeps it out of the
+// sign-in funnel the rules read.
+const SIGN_IN_START = "https://enter.pollinations.ai/api/auth/sign-in/social";
+const SIGN_IN_PROBE_MS = 5 * 60_000;
+// Where each provider's authorize URL must point, so a wrong URL that
+// answers 200 can't pass for a working sign-in.
+const SIGN_IN_HOSTS = { github: "github.com", google: "accounts.google.com" };
+const signInProbe = (provider) =>
+    withTimeout(20_000, async (signal) => {
+        const start = await fetch(SIGN_IN_START, {
+            method: "POST",
+            signal,
+            headers: {
+                "Content-Type": "application/json",
+                Origin: "https://enter.pollinations.ai",
+                "X-Infra-Watch-Probe": "1",
+            },
+            body: JSON.stringify({ provider, callbackURL: "/account" }),
+        });
+        if (!start.ok) {
+            start.body?.cancel();
+            return start.status === 429
+                ? undefined
+                : `sign-in start HTTP ${start.status}`;
+        }
+        const { url } = await start.json().catch(() => ({}));
+        if (URL.parse(url)?.hostname !== SIGN_IN_HOSTS[provider])
+            return "no valid provider URL";
+        const res = await fetch(url, { signal, redirect: "manual" });
+        res.body?.cancel();
+        return signInProbeError(
+            provider,
+            res.status,
+            res.headers.get("location"),
+            url,
+        );
+    }).catch((error) => `sign-in probe: ${error.message}`);
 
 // Include title-only changes when deciding whether to edit a posted card.
 const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);
@@ -274,6 +324,8 @@ export class Watch extends DurableObject {
 
     async run() {
         const now = Date.now();
+        const events = [];
+        const timestamp = Math.floor(now / 1000);
         const saved = (await this.ctx.storage.get("state")) ?? {};
         let found;
         // Sign-up bursts per email domain; null when the read failed, so
@@ -293,7 +345,9 @@ export class Watch extends DurableObject {
             freshness,
             payments,
             gpuPools,
+            backups,
             signIn,
+            signInProbes,
             memory,
             { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
@@ -307,8 +361,12 @@ export class Watch extends DurableObject {
             this.freshness(now),
             this.tinybird("infra_watch_payments"),
             this.gpuPools(),
+            this.env.GEN_KV.get(gpuBackupKey("production"), "json").catch(
+                () => null,
+            ),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
+            this.signInProbes(now),
             this.memory(now),
             this.lockouts(saved.open?.lockout?.info.accounts),
             auditD1(
@@ -316,15 +374,26 @@ export class Watch extends DurableObject {
                 this.env,
                 this.ctx.storage,
                 now,
-                (title, text) =>
-                    this.writes(() =>
+                async (title, text, count = 0) => {
+                    const receipt = await this.writes(() =>
                         post(this.env, {
                             title,
                             text,
                             color: 0xe24b4a,
                             ping: true,
                         }),
-                    ),
+                    );
+                    if (receipt?.id)
+                        events.push({
+                            timestamp,
+                            incident_id: receipt.id,
+                            event: "alert",
+                            kind: count ? "D1_ACCESS" : "D1_AUDIT_UNAVAILABLE",
+                            severity: "critical",
+                            audit_events: count,
+                        });
+                    return receipt;
+                },
             ).catch(() => console.error("D1 audit check failed")),
         ]);
         const hosts = { public: pub, upstream: up };
@@ -367,7 +436,8 @@ export class Watch extends DurableObject {
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
-        if (signIn) Object.assign(found, signInFailing(signIn));
+        if (signIn || Object.keys(signInProbes).length)
+            Object.assign(found, signInFailing(signIn ?? [], signInProbes));
         if (memory) Object.assign(found, memoryKills(memory));
         else
             found.memoryFeed = {
@@ -411,6 +481,7 @@ export class Watch extends DurableObject {
         // A legacy bridge's open card is judged against the medians it
         // started with.
         if (legacy) Object.assign(found, legacyDown(legacy, open));
+        Object.assign(found, gpuBackupAlerts(backups, open, now));
         // The community cycle runs only with gen's catalog read; without it,
         // gen or analytics is down and that card says so.
         if (publicModels)
@@ -462,8 +533,7 @@ export class Watch extends DurableObject {
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
             if (found[key].kind === "PRIMARY_WEAK") delete found[key];
-        // Only with this check's catalog: without it no model is official.
-        await this.daily(now, publicModels && gen, data.official);
+        await this.daily(now, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
             if (now - since >= 15 * 60_000) {
@@ -573,6 +643,8 @@ export class Watch extends DurableObject {
             }
             const investigate = investigates(key, incident.kind);
             if (action.type === "close") {
+                if (incident.kind === "GPU_BACKUP")
+                    incident.disabled = !backups?.routes[incident.info.host];
                 if (incident.kind === "GPU_MISSING")
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
@@ -596,6 +668,15 @@ export class Watch extends DurableObject {
                     return update(this.env, id, card);
                 });
                 if (!delivered) failed++;
+                events.push({
+                    timestamp: Math.floor(incident.closedAt / 1000),
+                    incident_id: id,
+                    event: "recovered",
+                    kind: incident.kind,
+                    key: incidentKey(key),
+                    severity: "resolved",
+                    duration_seconds: Math.round(lasted(incident) / 1000),
+                });
                 if (closing) notes.push({ key, id, moment: "closed" });
                 continue;
             }
@@ -624,6 +705,15 @@ export class Watch extends DurableObject {
                 Object.assign(incident, {
                     messageId: saved.id,
                     text: cardText(card),
+                    severity: severity[card.color],
+                });
+                events.push({
+                    timestamp,
+                    incident_id: saved.id,
+                    event: "opened",
+                    kind: incident.kind,
+                    key: incidentKey(key),
+                    severity: incident.severity,
                 });
                 await this.ctx.storage.put(`lines:${saved.id}`, {
                     lines: [],
@@ -696,6 +786,17 @@ export class Watch extends DurableObject {
                 options.checking = pending || due;
             }
             const card = compactCard(key, incident, options);
+            const level = severity[card.color];
+            if (incident.severity && incident.severity !== level)
+                events.push({
+                    timestamp,
+                    incident_id: id,
+                    event: "severity_changed",
+                    kind: incident.kind,
+                    key: incidentKey(key),
+                    severity: level,
+                });
+            incident.severity = level;
             if (cardText(card) !== incident.text) {
                 if (await this.writes(() => update(this.env, id, card)))
                     incident.text = cardText(card);
@@ -714,6 +815,9 @@ export class Watch extends DurableObject {
             reviewsRetired: retiredReviews.complete,
             unposted,
         });
+        const token = this.env.TINYBIRD_INFRA_WATCH_APPEND_TOKEN;
+        if (token && events.length && this.env.DRY_RUN !== "1")
+            this.ctx.waitUntil(appendIncidents(token, events));
         if (publicModels)
             this.cycle ??= this.community(gen, publicModels, now)
                 .catch(async (error) => {
@@ -765,12 +869,9 @@ export class Watch extends DurableObject {
         }
     }
 
-    // The first check of a UTC day reads the last 24 hours once and keeps
-    // that card until Discord accepts it, so a retried post shows the same
-    // numbers, and a card still waiting at the next midnight goes out before
-    // the next one is read. A failed read retries on the next check, over a
-    // window that has moved on by then. A new Watch starts from its first day.
-    async daily(now, gen, official) {
+    // Read the completed UTC day once the catalog is available. If Tinybird
+    // fails, retry the same day. Once built, keep the card until Discord accepts it.
+    async daily(now, official) {
         const today = new Date(now).toISOString().slice(0, 10);
         let daily = await this.ctx.storage.get("daily");
         try {
@@ -780,11 +881,21 @@ export class Watch extends DurableObject {
                 daily = { day: daily.day };
                 await this.ctx.storage.put("daily", daily);
             }
-            if (daily?.day === today || !gen) return;
+            if (daily?.day === today || !official.size) return;
             const card =
                 daily &&
                 dailyDigest(
-                    await statusRows(gen, 24 * 60),
+                    await pipe(
+                        "infra_watch_daily_models",
+                        {
+                            day_start:
+                                Date.parse(`${daily.day}T00:00:00Z`) / 1000,
+                        },
+                        {
+                            tinybirdToken: this.env.TINYBIRD_TOKEN,
+                            fetchImpl: fetch,
+                        },
+                    ),
                     official,
                     daily.day,
                 );
@@ -876,6 +987,25 @@ export class Watch extends DurableObject {
 
     // Use the same live registry entries as Gen's image router. A failed
     // read is unknown, not evidence that a missing GPU has recovered.
+    // Probes GitHub and Google sign-in every SIGN_IN_PROBE_MS and returns the
+    // providers whose last two probes failed. Between probes, the saved
+    // result stands.
+    async signInProbes(now) {
+        const saved = (await this.ctx.storage.get("signinProbe")) ?? {};
+        if (now - (saved.at ?? 0) >= SIGN_IN_PROBE_MS - 30_000) {
+            const [github, google] = await Promise.all(
+                ["github", "google"].map(signInProbe),
+            );
+            saved.at = now;
+            saved.providers = recordSignInProbes(saved.providers, {
+                github,
+                google,
+            });
+            await this.ctx.storage.put("signinProbe", saved);
+        }
+        return signInProbeFailures(saved.providers);
+    }
+
     async gpuPools() {
         try {
             return Object.fromEntries(

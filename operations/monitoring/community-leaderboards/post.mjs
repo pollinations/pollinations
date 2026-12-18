@@ -1,5 +1,4 @@
-// Posts the daily community leaderboards to #dev-community-models, as the
-// EC2 community monitor did: GitHub Actions runs this once a day
+// Posts the daily text and image leaderboards to #dev-community-models
 // (.github/workflows/monitor-community-leaderboards.yml). Each board's rows
 // come from its Tinybird pipe, the board is screenshotted in Chrome, and
 // each board goes out as its own webhook message, its image right below its
@@ -53,15 +52,20 @@ async function rows(pipe) {
 
 // Public community models by every name a pipe row can carry. Private
 // models are never in this catalog, so they never reach a board.
-async function listed() {
+async function catalog() {
     const res = await fetch(
         "https://gen.pollinations.ai/models?community=true&reliability=all",
         { signal: AbortSignal.timeout(TIMEOUT_MS) },
     );
     if (!res.ok) throw new Error(`models -> ${res.status}`);
     const body = await res.json();
+    return Array.isArray(body) ? body : body.data;
+}
+
+function listed(models, category) {
     return new Set(
-        (Array.isArray(body) ? body : body.data)
+        models
+            .filter((m) => m.community && m.category === category)
             .flatMap((m) => [m.name, ...(m.aliases ?? [])])
             .map((name) => name.replace(/^community\//, "")),
     );
@@ -75,7 +79,7 @@ async function screenshot(browser, html) {
     await page.setViewport({ width: 1200, height: 800 });
     await page.setContent(html, { waitUntil: "load" });
     await page.evaluateHandle("document.fonts.ready");
-    return page.screenshot({ fullPage: true, type: "png" });
+    return (await page.$("body")).screenshot({ type: "png" });
 }
 
 // One board's message: its post, with its image attached below it.
@@ -104,7 +108,7 @@ async function post(board) {
         throw new Error(`discord -> ${res.status} ${await res.text()}`);
 }
 
-const publicModels = await listed();
+const publicModels = await catalog();
 const browser = await puppeteer.launch({
     executablePath: process.env.CHROME_PATH ?? "/usr/bin/google-chrome",
     // GitHub's Ubuntu 24.04 runners block Chrome's user-namespace sandbox;
@@ -118,8 +122,7 @@ try {
         try {
             const board = BOARDS[name].build(
                 await rows(BOARDS[name].pipe),
-                date,
-                publicModels,
+                listed(publicModels, name),
             );
             if (!board) {
                 console.log(`${name}: no model busy enough, skipped`);

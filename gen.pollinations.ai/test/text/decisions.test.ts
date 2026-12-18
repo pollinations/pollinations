@@ -770,6 +770,66 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(balance.packBalance).toBeCloseTo(1 - (billed?.totalPrice ?? 0), 8);
 });
 
+test("Gemini Decision 2 settles the pinned Vertex receipt at the Google quote", async ({
+    mocks,
+}) => {
+    const model = "google/gemini-decision-2";
+    const fallback = `${model}:openrouter:vertex-global`;
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 1 },
+        allowedModels: [model],
+    });
+    const inputTokens = 452;
+    const providerCost = 0.000046;
+    mocks.decisions.state.failModel = "gemini-decision-2";
+    mocks.decisions.state.response = Response.json({
+        model: "google/gemini-decision-2-20261215",
+        answers,
+        usage: {
+            input_tokens: inputTokens,
+            output_tokens: 0,
+            cost: providerCost,
+        },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model,
+        state: "The invoice is overdue.",
+        questions,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(fallback);
+    await expect(response.json()).resolves.toMatchObject({ model, answers });
+    await wait();
+
+    expect(mocks.decisions.state.requests).toHaveLength(2);
+    expect(mocks.decisions.state.requests[0]).toMatchObject({
+        body: { model: "gemini-decision-2" },
+    });
+    expect(mocks.decisions.state.requests[1]).toMatchObject({
+        pathname: "/api/v1/decisions",
+        body: {
+            model,
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (row) => row.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: fallback,
+        modelProviderUsed: "openrouter",
+    });
+    expect(billed[0].totalCost).toBeCloseTo(providerCost * 1.055, 12);
+    const quotedPrice = (inputTokens * 0.1) / 1_000_000;
+    expect(billed[0].totalPrice).toBeCloseTo(quotedPrice, 8);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(1 - quotedPrice, 8);
+});
+
 for (const packBalance of [0, 1]) {
     test(`caller decision fallback checks paid credit with pack balance ${packBalance}`, async ({
         mocks,

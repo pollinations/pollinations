@@ -309,11 +309,21 @@ function buildServer(env, deps, reportUsage) {
                             .looseObject({
                                 url: z
                                     .never({
-                                        error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
+                                        error: DATA_URL_ERROR,
                                     })
                                     .optional(),
                             })
                             .optional(),
+                    })
+                    .superRefine((spec, ctx) => {
+                        const path = findDataUrl(spec);
+                        if (path) {
+                            ctx.addIssue({
+                                code: "custom",
+                                message: DATA_URL_ERROR,
+                                path,
+                            });
+                        }
                     })
                     .describe(
                         'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}.',
@@ -391,6 +401,35 @@ function buildServer(env, deps, reportUsage) {
 /**
  * @param {{ launch: (env: any) => Promise<any>, libraries: Record<string, string> }} deps
  */
+const DATA_URL_ERROR =
+    "data.url cannot load: the renderer has no network access. Put the rows in data.values.";
+
+const SPEC_ARRAY_KEYS = ["layer", "concat", "hconcat", "vconcat"];
+
+function findDataUrl(spec, path = []) {
+    if (!spec || typeof spec !== "object" || Array.isArray(spec)) return null;
+    if (
+        spec.data &&
+        typeof spec.data === "object" &&
+        !Array.isArray(spec.data) &&
+        "url" in spec.data &&
+        spec.data.url !== undefined
+    ) {
+        return [...path, "data", "url"];
+    }
+    for (const key of SPEC_ARRAY_KEYS) {
+        if (!Array.isArray(spec[key])) continue;
+        for (const [index, child] of spec[key].entries()) {
+            const found = findDataUrl(child, [...path, key, index]);
+            if (found) return found;
+        }
+    }
+    if (spec.spec && typeof spec.spec === "object") {
+        return findDataUrl(spec.spec, [...path, "spec"]);
+    }
+    return null;
+}
+
 export function createWorker(deps) {
     return {
         async fetch(request, env) {

@@ -81,8 +81,14 @@ const guidPermalink = (guid) => {
 };
 
 export function parseFeed(xml, base, limit) {
+    // DTDs and custom entities are refused, but the same text inside CDATA
+    // or a comment is ordinary feed content, not a declaration.
+    const withoutCdataOrComments = xml.replace(
+        /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->/g,
+        "",
+    );
     if (
-        /<!DOCTYPE|<!ENTITY/i.test(xml) ||
+        /<!DOCTYPE|<!ENTITY/i.test(withoutCdataOrComments) ||
         XMLValidator.validate(xml) !== true
     ) {
         throw new Error(

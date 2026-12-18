@@ -187,7 +187,7 @@ function describeRealtimeWebSocket(path: "/realtime" | "/v1/realtime") {
             "",
             `**Models:** ${REALTIME_MODEL_NAMES.map((model) => `\`${model}\``).join(", ")}.`,
             "",
-            "The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A budget refusal returns HTTP 402 without a charge.",
+            "The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A refused upgrade accepts the WebSocket and immediately closes it with a readable reason (`4400 + HTTP status`, or `1011` for server errors) and no charge.",
         ].join("\n"),
         responses: {
             101: {

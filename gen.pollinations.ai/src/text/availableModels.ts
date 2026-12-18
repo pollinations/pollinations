@@ -52,17 +52,23 @@ const inceptionEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const inceptionReasoning: TransformFn = (messages, options) => {
+// The OpenRouter-style reasoning object, for providers that read only
+// reasoning_effort.
+const reasoningAsEffort: TransformFn = (messages, options) => {
     const reasoning = options.reasoning as
         | { enabled?: boolean; effort?: string }
         | undefined;
-    return inceptionEffort(messages, {
-        ...options,
-        reasoning_effort:
-            options.reasoning_effort ??
-            (reasoning?.enabled === false ? "instant" : reasoning?.effort),
-    });
+    return {
+        messages,
+        options: {
+            ...options,
+            reasoning_effort:
+                options.reasoning_effort ??
+                (reasoning?.enabled === false ? "none" : reasoning?.effort),
+        },
+    };
 };
+const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
 // Azure DeepSeek V4 accepts only none, high and max.
 const azureDeepSeekEffort = remapReasoningEffort({
     none: "none", // Preserve case-insensitive requests to disable reasoning.
@@ -765,6 +771,14 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
+        name: "mistralai/mistral-5-flash",
+        config: portkeyConfig["mistralai/mistral-5-flash"],
+    },
+    {
+        name: "mistralai/mistral-5-nano",
+        config: portkeyConfig["mistralai/mistral-5-nano"],
+    },
+    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,
@@ -1250,6 +1264,16 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "typesafe/jev-1.16",
+        config: portkeyConfig["jev-1.16"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16:openrouter:typesafe",
+        config: portkeyConfig["typesafe/jev-1.16:openrouter:typesafe"],
+        useSystemOneApi: true,
+    },
+    {
         name: "baseten/bison-1",
         config: portkeyConfig["baseten/bison-1"],
         useSystemOneApi: true,
@@ -1404,6 +1428,18 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "google/gemini-decision-2",
+        config: portkeyConfig["google/gemini-decision-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "google/gemini-decision-2:openrouter:vertex-global",
+        config: portkeyConfig[
+            "google/gemini-decision-2:openrouter:vertex-global"
+        ],
+        useSystemOneApi: true,
+    },
+    {
         name: "pollinations/midijourney",
         config: portkeyConfig["gpt-5.4-mini-chat"],
         transform: pipe(
@@ -1461,6 +1497,11 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro-highspeed",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
+    },
+    {
+        name: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed:vercel"],
     },
     {
         name: "subquadratic/subq-savant-1.4",
@@ -1516,8 +1557,12 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
-        name: "tencent/hy4-preview",
-        config: portkeyConfig["tencent/hy4-preview"],
+        name: "tencent/hy4",
+        config: portkeyConfig["tencent/hy4"],
+    },
+    {
+        name: "tencent/hy4:deepinfra",
+        config: portkeyConfig["tencent/Hy4"],
     },
     {
         name: "upstage/solar-mini-4-5",

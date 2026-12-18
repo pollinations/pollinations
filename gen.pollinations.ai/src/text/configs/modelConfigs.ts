@@ -158,6 +158,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "jev-1.16": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            model: "typesafe-ai/jev-1.16.0",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["typesafe-ai"] } },
+            },
+        }),
     "typesafe/jev-1.14:openrouter:typesafe": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -166,6 +175,19 @@ export const portkeyConfig: PortkeyConfigMap = {
         defaultOptions: {
             provider: {
                 only: ["typesafe"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
+    "typesafe/jev-1.16:openrouter:typesafe": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "typesafe/jev-1.16",
+        defaultOptions: {
+            provider: {
+                only: ["typesafe/zdr"],
                 ignore: ["cloudflare"],
                 allow_fallbacks: false,
             },
@@ -364,6 +386,26 @@ export const portkeyConfig: PortkeyConfigMap = {
         model: "google/gemini-decision-1",
         defaultOptions: {
             provider: { only: ["google-ai-studio"], allow_fallbacks: false },
+        },
+    }),
+    "google/gemini-decision-2": () => ({
+        provider: "google",
+        directEndpoint:
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+        authKey: textEnvironmentValue("GEMINI_API_KEY"),
+        decisionsProtocol: "gemini",
+        model: "gemini-decision-2",
+    }),
+    "google/gemini-decision-2:openrouter:vertex-global": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/v1/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "google/gemini-decision-2",
+        defaultOptions: {
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
         },
     }),
     "microsoft-decision-1.1-azure": () => ({
@@ -571,8 +613,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     }),
     "gpt-5.6-luna": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6-astra-openai": createDirectOpenAIResponsesConfig("gpt-6-astra"),
@@ -580,8 +622,8 @@ export const portkeyConfig: PortkeyConfigMap = {
         createBedrockResponsesConfig("global.openai.gpt-6-astra"),
     "gpt-6-astra": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6-astra/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6-sol": () =>
@@ -973,13 +1015,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
     "tencent/Hy4-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
-    "tencent/hy4-preview": () =>
+    "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
+    "tencent/hy4": () =>
         createOpenRouterModelConfig({
-            model: "tencent/hy4-preview",
+            model: "tencent/hy4",
             defaultOptions: {
                 max_tokens: 64000,
                 provider: {
-                    only: ["tencent/fp8"],
+                    only: ["tencent/fp4"],
                     allow_fallbacks: false,
                 },
             },
@@ -1342,7 +1385,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "minimax/minimax-m4",
         }),
+    // Ultra-fast router on the second Fireworks account.
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
+        createFireworksModelConfig(
+            { model: "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast" },
+            "FIREWORKS_API_KEY_2",
+        ),
+    "moonshotai/kimi-k3.1-pro-highspeed:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),
@@ -1378,6 +1427,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+
+    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-flash",
+        "mistral/zdr",
+    ),
+    "mistralai/mistral-5-nano": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-nano",
+        "mistral/zdr",
+    ),
 
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>

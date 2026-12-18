@@ -36,6 +36,7 @@ import {
 import { callIdeogramVectorAPI } from "./models/ideogramVectorModel.ts";
 import { callInferencePortImage } from "./models/inferencePortImageModel.ts";
 import { callKreaImageAPI } from "./models/kreaModel.ts";
+import { callMuseImageVercelAPI } from "./models/museImageVercelModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
@@ -1089,7 +1090,11 @@ const generateImage = async (
 
         case "bytedance/seedream-5.0-lite:fal":
         case "black-forest-labs/flux.2-klein-4b:fal":
+        case "meta/muse-image-2":
             return await callFalFallbackImage(prompt, safeParams);
+
+        case "meta/muse-image-2:vercel":
+            return await callMuseImageVercelAPI(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":
             return await callOpenRouterSeedream55API(prompt, safeParams);

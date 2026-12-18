@@ -3,7 +3,11 @@ import {
     assertCommunityTranscriptionSeconds,
     MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
 } from "@shared/community-media.ts";
-import { UpstreamError, upstreamRequestIdHeader } from "@shared/error.ts";
+import {
+    providerErrorText,
+    UpstreamError,
+    upstreamRequestIdHeader,
+} from "@shared/error.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
@@ -55,17 +59,19 @@ export async function openAICompatibleSpeech(opts: {
     // OpenAI documents application/octet-stream, so any binary body is audio;
     // only an error-shaped body (JSON, text, HTML) is refused. An unlabelled
     // or octet-stream body is labelled from the requested format.
-    const contentType =
-        response.headers.get("content-type")?.split(";")[0]?.trim() ?? "";
+    // Compare the bare media type, but relay the header whole: parameters
+    // such as audio/pcm's rate are needed to play the audio.
+    const contentType = response.headers.get("content-type") ?? "";
+    const mediaType = contentType.split(";")[0].trim().toLowerCase();
     // A community endpoint must label its audio, as its registration probe
     // already requires.
     if (
-        /json|^text\//i.test(contentType) ||
-        (opts.untrusted && !contentType.startsWith("audio/"))
+        /json|^text\//.test(mediaType) ||
+        (opts.untrusted && !mediaType.startsWith("audio/"))
     ) {
         await response.body?.cancel().catch(() => undefined);
         throw new UpstreamError(502, {
-            message: `Speech endpoint '${modelId}' did not return binary audio (got ${contentType})`,
+            message: `Speech endpoint '${modelId}' did not return binary audio (got ${mediaType})`,
             requestUrl: new URL(url),
         });
     }
@@ -85,7 +91,7 @@ export async function openAICompatibleSpeech(opts: {
         status: 200,
         headers: {
             "Content-Type":
-                contentType && contentType !== "application/octet-stream"
+                mediaType && mediaType !== "application/octet-stream"
                     ? contentType
                     : (SPEECH_MIME_TYPES[body.response_format] ?? "audio/mpeg"),
             ...buildUsageHeaders(
@@ -148,13 +154,16 @@ export async function openAICompatibleTranscription(opts: {
             "Transcription endpoint",
         );
     } catch (error) {
-        // Endpoints that only speak plain json (gpt-4o-transcribe and
-        // friends) reject verbose_json. Say so when that is the complaint, so
-        // the owner knows what their endpoint has to support.
+        // Community endpoints that only speak plain json (gpt-4o-transcribe
+        // and friends) reject verbose_json. Say so when that is the
+        // complaint, so the owner knows what their endpoint has to support.
         if (
+            opts.untrusted &&
             error instanceof UpstreamError &&
             error.upstreamStatus === 400 &&
-            /response_format|verbose_json/i.test(error.responseBody ?? "")
+            /response_format|verbose_json/i.test(
+                providerErrorText(error.responseBody) ?? "",
+            )
         ) {
             throw new UpstreamError(502, {
                 message: `Transcription endpoint '${modelId}' rejected response_format=verbose_json. Pollinations requests verbose_json because it reports the audio duration that transcription is billed on; models that only support plain json cannot be used yet.`,

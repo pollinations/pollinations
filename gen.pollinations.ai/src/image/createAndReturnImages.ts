@@ -176,11 +176,11 @@ function mapAzureGPTImageUsage(
     const completionImageTokens =
         safeTokenCount(completionDetails?.image_tokens) ||
         Math.max(completionTokens - completionTextTokens, 0);
-    // Bill from reported usage only: no output tokens means no usage.
+    // Bill from reported usage only: no output tokens means no usage. A plain
+    // Error, like the invalid-response check, so the region loop does not
+    // pay for the same completed image again elsewhere.
     if (!completionImageTokens) {
-        throw new UpstreamError(502, {
-            message: "GPT Image response did not include valid token usage",
-        });
+        throw new Error("GPT Image response did not include valid token usage");
     }
 
     const totalTokenCount =

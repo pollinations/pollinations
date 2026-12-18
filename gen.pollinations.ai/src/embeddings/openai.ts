@@ -51,6 +51,9 @@ export async function callOpenAICompatibleEmbed(opts: {
             body: JSON.stringify({
                 model: opts.model,
                 input,
+                // The shape the community registration probe verified; some
+                // endpoints default to base64.
+                ...(opts.untrusted ? { encoding_format: "float" } : {}),
                 ...(dimensions ? { dimensions } : {}),
             }),
         },

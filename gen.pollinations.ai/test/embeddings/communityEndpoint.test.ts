@@ -101,6 +101,7 @@ describe("generateCommunityEmbeddings", () => {
         expect(body).toMatchObject({
             model: "upstream-model",
             input: ["hello"],
+            encoding_format: "float",
         });
         expect(response.status).toBe(200);
     });

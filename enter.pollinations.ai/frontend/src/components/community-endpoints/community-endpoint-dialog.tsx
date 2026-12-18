@@ -746,7 +746,7 @@ export function CommunityEndpointDialog({
                                         label="API bearer token"
                                         help={
                                             isEdit
-                                                ? "Leave blank to keep the saved token. Enter a token to fetch models, test, or replace it."
+                                                ? "Leave blank to keep the saved token, unless you move the endpoint to another host. Enter a token to fetch models, test, or replace it."
                                                 : "Stored encrypted and sent as Authorization: Bearer to your endpoint."
                                         }
                                     >

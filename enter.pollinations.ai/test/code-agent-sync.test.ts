@@ -167,7 +167,7 @@ describe("code agent sync", () => {
         expect(deploys).toBe(1);
     });
 
-    it("checks ownership and account:keys before the shared sync limit", async () => {
+    it("checks ownership and account:listings before the shared sync limit", async () => {
         const id = crypto.randomUUID();
         const owner = await createTestApiKey({ accountPermissions: ["keys"] });
         const unscoped = await createTestApiKey({ userId: owner.userId });

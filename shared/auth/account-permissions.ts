@@ -14,7 +14,10 @@ export function hasAccountPermission(
     permission: ConsentPermission,
 ): boolean {
     if (!apiKey) return true;
-    return !!apiKey.permissions?.account?.includes(permission);
+    const granted = apiKey.permissions?.account;
+    // `keys` can mint itself a key with `listings`, so it already includes it.
+    if (permission === "listings" && granted?.includes("keys")) return true;
+    return !!granted?.includes(permission);
 }
 
 /** Refuses a key without the permission, with a link to grant it to that key. */

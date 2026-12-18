@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.60] - 2026-12-18
+
+### Added
+
+- `AccountPermission` and `KeyAccountPermission` include `"listings"`, the scope that manages the account's own models and agents (#20991, based on work by @dragonzlotovich-create).
+
 ## [5.1.0-alpha.59] - 2026-12-16
 
 ### Fixed

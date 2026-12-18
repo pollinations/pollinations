@@ -776,6 +776,35 @@ describe("gen worker routing", () => {
         expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     });
 
+    it("keeps account paths inside /account", async () => {
+        let proxiedUrl: string | undefined;
+        const env = envWithEnter(async (request) => {
+            proxiedUrl = new Request(request).url;
+            return new Response("enter");
+        });
+
+        for (const path of [
+            "/account/%2e%2e/x402/keys",
+            "/account/%2E%2E/x402/keys",
+            "/account/.%2e/x402/keys",
+            "/account/../x402/keys",
+        ]) {
+            // Cloudflare passes the path as sent; new Request() would resolve
+            // the dot segments before the worker sees them.
+            const request = new Request(
+                "https://staging.gen.pollinations.ai/account/x",
+            );
+            Object.defineProperty(request, "url", {
+                value: `https://staging.gen.pollinations.ai${path}`,
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(request, env, ctx);
+            await waitOnExecutionContext(ctx);
+            expect(response.status, path).toBe(404);
+        }
+        expect(proxiedUrl).toBeUndefined();
+    });
+
     it("forwards account root to enter unchanged", async () => {
         let proxiedUrl: string | undefined;
         const env = envWithEnter(async (request) => {

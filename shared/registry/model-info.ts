@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { freeModelRpm } from "./free-model-limits.ts";
-import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
+import { MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     ASPECT_RATIOS,
@@ -107,7 +107,7 @@ export const ModelInfoSchema = z.object({
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
     mcp_servers: z
-        .array(z.enum(AGENT_MCP_SERVER_IDS))
+        .array(z.enum(MCP_SERVER_IDS))
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.mcp_servers),
     per_user_rpm: z.number().positive().nullable().optional(),

@@ -783,6 +783,13 @@ test("feed XML handles RSS attributes, CDATA, Atom single quotes and alternate l
     );
     assert.equal(namespaced.entries[0].published, "2026-10-24");
     assert.equal(namespaced.entries[0].summary, "Full summary");
+    // An empty <pubDate/> must not hide a later dc:date.
+    const emptyPubDate = parseFeed(
+        '<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>T</title><item><title>A</title><pubDate></pubDate><dc:date>2026-10-24</dc:date></item></channel></rss>',
+        "https://example.com",
+        10,
+    );
+    assert.equal(emptyPubDate.entries[0].published, "2026-10-24");
     assert.deepEqual(
         parseFeed(
             "<rss><channel><title>Empty</title></channel></rss>",

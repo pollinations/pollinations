@@ -98,20 +98,18 @@ function AccountPage() {
                 <AccountCard
                     name="Pollinations"
                     logo={<BrandMark className="text-theme-text-soft" />}
-                    action={
-                        <div className="flex w-24 shrink-0 flex-col gap-2 sm:w-28">
-                            {signOut}
-                            <CopyField
-                                size="sm"
-                                label="Copy ID for Pollinations account"
-                                value={user.id}
-                                display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
-                                className="whitespace-nowrap px-2"
-                            />
-                        </div>
-                    }
+                    action={signOut}
                 >
-                    <Since date={user.createdAt} member />
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <Since date={user.createdAt} member />
+                        <CopyField
+                            size="sm"
+                            label="Copy ID for Pollinations account"
+                            value={user.id}
+                            display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
+                            className="w-auto! gap-2 whitespace-nowrap px-2"
+                        />
+                    </div>
                     {signedInWith && (
                         <Text size="xs" tone="muted">
                             Signed in with {signedInWith}

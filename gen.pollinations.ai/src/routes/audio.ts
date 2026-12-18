@@ -1707,6 +1707,20 @@ function createConditionedCompositionPlan(opts: {
     };
 }
 
+// ElevenLabs composition plans nest a handful of levels.
+const MAX_MUSIC_JSON_DEPTH = 32;
+
+function isNestedTooDeeply(value: unknown, depth = 0): boolean {
+    return (
+        depth > MAX_MUSIC_JSON_DEPTH ||
+        (typeof value === "object" &&
+            value !== null &&
+            Object.values(value).some((child) =>
+                isNestedTooDeeply(child, depth + 1),
+            ))
+    );
+}
+
 async function uploadMusicReference(opts: {
     file: File;
     modelId: (typeof ELEVENLABS_MUSIC_MODEL_IDS)[ElevenLabsMusicModelName];
@@ -1800,10 +1814,9 @@ export async function generateMusic(
 
     if (referenceAudio) {
         // The compose body embeds these caller fields after the paid upload,
-        // so a value that cannot be serialized must fail before it.
-        try {
-            JSON.stringify([compositionPlan, conditioningRef]);
-        } catch {
+        // and a value nested deep enough overflows JSON.stringify there, so a
+        // fixed depth limit, far below that, rejects it before the upload.
+        if (isNestedTooDeeply([compositionPlan, conditioningRef])) {
             throw new UpstreamError(400 as ContentfulStatusCode, {
                 message:
                     "composition_plan or conditioning_ref is nested too deeply",

@@ -165,26 +165,28 @@ describe("ElevenLabs Music", () => {
         });
     });
 
-    it("rejects a plan too deep to send before paying for the reference upload", async () => {
-        const fetchMock = vi.spyOn(globalThis, "fetch");
-        let compositionPlan: Record<string, unknown> = {};
-        for (let i = 0; i < 100_000; i++)
-            compositionPlan = { 0: compositionPlan };
+    it.each(["compositionPlan", "conditioningRef"])(
+        "rejects a %s too deep to send before paying for the reference upload",
+        async (field) => {
+            const fetchMock = vi.spyOn(globalThis, "fetch");
+            let nested: Record<string, unknown> = {};
+            for (let i = 0; i < 100_000; i++) nested = { 0: nested };
 
-        await expect(
-            generateMusic({
-                modelName: "elevenlabs/music-v2",
-                prompt: "warm indie disco",
-                compositionPlan,
-                referenceAudio: new File(["reference"], "reference.mp3", {
-                    type: "audio/mpeg",
+            await expect(
+                generateMusic({
+                    modelName: "elevenlabs/music-v2",
+                    prompt: "warm indie disco",
+                    [field]: nested,
+                    referenceAudio: new File(["reference"], "reference.mp3", {
+                        type: "audio/mpeg",
+                    }),
+                    apiKey: "test-eleven-key",
+                    log,
                 }),
-                apiKey: "test-eleven-key",
-                log,
-            }),
-        ).rejects.toMatchObject({ status: 400 });
-        expect(fetchMock).not.toHaveBeenCalled();
-    });
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetchMock).not.toHaveBeenCalled();
+        },
+    );
 
     it("bills the paid reference upload when its response has no song_id", async () => {
         const fetchMock = vi.spyOn(globalThis, "fetch").mockResolvedValue(

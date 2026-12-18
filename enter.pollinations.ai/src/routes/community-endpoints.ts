@@ -1338,9 +1338,17 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     and(
                         eq(schema.communityEndpoint.id, id),
                         eq(schema.communityEndpoint.ownerUserId, user.id),
+                        // The payload was built from the token of the host
+                        // read above; never write it next to another host.
+                        eq(schema.communityEndpoint.baseUrl, endpoint.baseUrl),
                     ),
                 )
                 .returning();
+            if (!row) {
+                throw new HTTPException(409, {
+                    message: "The model changed during this update; try again",
+                });
+            }
             return c.json(
                 toCommunityEndpointResponse(row, ownerGithubUsername),
             );

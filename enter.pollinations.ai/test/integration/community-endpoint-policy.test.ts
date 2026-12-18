@@ -1001,6 +1001,7 @@ describe("community endpoint configuration policy", () => {
                 )?.payload ?? null,
             )?.bearerTokenCiphertext;
 
+        const original = await storedToken();
         // Publishing queues a payload that holds the saved token.
         await postModel(accountToken, `/${id}/update`, {
             visibility: "public",
@@ -1011,6 +1012,7 @@ describe("community endpoint configuration policy", () => {
             bearerToken: "new-provider-token",
         });
         const moved = await storedToken();
+        expect(moved).not.toBe(original);
         await postModel(accountToken, `/${id}/update`, {
             visibility: "private",
         });

@@ -329,6 +329,10 @@ describe("Account Key Management API", () => {
                 },
             );
             expect(response.status, await response.clone().text()).toBe(200);
+            const child = await response.json<{
+                permissions: { account: string[] };
+            }>();
+            expect(child.permissions.account).toEqual(["listings"]);
         });
 
         test("should let a key with account:keys create a child that can create keys", async ({

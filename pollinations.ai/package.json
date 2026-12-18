@@ -9,22 +9,23 @@
         "predev": "npm run build:ui",
         "prebuild": "npm run build:ui",
         "build": "tsc && vite build",
-        "build:staging": "cross-env CLOUDFLARE_ENV=staging vite build --mode=staging",
+        "build:staging": "cross-env VITE_ISOLATED_STAGING=1 vite build --mode=staging --outDir dist/isolated-staging/client",
         "build:website-v2": "cross-env CLOUDFLARE_ENV=website-v2 vite build --mode=website-v2",
         "prebuild:production": "npm run build:ui",
         "build:production": "tsc && cross-env CLOUDFLARE_ENV=production vite build --mode=production",
         "preview": "vite preview",
         "test": "vitest run",
-        "deploy:staging": "npm run build:staging && wrangler deploy --config dist/pollinations_ai/wrangler.json",
         "deploy:website-v2": "npm run build:website-v2 && wrangler deploy --config dist/pollinations_ai/wrangler.json",
         "deploy:production": "npm run build:production && wrangler deploy --config dist/pollinations_ai/wrangler.json"
     },
     "dependencies": {
+        "@google/model-viewer": "^4.4.0",
         "@pollinations/sdk": "file:../packages/sdk",
         "@pollinations/ui": "file:../packages/ui",
         "@tanstack/react-router": "^1.139.3",
         "react": "^19.2.0",
-        "react-dom": "^19.2.0"
+        "react-dom": "^19.2.0",
+        "three": "^0.183.2"
     },
     "devDependencies": {
         "@cloudflare/vite-plugin": "^1.15.2",
@@ -33,9 +34,11 @@
         "@types/node": "^24.10.1",
         "@types/react": "^19.2.7",
         "@types/react-dom": "^19.2.3",
+        "@types/react-test-renderer": "^19.1.0",
         "@vitejs/plugin-react": "^5.1.1",
         "cross-env": "^7.0.3",
         "fake-indexeddb": "6.2.8",
+        "react-test-renderer": "^19.3.0",
         "typescript": "^5.9.3",
         "vite": "^7.2.4",
         "vitest": "^4.1.12",

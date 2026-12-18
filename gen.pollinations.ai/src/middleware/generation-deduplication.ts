@@ -38,24 +38,18 @@ export type GenerationRequestSnapshot = {
     originalPath?: string;
     originalModel?: string;
     headers: [string, string][];
-    body?: Uint8Array;
-};
-
-export type GenerationJob = {
-    cache: GenerationCacheIdentity;
-    request: GenerationRequestSnapshot;
-    auth: GenerationAuthSnapshot;
-    requestId: string;
-    balanceCheckResult: BalanceCheckResult;
-    apiKeyBudgetEstimate?: number;
 };
 
 /**
  * Job metadata sent to the coordinator. The body travels separately as a
  * stream because serialized RPC values are capped at 32 MiB.
  */
-export type GenerationJobHead = Omit<GenerationJob, "request"> & {
-    request: Omit<GenerationRequestSnapshot, "body">;
+export type GenerationJob = {
+    cache: GenerationCacheIdentity;
+    request: GenerationRequestSnapshot;
+    auth: GenerationAuthSnapshot;
+    requestId: string;
+    balanceCheckResult: BalanceCheckResult;
 };
 
 export type GenerationOutcome =
@@ -111,7 +105,7 @@ async function createJob(
     c: Context<DeduplicationEnv>,
     adapter: GenerationCacheAdapter,
     key: string,
-): Promise<{ job: GenerationJobHead; body?: Uint8Array }> {
+): Promise<{ job: GenerationJob; body?: ReadableStream<Uint8Array> }> {
     const balanceCheckResult = c.var.balance.balanceCheckResult;
     if (!balanceCheckResult) {
         throw new Error("Generation balance snapshot is missing");
@@ -122,25 +116,25 @@ async function createJob(
     // replay it as GET: the executor must read the response body so the capture
     // stream stores it. The outer HEAD response still drops the body.
     const replayMethod = method === "HEAD" ? "GET" : method;
-    let body: Uint8Array | undefined;
-    if (method !== "GET" && method !== "HEAD") {
-        const captured = c.var.generationRequestBody;
-        body =
-            captured instanceof Uint8Array
-                ? captured
-                : typeof captured === "string"
-                  ? new TextEncoder().encode(captured)
-                  : new Uint8Array(await c.req.arrayBuffer());
-    }
+    // Media routes hand over the body text, a normalized image body or the
+    // parsed form; chat replays the body bytes Hono cached. Encoded once per
+    // run, so a form gets a boundary matching its header.
+    const body =
+        replayMethod === "GET"
+            ? undefined
+            : (c.var.generationRequestBody ?? (await c.req.arrayBuffer()));
+    const replay = new Response(body);
 
     // This replays our own request internally; provider clients build their
     // outgoing headers separately. Keep new request options without an allowlist.
     const headers = new Headers(c.req.raw.headers);
-    if (c.var.generationRequestContentType) {
-        headers.set("content-type", c.var.generationRequestContentType);
-    }
+    const contentType =
+        body instanceof FormData
+            ? replay.headers.get("content-type")
+            : c.var.generationRequestContentType;
+    if (contentType) headers.set("content-type", contentType);
 
-    const job: GenerationJobHead = {
+    const job: GenerationJob = {
         cache: { storage: adapter.storage, key },
         request: {
             url: c.var.generationRequestUrl?.href ?? c.req.url,
@@ -154,9 +148,8 @@ async function createJob(
         auth: createAuthSnapshot(c.var.auth),
         requestId: c.get("requestId"),
         balanceCheckResult,
-        apiKeyBudgetEstimate: c.var.balance.apiKeyBudgetEstimate,
     };
-    return { job, ...(body !== undefined && { body }) };
+    return { job, body: replay.body ?? undefined };
 }
 
 function refusalDetails(error: GenerationErrorSnapshot) {
@@ -235,7 +228,8 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             cache.key,
         );
         const stub = c.env.GENERATION_COORDINATOR.getByName(name);
-        const { job, body } = await createJob(c, cache.adapter, cache.key);
+        const replay = await createJob(c, cache.adapter, cache.key);
+        const { job } = replay;
         const asyncRequested =
             cache.adapter.storage === "media" &&
             !c.var.generationRequestUrl &&
@@ -245,12 +239,9 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 .some((part) =>
                     /^respond-async(?:\s*;.*)?$/i.test(part.trim()),
                 );
-        const bodyStream = () =>
-            body &&
-            (new Response(body as Uint8Array<ArrayBuffer>).body ?? undefined);
         if (asyncRequested) {
             try {
-                const status = await stub.submit(job, bodyStream());
+                const status = await stub.submit(job, replay.body);
                 if (c.var.track) c.var.track.detachedExecutionTracked = true;
                 const url = `${getPublicOrigin(c)}/v1/jobs/${name}`;
                 return c.json({ id: name, status, status_url: url }, 202, {
@@ -272,12 +263,12 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         try {
             // A Response body is a byte stream, which RPC streams with flow
             // control instead of serializing it into the 32 MiB-capped call.
-            const run = async () =>
+            const run = async (request: typeof replay) =>
                 (await stub.startAndWait(
-                    job,
-                    bodyStream(),
+                    request.job,
+                    request.body,
                 )) as GenerationOutcome;
-            outcome = await run();
+            outcome = await run(replay);
             // A shared run ends with its first caller's refusal. A caller who
             // only joined it runs once more, on its own account.
             if (
@@ -285,7 +276,9 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 outcome.ranFor !== job.requestId &&
                 isAccountRefusal(outcome.error)
             )
-                outcome = await run();
+                outcome = await run(
+                    await createJob(c, cache.adapter, cache.key),
+                );
         } catch (error) {
             const rpcError = error as Error & {
                 durableObjectReset?: boolean;

@@ -1,0 +1,18 @@
+{
+  "name": "pollinations-zonos",
+  "main": "worker.js",
+  "workers_dev": false,
+  "preview_urls": false,
+  "compatibility_date": "2026-10-01",
+  "compatibility_flags": ["nodejs_compat"],
+  "containers": [{
+      "class_name": "Zonos",
+      "image": "./Dockerfile",
+      "max_instances": 1,
+      "instance_type": "standard-4"
+  }],
+  "durable_objects": {
+    "bindings": [{"name": "ZONOS", "class_name": "Zonos"}]
+  },
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Zonos"]}]
+}

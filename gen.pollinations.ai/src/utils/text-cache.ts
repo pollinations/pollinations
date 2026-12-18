@@ -40,14 +40,7 @@ const CHAT_COMPLETION_CACHE_VERSION = "chat-completion-v2";
  * Streams are not coordinated, so skipping their write only drops the cache
  * entry. Cacheable non-streaming results are delivered through R2.
  */
-function isStreamingErrorResponse(
-    response: Response,
-    body: Uint8Array,
-): boolean {
-    if (!response.headers.get("content-type")?.includes("text/event-stream")) {
-        return false;
-    }
-
+function isStreamingErrorResponse(body: Uint8Array): boolean {
     const text = new TextDecoder().decode(body);
     // Preserve the existing fail-closed guard even for error events with no data.
     if (/(?:^|[\r\n])event:\s*error(?:[\r\n]|$)/m.test(text)) return true;
@@ -157,7 +150,17 @@ export async function generateCacheKey(
     if (usesSafety) {
         parts.push(SAFETY_CACHE_VERSION);
     }
-    if (streams) parts.push(STREAM_CACHE_VERSION);
+    if (streams) {
+        parts.push(STREAM_CACHE_VERSION);
+        // Earlier Chat streams could cache an empty length finish as a success.
+        if (
+            url.pathname === "/v1/chat/completions" ||
+            url.pathname === "/text" ||
+            url.pathname.startsWith("/text/")
+        ) {
+            parts.push("empty-length-v1");
+        }
+    }
     if (url.pathname === "/v1/chat/completions")
         parts.push(CHAT_COMPLETION_CACHE_VERSION);
     if (partition) parts.push(`partition:${partition}`);
@@ -264,6 +267,10 @@ export async function getCachedResponse<TEnv extends TextCacheEnv>(
     });
 }
 
+// Relay oversized SSE responses without caching them.
+const MAX_CACHED_STREAM_BYTES = 8 * 1024 * 1024;
+const MAX_CACHED_STREAM_CHUNKS = 32_768;
+
 /**
  * Create a transform stream that captures chunks for caching
  * Works for both streaming (SSE) and non-streaming (JSON) responses
@@ -281,7 +288,10 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
         throw new Error("Cannot cache a response without a body");
     }
     const log = c.get("log");
-    let chunks: Uint8Array[] = [];
+    const streaming = response.headers
+        .get("content-type")
+        ?.includes("text/event-stream");
+    let chunks: Uint8Array[] | null = [];
     let totalSize = 0;
     let resolveWrite!: () => void;
     let rejectWrite!: (error: unknown) => void;
@@ -295,14 +305,23 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
             resolveWrite();
         },
         transform(chunk, controller) {
-            // Save a copy of the chunk for caching later
-            chunks.push(chunk.slice());
             totalSize += chunk.byteLength;
+            if (
+                streaming &&
+                chunks &&
+                (totalSize > MAX_CACHED_STREAM_BYTES ||
+                    chunks.length >= MAX_CACHED_STREAM_CHUNKS)
+            ) {
+                chunks = null;
+            }
+            // Save a copy of the chunk for caching later
+            chunks?.push(chunk.slice());
 
             // Pass the chunk through unchanged to the client
             controller.enqueue(chunk);
         },
         flush(_controller) {
+            if (!chunks) return resolveWrite();
             // This runs when the stream is complete
             log?.debug(
                 "[TEXT-CACHE] Response streaming complete ({chunks} chunks, {size} bytes)",
@@ -322,7 +341,10 @@ export function createCaptureStream<TEnv extends TextCacheEnv>(
                     }
                     chunks = [];
 
-                    if (isStreamingErrorResponse(response, completeResponse)) {
+                    if (
+                        streaming &&
+                        isStreamingErrorResponse(completeResponse)
+                    ) {
                         resolveWrite();
                         return;
                     }

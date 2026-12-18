@@ -1,6 +1,7 @@
 import { AUDIO_SERVICES, DEFAULT_AUDIO_MODEL } from "@shared/registry/audio";
 import { EMBEDDING_SERVICES } from "@shared/registry/embeddings";
 import { IMAGE_SERVICES } from "@shared/registry/image";
+import { keyAllowsModel } from "@shared/registry/model-permissions";
 import { MODEL3D_SERVICES } from "@shared/registry/model3d";
 import { REALTIME_SERVICES } from "@shared/registry/realtime";
 import type { ModelDefinition } from "@shared/registry/registry.js";
@@ -176,12 +177,13 @@ test("GPT-5.5 is available without paid-only gating", () => {
 
 test("Azure models use the approved public-price multipliers", () => {
     const azureMultiplierOverrides = new Map<string, number>([
+        ["openai/gpt-5-nano", 1],
         ["openai/tts-1", 1],
         ["openai/tts-1-hd", 1],
         // Keep the approved $0.10/hour quote with Vercel fallback.
         ["microsoft/mai-transcribe-2.5", 1],
-        // Kling keeps its paid fal quote when Azure serves the fallback.
-        ["kwaivgi/kling-v3.0-pro:azure", 1],
+        // Kling keeps its existing customer quote at Azure's higher cost.
+        ["kwaivgi/kling-v3.0-pro", 1 / 1.1],
         // Azure marks these fal meters ineligible for subscription credits.
         ["lightricks/ltx-2.5-pro:azure", 1],
         // Azure quota covers less than twice Kimi's peak, so overflow reaches
@@ -193,7 +195,6 @@ test("Azure models use the approved public-price multipliers", () => {
         ["openai/gpt-image-2", 1],
         // Hidden route for the free Classic API, billed to Classic's account.
         ["openai/gpt-6-luna:classic", 1],
-        ["deepseek/deepseek-v4.1-flash", 0.5],
         ["deepseek/deepseek-v4.1-flash-1017", 0.5],
     ]);
 
@@ -257,24 +258,20 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
     };
 
     const expectedProviders = {
-        "deepseek/deepseek-v4-flash": "azure",
-        "deepseek/deepseek-v4.1-flash": "azure",
+        "deepseek/deepseek-v4.1-flash-1017": "azure",
         "deepseek/deepseek-v4-pro": "openrouter",
     } as const;
     const expectedPaidOnly = {
-        "deepseek/deepseek-v4-flash": false,
-        "deepseek/deepseek-v4.1-flash": false,
+        "deepseek/deepseek-v4.1-flash-1017": false,
         "deepseek/deepseek-v4-pro": true,
     } as const;
     const expectedMultipliers = {
-        "deepseek/deepseek-v4-flash": 0.75,
-        "deepseek/deepseek-v4.1-flash": 0.5,
+        "deepseek/deepseek-v4.1-flash-1017": 0.5,
         "deepseek/deepseek-v4-pro": 1,
     } as const;
 
     for (const model of [
-        "deepseek/deepseek-v4-flash",
-        "deepseek/deepseek-v4.1-flash",
+        "deepseek/deepseek-v4.1-flash-1017",
         "deepseek/deepseek-v4-pro",
     ] as const) {
         const definition = getRegistryModelDefinition(model);
@@ -298,9 +295,31 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
     }
 });
 
-test("legacy DeepSeek aliases continue to resolve to V4 Flash", () => {
-    expect(resolveModelName("deepseek")).toBe("deepseek/deepseek-v4-flash");
-    expect(resolveModelName("deepseek-flash")).toBe(
+test("retired DeepSeek Flash IDs and aliases resolve to V4.1 Flash 1017", () => {
+    for (const name of [
         "deepseek/deepseek-v4-flash",
-    );
+        "deepseek/deepseek-v4.1-flash",
+        "deepseek-v4",
+        "deepseek-v4-flash",
+        "deepseek-v4-lite",
+        "deepseek-lite",
+        "deepseek-flash",
+        "deepseek",
+    ]) {
+        expect(resolveModelName(name)).toBe(
+            "deepseek/deepseek-v4.1-flash-1017",
+        );
+    }
+});
+
+test("keys storing a retired DeepSeek Flash ID can still call V4.1 Flash 1017", () => {
+    const model = "deepseek/deepseek-v4.1-flash-1017";
+    for (const stored of [
+        "deepseek/deepseek-v4-flash",
+        "deepseek/deepseek-v4.1-flash",
+    ]) {
+        expect(
+            keyAllowsModel([stored], model, getRegistryModelDefinition(model)),
+        ).toBe(true);
+    }
 });

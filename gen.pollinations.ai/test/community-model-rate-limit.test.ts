@@ -17,6 +17,11 @@ import { enforceModelRateLimit } from "../src/utils/model-rate-limit.ts";
 
 // Capacity-constrained models use a lower cap instead of the 60 RPM floor.
 const QUOTA_BOUND_MODELS = new Set([
+    "sandflow/dust-v1-9b",
+    "sandflow/sand3d-instant-v1",
+    "sandflow/sand3d-instant-v1:paid",
+    "sandflow/sand3d-object-v1",
+
     "inclusionai/ling-3.1-flash",
     ...TEXT_SERVICES["inclusionai/ling-3.1-flash"].fallbacks,
     "inferenceport-ai/lightning-image-turbo",
@@ -27,9 +32,27 @@ const QUOTA_BOUND_MODELS = new Set([
     "microsoft/mai-image-2.7",
     "microsoft/mai-image-2.7-flash",
     "vllm-sr/d3",
+    "meta/muse-image-2",
+    ...IMAGE_SERVICES["meta/muse-image-2"].fallbacks,
+    "meta/muse-video-2",
+    ...IMAGE_SERVICES["meta/muse-video-2"].fallbacks,
 ]);
 
 describe("model rate limiting", () => {
+    it("publishes 1 RPM per free Sandflow model and 2 RPM per paid model", () => {
+        for (const [id, rpm] of [
+            ["sandflow/dust-v1-9b", 1],
+            ["sandflow/sand3d-instant-v1", 1],
+            ["sandflow/sand3d-instant-v1:paid", 2],
+            ["sandflow/sand3d-object-v1", 2],
+        ] as const) {
+            expect(
+                modelInfoFromDefinition(id, getRegistryModelDefinition(id))
+                    .per_user_rpm,
+            ).toBe(rpm);
+        }
+    });
+
     it("caps Ling at 8 RPM and publishes its limit", async () => {
         const definition = TEXT_SERVICES["inclusionai/ling-3.1-flash"];
         expect(definition.perUserRpm).toBe(8);

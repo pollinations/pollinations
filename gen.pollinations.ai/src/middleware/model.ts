@@ -18,6 +18,7 @@ import {
     type GenerationModelEntry,
     type GenerationModelRegistry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import type { AuthVariables } from "./auth.ts";
 
@@ -127,7 +128,9 @@ function resolveModelEntry(
     const entry = registry.resolve(model);
     if (!entry) {
         throw new HTTPException(400, {
-            message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
+            message:
+                getRetiredModelMessage(model) ??
+                `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
     }
 
@@ -285,9 +288,9 @@ export function resolveModel(
         } else if (c.req.method === "POST") {
             const contentType = c.req.header("content-type") || "";
             if (contentType.includes("multipart/form-data")) {
-                let formData: FormData | undefined;
+                let formData = c.var.formData;
                 try {
-                    formData = await c.req.formData();
+                    formData ??= await c.req.formData();
                 } catch {
                     // Form parsing failed, use default
                 }

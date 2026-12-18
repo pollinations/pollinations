@@ -6,6 +6,7 @@ import shlex
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -75,7 +76,14 @@ class TunnelWatchdogTest(unittest.TestCase):
                 self.assertIsNone(connector.poll(), "healthy sample did not reset")
                 self.assertEqual(connector.wait(timeout=30), -15)
                 self.assertIsNone(dns_helper.poll(), "watchdog killed DNS helper")
-                self.assertIn("Restarting cloudflared", log.read_text())
+                # The connector can exit before pkill returns and logs the restart.
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if log.exists() and "Restarting cloudflared" in log.read_text():
+                        break
+                    time.sleep(0.05)
+                else:
+                    self.fail("watchdog did not log the restart")
         finally:
             for process in processes:
                 if process.poll() is None:

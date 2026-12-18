@@ -10,7 +10,7 @@ export function LastUsed({
 }) {
     if (!shown) return children;
     return (
-        <div className="relative">
+        <div className="relative w-full">
             {children}
             <span className="pointer-events-none absolute -top-2 right-3 rounded-full bg-theme-bg-pale px-2 py-0.5 text-micro font-medium text-theme-text-soft shadow-sm">
                 Last used

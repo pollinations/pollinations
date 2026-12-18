@@ -28,6 +28,7 @@ export function createImageCommand() {
         .option("--model <model>", "Image model", "zimage")
         .option("--width <n>", "Image width (default: model's size)")
         .option("--height <n>", "Image height (default: model's size)")
+        .option("--aspect-ratio <ratio>", "Aspect ratio, e.g. 16:9")
         .option(
             "--resolution <res>",
             "Resolution the model lists, such as 2k; higher ones can cost more",
@@ -55,6 +56,7 @@ export function createImageCommand() {
             const params = new URLSearchParams({ model: opts.model });
             if (opts.width) params.set("width", opts.width);
             if (opts.height) params.set("height", opts.height);
+            if (opts.aspectRatio) params.set("aspectRatio", opts.aspectRatio);
             if (opts.resolution) params.set("resolution", opts.resolution);
             if (opts.seed) params.set("seed", opts.seed);
             if (opts.safe) params.set("safe", "true");

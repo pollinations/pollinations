@@ -107,9 +107,26 @@ export const crossRefTools = [
                 ),
         },
         async ({ doi }, fetchJson) => {
-            const normalizedDoi = doi
-                .trim()
-                .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+            let normalizedDoi = doi.trim();
+            const resolverMatch = normalizedDoi.match(
+                /^https?:\/\/(?:dx\.)?doi\.org\/(.*)$/i,
+            );
+            if (resolverMatch) {
+                // Decode the resolver path once and drop any query/fragment
+                // that belongs to the URL rather than the DOI itself.
+                try {
+                    const url = new URL(normalizedDoi);
+                    normalizedDoi = decodeURIComponent(
+                        url.pathname.replace(/^\/+/, ""),
+                    );
+                } catch {
+                    try {
+                        normalizedDoi = decodeURIComponent(resolverMatch[1]);
+                    } catch {
+                        normalizedDoi = resolverMatch[1];
+                    }
+                }
+            }
             const url = `${API_ROOT}/${encodeURIComponent(normalizedDoi)}?${MAILTO}`;
             const data = await fetchJson(url);
             return {

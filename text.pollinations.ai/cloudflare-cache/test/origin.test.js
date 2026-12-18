@@ -80,7 +80,7 @@ test("a free GET answers gen's text with the VM's headers and is stored", async 
     );
 });
 
-test("gen gets the legacy defaults: bridge key, Classic Luna, no reasoning, 1,500 tokens, clamped parameters", async () => {
+test("gen gets the legacy defaults: bridge key, Classic Nemotron, no reasoning, 1,500 tokens, clamped parameters", async () => {
     const get = await call(
         "/gen:echo?temperature=9&top_p=-1&presence_penalty=5&frequency_penalty=-9&seed=4.7&json=true&model=openai&voice=nova",
     );
@@ -88,7 +88,7 @@ test("gen gets the legacy defaults: bridge key, Classic Luna, no reasoning, 1,50
 
     expect(echo.authorization).toBe("Bearer test-gen-key");
     expect(echo.body).toEqual({
-        model: "openai/gpt-6-luna:classic",
+        model: "nvidia/nemotron-3.5-lightning:classic",
         messages: [
             {
                 role: "system",
@@ -494,9 +494,9 @@ test("the VM's other routes: redirect, models and crossdomain", async () => {
 });
 
 test("a matching If-None-Match gets Express's empty 304, after the generation has run", async () => {
-    const etag = 'W/"11f-cwo+ObgN7rVI93jcSxTh/SjiB+o"';
+    const etag = 'W/"12b-1vma654x68zSyyjjFoL42q2fjTw"';
     // The live 304 of 2026-10-12, without the edge's headers; the tag is
-    // the listing's since it names GPT-6 Luna
+    // the listing's since it names Nemotron 3.5 Lightning
     const live = {
         "access-control-allow-origin": "*",
         "access-control-expose-headers":
@@ -507,7 +507,7 @@ test("a matching If-None-Match gets Express's empty 304, after the generation ha
     for (const noneMatch of [
         etag,
         "*",
-        '"11f-cwo+ObgN7rVI93jcSxTh/SjiB+o"',
+        '"12b-1vma654x68zSyyjjFoL42q2fjTw"',
         `W/"other",  ${etag}`,
     ]) {
         const { response, text } = await call("/models", {

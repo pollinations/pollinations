@@ -1,6 +1,6 @@
 name = "pollinations-text-cache"
-# Paused: src/paused.js answers 503. To resume, set this back to "src/index.js"
-main = "src/paused.js"
+# To pause, set this to "src/paused.js", which answers 503
+main = "src/index.js"
 # Same date as gen and enter: the vitest pool runtime has no newer one
 compatibility_date = "2025-11-01"
 # The Weft SDK uses Buffer

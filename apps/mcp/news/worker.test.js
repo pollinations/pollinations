@@ -627,6 +627,23 @@ test("feed_discover reads the head of a homepage over 512 KiB and decodes &amp; 
     await c.close();
 });
 
+test("feed_read falls back to updated when published is empty", () => {
+    const atom = parseFeed(
+        "<feed xmlns='http://www.w3.org/2005/Atom'><title>Atom</title><entry><title>E</title><published/><updated>2026-12-01T00:00:00Z</updated></entry></feed>",
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].published, "2026-12-01T00:00:00Z");
+
+    // A nonblank publication date still wins over the update date.
+    const both = parseFeed(
+        "<feed xmlns='http://www.w3.org/2005/Atom'><title>Atom</title><entry><title>E</title><published>2026-11-01T00:00:00Z</published><updated>2026-12-01T00:00:00Z</updated></entry></feed>",
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(both.entries[0].published, "2026-11-01T00:00:00Z");
+});
+
 test("feed XML keeps inline Atom XHTML content in document order", () => {
     const atom = parseFeed(
         '<feed xmlns="http://www.w3.org/2005/Atom"><title>Atom</title><entry><title>Inline</title><content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml"><p>Read <a href="https://example.com">this</a> now</p></div></content></entry></feed>',

@@ -232,10 +232,11 @@ export async function generateEmbeddingsResponse(
         },
         c.var.track?.attempts,
         async (candidate) => {
-            // A text-only route skips image input without an upstream call.
+            // A text-only provider route skips image input without an upstream
+            // call. Caller-listed models keep their own 400.
             if (
-                candidate.definition?.inputModalities?.includes("image") ===
-                    false &&
+                candidate.definition?.fallbackOnly === true &&
+                !candidate.definition.inputModalities?.includes("image") &&
                 hasImageInput(requestBody.input)
             ) {
                 throw skipsModel(

@@ -1851,6 +1851,46 @@ describe("POST /v1/embeddings", () => {
         await wait();
     });
 
+    test("keeps a caller-listed text-only model's image rejection", async ({
+        paidApiKey: apiKey,
+        mocks,
+    }) => {
+        await mocks.enable(
+            "tinybird",
+            "tinybirdStats",
+            "azureOpenAI",
+            "cohereAzure",
+        );
+        const { response, wait } = await fetchWorker("/v1/embeddings", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${apiKey}`,
+            },
+            body: buildEmbeddingsBody({
+                model: `${TEST_OPENAI_SMALL_MODEL},cohere/embed-v5.0-fast`,
+                input: [
+                    {
+                        type: "image_url",
+                        image_url: {
+                            url: "data:image/png;base64,aGVsbG8=",
+                        },
+                    },
+                ],
+            }),
+        });
+        const body = await response.text();
+
+        expect(response.status).toBe(400);
+        expect(body).toContain("text input only");
+        expect(mocks.azureOpenAI.state.requests).toHaveLength(0);
+        expect(mocks.cohereAzure.state.requests).toHaveLength(0);
+        await wait();
+        expect(
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
+    });
+
     test("rejects Gemini task hints for Azure OpenAI embeddings", async ({
         paidApiKey: apiKey,
         mocks,

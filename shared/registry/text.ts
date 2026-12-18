@@ -4426,6 +4426,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "meta/muse-ember-1.1": {
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Meta",
+        category: "text",
+        addedDate: new Date("2026-12-18").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway list rates with no gateway fee (2026-12-18). Only
+        // cache reads are priced; cache writes bill at no charge.
+        cost: {
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.002),
+            promptCacheWriteTokens: 0,
+            completionTextTokens: perMillion(0.35),
+        },
+        title: "Muse Ember 1.1",
+        description:
+            "Run high-volume coding subtasks, routing and document analysis with tool calls and images across a 1M-token context",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "meta/muse-glimmer-30b": {
         supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
         aliases: ["muse-glimmer"],

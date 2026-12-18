@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 Sayback](https://rizalaslams.github.io/sayback) | Practise speaking English: hear a sentence, say it back, get word-level feedback on every word plus a score and one coach tip. Pollinations audio + transcription on your own balance. | [@rizalaslams](https://github.com/rizalaslams) |
 | [🛠️ Polli Pocket Museum](https://github.com/ismailbanouigu/polli-pocket-museum) | Agent Skill that turns any idea into a keyboard-friendly offline mini-museum, using Pollinations images and a zero-dependency HTML builder. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [💬 Polli Chat](https://arpitgoswami.github.io/pollinations-app) | A clean, fast AI chat app. Sign in with Pollinations, pick a model, chat. Streaming replies, markdown, code highlighting, chat history, light/dark themes. Hosted on GitHub Pages. | [@arpitgoswami](https://github.com/arpitgoswami) |
 | [📚 Two Frames](https://rekty.github.io/fieldglass) | Point your camera at a rock, leaf or building. A Pollinations vision model explains what it is and what to notice, then reads it aloud. Each call uses your own balance. | [@rekty](https://github.com/rekty) |
@@ -31,7 +32,6 @@
 | [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
 | [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
 | [🎬 Pollen Mixtape](https://github.com/rekty/pollen-mixtape) | Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model. | [@rekty](https://github.com/rekty) |
-| [🎮 Doodle Dungeon](https://polli-doodle-dungeon.surge.sh) | Draw a level on screen, or photograph one on paper, and play it. A pixel reader builds the level and a solver checks it can be won. Optional AI names it and paints a backdrop using your balance. | [@mickymontaz-star](https://github.com/mickymontaz-star) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

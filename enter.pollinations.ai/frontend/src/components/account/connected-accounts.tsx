@@ -147,12 +147,14 @@ export function ConnectedAccounts(props: ConnectionProps) {
     function card(provider: Provider, account?: Account) {
         const { name, Icon, description } = providers[provider];
         const current = account && account === active;
-        // GitHub is permanent and a lone Google is the only way in.
-        const permanent =
-            account &&
-            (provider === "github" || (provider === "google" && !github));
-        const reason =
-            account && provider === "google" && active !== github
+        // A lone Google is the only way in (and always the current session).
+        const permanent = account && provider === "google" && !github;
+        // GitHub stays: quests and community models key on it.
+        const reason = !account
+            ? undefined
+            : provider === "github"
+              ? "GitHub stays connected: quests and community models use it."
+              : provider === "google" && active !== github
                 ? "Sign in with GitHub first to disconnect Google."
                 : undefined;
         const unavailable =

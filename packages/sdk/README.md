@@ -281,6 +281,7 @@ import { useAudioGeneration } from '@pollinations/sdk/react';
 
 function Speak() {
   const { data, run } = useAudioGeneration();
+  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
   const src = useMemo(
     () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
     [data],
@@ -300,6 +301,7 @@ import { useVideoGeneration } from '@pollinations/sdk/react';
 
 function Clip() {
   const { data, run } = useVideoGeneration();
+  // Call URL.revokeObjectURL(src) when the result changes to free the blob.
   const src = useMemo(
     () => data && URL.createObjectURL(new Blob([data.buffer], { type: data.contentType })),
     [data],

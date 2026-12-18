@@ -36,14 +36,55 @@ const app = new Hono().use(edgeRateLimit).get("/", (c) => c.text("ok"));
 
 function send(
     env: ReturnType<typeof bindings>,
-    { key, ip = "203.0.113.7" }: { key?: string; ip?: string },
+    {
+        key,
+        ip = "203.0.113.7",
+        worker,
+    }: { key?: string; ip?: string; worker?: string },
 ) {
     const headers = new Headers({ "CF-Connecting-IP": ip });
+    if (worker) headers.set("CF-Worker", worker);
     if (key) headers.set("Authorization", `Bearer ${key}`);
     return app.request("/", { headers }, env);
 }
 
 describe("edge rate limit", () => {
+    it("gives each Worker owner its own bucket on Cloudflare's shared Workers IP", async () => {
+        const env = bindings();
+        const ip = "2a06:98c0:3600::103";
+        for (let i = 0; i < 5; i++) {
+            await send(env, {
+                key: `sk_flood_${i}`,
+                ip,
+                worker: "attacker.workers.dev",
+            });
+        }
+        const flooded = await send(env, {
+            key: "sk_flood_5",
+            ip,
+            worker: "attacker.workers.dev",
+        });
+        const other = await send(env, {
+            key: "sk_ours",
+            ip,
+            worker: "pollinations.ai",
+        });
+        expect(flooded.status).toBe(429);
+        expect(other.status).toBe(200);
+    });
+
+    it("ignores CF-Worker from any other IP", async () => {
+        const env = bindings();
+        for (let i = 0; i < 5; i++) {
+            await send(env, { key: `sk_k${i}`, worker: `w${i}.example` });
+        }
+        const response = await send(env, {
+            key: "sk_k5",
+            worker: "w5.example",
+        });
+        expect(response.status).toBe(429);
+    });
+
     it("limits sandbox port hosts before any D1 or provider lookup", async () => {
         const prepare = vi.spyOn(env.DB, "prepare").mockImplementation(() => {
             throw new Error("Sandbox lookup ran before the edge limit");

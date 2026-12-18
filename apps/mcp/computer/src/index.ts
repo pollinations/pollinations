@@ -26,7 +26,12 @@ import {
 import { createMediaAssets, type MediaService } from "./assets.ts";
 import { COLLECTIVE_REPO_URL, collectiveCredentials } from "./collective.ts";
 import { createJustGitClient } from "./git.ts";
-import { createComputerMcpServer, HOME, JAVASCRIPT_BACKEND } from "./server.ts";
+import {
+    createComputerMcpServer,
+    HOME,
+    JAVASCRIPT_BACKEND,
+    type RunState,
+} from "./server.ts";
 import { shellBytesFix } from "./shell.ts";
 
 const TOOL_CALL_RATE = "computer.tool_call.v1";
@@ -107,6 +112,7 @@ export class Computer extends withWorkspace(
             name: "Pollinations Agent",
             email: "agent@pollinations.ai",
         };
+        runState: RunState = { active: 0, cleanup: Promise.resolve() };
     },
     (self) => {
         const { ctx, env, gitIdentity } = self as unknown as {
@@ -190,9 +196,13 @@ export class Computer extends withWorkspace(
         const workspace = await getWorkspace(this);
         await seedReadme(workspace);
         let executed = 0;
-        const server = createComputerMcpServer(workspace, () => {
-            executed += 1;
-        });
+        const server = createComputerMcpServer(
+            workspace,
+            () => {
+                executed += 1;
+            },
+            this.runState,
+        );
         // JSON responses (not SSE) so the usage receipt can be attached once
         // the tool has finished.
         const transport = new WebStandardStreamableHTTPServerTransport({

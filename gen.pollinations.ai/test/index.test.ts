@@ -776,6 +776,35 @@ describe("gen worker routing", () => {
         expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     });
 
+    it("keeps account paths inside /account", async () => {
+        let proxiedUrl: string | undefined;
+        const env = envWithEnter(async (request) => {
+            proxiedUrl = new Request(request).url;
+            return new Response("enter");
+        });
+
+        for (const path of [
+            "/account/%2e%2e/x402/keys",
+            "/account/%2E%2E/x402/keys",
+            "/account/.%2e/x402/keys",
+            "/account/../x402/keys",
+        ]) {
+            // Cloudflare passes the path as sent; new Request() would resolve
+            // the dot segments before the worker sees them.
+            const request = new Request(
+                "https://staging.gen.pollinations.ai/account/x",
+            );
+            Object.defineProperty(request, "url", {
+                value: `https://staging.gen.pollinations.ai${path}`,
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(request, env, ctx);
+            await waitOnExecutionContext(ctx);
+            expect(response.status, path).toBe(404);
+        }
+        expect(proxiedUrl).toBeUndefined();
+    });
+
     it("forwards account root to enter unchanged", async () => {
         let proxiedUrl: string | undefined;
         const env = envWithEnter(async (request) => {
@@ -2296,6 +2325,91 @@ fixtureTest(
         await waitOnExecutionContext(ctx);
         expect(calls).toEqual(
             expect.arrayContaining([referenceAudioUrl, uploadUrl, composeUrl]),
+        );
+    },
+);
+
+fixtureTest(
+    "ends a music model list on the first compose failure after a paid reference upload",
+    async ({ paidApiKey }) => {
+        const calls: string[] = [];
+        const events: Record<string, unknown>[] = [];
+        const referenceAudioUrl =
+            "https://cdn.example.com/test-music-reference";
+        const uploadUrl = "https://api.elevenlabs.io/v1/music/upload";
+        const composeUrl = "https://api.elevenlabs.io/v1/music";
+
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                calls.push(request.url);
+                if (request.url === referenceAudioUrl) {
+                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                        headers: { "Content-Type": "audio/mpeg" },
+                    });
+                }
+                if (request.url === uploadUrl) {
+                    return Response.json({
+                        song_id: "reference-song",
+                        composition_plan: {
+                            chunks: [{ duration_ms: 20_000 }],
+                        },
+                    });
+                }
+                if (request.url === composeUrl) {
+                    return new Response("upstream busy", { status: 503 });
+                }
+                if (request.url.startsWith("http://localhost:7181/v0/events")) {
+                    for (const line of (await request.text()).split("\n")) {
+                        if (line) events.push(JSON.parse(line));
+                    }
+                    return Response.json({});
+                }
+                if (
+                    request.url.startsWith(
+                        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json",
+                    ) ||
+                    request.url.startsWith("http://localhost:7181/")
+                ) {
+                    return Response.json({ data: [] });
+                }
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://staging.gen.pollinations.ai/v1/audio/speech", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${paidApiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: "elevenlabs/music-v2,elevenlabs/music-v2",
+                    input: "warm indie disco",
+                    duration: 30,
+                    reference_audio: referenceAudioUrl,
+                }),
+            }),
+            withInlineGenerationCoordinator({
+                ...env,
+                ELEVENLABS_API_KEY: "test-eleven-key",
+            } as unknown as CloudflareBindings),
+            ctx,
+        );
+
+        expect(response.status).toBe(503);
+        await response.text();
+        await waitOnExecutionContext(ctx);
+        // The second list entry would pay for another upload nobody is billed for.
+        expect(calls.filter((url) => url === uploadUrl)).toHaveLength(1);
+        expect(calls.filter((url) => url === composeUrl)).toHaveLength(1);
+        expect(events).toContainEqual(
+            expect.objectContaining({
+                isBilledUsage: true,
+                tokenCountPromptAudioSeconds: 20,
+            }),
         );
     },
 );

@@ -453,10 +453,7 @@ export function createAuth(
                 // Auth's reason (state_mismatch, invalid_code, BANNED_USER).
                 // Recorded for the returns sign_in_returned counts, so Infra
                 // Watch can tell a stale link from a failure of ours.
-                const error = new URL(
-                    authContext.context.responseHeaders?.get("location") ?? "",
-                    env.BETTER_AUTH_URL,
-                ).searchParams.get("error");
+                const error = callbackErrorCode(authContext.context.returned);
                 if (
                     error &&
                     ["github", "google"].includes(provider) &&
@@ -473,17 +470,18 @@ export function createAuth(
                         }),
                     );
                 const link = (await getOAuthState())?.link;
-                if (link && (await hasAccount(link.userId, provider)))
+                if (!link) return;
+                const event = (await hasAccount(link.userId, provider))
+                    ? "link_completed"
+                    : error === "account_already_linked_to_different_user"
+                      ? "link_conflict"
+                      : undefined;
+                if (event)
                     ctx?.waitUntil(
-                        captureProductEvent(
-                            env,
-                            "link_completed",
-                            link.userId,
-                            {
-                                ...visitorCountry(authContext.headers),
-                                provider,
-                            },
-                        ),
+                        captureProductEvent(env, event, link.userId, {
+                            ...visitorCountry(authContext.headers),
+                            provider,
+                        }),
                     );
             }),
         },
@@ -596,6 +594,24 @@ export function createAuth(
                                 account.providerId,
                             ))
                         ) {
+                            // A sign-in found this account by email: name the
+                            // GitHub that signs in to it.
+                            if (
+                                account.providerId === "github" &&
+                                !(await getOAuthState())?.link
+                            ) {
+                                const [user] = await db
+                                    .select({
+                                        username: userTable.githubUsername,
+                                    })
+                                    .from(userTable)
+                                    .where(eq(userTable.id, account.userId))
+                                    .limit(1);
+                                throw new APIError("BAD_REQUEST", {
+                                    code: "EMAIL_ACCOUNT_HAS_GITHUB",
+                                    message: user?.username ?? "",
+                                });
+                            }
                             throw accountAlreadyConnected(account.providerId);
                         }
                         return withoutStagingTokens(account);
@@ -790,6 +806,17 @@ function githubProfileSyncPlugin(
  * Users who signed in with Google and never connected GitHub have no
  * github_id; they are skipped.
  */
+// The ?error= of the redirect a failed OAuth callback returns. The redirect
+// is better-call's APIError, a different class from better-auth/api's.
+function callbackErrorCode(returned: unknown): string | null {
+    const headers = (returned as { headers?: unknown } | undefined)?.headers;
+    const location =
+        headers instanceof Headers ? headers.get("location") : null;
+    return location
+        ? new URL(location, "http://localhost").searchParams.get("error")
+        : null;
+}
+
 // The provider of an OAuth callback; "" for sessions from other flows, such
 // as the CLI device flow.
 function callbackProvider(context?: GenericEndpointContext | null): string {

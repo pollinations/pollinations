@@ -301,6 +301,9 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .all("/account/", (c) => fetchEnter(c, new URL(c.req.url)))
     .all("/account/*", (c) => {
         const url = new URL(c.req.url);
+        // URL parsing resolves dot segments, plain or percent-encoded, so
+        // "/account/%2e%2e/x" would otherwise reach Enter's "/api/x".
+        if (!url.pathname.startsWith("/account/")) return notFound();
         url.pathname = `/api${stripTrailingSlash(url.pathname)}`;
         return fetchEnter(c, url);
     })

@@ -1287,6 +1287,7 @@ function streamError(raw: unknown): StreamError {
     }
     if (
         code === "usage_missing" ||
+        code === "invalid_output_item" ||
         code === "upstream_stream_error" ||
         code === "upstream_error" ||
         code === "agent_error" ||

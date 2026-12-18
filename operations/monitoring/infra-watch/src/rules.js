@@ -640,9 +640,11 @@ export const MEMORY_WORKERS = {
 };
 // A Worker killed at its 128 MB isolate limit never sends its Tinybird event,
 // so kills are read from Cloudflare's invocation analytics: `rows` are
-// { at, worker, version, kills } per minute over the last 30 minutes. The
-// first kill opens the Worker's card; it is red once MEMORY_SEVERE_KILLS fall
-// within MEMORY_SEVERE_MS.
+// { at, worker, version, kills } per minute over the last 30 minutes. A
+// Durable Object of those Workers is its own `worker`, its namespace id, with
+// the Worker as `script`. The first kill opens the Worker's or Durable
+// Object's card; it is red once MEMORY_SEVERE_KILLS fall within
+// MEMORY_SEVERE_MS.
 export const MEMORY_SEVERE_KILLS = 3;
 export const MEMORY_SEVERE_MS = 10 * 60 * 1000;
 export function memoryKills(rows) {
@@ -654,6 +656,7 @@ export function memoryKills(rows) {
         found[`memory:${worker}`] = {
             kind: "MEMORY_EXCEEDED",
             worker,
+            ...(own[0].script && { script: own[0].script }),
             kills: total(own, "kills"),
             severe: own.some(
                 (r) => total(from(r.at), "kills") >= MEMORY_SEVERE_KILLS,

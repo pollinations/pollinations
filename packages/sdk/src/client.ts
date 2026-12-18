@@ -2043,7 +2043,8 @@ export class Pollinations {
         if (options.permissions?.length)
             params.set("scope", options.permissions.join(" "));
 
-        return `${options.authBaseUrl ?? AUTH_BASE_URL}/authorize?${params.toString()}`;
+        const base = options.authBaseUrl?.replace(/\/$/, "") ?? AUTH_BASE_URL;
+        return `${base}/authorize?${params.toString()}`;
     }
 
     authorizeUrl(options: AuthorizeOptions): string {

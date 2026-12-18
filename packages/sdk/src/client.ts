@@ -2079,7 +2079,7 @@ export class Pollinations {
         const clientId = options.clientId || DEVICE_FLOW_CLIENT_ID;
         const scope = options.scope || DEVICE_FLOW_DEFAULT_SCOPE;
 
-        const response = await fetch(`${AUTH_BASE_URL}/api/device/code`, {
+        const response = await fetch(`${options.authBaseUrl ?? AUTH_BASE_URL}/api/device/code`, {
             method: "POST",
             headers: { "Content-Type": "application/x-www-form-urlencoded" },
             body: new URLSearchParams({
@@ -2139,7 +2139,7 @@ export class Pollinations {
                 if (Date.now() >= expiresAt.getTime()) throw expired();
 
                 const { tokenRes, body } = await fetchWithTimeout(
-                    `${AUTH_BASE_URL}/api/oauth/token`,
+                    `${options.authBaseUrl ?? AUTH_BASE_URL}/api/oauth/token`,
                     {
                         method: "POST",
                         headers: {

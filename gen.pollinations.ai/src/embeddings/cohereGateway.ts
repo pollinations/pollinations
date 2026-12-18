@@ -76,10 +76,14 @@ export async function callCohereGatewayEmbed(
                 : input,
             ...(dimensions ? { dimensions } : {}),
             // Vercel ignores a top-level input_type and defaults to queries.
+            // OpenRouter ignores truncate and keeps the first 128K tokens.
             ...(provider === "vercel"
                 ? {
                       providerOptions: {
-                          cohere: { inputType: cohereInputType },
+                          cohere: {
+                              inputType: cohereInputType,
+                              truncate: "NONE",
+                          },
                       },
                   }
                 : { input_type: cohereInputType }),

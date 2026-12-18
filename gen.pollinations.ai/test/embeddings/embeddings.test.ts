@@ -1541,7 +1541,9 @@ describe("POST /v1/embeddings", () => {
                     model,
                     input: ["Hello", "World"],
                     dimensions: 256,
-                    providerOptions: { cohere: { inputType: "search_query" } },
+                    providerOptions: {
+                        cohere: { inputType: "search_query", truncate: "NONE" },
+                    },
                 });
             }
             if (openrouter.length) {

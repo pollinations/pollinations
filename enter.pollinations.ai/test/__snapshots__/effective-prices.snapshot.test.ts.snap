@@ -79,6 +79,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.01,
       "promptImageTokens": 0,
     },
+    "costVariants": {
+      "video_in": {
+        "completionVideoSeconds": 0.04,
+        "promptImageTokens": 0,
+      },
+    },
     "price": {
       "completionVideoSeconds": 0.01,
       "promptImageTokens": 0,
@@ -88,6 +94,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionVideoSeconds": 0.01,
       "promptImageTokens": 0,
+    },
+    "costVariants": {
+      "video_in": {
+        "completionVideoSeconds": 0.04,
+        "promptImageTokens": 0,
+      },
     },
     "price": {
       "completionVideoSeconds": 0.01,
@@ -1015,6 +1027,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionVideoSeconds": 0.07,
     },
+    "costVariants": {
+      "video_in": {
+        "completionVideoSeconds": 0.08,
+      },
+    },
     "price": {
       "completionVideoSeconds": 0.07,
     },
@@ -1026,6 +1043,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "costVariants": {
       "480p": {
         "completionVideoSeconds": 0.04,
+      },
+      "video_in_480p": {
+        "completionVideoSeconds": 0.05,
+      },
+      "video_in_720p": {
+        "completionVideoSeconds": 0.11,
       },
     },
     "price": {
@@ -2289,14 +2312,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionTextTokens": 0.000009,
       "completionVideoTokens": 0.000012,
+      "promptAudioTokens": 0.0000015,
       "promptImageTokens": 0.0000015,
       "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
     },
     "price": {
       "completionTextTokens": 0.000009,
       "completionVideoTokens": 0.000012,
+      "promptAudioTokens": 0.0000015,
       "promptImageTokens": 0.0000015,
       "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
     },
   },
   "google/gemma-4-26b-a4b-it": {
@@ -2846,6 +2873,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionVideoSeconds": 0.094,
     },
+    "costVariants": {
+      "video_in": {
+        "completionVideoSeconds": 0.063,
+      },
+    },
     "price": {
       "completionVideoSeconds": 0.094,
     },
@@ -3179,9 +3211,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "meta/muse-video-2": {
     "cost": {
       "completionVideoSeconds": 0.08,
+      "promptVideoSeconds": 0.08,
     },
     "price": {
       "completionVideoSeconds": 0.08,
+      "promptVideoSeconds": 0.08,
     },
   },
   "meta/muse-video-2:vercel": {
@@ -6861,6 +6895,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.07,
       "promptImageTokens": 0,
     },
+    "costVariants": {
+      "edit": {
+        "completionVideoSeconds": 0.05,
+      },
+    },
     "price": {
       "completionVideoSeconds": 0.07,
       "promptImageTokens": 0,
@@ -6942,6 +6981,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
     "cost": {
       "completionVideoSeconds": 0.07,
       "promptImageTokens": 0.002,
+    },
+    "costVariants": {
+      "edit": {
+        "completionVideoSeconds": 0.05,
+      },
     },
     "price": {
       "completionVideoSeconds": 0.07,

@@ -9,6 +9,15 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "meta/muse-image-2": {
+        "meta/muse-image-2:vercel": { provider: "vercel" },
+    },
+    "meta/muse-video-2": {
+        "meta/muse-video-2:vercel": {
+            provider: "vercel",
+            cost: { completionVideoSeconds: 0.08 },
+        },
+    },
     "alibaba/happywan": {
         "alibaba/happywan:fal": { provider: "fal" },
     },
@@ -67,11 +76,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "kwaivgi/kling-v3.0-pro": {
-        "kwaivgi/kling-v3.0-pro:azure": {
-            provider: "azure",
+        "kwaivgi/kling-v3.0-pro:fal": {
+            provider: "fal",
+            priceMultiplier: 1,
             cost: {
-                completionVideoSeconds: 0.1232,
-                completionAudioSeconds: 0.0616,
+                completionVideoSeconds: 0.112,
+                completionAudioSeconds: 0.056,
             },
         },
     },

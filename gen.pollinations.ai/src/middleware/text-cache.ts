@@ -51,7 +51,8 @@ const textCacheAdapter: GenerationCacheAdapter = {
                           | { seed?: number }
                           | undefined
                   )?.seed;
-        if (variables.model?.requested?.includes(",") || seed === -1) {
+        const listScope = callerListCacheScope(variables.auth, variables.model);
+        if (listScope || seed === -1) {
             c.set("generationCachePrivate", true);
         }
         // Agent runs are unique; caller lists are stable per key because their
@@ -61,8 +62,8 @@ const textCacheAdapter: GenerationCacheAdapter = {
             ? `${cacheScope}:key:${variables.auth?.apiKey?.id ?? "anonymous"}:run:${c.var.requestId}`
             : seed === -1
               ? `random-seed:${crypto.randomUUID()}`
-              : variables.model?.requested?.includes(",")
-                ? `caller-list:${callerListCacheScope(variables.auth, variables.model)}`
+              : listScope
+                ? `caller-list:${listScope}`
                 : undefined;
         const cacheVersions = [
             variables.model?.definition.cacheVersion,

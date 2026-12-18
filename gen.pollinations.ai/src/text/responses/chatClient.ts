@@ -1,3 +1,4 @@
+import { withUpstreamRequestUrl } from "../genericOpenAIClient.js";
 import type {
     ChatCompletion,
     ChatMessage,
@@ -39,7 +40,7 @@ export async function callChatViaResponses(
     }
 
     const request = chatToResponsesRequest(messages, options);
-    const { response, requestUrl } = await callDirectResponses(
+    const { response, requestUrl, requestId } = await callDirectResponses(
         request,
         target,
         fetcher,
@@ -54,10 +55,14 @@ export async function callChatViaResponses(
                 requestUrl,
             );
         }
-        return streamingChatCompletion(
-            response.body as ReadableStream<Uint8Array<ArrayBuffer>>,
-            model,
+        return withUpstreamRequestUrl(
+            streamingChatCompletion(
+                response.body as ReadableStream<Uint8Array<ArrayBuffer>>,
+                model,
+                requestUrl,
+            ),
             requestUrl,
+            requestId,
         );
     }
 
@@ -73,5 +78,9 @@ export async function callChatViaResponses(
         error.details = cause;
         throw error;
     }
-    return responsesToChatCompletion(data, model, requestUrl);
+    return withUpstreamRequestUrl(
+        responsesToChatCompletion(data, model, requestUrl),
+        requestUrl,
+        requestId,
+    );
 }

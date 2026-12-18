@@ -41,7 +41,7 @@ async function generate3D(params, context) {
 export const model3dTools = [
     [
         "generate3D",
-        "Generate a GLB 3D model and return an unlisted media.pollinations.ai resource link.",
+        "Generate a 3D model (GLB or PLY, depending on the model) and return an unlisted media.pollinations.ai resource link.",
         {
             prompt: z
                 .string()

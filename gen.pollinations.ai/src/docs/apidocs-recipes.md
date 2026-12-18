@@ -81,7 +81,7 @@ const response = await client.chat.completions.create({
 console.log(response.choices[0].message.content);
 ```
 
-Model IDs come from `GET /v1/models`. IDs such as `openai/gpt-5.4-nano`, `anthropic/claude-sonnet-4.6`, `mistralai/mistral-small-4`, and `deepseek/deepseek-v4-flash` route to the corresponding provider on our side. You don't need separate keys per provider.
+Model IDs come from `GET /v1/models`. IDs such as `openai/gpt-5.4-nano`, `anthropic/claude-sonnet-4.6`, `mistralai/mistral-small-4`, and `deepseek/deepseek-v4.1-flash-1017` route to the corresponding provider on our side. You don't need separate keys per provider.
 
 ## ▲ Vercel AI SDK
 
@@ -176,7 +176,7 @@ job=$(curl -sS "https://gen.pollinations.ai/video/a%20paper%20boat%20on%20a%20ri
   -H "Authorization: Bearer $POLLINATIONS_KEY" \
   -H "Prefer: respond-async" | jq -r '.id')
 curl -sS "https://gen.pollinations.ai/v1/jobs/$job" -H "Authorization: Bearer $POLLINATIONS_KEY"
-curl -sS "https://gen.pollinations.ai/v1/jobs/$job/result" \
+curl -fsS "https://gen.pollinations.ai/v1/jobs/$job/result" \
   -H "Authorization: Bearer $POLLINATIONS_KEY" -o boat.mp4
 ```
 

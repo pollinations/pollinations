@@ -208,6 +208,7 @@ test("preserves optional noul criteria in the decision request", async (t) => {
         { true: "Explicitly time-sensitive", false: "No urgency expressed" },
         { true: "A deadline is stated" },
         { false: "No deadline is stated" },
+        { true: "A deadline is stated", false: null },
     ];
     const seen = [];
     t.mock.method(globalThis, "fetch", async (_input, init) => {

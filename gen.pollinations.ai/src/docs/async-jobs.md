@@ -12,7 +12,9 @@ if [ "$code" = 202 ]; then # 200 means a cached video was saved directly
   while [ "$(curl -fsS "$api/v1/jobs/$job" -H "$auth" | jq -r '.status')" = pending ]; do
     sleep 5
   done
-  curl -fsS "$api/v1/jobs/$job/result" -H "$auth" -o boat.mp4
+  curl -fsS "$api/v1/jobs/$job/result" -H "$auth" -o boat.mp4 || rm boat.mp4
+elif [ "$code" != 200 ]; then # an error such as 402: print it instead of saving it
+  cat boat.mp4 >&2; rm boat.mp4
 fi
 ```
 

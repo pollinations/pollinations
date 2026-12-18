@@ -6,7 +6,6 @@ import {
     verifyGrantAgent,
 } from "@shared/auth/agent-run-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import { atomicReserveApiKeyBalance } from "@shared/billing/deduction.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
@@ -272,11 +271,6 @@ test("spends the parent key's budget and the parent user's wallet", async () => 
     };
 
     const db = drizzle(env.DB);
-    const { reserved } = await atomicReserveApiKeyBalance(
-        db,
-        probed.apiKeyId,
-        1,
-    );
     await handleBalanceDeduction({
         db,
         isBilledUsage: true,
@@ -284,7 +278,6 @@ test("spends the parent key's budget and the parent user's wallet", async () => 
         userId: probed.userId,
         apiKeyId: probed.apiKeyId,
         apiKeyPollenBalance: probed.pollenBalance,
-        apiKeyReservedAmount: reserved,
     });
 
     expect((await getUserBalance(db, parent.userId)).tierBalance).toBeCloseTo(
@@ -330,7 +323,11 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     ).rejects.toThrow("Invalid agent run token lifetime");
     // Correctly signed but missing the subject: the signature proves origin, it
     // does not prove the payload has the shape the auth layer reads.
-    const malformedJwt = await new SignJWT({ version: 1 })
+    const malformedJwt = await new SignJWT({
+        version: 1,
+        depth: 1,
+        parentRequestId: "parent-request-id",
+    })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer("gen.pollinations.ai")
         .setAudience("pollinations-api")
@@ -353,8 +350,8 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     // The parent request id is what groups a run's generations, so a token
     // that cannot be attributed is rejected rather than billed untagged.
     for (const payload of [
-        { version: 1 },
-        { version: 1, parentRequestId: "" },
+        { version: 1, depth: 1 },
+        { version: 1, depth: 1, parentRequestId: "" },
     ]) {
         const untagged = await new SignJWT(payload)
             .setProtectedHeader({ alg: "HS256", typ: "JWT" })

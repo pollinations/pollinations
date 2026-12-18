@@ -212,12 +212,14 @@ Users earn Quest credit by completing **Quests**. The `tier`, `tier_balance`, an
 
 ### Lookups (read-only)
 
-Follow [Production D1 Query Safety](../AGENTS.md#production-d1-query-safety-critical). From the `enter.pollinations.ai` service directory, use this lookup only for one known account when live support or an incident requires current state.
+Follow [Production D1 Query Safety](../AGENTS.md#production-d1-query-safety-critical). For one known account, use the production Tinybird snapshot from the Enter directory. Check its UTC timestamp even if the user query returns no rows.
 
 ```bash
-npx wrangler d1 execute DB --remote --env production \
-  --command "SELECT id, github_username, email, tier_balance, pack_balance FROM user WHERE id = 'USER_ID';"
+observability/scripts/tb-prod.sh "SELECT max(synced_at) AS snapshot_utc FROM current_d1_user FORMAT JSON"
+observability/scripts/tb-prod.sh "SELECT id, tier_balance, pack_balance, synced_at FROM current_d1_user WHERE id = 'USER_ID' LIMIT 1 FORMAT JSON"
 ```
+
+Report the snapshot time. Escalate missing or stale data and live balance checks to a maintainer. Never fall back to production D1.
 
 ---
 

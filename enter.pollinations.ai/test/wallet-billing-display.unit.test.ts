@@ -12,10 +12,7 @@ import {
     paymentMethodDetails,
 } from "../frontend/src/components/pollen/payment-method-format.ts";
 import { paymentMethods } from "../frontend/src/components/pollen/payment-trust-badge.tsx";
-import {
-    PollenBalance,
-    SidebarBalance,
-} from "../frontend/src/components/pollen/pollen-balance.tsx";
+import { PollenBalance } from "../frontend/src/components/pollen/pollen-balance.tsx";
 import { PollenPackButtons } from "../frontend/src/components/pollen/pollen-pack-controls.tsx";
 import { RequestLimitBanner } from "../frontend/src/components/pollen/request-limit-banner.tsx";
 
@@ -315,19 +312,6 @@ describe("locked quest credit display", () => {
         expect(html).toContain('href="mailto:hello@pollinations.ai"');
         expect(html).not.toContain('role="alert"');
         expect(html).not.toContain("request a review");
-
-        const sidebar = renderToStaticMarkup(
-            createElement(SidebarBalance, {
-                kind: "tier",
-                balance: 35.54,
-                restricted: true,
-            }),
-        );
-        expect(sidebar).toContain("$35.54");
-        expect(sidebar).not.toContain("Frozen");
-        expect(sidebar).toContain(
-            'aria-label="Quest balance needs verification"',
-        );
     });
 
     it("removes the restriction notice when the account is verified", () => {
@@ -342,26 +326,6 @@ describe("locked quest credit display", () => {
         expect(html).toContain("35.54");
         expect(html).not.toContain("Verification needed");
         expect(html).not.toContain("couldn’t verify");
-        const sidebar = renderToStaticMarkup(
-            createElement(SidebarBalance, {
-                kind: "tier",
-                balance: 35.54,
-                restricted: false,
-            }),
-        );
-        expect(sidebar).not.toContain(
-            'aria-label="Quest balance needs verification"',
-        );
-    });
-});
-
-describe("drawer wallet during an outage", () => {
-    it("shows a warning on the Credits row instead of the amount", () => {
-        const sidebar = renderToStaticMarkup(
-            createElement(SidebarBalance, { kind: "paid" }),
-        );
-        expect(sidebar).toContain('aria-label="Unavailable during the outage"');
-        expect(sidebar).not.toContain("$");
     });
 });
 
@@ -382,7 +346,7 @@ describe("dollar amounts", () => {
     });
 
     it.each([0.00000003, -0.00000003])(
-        "shows a wallet remainder of %s as zero on the card and sidebar",
+        "shows a wallet remainder of %s as zero on the card",
         (balance) => {
             const card = renderToStaticMarkup(
                 createElement(PollenBalance, {
@@ -391,11 +355,7 @@ describe("dollar amounts", () => {
                     compact: true,
                 }),
             );
-            const sidebar = renderToStaticMarkup(
-                createElement(SidebarBalance, { kind: "tier", balance }),
-            );
             expect(card).toContain(">$0.00<");
-            expect(sidebar).toContain(">$0.00<");
         },
     );
 

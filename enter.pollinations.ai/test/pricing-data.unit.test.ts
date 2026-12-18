@@ -383,7 +383,7 @@ test("catalog prices keep community text models flagged for display", () => {
     expect(communityModel.description).toBeUndefined();
 });
 
-test("catalog prices expose 3D flat output generation rates", () => {
+test("3D prices distinguish flat rates, free generation and metered billing", () => {
     const sourceByName = new Map(
         getModel3dModelsInfo().map((model) => [model.name, model]),
     );
@@ -392,9 +392,21 @@ test("catalog prices expose 3D flat output generation rates", () => {
     expect(model3dPrices.length).toBeGreaterThan(0);
 
     for (const modelPrice of model3dPrices) {
-        const rawRate = Number(
-            sourceByName.get(modelPrice.name)?.pricing.completionImageTokens,
+        const source = sourceByName.get(modelPrice.name);
+        assert(source);
+        const definition = getRegistryModelDefinition(
+            modelPrice.name as ModelName,
         );
+        if (
+            definition.billing?.resolveTotalCost ||
+            definition.cost.completionImageTokens === 0
+        ) {
+            expect(modelPrice.free).toBe(!definition.billing);
+            expect(modelPrice.prices).toEqual([]);
+            expect(source.flat_rate).toBe(!definition.billing);
+            continue;
+        }
+        const rawRate = Number(source.pricing.completionImageTokens);
 
         expect(Number.isFinite(rawRate) && rawRate > 0).toBe(true);
         expect(modelPrice.prices).toContainEqual({
@@ -483,6 +495,40 @@ test("Pollinations tools are shown only for agents with the MCP capability", () 
         renderToStaticMarkup(createElement(ModelRow, { model: toolsAgent })),
     ).toContain(">Tools</span>");
 });
+
+test.each([
+    [false, "Quest", "Quest or paid"],
+    [true, "Paid", "paid"],
+] as const)(
+    "free and priced cards distinguish cost from balance eligibility (paidOnly=%s)",
+    (paidOnly, label, balance) => {
+        const model: ComponentProps<typeof ModelRow>["model"] = {
+            name: "example/zero",
+            type: "text",
+            capabilities: [],
+            prices: [],
+            free: true,
+            paidOnly,
+            perUserRpm: 20,
+        };
+        const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+        expect(markup).toContain(">Free<");
+        expect(markup).not.toContain(`>${label}<`);
+        expect(markup).toContain(`A positive ${balance} balance is required.`);
+        expect(markup).toContain(">∞<");
+        expect(markup).toContain(
+            "20 requests per minute and 2,000 in any 24 hours",
+        );
+
+        const priced = renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: { ...model, free: false, realAvgCost: 0.01 },
+            }),
+        );
+        expect(priced).toContain(`>${label}<`);
+        expect(priced).not.toContain(">Free<");
+    },
+);
 
 test("tool calling is shown through the shared model capability display", () => {
     const model: ComponentProps<typeof ModelRow>["model"] = {

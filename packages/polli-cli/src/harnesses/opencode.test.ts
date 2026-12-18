@@ -12,7 +12,7 @@ import {
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, normalize } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { configureOpenCode, disableOpenCode, opencode } from "./opencode.js";
 import { applyWithSnapshot } from "./snapshot.js";
@@ -243,7 +243,8 @@ describe("opencode harness", () => {
             expect(disableOpenCode(ctx).outcome).toBe("restored");
 
             expect(lstatSync(opencodeJsoncFile()).isSymbolicLink()).toBe(true);
-            expect(readlinkSync(opencodeJsoncFile())).toBe(link);
+            // Windows stores the link with backslashes.
+            expect(readlinkSync(opencodeJsoncFile())).toBe(normalize(link));
             expect(read(target)).toBe(original);
             expect(lstatSync(target).mode).toBe(targetMode);
             chmodSync(target, 0o600);
@@ -267,7 +268,7 @@ describe("opencode harness", () => {
             );
 
             expect(lstatSync(opencodeFile()).isSymbolicLink()).toBe(true);
-            expect(readlinkSync(opencodeFile())).toBe(link);
+            expect(readlinkSync(opencodeFile())).toBe(normalize(link));
             expect(read(target)).toBe("{");
             expect(existsSync(legacyKeyFile())).toBe(false);
             expect(snapshotFiles()).toHaveLength(0);

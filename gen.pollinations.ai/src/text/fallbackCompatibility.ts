@@ -152,11 +152,32 @@ export function textCapabilityError(
         "image_url",
         "input_image",
     ]);
-    // Agents hand images to their own base model or code, which decides.
+    // OpenRouter Responses and Fireworks-style Chat use other part names.
+    const referenceVideos = countRequestParts(request, [
+        "video_url",
+        "input_video",
+    ]);
+    const referenceAudios = countRequestParts(request, [
+        "input_audio",
+        "audio_url",
+    ]);
+    // Agents hand media to their own base model or code, which decides.
     const agent = communityEndpoint && usesAgentRunToken(communityEndpoint);
     const textOnly = definition.inputModalities?.includes("image") === false;
     if (!agent && referenceImages > 0 && textOnly)
         return "This model does not support image input";
+    if (
+        !agent &&
+        referenceVideos > 0 &&
+        definition.inputModalities?.includes("video") === false
+    )
+        return "This model does not support video input";
+    if (
+        !agent &&
+        referenceAudios > 0 &&
+        definition.inputModalities?.includes("audio") === false
+    )
+        return "This model does not support audio input";
     // Outside OpenRouter, which parses PDFs for any model, PDFs need vision.
     if (
         !agent &&
@@ -170,6 +191,11 @@ export function textCapabilityError(
         referenceImages > definition.maxReferenceImages
     )
         return `This model supports at most ${definition.maxReferenceImages} reference images`;
+    if (
+        definition.maxReferenceVideos !== undefined &&
+        referenceVideos > definition.maxReferenceVideos
+    )
+        return `This model supports at most ${definition.maxReferenceVideos} reference videos`;
 }
 
 /** Whether a fallback route can honor this text request's public contract. */

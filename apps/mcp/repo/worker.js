@@ -87,6 +87,8 @@ async function readFile({ path, startLine, endLine }) {
         await response.body?.cancel();
     }
     const lines = text.split("\n");
+    // A final newline ends the last line; it does not start another one.
+    if (lines.length > 1 && lines.at(-1) === "") lines.pop();
     if (startLine > lines.length)
         throw new Error(
             `startLine ${startLine} is past the end of ${path} (${lines.length} lines).`,

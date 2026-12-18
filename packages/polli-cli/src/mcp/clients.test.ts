@@ -40,6 +40,7 @@ describe("client table", () => {
             "gemini",
             "copilot",
             "windsurf",
+            "antigravity",
             "cline",
             "amp",
             "kiro",
@@ -565,5 +566,21 @@ value = 1
     it("handles quoted server names", () => {
         const toml = `[mcp_servers."ffmpeg"]\nurl = "${BASE_URL}/mcp/ffmpeg"\n`;
         expect(codexInstalledIds(toml, BASE_URL)).toEqual(["ffmpeg"]);
+    });
+});
+
+describe("antigravity adapter", () => {
+    it("installs, recovers key, and removes servers in ~/.gemini/config/mcp_config.json", async () => {
+        const ctx = freshCtx();
+        const client = findClient("antigravity");
+        expect(client).toBeDefined();
+        await client?.install(ctx, SERVERS, "sk-agy");
+        expect(client?.status(ctx).installed).toEqual([
+            "pollinations",
+            "ffmpeg",
+        ]);
+        expect(client?.existingKey?.(ctx)).toBe("sk-agy");
+        await client?.remove(ctx, ["ffmpeg"]);
+        expect(client?.status(ctx).installed).toEqual(["pollinations"]);
     });
 });

@@ -1,11 +1,12 @@
 import { createExecutionContext, env, SELF } from "cloudflare:test";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import worker from "../src/index.ts";
 import { deleteExpiredDeviceCodes } from "../src/routes/device.ts";
-import { test } from "./fixtures.ts";
+import { createApiKeyViaApi, test } from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 
@@ -20,7 +21,7 @@ async function insertDeviceCode(
         userCode: Math.random().toString(36).slice(2, 10).toUpperCase(),
         status: "pending",
         expiresAt: new Date(Date.now() + 600_000),
-        clientId: "test-client",
+        clientId: null,
         scope: "generate",
         ...overrides,
     };
@@ -28,22 +29,18 @@ async function insertDeviceCode(
     return row;
 }
 
-/** Insert an API key directly into D1, returning the plaintext key. */
-async function insertApiKey(userId: string) {
-    const db = drizzle(env.DB, { schema });
-    const key = `sk_${crypto.randomUUID().replace(/-/g, "")}`;
-    const row = {
-        id: crypto.randomUUID(),
-        key,
+function createDeviceKey(
+    accountToken: string,
+    userCode: string,
+    accountPermissions: string[] = [],
+    requestedClientId?: string,
+) {
+    const options = {
         name: "device-test",
-        start: key.slice(0, 13),
-        prefix: "sk",
-        referenceId: userId,
-        createdAt: new Date(),
-        updatedAt: new Date(),
+        consent: { deviceUserCode: userCode, requestedClientId },
+        accountPermissions,
     };
-    await db.insert(schema.apikey).values(row);
-    return { key, id: row.id };
+    return createApiKeyViaApi(accountToken, options);
 }
 
 describe("Device Authorization Flow", () => {
@@ -159,6 +156,7 @@ describe("Device Authorization Flow", () => {
         ["POST", "/api/auth/sign-out", "/api/auth/sign-out"],
         ["GET", "/api/auth/oauth2/userinfo", "/api/auth/oauth2/"],
         ["POST", "/api/referral?ref=image", "/api/referral"],
+        ["POST", "/api/analytics/website-page-view", "/api/analytics/"],
     ])(
         "%s %s is capped as a whole route before D1",
         async (method, path, key) => {
@@ -313,6 +311,18 @@ describe("Device Authorization Flow", () => {
         const later = await poll();
         expect(await later.json()).toMatchObject({ error: "invalid_grant" });
         expect(writeDataPoint).toHaveBeenCalledTimes(1);
+    });
+
+    test("the token endpoints refuse an oversized body before parsing it", async () => {
+        for (const path of ["/api/device/token", "/api/oauth/token"]) {
+            const response = await SELF.fetch(`${BASE}${path}`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: `{"device_code":"${"x".repeat(9 * 1024 * 1024)}"}`,
+            });
+            expect(response.status).toBe(413);
+            await response.body?.cancel();
+        }
     });
 
     test("both token endpoints pace the same code and reject excess polls before D1", async () => {
@@ -586,7 +596,7 @@ describe("Device Authorization Flow", () => {
             expect.objectContaining({
                 event: "device_denied",
                 flow_id: device.id,
-                client_id: "test-client",
+                client_id: "",
                 user_id: expect.any(String),
             }),
         ]);
@@ -765,10 +775,12 @@ describe("Device Authorization Flow", () => {
 
     test("full flow: approve device code, poll for key", async ({
         sessionToken,
+        accountToken,
+        pubApiKey,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
-        const device = await insertDeviceCode();
+        const device = await insertDeviceCode({ clientId: pubApiKey });
 
         // Get the user ID from session
         const sessionRes = await SELF.fetch(`${BASE}/api/auth/get-session`, {
@@ -779,7 +791,12 @@ describe("Device Authorization Flow", () => {
         const session = (await sessionRes.json()) as {
             user: { id: string };
         };
-        const { key, id: keyId } = await insertApiKey(session.user.id);
+        const { key, id: keyId } = await createDeviceKey(
+            accountToken,
+            device.userCode,
+            [],
+            pubApiKey,
+        );
 
         // Approve the device code
         const approveRes = await SELF.fetch(`${BASE}/api/device/approve`, {
@@ -848,13 +865,13 @@ describe("Device Authorization Flow", () => {
             expect.objectContaining({
                 event: "device_approved",
                 flow_id: device.id,
-                client_id: "test-client",
+                client_id: pubApiKey,
                 user_id: session.user.id,
             }),
             expect.objectContaining({
                 event: "device_token_issued",
                 flow_id: device.id,
-                client_id: "test-client",
+                client_id: pubApiKey,
                 user_id: session.user.id,
             }),
         ]);
@@ -862,14 +879,14 @@ describe("Device Authorization Flow", () => {
 
     test("an approved key waits as long as its device code", async ({
         sessionToken,
+        accountToken,
     }) => {
         const expiresAt = new Date(Date.now() + 25 * 60_000);
         const device = await insertDeviceCode({ expiresAt });
-        const sessionRes = await SELF.fetch(`${BASE}/api/auth/get-session`, {
-            headers: { Cookie: `better-auth.session_token=${sessionToken}` },
-        });
-        const { user } = (await sessionRes.json()) as { user: { id: string } };
-        const { key, id } = await insertApiKey(user.id);
+        const { key, id } = await createDeviceKey(
+            accountToken,
+            device.userCode,
+        );
         const approveRes = await SELF.fetch(`${BASE}/api/device/approve`, {
             method: "POST",
             headers: {
@@ -905,25 +922,21 @@ describe("Device Authorization Flow", () => {
 
     test("approve with narrowed scope echoes the granted scope (RFC 6749 §5.1)", async ({
         sessionToken,
+        accountToken,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
-
-        const sessionRes = await SELF.fetch(`${BASE}/api/auth/get-session`, {
-            headers: {
-                Cookie: `better-auth.session_token=${sessionToken}`,
-            },
-        });
-        const session = (await sessionRes.json()) as {
-            user: { id: string };
-        };
 
         const approveAndExchange = async (
             requestedScope: string,
             grantedScope: string,
         ) => {
             const device = await insertDeviceCode({ scope: requestedScope });
-            const { key, id: keyId } = await insertApiKey(session.user.id);
+            const { key, id: keyId } = await createDeviceKey(
+                accountToken,
+                device.userCode,
+                grantedScope.split(" ").filter(Boolean),
+            );
             const approveRes = await SELF.fetch(`${BASE}/api/device/approve`, {
                 method: "POST",
                 headers: {
@@ -956,12 +969,102 @@ describe("Device Authorization Flow", () => {
         expect(zeroed.scope).toBe("");
     }, 30000);
 
+    test("approval checks ownership and derives the grant from the actual key", async ({
+        sessionToken,
+        accountToken,
+    }) => {
+        const device = await insertDeviceCode({
+            scope: "usage",
+            clientId: null,
+        });
+        const userId = "other-device-owner";
+        await drizzle(env.DB).insert(schema.user).values({
+            id: userId,
+            name: "Other",
+            email: "other@example.test",
+        });
+        const otherToken = await signSessionToken(env, userId);
+        const otherOwner = await createDeviceKey(otherToken, device.userCode, [
+            "usage",
+        ]);
+        const broader = await createDeviceKey(accountToken, device.userCode, [
+            "usage",
+            "keys",
+        ]);
+        const other = await createDeviceKey(accountToken, "OTHER", ["usage"]);
+        const valid = await createDeviceKey(accountToken, device.userCode, [
+            "usage",
+        ]);
+        const approve = ({ key, id }: typeof valid, scope?: string) =>
+            SELF.fetch(`${BASE}/api/device/approve`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                body: JSON.stringify({
+                    userCode: device.userCode,
+                    apiKey: key,
+                    apiKeyId: id,
+                    scope,
+                }),
+            });
+        expect((await approve(otherOwner, "usage")).status).toBe(400);
+        expect((await approve(broader, "usage")).status).toBe(400);
+        expect((await approve(broader)).status).toBe(400);
+        expect((await approve(other, "usage")).status).toBe(400);
+        expect((await approve({ ...valid, id: other.id })).status).toBe(400);
+        expect(await env.KV.get(`device-key:${device.deviceCode}`)).toBeNull();
+        expect((await approve(valid, "usage keys")).status).toBe(200);
+        const stored = await env.KV.get<{ scope: string }>(
+            `device-key:${device.deviceCode}`,
+            "json",
+        );
+        expect(stored?.scope).toBe("usage");
+    }, 30000);
+
+    test("an app device code requires a key attributed to that app", async ({
+        sessionToken,
+        accountToken,
+        pubApiKey,
+    }) => {
+        const device = await insertDeviceCode({ clientId: pubApiKey });
+        const unbound = await createDeviceKey(accountToken, device.userCode);
+        const approve = ({ key, id }: typeof unbound) =>
+            SELF.fetch(`${BASE}/api/device/approve`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                body: JSON.stringify({
+                    userCode: device.userCode,
+                    apiKey: key,
+                    apiKeyId: id,
+                }),
+            });
+        expect((await approve(unbound)).status).toBe(400);
+        expect(await env.KV.get(`device-key:${device.deviceCode}`)).toBeNull();
+        const bound = await createDeviceKey(
+            accountToken,
+            device.userCode,
+            [],
+            pubApiKey,
+        );
+        expect((await approve(bound)).status).toBe(200);
+    });
+
     test("approve echoes a valid expiresIn as the token's expires_in", async ({
         sessionToken,
+        accountToken,
         mocks,
     }) => {
         await mocks.enable("tinybird", "github");
         const device = await insertDeviceCode();
+        const { key, id } = await createDeviceKey(
+            accountToken,
+            device.userCode,
+        );
         const approveRes = await SELF.fetch(`${BASE}/api/device/approve`, {
             method: "POST",
             headers: {
@@ -970,8 +1073,8 @@ describe("Device Authorization Flow", () => {
             },
             body: JSON.stringify({
                 userCode: device.userCode,
-                apiKey: "sk_test_device_expiry",
-                apiKeyId: "key-id",
+                apiKey: key,
+                apiKeyId: id,
                 expiresIn: 604800,
             }),
         });

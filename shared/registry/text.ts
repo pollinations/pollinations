@@ -3645,12 +3645,12 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-04").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Upstage list rates after the 70%-off promo ends 2027-01-07 00:00 UTC,
-        // including OpenRouter's 5.5% credit fee. Settlement uses the receipt.
+        // Upstage's rates from 2027-01-07 00:00 UTC, including OpenRouter's
+        // 5.5% credit fee. Settlement uses the actual provider receipt.
         cost: {
-            promptTextTokens: perMillion(0.1) * 1.055,
-            promptCachedTokens: perMillion(0.01) * 1.055,
-            completionTextTokens: perMillion(0.4) * 1.055,
+            promptTextTokens: perMillion(0.08) * 1.055,
+            promptCachedTokens: perMillion(0.008) * 1.055,
+            completionTextTokens: perMillion(0.32) * 1.055,
         },
         billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Solar Mini 4.5",

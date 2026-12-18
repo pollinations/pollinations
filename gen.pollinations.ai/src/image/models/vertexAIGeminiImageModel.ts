@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { isTokenCount } from "@shared/registry/usage-headers.ts";
 import debug from "debug";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
@@ -156,10 +157,6 @@ const COMPLETION_USAGE_KEYS: Partial<Record<VertexModality, keyof Usage>> = {
     TEXT: "completionTextTokens",
     IMAGE: "completionImageTokens",
 };
-
-function isTokenCount(value: unknown): value is number {
-    return Number.isSafeInteger(value) && (value as number) >= 0;
-}
 
 function invalidVertexUsage(usage: VertexGeminiImageUsage | undefined): never {
     logError("Vertex returned invalid image billing usage");

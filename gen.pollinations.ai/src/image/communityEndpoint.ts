@@ -17,6 +17,7 @@ import {
 } from "@shared/community-media.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
+import { parseJsonOrNull } from "@shared/json.ts";
 import type { Usage } from "@shared/registry/registry.ts";
 import {
     getOpenAIImageUsage,
@@ -261,7 +262,7 @@ async function fetchCommunityMediaJson(
                 message: "Community endpoint response is too large",
             }),
     );
-    const parsed = parseJson(text);
+    const parsed = parseJsonOrNull(text);
 
     if (!response.ok) {
         throw UpstreamError.fromProvider(response.status, {
@@ -292,14 +293,6 @@ async function fetchWithTimeout(
             }),
             requestUrl: new URL(input),
         });
-    }
-}
-
-function parseJson(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
     }
 }
 

@@ -22,6 +22,7 @@ import {
     MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
 } from "@shared/community-media.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
+import { parseJsonOrNull } from "@shared/json.ts";
 import type { ModelInputModality, Usage } from "@shared/registry/registry.ts";
 import {
     getOpenAIEmbeddingUsage,
@@ -103,7 +104,9 @@ async function fetchText(
     );
     if (!response.ok) {
         throw Object.assign(
-            new Error(endpointErrorMessage(response.status, parseJson(text))),
+            new Error(
+                endpointErrorMessage(response.status, parseJsonOrNull(text)),
+            ),
             { status: response.status },
         );
     }
@@ -113,22 +116,14 @@ async function fetchText(
     ) {
         throw Object.assign(
             new Error("Endpoint did not return a text/event-stream response"),
-            { jsonReply: parseJson(text) !== null },
+            { jsonReply: parseJsonOrNull(text) !== null },
         );
     }
     return text;
 }
 
 async function fetchJson(url: string, init: RequestInit): Promise<unknown> {
-    return parseJson(await fetchText(url, init));
-}
-
-function parseJson(text: string): unknown {
-    try {
-        return JSON.parse(text);
-    } catch {
-        return null;
-    }
+    return parseJsonOrNull(await fetchText(url, init));
 }
 
 function endpointErrorMessage(status: number, body: unknown): string {
@@ -265,7 +260,7 @@ export async function testCommunityEndpoint({
     const parser = createParser({
         onEvent(event) {
             if (event.data === "[DONE]") return;
-            const data = parseJson(event.data);
+            const data = parseJsonOrNull(event.data);
             if (!data || typeof data !== "object")
                 throw new Error("Endpoint returned malformed streaming data");
             const type = ("type" in data ? data.type : null) ?? event.event;
@@ -509,7 +504,9 @@ export async function testCommunitySpeechEndpoint({
                 () => new Error("Endpoint response is too large"),
             ),
         );
-        throw new Error(endpointErrorMessage(response.status, parseJson(text)));
+        throw new Error(
+            endpointErrorMessage(response.status, parseJsonOrNull(text)),
+        );
     }
 
     const bytes = await readResponseBytes(

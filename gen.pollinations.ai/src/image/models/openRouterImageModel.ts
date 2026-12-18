@@ -1,5 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import type { Usage } from "@shared/registry/registry.ts";
+import { isTokenCount } from "@shared/registry/usage-headers.ts";
 import debug from "debug";
 import type {
     AuthResult,
@@ -188,10 +189,6 @@ async function postOpenRouterImage(
         errorLabel,
     });
     return (await response.json()) as OpenRouterImageResponse;
-}
-
-function isTokenCount(value: unknown): value is number {
-    return Number.isSafeInteger(value) && (value as number) >= 0;
 }
 
 function invalidOpenRouterImageUsage(

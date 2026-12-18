@@ -16,6 +16,7 @@ import {
 } from "../fallback.ts";
 import { fetchUserImage, UserImageError } from "../userImage.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
+import { filenameBase } from "../utils/media-response.ts";
 import {
     getRegisteredServers,
     isValidType,
@@ -209,14 +210,7 @@ export function parseImageParams(
 }
 
 function contentDisposition(prompt: string, extension: string): string {
-    const baseFilename = prompt
-        .slice(0, 100)
-        .replace(/[^a-z0-9\s-]/gi, "")
-        .replace(/\s+/g, "-")
-        .replace(/-+/g, "-")
-        .replace(/^-|-$/g, "")
-        .toLowerCase();
-    return `inline; filename="${baseFilename || "generated-media"}.${extension}"`;
+    return `inline; filename="${filenameBase(prompt, "generated-media")}.${extension}"`;
 }
 
 function mediaHeaders(

@@ -220,3 +220,29 @@ test("readMediaLink preserves the missing-link error when cancellation fails", a
         /Media generation returned no public file URL/,
     );
 });
+
+test("requestMedia rejects malformed accepted-job envelopes", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const context = { http: { authInfo: { token: "sk_test" } } };
+    for (const body of [
+        "null",
+        "{}",
+        "[]",
+        "not JSON",
+        '{"id":"abc","status":"unknown","status_url":"u"}',
+    ]) {
+        globalThis.fetch = async () => new Response(body, { status: 202 });
+        await assert.rejects(
+            requestMedia(
+                "https://gen.pollinations.ai/video/x",
+                {},
+                context,
+                true,
+            ),
+            /Invalid media job response/,
+        );
+    }
+});

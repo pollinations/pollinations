@@ -341,6 +341,53 @@ function museMediaRequest(params: ImageParams): FalMediaRequest | undefined {
     };
 }
 
+const SEEDANCE_26_TASKS = {
+    auto: "auto",
+    reference: "reference",
+    edit: "editing",
+    extend: "extension",
+} as const;
+
+// Reference media and task_type run on the reference endpoint, the only one
+// that takes a seed. With a source video and no duration, fal picks the length;
+// an automatic ratio follows the source.
+function seedance26MediaRequest(
+    params: ImageParams,
+): FalMediaRequest | undefined {
+    const images = params.reference_images ?? [];
+    const videos = params.reference_videos ?? [];
+    const audios = params.reference_audios ?? [];
+    if (!params.task_type && !images.length && !videos.length && !audios.length)
+        return undefined;
+    const automatic =
+        params.aspectRatio === "adaptive" ||
+        (videos.length > 0 &&
+            !params.aspectRatio &&
+            !params.dimensionsExplicit);
+    return {
+        endpoint: "bytedance/seedance-2.6/reference-to-video",
+        input: withSeed(
+            {
+                ...(params.task_type
+                    ? { task: SEEDANCE_26_TASKS[params.task_type] }
+                    : {}),
+                duration: String(
+                    params.duration ?? (videos.length ? "auto" : 5),
+                ),
+                aspect_ratio: automatic
+                    ? "auto"
+                    : aspectRatio(params, SEEDANCE_RATIOS),
+                resolution: params.resolution ?? "720p",
+                generate_audio: params.audio ?? true,
+                ...(images.length ? { image_urls: images } : {}),
+                ...(videos.length ? { video_urls: videos } : {}),
+                ...(audios.length ? { audio_urls: audios } : {}),
+            },
+            params,
+        ),
+    };
+}
+
 const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "x-ai/grok-imagine-video:fal": {
         textEndpoint: "xai/grok-imagine-video/text-to-video",
@@ -432,6 +479,25 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
             camera_fixed: false,
         }),
         providerPriced: true,
+    },
+    // Image-to-video follows the first frame's ratio and takes an end frame.
+    // fal bills tokens, so the text and image endpoints settle on fal's
+    // reported units; they take no seed.
+    "bytedance/seedance-2.6": {
+        textEndpoint: "bytedance/seedance-2.6/text-to-video",
+        imageEndpoint: "bytedance/seedance-2.6/image-to-video",
+        mediaRequest: seedance26MediaRequest,
+        input: (params, duration, hasImage) => ({
+            duration: String(duration),
+            resolution: params.resolution ?? "720p",
+            generate_audio: params.audio ?? true,
+            ...(!hasImage
+                ? { aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS) }
+                : {}),
+            ...(params.image[1] ? { end_image_url: params.image[1] } : {}),
+        }),
+        providerPriced: true,
+        noSeed: true,
     },
     // Same aspect ratios as Seedance; image-to-video follows the first frame.
     "heygen/heygen-video-1": {

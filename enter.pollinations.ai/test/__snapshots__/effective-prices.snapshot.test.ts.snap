@@ -1112,6 +1112,27 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoTokens": 0.000007385,
     },
   },
+  "bytedance/seedance-2.6": {
+    "cost": {
+      "completionVideoSeconds": 0.48816,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoSeconds": 1.20528,
+      },
+      "video_in_1080p": {
+        "completionVideoSeconds": 0.71928,
+        "promptVideoSeconds": 0.71928,
+      },
+      "video_in_720p": {
+        "completionVideoSeconds": 0.29376,
+        "promptVideoSeconds": 0.29376,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.48816,
+    },
+  },
   "bytedance/seedream-4.0": {
     "cost": {
       "completionImageTokens": 0.03,

@@ -2907,6 +2907,116 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 4,
         billedSecondsFollowReference: true,
     },
+    "bytedance/seedance-2.6": {
+        aliases: ["seedance-2.6"],
+        provider: "fal",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // fal bills per 1,000 video tokens (2026-12-18): $0.0226 at 720p and
+        // $0.0248 at 1080p, or $0.0136 and $0.0148 when a reference video is
+        // an input, whose seconds count too. These are the 16:9 per-second
+        // equivalents (width x height x 24 / 1024 tokens a second). Charges
+        // use fal's reported units at its live endpoint price.
+        cost: {
+            completionVideoSeconds: 0.48816, // per sec at 720p
+        },
+        ...defineCostVariants(
+            {
+                "1080p": {
+                    completionVideoSeconds: 1.20528,
+                },
+                video_in_720p: {
+                    completionVideoSeconds: 0.29376,
+                    promptVideoSeconds: 0.29376,
+                },
+                video_in_1080p: {
+                    completionVideoSeconds: 0.71928,
+                    promptVideoSeconds: 0.71928,
+                },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferenceVideo) {
+                    return hd ? "video_in_1080p" : "video_in_720p";
+                }
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+                video_in_1080p: {
+                    label: "1080p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "video_in_720p": "720p",
+                        "video_in_1080p": "1080p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "1080p": "No",
+                        "video_in_720p": "Yes",
+                        "video_in_1080p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "Seedance 2.6",
+        description:
+            "Create a video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        videoTasks: ["auto", "reference", "edit", "extend"],
+        frameConflicts: "all",
+        // fal: 50 files in total; videos and audio clips each 1.8-30.2 s,
+        // 30.2 s combined.
+        maxReferenceImages: 30,
+        maxReferenceVideos: 10,
+        maxReferenceAudios: 10,
+        audioInputConstraints: {
+            min_seconds: 1.8,
+            max_seconds: 30.2,
+            max_total_seconds: 30.2,
+        },
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
+        billedSecondsFollowReference: true,
+    },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],
         provider: "openrouter",

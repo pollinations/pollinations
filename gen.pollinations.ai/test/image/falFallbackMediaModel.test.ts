@@ -942,6 +942,141 @@ describe("Fal fallback media models", () => {
         },
     );
 
+    const SEEDANCE_26 = "bytedance/seedance-2.6";
+    it.each([
+        [
+            "text",
+            { aspectRatio: "21:9", duration: 12 },
+            `${SEEDANCE_26}/text-to-video`,
+            {
+                duration: "12",
+                resolution: "720p",
+                generate_audio: true,
+                aspect_ratio: "21:9",
+            },
+        ],
+        [
+            "start and end frames",
+            {
+                resolution: "1080p",
+                audio: false,
+                duration: 8,
+                image: [
+                    "https://example.com/start.png",
+                    "https://example.com/end.png",
+                ],
+            },
+            `${SEEDANCE_26}/image-to-video`,
+            {
+                duration: "8",
+                resolution: "1080p",
+                generate_audio: false,
+                image_url: "https://example.com/start.png",
+                end_image_url: "https://example.com/end.png",
+            },
+        ],
+    ] as [string, Partial<ImageParams>, string, Record<string, unknown>][])(
+        "sends Seedance 2.6 %s to %s without a seed, billed from fal's units",
+        async (_name, extra, endpoint, body) => {
+            const requests = mockFal(
+                { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+                200,
+                10,
+                0.0226,
+            );
+            const resultPromise = callFalFallbackVideo("a blue circle", {
+                ...baseParams,
+                model: SEEDANCE_26,
+                ...extra,
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(requests[1]).toEqual({
+                url: `https://queue.fal.run/${endpoint}`,
+                body: { prompt: "a blue circle", ...body },
+            });
+            expect(result.trackingData).toMatchObject({
+                actualModel: SEEDANCE_26,
+                providerBilling: { units: 10, unitCost: 0.0226 },
+            });
+        },
+    );
+
+    it.each([
+        [
+            "reference images",
+            {
+                task_type: "reference",
+                aspectRatio: "9:16",
+                reference_images: [REF_IMAGE],
+            },
+            {
+                task: "reference",
+                duration: "5",
+                aspect_ratio: "9:16",
+                image_urls: [REF_IMAGE],
+            },
+        ],
+        [
+            "an edit",
+            { task_type: "edit", reference_videos: [SOURCE] },
+            {
+                task: "editing",
+                duration: "auto",
+                aspect_ratio: "auto",
+                video_urls: [SOURCE],
+            },
+        ],
+        [
+            "an adaptive ratio",
+            {
+                aspectRatio: "adaptive",
+                duration: 6,
+                reference_images: [REF_IMAGE],
+                reference_audios: ["https://example.com/voice.mp3"],
+            },
+            {
+                duration: "6",
+                aspect_ratio: "auto",
+                image_urls: [REF_IMAGE],
+                audio_urls: ["https://example.com/voice.mp3"],
+            },
+        ],
+    ] as [string, Partial<ImageParams>, Record<string, unknown>][])(
+        "sends Seedance 2.6 %s to the reference endpoint with the seed",
+        async (_name, extra, body) => {
+            const requests = mockFal(
+                { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+                200,
+                10,
+                0.0226,
+            );
+            const resultPromise = callFalFallbackVideo("make it rain", {
+                ...baseParams,
+                model: SEEDANCE_26,
+                ...extra,
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(requests[1]).toEqual({
+                url: `https://queue.fal.run/${SEEDANCE_26}/reference-to-video`,
+                body: {
+                    prompt: "make it rain",
+                    resolution: "720p",
+                    generate_audio: true,
+                    seed: 42,
+                    ...body,
+                },
+            });
+            expect(result.trackingData.providerBilling).toEqual({
+                units: 10,
+                unitCost: 0.0226,
+            });
+        },
+    );
+
     it("rejects Muse Video 2 extend with a second video", async () => {
         mockFal({});
         await expect(

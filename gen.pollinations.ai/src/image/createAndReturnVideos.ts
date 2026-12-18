@@ -95,6 +95,7 @@ export async function createAndReturnVideo(
         case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
         case "meta/muse-video-2":
+        case "bytedance/seedance-2.6":
             result = await callFalFallbackVideo(prompt, safeParams);
             break;
         case "meta/muse-video-2:vercel":

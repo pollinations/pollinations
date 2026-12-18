@@ -422,7 +422,7 @@ describe("ImageParamsSchema", () => {
     it("rejects reference media on unsupported models", () => {
         expect(
             ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.0-mini",
+                model: "bytedance/seedance-1-pro-fast",
                 reference_images: "https://media.example/image.png",
             }).success,
         ).toBe(false);

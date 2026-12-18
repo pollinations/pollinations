@@ -220,24 +220,52 @@ export async function callHeyGenVideoAPI(
     };
 }
 
-export function seedanceFlashAspectRatio(params: ImageParams) {
-    return (
-        params.aspectRatio ??
-        (params.dimensionsExplicit
-            ? closestRatioLogSpace(
-                  params.width,
-                  params.height,
-                  SEEDANCE25_FLASH_ASPECT_RATIOS,
-              )
-            : "16:9")
-    );
+/**
+ * Seedance 2.5 Flash output shape. ByteDance edits keep the source video's
+ * ratio and length (adaptive, -1) and extensions keep its ratio. A reference
+ * video without a caller ratio or duration lets the model choose, as on
+ * Replicate's Seedance 2.5. No aspectRatio means ByteDance's default, adaptive.
+ */
+export function seedanceFlashShape(params: ImageParams) {
+    const task = params.task_type;
+    const callerShape =
+        !!params.aspectRatio ||
+        params.dimensionsExplicit ||
+        params.duration !== undefined;
+    if (task === "edit") return { duration: -1 };
+    if (
+        task === "extend" ||
+        (params.reference_videos?.length && !callerShape)
+    ) {
+        return { duration: params.duration ?? -1 };
+    }
+    return {
+        aspectRatio:
+            params.aspectRatio ??
+            (params.dimensionsExplicit
+                ? closestRatioLogSpace(
+                      params.width,
+                      params.height,
+                      SEEDANCE25_FLASH_ASPECT_RATIOS,
+                  )
+                : "16:9"),
+        duration: params.duration ?? 5,
+    };
 }
 
 export async function callOpenRouterSeedance25FlashAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<StreamedVideoGenerationResult> {
-    const duration = safeParams.duration ?? 5;
+    // OpenRouter lists no task selector for this model (`supported_tasks`
+    // null, and `task: "edit"` is a 400), so it can serve only the default.
+    const task = safeParams.task_type;
+    if (task && task !== "auto") {
+        throw UpstreamError.fromProvider(400, {
+            message: `Seedance 2.5 Flash on OpenRouter cannot select task_type=${task}.`,
+        });
+    }
+    const { aspectRatio, duration } = seedanceFlashShape(safeParams);
     const requestBody: Record<string, unknown> = {
         model: SEEDANCE25_FLASH_MODEL,
         prompt,
@@ -249,7 +277,7 @@ export async function callOpenRouterSeedance25FlashAPI(
     if (safeParams.seed !== undefined && safeParams.seed !== -1) {
         requestBody.seed = safeParams.seed;
     }
-    requestBody.aspect_ratio = seedanceFlashAspectRatio(safeParams);
+    if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (safeParams.image.length > 0) {
         requestBody.frame_images = safeParams.image.map((url, index) => ({
             type: "image_url",
@@ -278,13 +306,15 @@ export async function callOpenRouterSeedance25FlashAPI(
             "OpenRouter Seedance 2.5 Flash returned invalid billing cost",
         );
     }
+    // With -1 the model picks the length, and OpenRouter does not report it.
+    const seconds = Math.max(duration, 0);
     return {
         ...videoBody(response),
-        durationSeconds: duration,
+        durationSeconds: seconds,
         trackingData: {
             actualModel: safeParams.model,
             usage: {
-                completionVideoSeconds: duration,
+                ...(seconds && { completionVideoSeconds: seconds }),
                 ...(typeof completionTokens === "number" &&
                     completionTokens >= 0 &&
                     Number.isSafeInteger(completionTokens) && {

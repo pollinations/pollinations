@@ -15,7 +15,10 @@ type MediaInputs = {
 export const MEDIA_INPUTS = {
     "alibaba/wan-2.7": { maxReferenceSeconds: 10 },
     "bytedance/seedance-2.0": { duration: "auto-with-video" },
+    "bytedance/seedance-2.0-mini": { duration: "auto-with-video" },
+    "bytedance/seedance-2.0-fast": { duration: "auto-with-video" },
     "bytedance/seedance-2.5": { duration: "auto-with-video" },
+    "bytedance/seedance-2.5-flash": { duration: "auto-with-video" },
     "prunaai/p-video-2-pro-replace": { duration: "input" },
     "prunaai/p-video-2-pro-lipsync": { duration: "input" },
     "prunaai/p-video-upscale": { duration: "input" },

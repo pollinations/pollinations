@@ -1531,7 +1531,8 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate non_video_in tiers: 480p $0.04/s, 720p $0.09/s.
+        // Replicate per output second: 480p $0.04 (video_in $0.05),
+        // 720p $0.09 (video_in $0.11).
         cost: {
             completionVideoSeconds: 0.09,
         },
@@ -1540,13 +1541,36 @@ const IMAGE_BASE_SERVICES = {
                 "480p": {
                     completionVideoSeconds: 0.04,
                 },
+                video_in_480p: {
+                    completionVideoSeconds: 0.05,
+                },
+                video_in_720p: {
+                    completionVideoSeconds: 0.11,
+                },
             },
-            matchResolution("480p"),
+            ({ input }) => {
+                if (!input?.hasReferenceVideo) {
+                    return input?.resolution === "480p" ? "480p" : undefined;
+                }
+                return input.resolution === "480p"
+                    ? "video_in_480p"
+                    : "video_in_720p";
+            },
             {
                 "480p": {
                     label: "480p",
                     description:
                         "Applies when the requested video resolution is 480p.",
+                },
+                video_in_480p: {
+                    label: "480p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 480p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
                 },
             },
             "720p",
@@ -1557,6 +1581,18 @@ const IMAGE_BASE_SERVICES = {
                     "values": {
                         "": "720p",
                         "480p": "480p",
+                        "video_in_480p": "480p",
+                        "video_in_720p": "720p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "480p": "No",
+                        "video_in_480p": "Yes",
+                        "video_in_720p": "Yes",
                     },
                 },
             ],
@@ -1564,10 +1600,26 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["720p", "480p"],
         title: "Seedance 2.0 Mini",
         description:
-            "Choose opening and closing images for a clip up to ten seconds long with synchronized sound.",
-        inputModalities: ["text", "image"],
+            "Choose opening and closing images for a clip up to ten seconds long with synchronized sound, or guide it with reference images, videos and audio.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        frameConflicts: "images",
+        maxReferenceImages: 9,
+        maxReferenceVideos: 3,
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
@@ -1582,17 +1634,68 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-08-14").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate non_video_in 480p tier; 720p misses the latency limit.
+        // Replicate 480p per output second: $0.07, video_in $0.08; 720p misses
+        // the latency limit.
         cost: {
             completionVideoSeconds: 0.07,
         },
+        ...defineCostVariants(
+            {
+                video_in: {
+                    completionVideoSeconds: 0.08,
+                },
+            },
+            ({ input }) => (input?.hasReferenceVideo ? "video_in" : undefined),
+            {
+                video_in: {
+                    label: "480p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input.",
+                },
+            },
+            "480p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "480p",
+                        "video_in": "480p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "video_in": "Yes",
+                    },
+                },
+            ],
+        ),
         resolutions: ["480p"],
         title: "Seedance 2.0 Fast",
         description:
-            "Animate opening and closing images into a four- or five-second clip with synchronized sound.",
-        inputModalities: ["text", "image"],
+            "Animate opening and closing images into a four- or five-second clip with synchronized sound, or guide it with reference images, videos and audio.",
+        inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "end_frame", "audio_output"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        frameConflicts: "images",
+        maxReferenceImages: 9,
+        maxReferenceVideos: 3,
+        maxReferenceAudios: 3,
+        // Replicate: total 15 s; needs a reference image or video.
+        audioInputConstraints: {
+            max_total_seconds: 15,
+            requires_reference_visual: true,
+        },
         minDuration: 4,
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
@@ -2598,7 +2701,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p"],
         title: "Seedance 2.5 Flash",
         description:
-            "Fast video generation from text, keyframes, and multimodal references with optional audio",
+            "Fast video generation from text, keyframes, and multimodal references with optional audio; edits keep the source length, and extensions return the source with the new part",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2613,6 +2716,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 30,
         defaultDuration: 5,
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
     },
     "bytedance/seedance-2.5": {
         aliases: ["seedance-2.5"],

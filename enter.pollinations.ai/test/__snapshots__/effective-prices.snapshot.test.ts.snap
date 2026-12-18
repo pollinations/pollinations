@@ -3980,6 +3980,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000000045,
     },
   },
+  "nvidia/nemotron-3.5-lightning:classic": {
+    "cost": {
+      "completionTextTokens": 0.00000022,
+      "promptCachedTokens": 0.00000001,
+      "promptTextTokens": 0.00000006,
+    },
+    "price": {
+      "completionTextTokens": 0.00000022,
+      "promptCachedTokens": 0.00000001,
+      "promptTextTokens": 0.00000006,
+    },
+  },
   "nvidia/nemotron-3.5-lightning:deepinfra": {
     "cost": {
       "completionTextTokens": 0.00000016,
@@ -4581,20 +4593,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
       "promptTextTokens": 0.0000001,
-    },
-  },
-  "openai/gpt-6-luna:classic": {
-    "cost": {
-      "completionTextTokens": 0.00000025,
-      "promptCacheWriteTokens": 0.0000000625,
-      "promptCachedTokens": 0.000000005,
-      "promptTextTokens": 0.00000005,
-    },
-    "price": {
-      "completionTextTokens": 0.00000025,
-      "promptCacheWriteTokens": 0.0000000625,
-      "promptCachedTokens": 0.000000005,
-      "promptTextTokens": 0.00000005,
     },
   },
   "openai/gpt-6-luna:openai": {

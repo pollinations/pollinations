@@ -45,7 +45,8 @@ function rgbToHsl(r, g, b) {
     }
     if (hue < 0) hue += 360;
     return {
-        h: Math.round(hue),
+        // A hue just under 360 rounds to 360, which is 0 on the color wheel.
+        h: Math.round(hue) % 360,
         s: Math.round(saturation * 100),
         l: Math.round(lightness * 100),
     };

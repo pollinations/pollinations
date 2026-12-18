@@ -10,7 +10,7 @@ import {
     Text,
     Tooltip,
 } from "@pollinations/ui";
-import { type ReactNode, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { authClient } from "../../auth.ts";
 import { config } from "../../config.ts";
 import { CardLoading } from "../layout/dashboard-loading.tsx";
@@ -52,7 +52,6 @@ type Account = NonNullable<
 type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
-    signOut: ReactNode;
     signInProvider?: string | null;
     signInAccountId?: string | null;
     signInImage?: string | null;
@@ -88,15 +87,10 @@ export function ConnectedAccounts(props: ConnectionProps) {
             (!props.signInAccountId || a.accountId === props.signInAccountId),
     );
     if (!accounts)
-        return (
-            <>
-                {error && props.signOut}
-                {error ? (
-                    <Alert intent="danger">{error}</Alert>
-                ) : (
-                    <CardLoading className="h-40" />
-                )}
-            </>
+        return error ? (
+            <Alert intent="danger">{error}</Alert>
+        ) : (
+            <CardLoading className="h-40" />
         );
 
     const googles = accounts.filter((a) => a.providerId === "google");
@@ -150,9 +144,24 @@ export function ConnectedAccounts(props: ConnectionProps) {
         }
     }
 
-    function card(provider: Provider, account?: Account) {
-        const { name, Icon, description } = providers[provider];
-        const current = account && account === active;
+    function status(current: boolean) {
+        return (
+            <span
+                className={cn(
+                    "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
+                    current
+                        ? "text-intent-success-text"
+                        : "text-intent-info-text",
+                )}
+            >
+                <span className="size-1.5 rounded-full bg-current" />
+                {current ? "Current session" : "Connected"}
+            </span>
+        );
+    }
+
+    function action(provider: Provider, account?: Account) {
+        const { name } = providers[provider];
         // Another Google login always keeps a way to sign in.
         const onlyGoogle = googles.length < 2;
         const reason =
@@ -169,7 +178,60 @@ export function ConnectedAccounts(props: ConnectionProps) {
         const unavailable =
             provider === "discord" &&
             (!props.discordAvailable || config.isolatedStaging);
-        const action = account ? "Disconnect" : "Connect";
+        const label = account ? "Disconnect" : "Connect";
+        return reason ? (
+            <Tooltip
+                ariaLabel={`Disconnect ${name} — unavailable`}
+                content={reason}
+                align="center"
+                className="shrink-0 rounded-full"
+                tapEnabled
+            >
+                <Button
+                    as="span"
+                    intent="commit"
+                    className={`${accountActionClass} pointer-events-none opacity-50`}
+                >
+                    Disconnect
+                </Button>
+            </Tooltip>
+        ) : (
+            <Button
+                type="button"
+                className={accountActionClass}
+                aria-label={`${label} ${name}`}
+                data-theme={account ? undefined : "accent"}
+                intent={account ? "commit" : undefined}
+                disabled={!!pending || unavailable}
+                loading={pending === provider}
+                onClick={() => {
+                    if (!account) void connect(provider);
+                    else if (provider === "google") setConfirmGoogle(account);
+                    else void disconnect(account);
+                }}
+            >
+                {label}
+            </Button>
+        );
+    }
+
+    function details(provider: Provider, account: Account) {
+        const current = account === active;
+        return (
+            <ProviderDetails
+                key={account.id}
+                account={account}
+                providerName={providers[provider].name}
+                username={
+                    provider === "github" ? props.githubUsername : undefined
+                }
+                signInImage={current ? props.signInImage : undefined}
+            />
+        );
+    }
+
+    function card(provider: Provider, account?: Account) {
+        const { name, Icon, description } = providers[provider];
         return (
             <AccountCard
                 logo={
@@ -182,99 +244,55 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     />
                 }
                 name={name}
-                status={
-                    account && (
-                        <span
-                            className={cn(
-                                "flex items-center gap-1 text-xs font-medium whitespace-nowrap sm:text-sm",
-                                current
-                                    ? "text-intent-success-text"
-                                    : "text-intent-info-text",
-                            )}
-                        >
-                            <span className="size-1.5 rounded-full bg-current" />
-                            {current ? "Current session" : "Connected"}
-                        </span>
-                    )
-                }
-                action={
-                    current ? (
-                        props.signOut
-                    ) : reason ? (
-                        <Tooltip
-                            ariaLabel={`Disconnect ${name} — unavailable`}
-                            content={reason}
-                            align="center"
-                            className="shrink-0 rounded-full"
-                            tapEnabled
-                        >
-                            <Button
-                                as="span"
-                                intent="commit"
-                                className={`${accountActionClass} pointer-events-none opacity-50`}
-                            >
-                                Disconnect
-                            </Button>
-                        </Tooltip>
-                    ) : (
-                        <Button
-                            type="button"
-                            className={accountActionClass}
-                            aria-label={`${action} ${name}`}
-                            data-theme={account ? undefined : "accent"}
-                            intent={account ? "commit" : undefined}
-                            disabled={!!pending || unavailable}
-                            loading={pending === provider}
-                            onClick={() => {
-                                if (!account) void connect(provider);
-                                else if (provider === "google")
-                                    setConfirmGoogle(account);
-                                else void disconnect(account);
-                            }}
-                        >
-                            {action}
-                        </Button>
-                    )
-                }
+                status={account && status(account === active)}
+                action={action(provider, account)}
             >
                 {account ? (
                     <>
-                        <ProviderDetails
-                            key={account.id}
-                            account={account}
-                            providerName={name}
-                            username={
-                                provider === "github"
-                                    ? props.githubUsername
-                                    : undefined
-                            }
-                            signInImage={
-                                current ? props.signInImage : undefined
-                            }
-                        />
+                        {details(provider, account)}
                         <Since date={account.createdAt} />
                     </>
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
-                        {provider === "google" && googles.length
-                            ? "Add another Google account to sign in with."
-                            : description}
+                        {description}
                     </Text>
                 )}
             </AccountCard>
         );
     }
 
+    // A merge can bring a second Google login: list them in one card.
+    function googleLogins() {
+        return (
+            <AccountCard
+                logo={<GoogleIcon />}
+                name="Google"
+                status={status(false)}
+                action={null}
+            >
+                {googles.map((google) => (
+                    <div
+                        key={google.id}
+                        className="flex items-center gap-2 border-divider [&+&]:border-t [&+&]:pt-2"
+                    >
+                        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                            {details("google", google)}
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                                <Since date={google.createdAt} />
+                                {google === active && status(true)}
+                            </div>
+                        </div>
+                        {action("google", google)}
+                    </div>
+                ))}
+            </AccountCard>
+        );
+    }
+
     return (
         <>
-            {!active && <div className="flex justify-end">{props.signOut}</div>}
             {error && <Alert intent="danger">{error}</Alert>}
-            {googles.map((google) => (
-                <div key={google.id} className="contents">
-                    {card("google", google)}
-                </div>
-            ))}
-            {card("google")}
+            {googles.length > 1 ? googleLogins() : card("google", googles[0])}
             {card("github", github)}
             {card("discord", discord)}
             <ConfirmationDialog

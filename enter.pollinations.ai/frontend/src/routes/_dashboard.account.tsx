@@ -81,6 +81,12 @@ function AccountPage() {
         }
     }
 
+    const signedInWith =
+        signInProvider === "github"
+            ? "GitHub"
+            : signInProvider === "google"
+              ? "Google"
+              : undefined;
     const signOut = (
         <Button
             type="button"
@@ -102,7 +108,8 @@ function AccountPage() {
                     name="Pollinations"
                     logo={<BrandMark className="text-theme-text-soft" />}
                     action={
-                        <div className="w-24 shrink-0 sm:w-28">
+                        <div className="flex w-24 shrink-0 flex-col gap-2 sm:w-28">
+                            {signOut}
                             <CopyField
                                 size="sm"
                                 label="Copy ID for Pollinations account"
@@ -114,6 +121,11 @@ function AccountPage() {
                     }
                 >
                     <Since date={user.createdAt} member />
+                    {signedInWith && (
+                        <Text size="xs" tone="muted">
+                            Signed in with {signedInWith}
+                        </Text>
+                    )}
                 </AccountCard>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
@@ -129,18 +141,14 @@ function AccountPage() {
                                 signInProvider={signInProvider}
                                 signInAccountId={signInAccountId}
                                 signInImage={signInImage}
-                                signOut={signOut}
                             />
                         ) : (
-                            <>
-                                {signOut}
-                                <LoadError
-                                    onRetry={retry}
-                                    paths={["/account/profile"]}
-                                >
-                                    Couldn’t load connection settings.
-                                </LoadError>
-                            </>
+                            <LoadError
+                                onRetry={retry}
+                                paths={["/account/profile"]}
+                            >
+                                Couldn’t load connection settings.
+                            </LoadError>
                         )
                     }
                 </Await>

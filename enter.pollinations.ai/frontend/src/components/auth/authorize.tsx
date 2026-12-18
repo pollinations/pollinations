@@ -10,8 +10,8 @@ import {
 } from "@pollinations/ui";
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import {
+    CONSENT_PERMISSIONS,
     getAuthorizeInitialPermissions,
-    getConsentPermissionChoices,
     getGrantedOAuthScope,
     getPreselectedConsentPermissions,
     isClientMetadataUrl,
@@ -117,10 +117,8 @@ export function Authorize() {
     const [requestedScopes, setRequestedScopes] = useState<Set<string>>(
         () => new Set(urlScope ?? []),
     );
-    const visibleOptionalPermissions = getConsentPermissionChoices(
-        requestedScopes,
-        isDeviceMode,
-        parsedRedirectUrl,
+    const visibleOptionalPermissions = CONSENT_PERMISSIONS.filter(
+        (permission) => requestedScopes.has(permission),
     );
     const isAttributionPending = !!app_key && !attribution;
     const canAuthorize =
@@ -485,23 +483,25 @@ export function Authorize() {
 
     // The card reads as one sentence: "{title} · {who} · to access your Pollinations account. {step}"
     const title = isDeviceMode ? "Allow your device" : "Allow this app";
-    const subject = isDeviceMode ? (
-        <Surface>
-            <Text
-                size="sm"
-                weight="semibold"
-                tone="strong"
-                className="font-mono"
-            >
-                Code: {user_code}
-            </Text>
-        </Surface>
-    ) : (
-        <AppAttribution
-            attribution={attribution}
-            redirectUrl={parsedRedirectUrl}
-        />
+    const deviceCode = (
+        <Text size="sm" weight="semibold" tone="strong" className="font-mono">
+            Code: {user_code}
+        </Text>
     );
+    // A device login started by a registered app names it, like a redirect.
+    const subject =
+        isDeviceMode && attribution?.found ? (
+            <AppAttribution attribution={attribution} redirectUrl={null}>
+                {deviceCode}
+            </AppAttribution>
+        ) : isDeviceMode ? (
+            <Surface>{deviceCode}</Surface>
+        ) : (
+            <AppAttribution
+                attribution={attribution}
+                redirectUrl={parsedRedirectUrl}
+            />
+        );
     const access = "to access your Pollinations account.";
 
     if (deviceOutcome !== "pending") {

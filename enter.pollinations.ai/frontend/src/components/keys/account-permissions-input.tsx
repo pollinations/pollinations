@@ -26,8 +26,8 @@ export const accountPermissions = [
 ] as const;
 
 /**
- * Shown wherever a key can get `keys`: keys it creates don't inherit its
- * budget, so it can spend the whole balance.
+ * Shown wherever a key can get `keys`. Its keys stay within its own limits
+ * and budget, but it can see every key and revoke the ones within its limits.
  */
 export function KeysPermissionWarning() {
     return (
@@ -36,7 +36,8 @@ export function KeysPermissionWarning() {
                 className="h-3.5 w-3.5 shrink-0 text-intent-warning-text"
                 aria-hidden="true"
             />
-            Be careful: only allow this for apps you trust.
+            Be careful: only allow this for apps you trust. It can see your
+            keys, revoke some of them, and create keys from its own budget.
         </span>
     );
 }

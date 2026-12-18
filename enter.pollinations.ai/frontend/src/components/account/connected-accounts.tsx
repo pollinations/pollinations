@@ -52,7 +52,7 @@ type Account = NonNullable<
 type ConnectionProps = {
     githubUsername: string;
     discordAvailable: boolean;
-    // A Google login joins at sign-in when its email is this one.
+    // Connect Google takes only a Google with this email.
     email: string;
     signInProvider?: string | null;
     signInImage?: string | null;
@@ -158,8 +158,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
         const unavailable =
             provider === "discord" &&
             (!props.discordAvailable || config.isolatedStaging);
-        // Google has no Connect: it joins at sign-in by matching email.
-        const addable = !permanent && (account || provider !== "google");
+
         const action = account ? "Disconnect" : "Connect";
         return (
             <AccountCard
@@ -189,7 +188,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                     )
                 }
                 action={
-                    !addable ? null : reason ? (
+                    permanent ? null : reason ? (
                         <Tooltip
                             ariaLabel={`Disconnect ${name} — unavailable`}
                             content={reason}
@@ -246,7 +245,7 @@ export function ConnectedAccounts(props: ConnectionProps) {
                 ) : (
                     <Text size="sm" tone="muted" className="leading-snug">
                         {provider === "google"
-                            ? `Sign in with Google as ${props.email} to add it.`
+                            ? `Connect the Google account that uses ${props.email}.`
                             : description}
                     </Text>
                 )}

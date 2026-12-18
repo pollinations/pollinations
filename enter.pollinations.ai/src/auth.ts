@@ -359,15 +359,6 @@ export function createAuth(
                     Object.hasOwn(connectableProviders, linkProvider)
                 ) {
                     const session = await getSessionFromCtx(authContext);
-                    // A Google login joins only at sign-in, by the account's
-                    // email: one email per account. Signed-out calls still
-                    // get Better Auth's 401.
-                    if (session && linkProvider === "google")
-                        throw new APIError("BAD_REQUEST", {
-                            code: "GOOGLE_SIGN_IN_ONLY",
-                            message:
-                                "Sign in with Google using your account email to add it.",
-                        });
                     if (
                         session &&
                         (await hasAccount(session.user.id, linkProvider))
@@ -662,6 +653,25 @@ export function createAuth(
               ],
         user: {
             additionalFields: authAdditionalFields.user,
+            // One email per account: Connect Google takes only a Google with
+            // the account's own verified email. Better Auth turns this into
+            // an error redirect, unlike a throw from an account hook.
+            validateUserInfo: async ({ user, source }) => {
+                const link = (await getOAuthState())?.link;
+                if (
+                    source.action === "link-account" &&
+                    source.oauth?.providerId === "google" &&
+                    link &&
+                    (!user.emailVerified ||
+                        user.email?.toLowerCase() !== link.email.toLowerCase())
+                )
+                    return {
+                        error: "GOOGLE_EMAIL_MISMATCH",
+                        errorDescription:
+                            "Connect the Google account that uses your account email.",
+                    };
+                return undefined;
+            },
             deleteUser: {
                 enabled: true,
                 // Runs before anything is deleted, so a Cloudflare failure

@@ -385,7 +385,7 @@ test("connects one GitHub account to a Google account", async ({ mocks }) => {
     });
     expect(secondGoogle.status).toBe(400);
     await expect(secondGoogle.json()).resolves.toMatchObject({
-        code: "GOOGLE_SIGN_IN_ONLY",
+        code: "GOOGLE_ACCOUNT_ALREADY_CONNECTED",
     });
 
     const [githubAccount] = await drizzle(env.DB)
@@ -484,23 +484,33 @@ test("never joins a second GitHub account on sign-in", async ({
     ]);
 });
 
-test("Google is added by signing in, never by Connect", async ({
+test("Connect Google takes only the account's email", async ({
     mocks,
     sessionToken,
 }) => {
     await mocks.enable("google", "tinybird");
     const cookie = `better-auth.session_token=${sessionToken}`;
-    const connect = await postWithSession(cookie, "/link-social", {
-        provider: "google",
-        callbackURL: "/account",
-    });
-    expect(connect.status).toBe(400);
-    await expect(connect.json()).resolves.toMatchObject({
-        code: "GOOGLE_SIGN_IN_ONLY",
-    });
+    const connect = () =>
+        postWithSession(cookie, "/link-social", {
+            provider: "google",
+            callbackURL: "/account",
+        }).then((start) => finishOAuth(start, "google", cookie));
+
+    mocks.google.state.user.email = "other@example.com";
+    expect((await connect()).headers.get("Location")).toContain(
+        "error=GOOGLE_EMAIL_MISMATCH",
+    );
     expect(
         (await providersByEmail("test@example.com")).map((a) => a.providerId),
     ).toEqual(["github"]);
+
+    mocks.google.state.user.email = "test@example.com";
+    expect((await connect()).headers.get("Location")).toBe("/account");
+    expect(
+        (await providersByEmail("test@example.com"))
+            .map((a) => a.providerId)
+            .sort(),
+    ).toEqual(["github", "google"]);
 });
 
 test("refuses a GitHub account that belongs to another user", async ({

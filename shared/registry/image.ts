@@ -3158,7 +3158,7 @@ const IMAGE_BASE_SERVICES = {
         aspectRatios: FLUX31_VIDEO_ASPECT_RATIOS,
         title: "FLUX 3.1 Video",
         description:
-            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips.",
+            "Video up to twenty seconds long with sound, from text, an opening image, or up to eight reference images, videos and audio clips. To edit a clip, pass it as a reference video and describe the change.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [

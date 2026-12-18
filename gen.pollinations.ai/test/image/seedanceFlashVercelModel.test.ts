@@ -104,6 +104,99 @@ describe("Vercel Seedance Flash input modes", () => {
         );
         expect(result.trackingData.usage.completionVideoTokens).toBe(24500);
     });
+    it.each([
+        {
+            inputs: {},
+            expected: { duration: -1 },
+        },
+        {
+            inputs: { task_type: "edit", duration: 6, aspectRatio: "9:16" },
+            expected: {
+                duration: -1,
+                providerOptions: {
+                    bytedance: { omni_reference_task_type: "edit" },
+                },
+            },
+        },
+        {
+            inputs: { task_type: "extend", duration: 6 },
+            expected: {
+                duration: 6,
+                providerOptions: {
+                    bytedance: { omni_reference_task_type: "extend" },
+                },
+            },
+        },
+        {
+            inputs: {
+                task_type: "reference",
+                duration: 6,
+                aspectRatio: "9:16",
+            },
+            expected: {
+                duration: 6,
+                aspectRatio: "9:16",
+                providerOptions: {
+                    bytedance: { omni_reference_task_type: "reference" },
+                },
+            },
+        },
+    ] as const)(
+        "shapes a reference-video request with $inputs for ModelArk",
+        async ({ inputs, expected }) => {
+            syncImageEnv({ AI_GATEWAY_API_KEY: "test" } as CloudflareBindings, [
+                "AI_GATEWAY_API_KEY",
+            ]);
+            let body: Record<string, unknown> = {};
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (url, init) => {
+                    if (String(url).endsWith("/video-model/start")) {
+                        body = JSON.parse(String(init?.body));
+                        return Response.json({
+                            operation: { gatewayJobId: "test-job" },
+                        });
+                    }
+                    return Response.json({
+                        status: "completed",
+                        videos: [
+                            {
+                                type: "base64",
+                                data: "AAAA",
+                                mediaType: "video/mp4",
+                            },
+                        ],
+                        providerMetadata: {
+                            bytedance: { usage: { completion_tokens: 24500 } },
+                        },
+                    });
+                },
+            );
+            const result = await callVercelSeedance25FlashAPI(
+                "Edit @Video1: make the sky red",
+                {
+                    ...params,
+                    duration: undefined,
+                    reference_videos: [video],
+                    ...inputs,
+                },
+            );
+            expect(body).toMatchObject(expected);
+            if (!("aspectRatio" in expected))
+                expect(body).not.toHaveProperty("aspectRatio");
+            if (!("providerOptions" in expected))
+                expect(body).not.toHaveProperty(
+                    "providerOptions.bytedance.omni_reference_task_type",
+                );
+            expect(result.trackingData.usage).toEqual(
+                expected.duration > 0
+                    ? {
+                          completionVideoSeconds: expected.duration,
+                          completionVideoTokens: 24500,
+                      }
+                    : { completionVideoTokens: 24500 },
+            );
+        },
+    );
     it("retries a transient status failure on the same accepted job", async () => {
         syncImageEnv({ AI_GATEWAY_API_KEY: "test" } as CloudflareBindings, [
             "AI_GATEWAY_API_KEY",

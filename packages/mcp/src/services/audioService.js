@@ -29,7 +29,15 @@ function publicAudioUrl(source) {
 }
 
 /** Fetch the audio bytes we were asked to process from a validated public URL. */
-async function fetchPublicAudio(source, maxMb) {
+async function fetchPublicAudio(source, maxMb, context) {
+    // Check the key with gen first, so a request without a valid key cannot
+    // make this server fetch a URL it names.
+    const keyCheck = await fetchResponseWithAuth(
+        buildUrl("/account/key"),
+        {},
+        context,
+    );
+    await keyCheck.body?.cancel().catch(() => undefined);
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.
@@ -79,6 +87,7 @@ async function transformSpeech(params, context, { endpoint, name }) {
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(source),
         SPEECH_TRANSFORM_MAX_MB,
+        context,
     );
 
     const form = new FormData();
@@ -108,6 +117,7 @@ export async function transcribeAudio(params, context) {
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(params.source),
         TRANSCRIPTION_MAX_MB,
+        context,
     );
 
     const form = new FormData();

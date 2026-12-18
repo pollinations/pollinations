@@ -324,11 +324,6 @@ export const mcpRoutes = new Hono<Env>()
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
         }
-        if (server.agents === false && c.var.auth.agentRun) {
-            throw new HTTPException(403, {
-                message: `Agents can't use ${server.name}`,
-            });
-        }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.
         if (server.id === "pollinations-code") {
@@ -377,7 +372,7 @@ export const mcpRoutes = new Hono<Env>()
             const mcpUser = mcpUserId(
                 user.id,
                 c.var.auth.apiKey,
-                c.var.auth.agentRun?.agentModelId,
+                c.var.auth.agentRun?.managedAgentId,
             );
             const response = await binding.fetch(
                 requestForMcp(c.req.raw, server, user, mcpUser),

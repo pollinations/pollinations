@@ -1910,7 +1910,10 @@ async function lastActive(env: CloudflareBindings, sandbox: SandboxDetail) {
  * failed resume, E2B's own pause) is resumed, as the owner's own pause has
  * ended its keep. With an idle timeout, a sandbox without activity for that
  * long is paused instead, and stays paused until a wake. The keep ends when
- * the sandbox is gone, or the key is or can no longer pay.
+ * the sandbox is gone, or the key is gone or may no longer run sandboxes. A
+ * payer that cannot pay keeps the keep: the sandbox pauses when its lease
+ * runs out (with autoPause off, E2B ends it, and the keep with it), and the
+ * first run after the payer can pay again resumes it.
  */
 export async function keepSandboxes(
     env: CloudflareBindings,
@@ -1955,8 +1958,8 @@ export async function keepSandboxes(
             !nativeIdle &&
             (await lastActive(env, sandbox)) <= now - idleTimeout * 1000;
         // Paused while quiet, it waits for a request to a shared port or a
-        // connect to wake it. Paused otherwise (a failed restart, a missed
-        // renewal), it is resumed.
+        // connect to wake it. Paused otherwise (a failed restart, a missed or
+        // unpaid renewal), it is resumed.
         if (paused && quiet) return;
         // Without metrics, a job may still run: check again next time.
         const idle = !paused && quiet && measured;
@@ -1985,11 +1988,10 @@ export async function keepSandboxes(
         if (!failed) return;
         await failed.body?.cancel().catch(() => {});
         const why = `HTTP ${failed.status}`;
-        // A key that cannot pay, or may no longer run sandboxes, ends the
-        // keep. Anything else is tried again next time.
-        if (failed.status === 402 || failed.status === 403) {
-            return end(sandboxID, why);
-        }
+        // A key that may no longer run sandboxes ends the keep. Anything else,
+        // such as a payer out of credit (402), is tried again every run until
+        // the keep ends.
+        if (failed.status === 403) return end(sandboxID, why);
         log.info("Not renewing sandbox {sandboxID}: {why}", { sandboxID, why });
     };
     const kept = await db.select().from(sandboxKeep);

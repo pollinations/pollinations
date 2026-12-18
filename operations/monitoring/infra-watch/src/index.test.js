@@ -6,6 +6,7 @@ import {
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { gpuBackupKey } from "../../../../shared/gpu-registry.ts";
 import {
     getModels,
     getRegistryModelDefinition,
@@ -2573,6 +2574,57 @@ it("a gen cron whose heartbeat is too old opens a stale card; one that never bea
     expect((await stored(stub, "state")).open["stale:community-catalog"]).toBe(
         undefined,
     );
+});
+
+it("alerts once for confirmed backup failure, holds on missing data, then edits the same card on recovery", async () => {
+    const stub = watch();
+    const host = "ds-backup.test";
+    const key = `backup:route:${host}`;
+    const report = async (status, confirmed) => {
+        await env.GEN_KV.put(
+            gpuBackupKey("production"),
+            JSON.stringify({
+                at: Date.now(),
+                routes: { [host]: { status, confirmed } },
+            }),
+        );
+        await stub.check();
+        await settle(stub);
+    };
+    await report(403, false);
+    await checks(stub, 3);
+    expect((await stored(stub, "state")).open[key]).toBeUndefined();
+    await report(525, true);
+    const { messageId } = (await stored(stub, "state")).open[key];
+    const posted = world.writes.find((w) => w.ok && w.method === "POST");
+    expect(posted.text).toContain(host);
+    expect(posted.text).toContain("HTTP 525");
+    expect(posted.users.length).toBeGreaterThan(0);
+    await env.GEN_KV.delete(gpuBackupKey("production"));
+    await stub.check();
+    expect((await stored(stub, "state")).open[key].messageId).toBe(messageId);
+    await report(204, false);
+    expect((await stored(stub, "state")).open[key]).toBeUndefined();
+    expect(edits(messageId).at(-1).text).toContain("BACKUP RESTORED");
+    expect(world.posts).toBe(1);
+});
+
+it("distinguishes a retired backup from a successful probe", async () => {
+    const stub = watch();
+    const put = async (routes) => {
+        await env.GEN_KV.put(
+            gpuBackupKey("production"),
+            JSON.stringify({ at: Date.now(), routes }),
+        );
+        await stub.check();
+        await settle(stub);
+    };
+    await put({ "klein.test": { status: 0, confirmed: true } });
+    const { messageId } = (await stored(stub, "state")).open[
+        "backup:route:klein.test"
+    ];
+    await put({});
+    expect(edits(messageId).at(-1).text).toContain("BACKUP DISABLED");
 });
 
 it("an expired GPU opens a ping after three checks; failed reads interrupt three-check recovery", async () => {

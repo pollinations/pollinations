@@ -1,5 +1,8 @@
 import { DurableObject } from "cloudflare:workers";
-import { readGpuServers } from "../../../../shared/gpu-registry.ts";
+import {
+    gpuBackupKey,
+    readGpuServers,
+} from "../../../../shared/gpu-registry.ts";
 import {
     AGENT_DAILY_LIMIT,
     brief,
@@ -52,6 +55,7 @@ import {
     duration,
     GEN_HEARTBEATS,
     GPU_POOLS,
+    gpuBackupAlerts,
     gpuPoolsMissing,
     groupDatabase,
     HOLD_TTL_SECONDS,
@@ -343,6 +347,7 @@ export class Watch extends DurableObject {
             freshness,
             payments,
             gpuPools,
+            backups,
             signIn,
             signInProbes,
             memory,
@@ -358,6 +363,9 @@ export class Watch extends DurableObject {
             this.freshness(now),
             this.tinybird("infra_watch_payments"),
             this.gpuPools(),
+            this.env.GEN_KV.get(gpuBackupKey("production"), "json").catch(
+                () => null,
+            ),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
             this.signInProbes(now),
@@ -475,6 +483,7 @@ export class Watch extends DurableObject {
         // A legacy bridge's open card is judged against the medians it
         // started with.
         if (legacy) Object.assign(found, legacyDown(legacy, open));
+        Object.assign(found, gpuBackupAlerts(backups, open, now));
         // The community cycle runs only with gen's catalog read; without it,
         // gen or analytics is down and that card says so.
         if (publicModels)
@@ -636,6 +645,8 @@ export class Watch extends DurableObject {
             }
             const investigate = investigates(key, incident.kind);
             if (action.type === "close") {
+                if (incident.kind === "GPU_BACKUP")
+                    incident.disabled = !backups?.routes[incident.info.host];
                 if (incident.kind === "GPU_MISSING")
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;

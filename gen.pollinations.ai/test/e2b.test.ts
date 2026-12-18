@@ -1101,7 +1101,7 @@ test("like E2B's timeout, a later timeout or a pause ends the keep, and connect 
     expect(paid[3]).toBeCloseTo(2 * LEASE_300S, 4);
 });
 
-test("the cron renews kept sandboxes until their timeout, resumes paused ones, and ends a keep its key or owner cannot pay", async () => {
+test("the cron renews kept sandboxes until their timeout, resumes paused ones, and ends a keep whose key or owner is gone", async () => {
     const e2b = stubE2b();
     const db = drizzle(env.DB);
     const owner = await sandboxKey();
@@ -1121,6 +1121,7 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
         .set({ banned: true })
         .where(eq(user.id, banned.userId));
     const appKey = await sandboxKey();
+    const noMachines = await createTestApiKey({ accountPermissions: [] });
     await db
         .update(apikey)
         .set({ metadata: JSON.stringify({ keyType: "publishable" }) })
@@ -1161,6 +1162,7 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
         sandbox("banned", banned.userId),
         sandbox("banned-key", banned.userId),
         sandbox("app-key", appKey.userId),
+        sandbox("no-machines", noMachines.userId),
     );
     const until = new Date(Date.now() + 450_000);
     const month = new Date(Date.now() + 30 * 86_400_000);
@@ -1179,6 +1181,7 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
         { sandboxId: "banned", apiKeyId: null, until: month },
         { sandboxId: "banned-key", apiKeyId: banned.id, until: month },
         { sandboxId: "app-key", apiKeyId: appKey.id, until: month },
+        { sandboxId: "no-machines", apiKeyId: noMachines.id, until: month },
     ]);
     const untouched = structuredClone(e2b.sandboxes.slice(6));
     untouched.unshift(structuredClone(e2b.sandboxes[2]));
@@ -1205,10 +1208,13 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
     expect(Date.parse(dashboard.endAt) - Date.now()).toBeGreaterThan(590_000);
     expect([e2b.sandboxes[2], ...e2b.sandboxes.slice(6)]).toEqual(untouched);
 
-    // Kept on: the renewed, the waiting; ended: the expired, the gone, those
-    // whose key cannot pay, is revoked or is an App Key, and the banned owner's,
-    // with or without a key.
+    // Kept on: the renewed, the waiting, and those whose key cannot pay now;
+    // ended: the expired, the gone, those whose key is revoked, is an App Key
+    // or may no longer run sandboxes, and the banned owner's, with or without
+    // a key.
     expect((await keeps()).map((keep) => keep.sandboxId).sort()).toEqual([
+        "broke",
+        "capped",
         "dashboard",
         "due",
         "ending",
@@ -2431,6 +2437,45 @@ const runCron = async () => {
     await worker.scheduled(createScheduledController(), env, ctx);
     await waitOnExecutionContext(ctx);
 };
+
+test("a keep whose payer cannot pay stays, and the cron resumes the sandbox once it can", async () => {
+    const e2b = stubE2b();
+    const db = drizzle(env.DB);
+    const owner = await sandboxKey(0);
+    // Its run ends within the next lease, so the cron pauses it to restart.
+    e2b.sandboxes.push(
+        keptSandbox("due", owner.userId, {
+            startedAt: inSeconds(300 - RUN_MS / 1000),
+        }),
+    );
+    await db.insert(sandboxKeep).values({
+        sandboxId: "due",
+        apiKeyId: owner.id,
+        until: new Date(Date.now() + 30 * 86_400_000),
+    });
+
+    // Unpaid, the restart's resume is refused, and so is the next try.
+    await runCron();
+    expect(e2b.sandboxes[0].state).toBe("paused");
+    await runCron();
+    expect(e2b.sandboxes[0].state).toBe("paused");
+    expect(e2b.leases()).toEqual([]);
+    expect(await keeps()).toHaveLength(1);
+
+    // The owner tops up: the next run resumes it and pays.
+    await db
+        .update(user)
+        .set({ tierBalance: 10 })
+        .where(eq(user.id, owner.userId));
+    await runCron();
+    expect(e2b.sandboxes[0].state).toBe("running");
+    expect(Date.parse(e2b.sandboxes[0].endAt) - Date.now()).toBeGreaterThan(
+        590_000,
+    );
+    expect(e2b.leases()).toHaveLength(1);
+    expect(await questPollen(owner.userId)).toBeLessThan(10);
+    expect(await keeps()).toHaveLength(1);
+});
 
 test("the cron pauses a kept sandbox idle past its idle timeout, leaves it paused, and resumes one paused while active", async () => {
     const e2b = stubE2b();

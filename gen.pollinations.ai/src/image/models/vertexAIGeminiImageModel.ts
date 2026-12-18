@@ -76,6 +76,36 @@ const VERTEX_GEMINI_IMAGE_CONFIGS = {
     },
 } as const satisfies Record<string, VertexGeminiImageConfig>;
 
+const NANO_BANANA_3_CONFIG = {
+    model: "gemini-nano-banana-3",
+    generator: "Gemini API Nano Banana 3",
+    resolution: "tiered",
+    reasoning: false,
+    sampling: false,
+    cachedInput: true,
+} as const satisfies VertexGeminiImageConfig;
+
+/** Request settings of every Google image model, whichever route serves it. */
+export type GeminiImageModel =
+    | keyof typeof VERTEX_GEMINI_IMAGE_CONFIGS
+    | "google/gemini-nano-banana-3";
+export const GEMINI_IMAGE_CONFIGS: Record<
+    GeminiImageModel,
+    VertexGeminiImageConfig
+> = {
+    ...VERTEX_GEMINI_IMAGE_CONFIGS,
+    "google/gemini-nano-banana-3": NANO_BANANA_3_CONFIG,
+};
+
+/** Gemini's thinking level for the request, or undefined for the model default. */
+export function geminiThinkingLevel(
+    config: VertexGeminiImageConfig,
+    params: ImageParams,
+): "minimal" | "high" | undefined {
+    if (!config.reasoning || params.reasoning === "balanced") return undefined;
+    return params.reasoning === "fast" ? "minimal" : "high";
+}
+
 type VertexModality = "TEXT" | "IMAGE" | "AUDIO" | "VIDEO";
 
 export type VertexGeminiImageUsage = {
@@ -345,19 +375,11 @@ export async function callNanoBanana3ImageAPI(
         });
     }
 
-    const model = "gemini-nano-banana-3";
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${NANO_BANANA_3_CONFIG.model}:generateContent`;
     return callGoogleGeminiImageAPI(
         prompt,
         params,
-        {
-            model,
-            generator: "Gemini API Nano Banana 3",
-            resolution: "tiered",
-            reasoning: false,
-            sampling: false,
-            cachedInput: true,
-        },
+        NANO_BANANA_3_CONFIG,
         endpoint,
         { "x-goog-api-key": apiKey },
     );
@@ -385,15 +407,10 @@ async function callGoogleGeminiImageAPI(
         });
     }
 
-    const thinkingConfig =
-        config.reasoning && params.reasoning !== "balanced"
-            ? {
-                  thinkingConfig: {
-                      thinkingLevel:
-                          params.reasoning === "fast" ? "MINIMAL" : "HIGH",
-                  },
-              }
-            : {};
+    const thinkingLevel = geminiThinkingLevel(config, params);
+    const thinkingConfig = thinkingLevel
+        ? { thinkingConfig: { thinkingLevel: thinkingLevel.toUpperCase() } }
+        : {};
     const requestBody = {
         contents: [{ role: "user", parts }],
         generationConfig: {

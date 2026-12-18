@@ -15,7 +15,7 @@ Self-service endpoints for the authenticated user. Endpoints require authenticat
 | `GET /account/key/usage` | Usage history for the calling API key only |
 | `/account/agents` | Managed agent configuration |
 | `/account/my-models` | Private community model registration and allowlisted public publishing |
-| `GET /account/key` | API key validity, type, and permissions |
+| `GET /account/key` | API key validity, expiry, and permissions |
 
 ### Rate limits
 
@@ -64,7 +64,7 @@ Daily aggregated usage suitable for dashboards. Requires `account:usage`.
 
 ### GET /account/key
 
-Returns the current API key's validity, type, and permissions.
+Returns the current API key's validity, expiry, and permissions.
 
 ### /account/agents
 

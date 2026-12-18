@@ -1303,6 +1303,22 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(red.color, 0xe24b4a);
     assert.match(red.text, /4 accounts affected.*20 holds.*160 refusals/s);
     assert.match(red.text, /5 concurrent paid requests per account/);
+    // The D1 checks take turns and reorder the accounts; the card stays put.
+    const card4 = (accounts) =>
+        compactCard(
+            "lockout",
+            {
+                kind: "LOCKOUT",
+                openedAt: 0,
+                info: { ...many.lockout, accounts },
+                start: many.lockout,
+            },
+            { now: 60_000 },
+        ).text;
+    assert.equal(
+        card4(many.lockout.accounts.toReversed()),
+        card4(many.lockout.accounts),
+    );
 });
 
 test("rolling memory counts keep the peak and last failure through recovery", () => {

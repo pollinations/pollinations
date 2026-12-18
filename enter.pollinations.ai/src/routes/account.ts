@@ -11,7 +11,6 @@ import {
     generateApiKey,
 } from "@shared/auth/api-key.ts";
 import {
-    type ApiKeyType,
     createApiKeyForUser,
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
@@ -258,6 +257,7 @@ async function grantFromCallerKey(
     db: D1Database,
     callerKey: AuthenticatedApiKey | undefined,
     grant: {
+        appKey?: boolean;
         accountPermissions?: string[] | null;
         allowedModels: string[] | null;
         expiresAt: Date | null;
@@ -273,6 +273,17 @@ async function grantFromCallerKey(
     const deny = (message: string): never => {
         throw new HTTPException(403, { message });
     };
+
+    if (
+        callerKey.expiresAt &&
+        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
+    ) {
+        deny("An API key can't grant a key that outlives it");
+    }
+
+    // An App Key (pk_) is a public app ID, not a credential: it holds no
+    // account permissions, models or budget, whatever older rows still store.
+    if (grant.appKey) return 0;
 
     const accountPermissions = callerKey.permissions?.account ?? [];
     if (
@@ -295,13 +306,6 @@ async function grantFromCallerKey(
         )
     ) {
         deny("An API key can only grant models it can use");
-    }
-
-    if (
-        callerKey.expiresAt &&
-        !(grant.expiresAt && grant.expiresAt <= callerKey.expiresAt)
-    ) {
-        deny("An API key can't grant a key that outlives it");
     }
 
     if (typeof callerKey.pollenBalance !== "number") return 0;
@@ -345,18 +349,19 @@ async function requireKeyWithinCallerKey(
 ): Promise<void> {
     if (!callerKey) return;
     const db = c.env.DB;
+    const appKey = key.prefix === "pk";
     const permissions = parsePermissions(key.permissions);
     const within =
-        !(callerKey.questPollenOnly && !key.questPollenOnly) &&
+        !(callerKey.questPollenOnly && !key.questPollenOnly && !appKey) &&
         (await grantFromCallerKey(
             db,
             callerKey,
             {
+                appKey,
                 accountPermissions: permissions?.account ?? null,
                 allowedModels: permissions?.models ?? null,
                 expiresAt: key.expiresAt,
-                // Publishable keys never have a budget.
-                pollenBudget: key.prefix === "pk" ? 0 : key.pollenBalance,
+                pollenBudget: key.pollenBalance,
             },
             0,
             // A model removed from the catalog cannot be called, so it must
@@ -2160,12 +2165,11 @@ export const accountRoutes = new Hono<Env>()
                 c.env.DB,
                 callerKey,
                 {
+                    appKey: type === "publishable",
                     accountPermissions,
                     allowedModels: keyModels ?? null,
                     expiresAt: keyExpiresAt,
-                    // Publishable keys never have a budget.
-                    pollenBudget:
-                        type === "publishable" ? 0 : (pollenBudget ?? null),
+                    pollenBudget: pollenBudget ?? null,
                 },
                 undefined,
                 { ownerUserId: user.id },
@@ -2317,6 +2321,7 @@ export const accountRoutes = new Hono<Env>()
             // As on creation: a key can't grant spending it doesn't have.
             if (
                 callerKey?.questPollenOnly &&
+                key.prefix !== "pk" &&
                 !(questPollenOnly ?? key.questPollenOnly)
             ) {
                 throw new HTTPException(403, {
@@ -2381,6 +2386,7 @@ export const accountRoutes = new Hono<Env>()
                     c.env.DB,
                     callerKey,
                     {
+                        appKey: key.prefix === "pk",
                         accountPermissions: permissions.account ?? null,
                         allowedModels: permissions.models ?? null,
                         expiresAt:
@@ -2666,7 +2672,7 @@ export const accountRoutes = new Hono<Env>()
             tags: ["👤 Account"],
             summary: "Get API Key Info",
             description:
-                "Returns information about the API key used in the request: validity, type (secret/publishable), expiry, permissions, and remaining budget. Useful for validating keys without making generation requests.",
+                "Returns information about the API key used in the request: validity, expiry, permissions, and remaining budget. Useful for validating keys without making generation requests.",
             responses: {
                 200: {
                     description: "API key status and information",
@@ -2685,8 +2691,10 @@ export const accountRoutes = new Hono<Env>()
                                             "Whether the API key is valid and active",
                                         ),
                                     type: z
-                                        .enum(["publishable", "secret"])
-                                        .describe("Type of API key"),
+                                        .literal("secret")
+                                        .describe(
+                                            "Always secret: App Keys (pk_) identify apps and can't authenticate",
+                                        ),
                                     name: z
                                         .string()
                                         .nullable()
@@ -2789,10 +2797,6 @@ export const accountRoutes = new Hono<Env>()
                 keyId: apiKey.id,
             });
 
-            // Get key type from metadata (set at key creation time)
-            const keyType: ApiKeyType =
-                (apiKey.metadata?.keyType as ApiKeyType) || "secret";
-
             const expiry = apiKey.expiresAt;
             const expiresAt = expiry?.toISOString() ?? null;
             const expiresIn = expiry
@@ -2818,7 +2822,7 @@ export const accountRoutes = new Hono<Env>()
             return c.json({
                 id: apiKey.id,
                 valid: true, // If we got here, the key is valid
-                type: keyType,
+                type: "secret" as const,
                 name: apiKey.name || null,
                 expiresAt,
                 expiresIn,

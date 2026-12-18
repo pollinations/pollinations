@@ -32,6 +32,7 @@ import {
     CardLoading,
     LoadError,
 } from "../components/layout/dashboard-loading.tsx";
+import { forgetSignInEmail } from "../lib/last-sign-in.ts";
 import { Route as DashboardRoute, useDashboardRetry } from "./_dashboard.tsx";
 
 const DELETE_CONFIRMATION = "DELETE";
@@ -65,6 +66,7 @@ function AccountPage() {
         try {
             const { error } = await authClient.signOut();
             if (error) throw error;
+            forgetSignInEmail();
             window.location.href = "/news";
         } catch (error) {
             console.error("Sign out failed:", error);
@@ -73,6 +75,10 @@ function AccountPage() {
         }
     }
 
+    // Sign out sits on the card of the login in use; an older session that
+    // doesn't know it keeps it on the Profile card.
+    const onLoginCard =
+        signInProvider === "github" || signInProvider === "google";
     const signOut = (
         <Button
             type="button"
@@ -89,21 +95,37 @@ function AccountPage() {
     return (
         <>
             <Section title="Profile" panelClassName="gap-3">
+                {/* The account itself: no name, just where emails go. */}
                 <AccountCard
-                    name="Pollinations"
-                    logo={<BrandMark className="text-theme-text-soft" />}
-                    action={
-                        <div className="w-24 shrink-0 sm:w-28">
-                            <CopyField
-                                size="sm"
-                                label="Copy ID for Pollinations account"
-                                value={user.id}
-                                display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
-                                className="whitespace-nowrap px-2"
-                            />
-                        </div>
-                    }
+                    logo={<BrandMark />}
+                    action={!onLoginCard && signOut}
                 >
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <Text tone="strong" weight="semibold">
+                            Account ID
+                        </Text>
+                        <CopyField
+                            size="sm"
+                            label="Copy account ID"
+                            value={user.id}
+                            display={
+                                <>
+                                    {/* Full ID where it fits; short on phones. */}
+                                    <span className="sm:hidden">{`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}</span>
+                                    <span className="hidden sm:inline">
+                                        {user.id}
+                                    </span>
+                                </>
+                            }
+                            className="w-auto! gap-2 whitespace-nowrap px-2"
+                        />
+                    </div>
+                    <Text size="sm" tone="muted" className="leading-snug">
+                        Emails and receipts go to{" "}
+                        <span className="text-theme-text-strong">
+                            {user.email}
+                        </span>
+                    </Text>
                     <Since date={user.createdAt} member />
                 </AccountCard>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
@@ -119,11 +141,12 @@ function AccountPage() {
                                 githubUsername={githubUsername}
                                 signInProvider={signInProvider}
                                 signInImage={signInImage}
-                                signOut={signOut}
+                                signOut={onLoginCard && signOut}
                             />
                         ) : (
                             <>
-                                {signOut}
+                                {/* No login card to carry it. */}
+                                {onLoginCard && signOut}
                                 <LoadError
                                     onRetry={retry}
                                     paths={["/account/profile"]}

@@ -142,9 +142,11 @@ export function upstreamRequestIdHeader(
     return id ? { [UPSTREAM_REQUEST_ID_HEADER]: id } : {};
 }
 
+/** `billedUsage` is what the provider already charged for this request, if anything. */
 export async function ensureUpstreamOk(
     response: Response,
     requestUrl: string | URL,
+    billedUsage?: Usage,
 ): Promise<Response> {
     if (response.ok) return response;
     let responseBody: string | undefined;
@@ -179,6 +181,7 @@ export async function ensureUpstreamOk(
         responseBody,
         cause,
         upstreamHeaders: collectUpstreamHeaders(response.headers),
+        billedUsage,
     });
 }
 

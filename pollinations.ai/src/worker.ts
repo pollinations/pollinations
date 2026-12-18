@@ -156,6 +156,13 @@ export default {
                 ? new Request(new URL("/", url), request)
                 : request;
         let response = await env.ASSETS.fetch(assetRequest);
+        // A bodyless 304 may omit Content-Type, but must still carry the
+        // same Vary field as the selected homepage representation's 200.
+        if (page === "/" && response.status === 304) {
+            const validated = new Response(null, response);
+            validated.headers.append("Vary", "Accept");
+            return validated;
+        }
         const isHtml = response.headers
             .get("content-type")
             ?.includes("text/html");

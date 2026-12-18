@@ -3427,3 +3427,26 @@ test("text stats counts characters, words, lines and sentences", async (t) => {
         true,
     );
 });
+
+test("text stats counts Unicode line separators and NEL whitespace", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "text_stats", {
+            text: "a\u0085b\u2028c\u2029d\r\ne",
+        }),
+        {
+            characters: 10,
+            charactersNoWhitespace: 5,
+            words: 5,
+            lines: 5,
+            sentences: 1,
+        },
+    );
+    assert.deepEqual(await call(client, "text_stats", { text: "\u0085" }), {
+        characters: 1,
+        charactersNoWhitespace: 0,
+        words: 0,
+        lines: 2,
+        sentences: 0,
+    });
+});

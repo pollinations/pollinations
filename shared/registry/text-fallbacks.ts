@@ -1176,6 +1176,21 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "meta/muse-ember-1.1": {
+        "meta/muse-ember-1.1:vercel": {
+            supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
+            provider: "vercel",
+            addedDate: new Date("2026-12-18").getTime(),
+            // Vercel AI Gateway lists OpenRouter's list rates and adds no fee of
+            // its own; cache reads are priced, cache writes are not.
+            cost: {
+                promptTextTokens: perMillion(0.07),
+                promptCachedTokens: perMillion(0.002),
+                promptCacheWriteTokens: 0,
+                completionTextTokens: perMillion(0.35),
+            },
+        },
+    },
     "anthropic/claude-fable-5.2": {
         "anthropic/claude-fable-5.2:aws": {
             provider: "aws",

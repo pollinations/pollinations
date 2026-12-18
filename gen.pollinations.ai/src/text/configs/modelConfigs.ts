@@ -1664,6 +1664,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "meta/muse-ember",
         }),
+    "meta/muse-ember-1.1": () =>
+        createOpenRouterModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
+    "meta/muse-ember-1.1:vercel": () =>
+        createVercelAIGatewayModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
     "meta/muse-spark-1.2": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.2",

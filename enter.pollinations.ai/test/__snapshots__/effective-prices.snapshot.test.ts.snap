@@ -2982,6 +2982,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000001,
     },
   },
+  "meta/muse-ember-1.1": {
+    "cost": {
+      "completionTextTokens": 0.00000036925,
+      "promptCacheWriteTokens": 0,
+      "promptCachedTokens": 0.00000000211,
+      "promptTextTokens": 0.00000007385,
+    },
+    "price": {
+      "completionTextTokens": 0.00000036925,
+      "promptCacheWriteTokens": 0,
+      "promptCachedTokens": 0.00000000211,
+      "promptTextTokens": 0.00000007385,
+    },
+  },
+  "meta/muse-ember-1.1:vercel": {
+    "cost": {
+      "completionTextTokens": 0.00000035,
+      "promptCacheWriteTokens": 0,
+      "promptCachedTokens": 0.000000002,
+      "promptTextTokens": 0.00000007,
+    },
+    "price": {
+      "completionTextTokens": 0.00000035,
+      "promptCacheWriteTokens": 0,
+      "promptCachedTokens": 0.000000002,
+      "promptTextTokens": 0.00000007,
+    },
+  },
   "meta/muse-ember:openrouter": {
     "cost": {
       "completionTextTokens": 0.0000005275,

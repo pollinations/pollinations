@@ -2124,6 +2124,23 @@ it("tells a failure again only once a probe after the telling still finds it", a
     expect(posts(COMMUNITY)).toHaveLength(2);
 });
 
+it("never tells an old failure again once the model works and stops being probed", async () => {
+    const stub = watch();
+    world.catalog = [community("community/o/down")];
+    world.probe = () => new Response("bad gateway", { status: 502 });
+    world.agent = tells();
+    await cycled(stub);
+    await later(stub, HOURS(24));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    // Real traffic works again, so no probe is due; a week on, the quiet
+    // period is forgotten, and the last probes still say 502.
+    world.regular = [row(40, 40, "community/o/down")];
+    await later(stub, HOURS(8 * 24));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+});
+
 it("probes due models by Thomas's rule, and calls the agent only with incidents, through its own key", async () => {
     const stub = watch();
     world.catalog = [

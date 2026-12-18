@@ -1205,15 +1205,15 @@ export class Watch extends DurableObject {
                     rejected.add(channel);
                     continue;
                 }
-                // From delivery, after this cycle's probes: a failure is told
-                // again only from a later probe.
-                const told = Date.now();
-                for (const k of incident.quiet) state.quiet[k] = told;
+                for (const k of incident.quiet) state.quiet[k] = now;
                 if (incident.kind === "listings" && !--listingCards)
                     await this.ctx.storage.put("listings", listings.saved);
-                // A told mismatch needs a new check before it is due again.
+                // A told mismatch needs a new check before it is due again,
+                // and a told failure a new probe, however long it waits.
                 if (incident.kind === "mismatch")
                     state.served[incident.model].streak = 1;
+                if (incident.kind === "stream")
+                    state.schedule[incident.model].told = true;
             }
         if (rejected.size) {
             await save();

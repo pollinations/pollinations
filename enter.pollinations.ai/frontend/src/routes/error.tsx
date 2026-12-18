@@ -97,6 +97,7 @@ function AlreadyConnected({ provider }: { provider: string }) {
     // The hint would preselect the Google login of the current account.
     const { signIn, signingInWith, error } = useSocialSignIn("/account", false);
     const github = provider === "github";
+    const google = provider === "google";
     return (
         <AuthFlowScreen
             footnote="help"
@@ -104,9 +105,11 @@ function AlreadyConnected({ provider }: { provider: string }) {
             description={
                 github
                     ? "This GitHub account is already connected to another Pollinations account. Sign in with GitHub to use that account."
-                    : provider === "discord"
-                      ? "This Discord account is already connected to another Pollinations account. To connect it here, disconnect it there first."
-                      : "That account is already connected to another Pollinations account."
+                    : google
+                      ? "This Google account is already connected to another Pollinations account. Sign in with Google to use that account."
+                      : provider === "discord"
+                        ? "This Discord account is already connected to another Pollinations account. To connect it here, disconnect it there first."
+                        : "That account is already connected to another Pollinations account."
             }
             error={error ?? undefined}
             actions={
@@ -116,6 +119,13 @@ function AlreadyConnected({ provider }: { provider: string }) {
                             className="w-full"
                             onClick={() => void signIn("github")}
                             isSigningIn={signingInWith === "github"}
+                        />
+                    )}
+                    {google && (
+                        <GoogleSignInButton
+                            className="w-full"
+                            onClick={() => void signIn("google")}
+                            isSigningIn={signingInWith === "google"}
                         />
                     )}
                     <Button

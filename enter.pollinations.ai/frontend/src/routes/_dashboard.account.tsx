@@ -19,7 +19,10 @@ import {
 import { Await, createFileRoute, redirect } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
 import { authClient } from "../auth.ts";
-import { accountActionClass } from "../components/account/account-card.tsx";
+import {
+    AccountCard,
+    accountActionClass,
+} from "../components/account/account-card.tsx";
 import {
     ConnectedAccounts,
     Since,
@@ -86,42 +89,34 @@ function AccountPage() {
     return (
         <>
             <Section title="Profile" panelClassName="gap-3">
-                {/* The account itself, not a login: no logo box or action. */}
-                <Surface className="flex items-center gap-3 px-3 py-4 sm:gap-4 sm:px-5">
-                    <div className="flex min-w-0 flex-1 flex-col gap-1.5 [overflow-wrap:anywhere]">
-                        <div className="flex items-center gap-2">
-                            <BrandMark
-                                aria-hidden="true"
-                                className="size-4 shrink-0 text-theme-text-strong"
-                            />
-                            <Text
-                                size="sm"
-                                tone="muted"
-                                className="leading-snug"
-                            >
-                                Emails and receipts go to{" "}
-                                <span className="text-theme-text-strong">
-                                    {user.email}
-                                </span>
-                            </Text>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                            <Since date={user.createdAt} member />
-                            <CopyField
-                                size="sm"
-                                label="Copy ID for Pollinations account"
-                                value={user.id}
-                                display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
-                                className="w-auto! gap-2 whitespace-nowrap px-2"
-                            />
-                        </div>
-                    </div>
-                    {/* Sign out sits on the card of the login in use; an
-                        older session that doesn't know it keeps it here. */}
-                    {signInProvider !== "github" &&
+                {/* The account itself: no name, just where emails go. */}
+                <AccountCard
+                    logo={<BrandMark />}
+                    action={
+                        // Sign out sits on the card of the login in use; an
+                        // older session that doesn't know it keeps it here.
+                        signInProvider !== "github" &&
                         signInProvider !== "google" &&
-                        signOut}
-                </Surface>
+                        signOut
+                    }
+                >
+                    <Text size="sm" tone="muted" className="leading-snug">
+                        Emails and receipts go to{" "}
+                        <span className="text-theme-text-strong">
+                            {user.email}
+                        </span>
+                    </Text>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                        <Since date={user.createdAt} member />
+                        <CopyField
+                            size="sm"
+                            label="Copy ID for Pollinations account"
+                            value={user.id}
+                            display={`${user.id.slice(0, 3)}…${user.id.slice(-3)}`}
+                            className="w-auto! gap-2 whitespace-nowrap px-2"
+                        />
+                    </div>
+                </AccountCard>
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
                     promise={profile}

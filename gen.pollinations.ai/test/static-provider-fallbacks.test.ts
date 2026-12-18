@@ -421,6 +421,11 @@ const OPENROUTER_ROUTES = [
         "google-vertex/global",
     ],
     [
+        "google/gemini-helium:openrouter:ai-studio",
+        "google/gemini-helium",
+        "google-ai-studio",
+    ],
+    [
         "google/gemini-4-argon:openrouter:ai-studio",
         "google/gemini-4-argon",
         "google-ai-studio",
@@ -2259,6 +2264,38 @@ describe("static provider fallbacks", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.019 * 1.055, 12);
         expect(billing.price.totalPrice).toBeCloseTo(0.038, 12);
+    });
+
+    it("keeps the Gemini Helium Vertex quote when OpenRouter AI Studio serves the fallback", () => {
+        const model = "google/gemini-helium";
+        const route = "google/gemini-helium:openrouter:ai-studio";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+
+        expect(primary).toMatchObject({
+            provider: "google",
+            paidOnly: true,
+            priceMultiplier: 1,
+            aliases: ["gemini-4-helium"],
+            fallbacks: [route],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            fallbackOnly: true,
+        });
+        expect(fallback.cost).toMatchObject({
+            promptTextTokens: (1.5 / 1_000_000) * 1.055,
+            completionTextTokens: (7.5 / 1_000_000) * 1.055,
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: { usage: { cost: 0.009 } },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.009 * 1.055, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.009, 12);
     });
 
     it("keeps the Gemini 4 Hydrogen Vertex quote when OpenRouter Vertex global serves the fallback", () => {

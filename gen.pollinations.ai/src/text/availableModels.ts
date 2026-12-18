@@ -1128,6 +1128,24 @@ const models: ModelDefinition[] = [
         ),
     },
     {
+        name: "google/gemini-helium",
+        config: portkeyConfig["google/gemini-helium"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            adaptGoogleSearchToolForVertex,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:openrouter:ai-studio",
+        config: portkeyConfig["google/gemini-helium:openrouter:ai-studio"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            createOpenRouterGoogleSearchTransform("exa"),
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
         name: "google/gemini-4-neon",
         config: portkeyConfig["google/gemini-4-neon"],
         transform: pipe(

@@ -1640,6 +1640,11 @@ export const portkeyConfig: PortkeyConfigMap = {
             "gemini-4-hydrogen",
             "google-vertex/global",
         ),
+    "google/gemini-helium": createVertexGeminiConfig("gemini-helium", "global"),
+    "google/gemini-helium:openrouter:ai-studio": createPinnedOpenRouterConfig(
+        "google/gemini-helium",
+        "google-ai-studio",
+    ),
     "google/gemini-4-neon": createVertexGeminiConfig("gemini-4-neon", "global"),
     "google/gemini-4-neon:openrouter:vertex-global":
         createPinnedOpenRouterGeminiConfig(

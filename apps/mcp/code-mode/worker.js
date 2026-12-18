@@ -99,9 +99,10 @@ class GenMcpConnector extends McpConnector {
         );
         return {
             client: {
-                // Media tools return a resource link plus the same URL in
-                // their JSON text. Without the link the connector parses the
-                // text, so scripts read `image.data[0].url` as before.
+                // Media tools return a resource link plus JSON text. When the
+                // text already holds the link's URL and type, drop the link so
+                // the connector parses the text and scripts read
+                // `image.data[0].url` as before. Otherwise keep the raw result.
                 callTool: async (params) => {
                     const result = await client.callTool(params, {
                         timeout: TIMEOUT_MS,
@@ -109,9 +110,15 @@ class GenMcpConnector extends McpConnector {
                     const text = result.content?.filter(
                         ({ type }) => type === "text",
                     );
+                    const joined = text?.map((block) => block.text).join("\n");
+                    const redundant = (block) =>
+                        block.type === "resource_link" &&
+                        joined.includes(block.uri) &&
+                        (!block.mimeType || joined.includes(block.mimeType));
                     return text?.length &&
-                        result.content.every(({ type }) =>
-                            ["text", "resource_link"].includes(type),
+                        result.content.every(
+                            (block) =>
+                                block.type === "text" || redundant(block),
                         )
                         ? { ...result, content: text }
                         : result;

@@ -61,6 +61,28 @@ const fakeServers = {
                 };
             },
         );
+        // A finished job's public URL is only in its resource link.
+        server.registerTool(
+            "getGenerationJob",
+            {
+                description: "Read a generation job",
+                inputSchema: z.object({ id: z.string() }),
+            },
+            ({ id }) => ({
+                content: [
+                    {
+                        type: "resource_link",
+                        uri: `https://media.example/${id}.mp4`,
+                        name: "media",
+                        mimeType: "video/mp4",
+                    },
+                    {
+                        type: "text",
+                        text: JSON.stringify({ result_url: `${gen}/${id}` }),
+                    },
+                ],
+            }),
+        );
     },
     exa: (server) => {
         server.registerTool(
@@ -218,6 +240,13 @@ test("composes tools of several servers through Gen with the caller's key", asyn
         "web-search",
     ]);
     assert.ok(calls.every((call) => call.auth === `Bearer ${token}`));
+});
+
+test("keeps a resource link whose URL is not in the tool's text", async () => {
+    const result = await run(
+        `async () => (await pollinations.getGenerationJob({id: 'job'})).content[0].uri`,
+    );
+    assert.equal(value(result), "https://media.example/job.mp4");
 });
 
 test("counts parallel attempts before dispatch and rejects the 21st", async () => {

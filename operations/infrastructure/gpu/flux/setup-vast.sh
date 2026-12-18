@@ -53,6 +53,13 @@ QUANT_MODEL_PATH="${QUANT_MODEL_PATH:-mit-han-lab/svdq-fp4-flux.1-schnell}"
 MAX_PIXELS="${MAX_PIXELS:-1048576}"
 SERVICE_TYPE="${SERVICE_TYPE:-flux}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
+if [ -n "${GPU_DIRECT_URL:-}" ]; then
+    : "${REGISTER_URL:?Set the explicit HTTPS registry for backup routing}"
+    if [[ "$REGISTER_URL" != https://* || "$GPU_DIRECT_URL" != https://* ]]; then
+        echo "Backup routing requires HTTPS" >&2
+        exit 1
+    fi
+fi
 TUNNEL_ENABLED="${TUNNEL_ENABLED:-false}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 PUBLIC_HOSTNAME="${PUBLIC_HOSTNAME:-localhost}"
@@ -188,6 +195,10 @@ log "Writing run environment to $NUNCHAKU_DIR/.env.flux..."
     printf 'export PUBLIC_IP=%q\n' "$PUBLIC_IP"
     printf 'export SERVICE_TYPE=%q\n' "$SERVICE_TYPE"
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
+    printf 'export GPU_DIRECT_URL=%q\n' "${GPU_DIRECT_URL:-}"
+    if [ -n "${GPU_DIRECT_URL:-}" ]; then
+        printf 'export REGISTER_URL=%q\n' "$REGISTER_URL"
+    fi
     printf 'export QUANT_MODEL_PATH=%q\n' "$QUANT_MODEL_PATH"
     printf 'export MAX_PIXELS=%q\n' "$MAX_PIXELS"
     printf 'export QUEUE_LIMIT=%q\n' "${QUEUE_LIMIT:-5}"

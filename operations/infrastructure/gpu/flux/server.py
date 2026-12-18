@@ -96,6 +96,10 @@ async def send_heartbeat():
 
 # Periodic heartbeat function
 async def periodic_heartbeat():
+    if os.getenv("GPU_DIRECT_URL"):
+        from tunnel_heartbeat import report_tunnel
+
+        return await report_tunnel()
     while True:
         try:
             await send_heartbeat()
@@ -126,23 +130,10 @@ async def lifespan(app: FastAPI):
         print("FLUX pipeline loaded successfully")
         
         if HEARTBEAT_ENABLED:
-            # Send initial heartbeat and start periodic task
-            try:
+            if not os.getenv("GPU_DIRECT_URL"):
                 await send_heartbeat()
-                logger.info("Initial heartbeat sent successfully")
-                # Store the task in app.state to prevent garbage collection
-                heartbeat_task = asyncio.create_task(periodic_heartbeat())
-                app.state.heartbeat_task = heartbeat_task
-                logger.info("Periodic heartbeat task started")
-            except Exception as e:
-                logger.error(f"Error in heartbeat initialization: {str(e)}")
-                if heartbeat_task:
-                    heartbeat_task.cancel()
-                    try:
-                        await heartbeat_task
-                    except asyncio.CancelledError:
-                        pass
-                raise
+            heartbeat_task = asyncio.create_task(periodic_heartbeat())
+            app.state.heartbeat_task = heartbeat_task
         else:
             logger.warning("Production heartbeat disabled")
     except Exception as e:
@@ -252,7 +243,7 @@ async def _generate(request: ImageRequest):
             "prompt": request.prompts[0]
         }]
         
-        if HEARTBEAT_ENABLED:
+        if HEARTBEAT_ENABLED and not os.getenv("GPU_DIRECT_URL"):
             await send_heartbeat()
         return JSONResponse(content=response_content)
     
@@ -271,4 +262,5 @@ async def _generate(request: ImageRequest):
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "8765"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=port)

@@ -23,6 +23,13 @@ MODEL_CACHE="${MODEL_CACHE:-/workspace/moss-cache}"
 SERVICE_TYPE="${SERVICE_TYPE:-moss}"
 PORT="${PORT:-10002}"
 HEARTBEAT_ENABLED="${HEARTBEAT_ENABLED:-false}"
+if [ -n "${GPU_DIRECT_URL:-}" ]; then
+    : "${REGISTER_URL:?Set the explicit HTTPS registry for backup routing}"
+    if [[ "$REGISTER_URL" != https://* || "$GPU_DIRECT_URL" != https://* ]]; then
+        echo "Backup routing requires HTTPS" >&2
+        exit 1
+    fi
+fi
 REGISTER_URL="${REGISTER_URL:-https://gen.pollinations.ai/register}"
 HF_HUB_DISABLE_XET="${HF_HUB_DISABLE_XET:-1}"
 QUEUE_LIMIT="${QUEUE_LIMIT:-8}"
@@ -207,6 +214,7 @@ log "Writing runtime environment to $ENV_FILE"
     printf 'export PUBLIC_IP=%q\n' "$PUBLIC_HOSTNAME"
     printf 'export SERVICE_TYPE=%q\n' "$SERVICE_TYPE"
     printf 'export HEARTBEAT_ENABLED=%q\n' "$HEARTBEAT_ENABLED"
+    printf 'export GPU_DIRECT_URL=%q\n' "${GPU_DIRECT_URL:-}"
     printf 'export REGISTER_URL=%q\n' "$REGISTER_URL"
     printf 'export VENV=%q\n' "$VENV"
     printf 'export MODEL_CACHE=%q\n' "$MODEL_CACHE"

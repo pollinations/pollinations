@@ -168,7 +168,8 @@ describe("gen worker routing", () => {
         for (const body of [
             report,
             { ...report, tunnelHealthy: "false" },
-            { ...report, type: "moss", tunnelHealthy: false },
+            { ...report, type: "unknown", tunnelHealthy: false },
+            { ...report, directUrl: 42, tunnelHealthy: false },
         ]) {
             const response = await fetchWorker("/register", env, {
                 method: "POST",

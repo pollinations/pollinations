@@ -78,9 +78,8 @@ async function urlHash(url: string): Promise<string> {
 
 // A heartbeat can report health, never authorize a destination for the GPU token.
 // Recheck at dispatch so removing the binding also disables existing KV entries.
-function approvedBackup(type: ServerType, url: string, directUrl?: string) {
-    return type === "sana" &&
-        directUrl &&
+function approvedBackup(url: string, directUrl?: string) {
+    return directUrl &&
         backupRoutes[url] === directUrl &&
         directUrl !== url &&
         /^https:\/\/[a-z0-9.-]+$/.test(directUrl) &&
@@ -100,9 +99,7 @@ export const registerServer = async (
     const lastWrite = recentWrites.get(key);
     // The elected reporter sends only changes and 30s renewals. A local
     // throttle could hide a transition written through a different isolate.
-    const backup = approvedBackup(type, url, route?.directUrl)
-        ? route
-        : undefined;
+    const backup = approvedBackup(url, route?.directUrl) ? route : undefined;
     if (
         !backup &&
         lastWrite !== undefined &&
@@ -185,24 +182,35 @@ export function __resetLatencyStateForTests(): void {
 
 type ReplayableRequestInit = Omit<RequestInit, "body"> & { body?: string };
 
+const VPC_UNAVAILABLE = "ProxyError: destination_unavailable";
+
+async function isTunnel502(response: Response, type: ServerType | "klein") {
+    if (response.status !== 502) return false;
+    const { headers } = response;
+    if (headers.has("cf-error-type") || headers.has("cf-error-origin"))
+        return true;
+    // The staging tunnel also returned an unmarked plain 502. Keep ordinary
+    // backend errors readable for the caller, including other 502 responses.
+    if (!headers.get("content-type")?.startsWith("text/plain")) return false;
+    const message = (await response.clone().text()).trim();
+    return (
+        message === "error code: 502" ||
+        (type === "klein" && message === VPC_UNAVAILABLE)
+    );
+}
+
 // Only transport failures qualify. A malformed application response is
 // still handled by the existing JSON and JPEG checks, without replay.
-async function tryTunnel(url: string, options: ReplayableRequestInit) {
+export async function tryGpuTunnel(
+    type: ServerType | "klein",
+    url: string,
+    options: ReplayableRequestInit,
+    send: typeof fetch = fetch,
+) {
     try {
-        const response = await fetch(`${url}/generate`, options);
-        const edge502 =
-            response.status === 502 &&
-            (response.headers.has("cf-error-type") ||
-                response.headers.has("cf-error-origin") ||
-                // Disconnected tunnels also return this plain response without
-                // diagnostic headers. Preserve other 502 bodies for the caller.
-                (response.headers
-                    .get("content-type")
-                    ?.startsWith("text/plain") &&
-                    (await response.clone().text()).trim() ===
-                        "error code: 502"));
-        if (response.status === 530 || edge502) {
-            console.warn("[sana] Retrying via backup", {
+        const response = await send(url, options);
+        if (response.status === 530 || (await isTunnel502(response, type))) {
+            console.warn(`[${type}] Retrying via backup`, {
                 gpu: new URL(url).hostname,
                 status: response.status,
                 code: response.headers
@@ -217,15 +225,23 @@ async function tryTunnel(url: string, options: ReplayableRequestInit) {
         // the retry boundary. Never make a second request for invalid JSON.
         return new Response(await response.arrayBuffer(), response);
     } catch (error) {
-        if (!isNetworkFailure(error)) throw error;
-        console.warn("[sana] Tunnel connection failed, retrying via backup", {
-            gpu: new URL(url).hostname,
-        });
+        // Workers VPC reports a disconnected private service as an exception.
+        const vpcDown =
+            type === "klein" &&
+            error instanceof Error &&
+            error.message === VPC_UNAVAILABLE;
+        if (!vpcDown && !isNetworkFailure(error)) throw error;
+        console.warn(
+            `[${type}] Tunnel connection failed, retrying via backup`,
+            {
+                gpu: new URL(url).hostname,
+            },
+        );
     }
 }
 
 /**
- * Opted-in DreamShaper workers get one same-GPU backup on tunnel failure.
+ * Opted-in GPU workers get one same-GPU backup on tunnel failure.
  * Either route can pass a 503, Cloudflare 1033 or a known network failure
  * to the next GPU. Remove each GPU before trying either route to prevent
  * loops. The body is restricted to a string so every retry can resend it.
@@ -257,7 +273,7 @@ export const fetchFromWeightedServer = async (
             (server) => server.url === serverUrl,
         );
         const [server] = remainingServers.splice(selectedIndex, 1);
-        const backup = approvedBackup(type, serverUrl, server.directUrl);
+        const backup = approvedBackup(serverUrl, server.directUrl);
         const startedAt = Date.now();
         let routeUrl = serverUrl;
         let response: Response;
@@ -267,12 +283,16 @@ export const fetchFromWeightedServer = async (
                 const primary =
                     server.tunnelHealthy === false
                         ? undefined
-                        : await tryTunnel(serverUrl, init);
+                        : await tryGpuTunnel(
+                              type,
+                              `${serverUrl}/generate`,
+                              init,
+                          );
                 if (primary) {
                     response = primary;
                 } else {
                     routeUrl = backup;
-                    console.info("[sana] GPU route", {
+                    console.info(`[${type}] GPU route`, {
                         gpu: new URL(serverUrl).hostname,
                         route: "direct",
                     });

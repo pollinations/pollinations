@@ -95,6 +95,7 @@ fi
 cat > /root/run-klein.sh <<EOF
 #!/bin/bash
 export PLN_GPU_TOKEN="\$(cat /root/.pln_gpu_token)"
+export GPU_DIRECT_URL=$(printf %q "${GPU_DIRECT_URL:-}")
 export HF_HUB_CACHE="$CACHE_DIR"
 export HF_XET_HIGH_PERFORMANCE=1
 export COMPILE_TRANSFORMER="$COMPILE_TRANSFORMER"

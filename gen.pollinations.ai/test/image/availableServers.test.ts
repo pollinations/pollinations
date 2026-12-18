@@ -353,7 +353,7 @@ describe("fetchFromWeightedServer", () => {
     });
 });
 
-describe("DreamShaper backup route", () => {
+describe("GPU backup route", () => {
     const url = "https://tunnel.test";
     const directUrl = "https://backup.test";
     const options = { method: "POST", body: JSON.stringify({ seed: 42 }) };
@@ -367,32 +367,41 @@ describe("DreamShaper backup route", () => {
     });
     afterEach(() => vi.restoreAllMocks());
 
-    it("switches immediately, keeps one GPU weight and honors the kill switch on stale KV", async () => {
-        const fetchMock = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementation(async () => new Response("image"));
-        await registerServer(url, "sana", { directUrl, tunnelHealthy: false });
-        expect(await getRegisteredServers("sana")).toHaveLength(1);
-        const routeLog = vi
-            .spyOn(console, "info")
-            .mockImplementation(() => undefined);
-        const selected = await fetchFromWeightedServer("sana", options);
-        expect(selected.serverUrl).toBe(url);
-        setServerRegistryBinding(kv, "test");
-        await fetchFromWeightedServer("sana", options);
-        setServerRegistryBinding(kv, "test", { [url]: directUrl });
-        await registerServer(url, "sana", { directUrl, tunnelHealthy: true });
-        await fetchFromWeightedServer("sana", options);
-        expect(routeLog).toHaveBeenCalledExactlyOnceWith("[sana] GPU route", {
-            gpu: "tunnel.test",
-            route: "direct",
-        });
-        expect(fetchMock.mock.calls.map(([target]) => target)).toEqual([
-            `${directUrl}/generate`,
-            `${url}/generate`,
-            `${url}/generate`,
-        ]);
-    });
+    it.each(["sana", "flux", "moss", "zimage"] as const)(
+        "%s switches immediately, keeps one GPU weight and honors the kill switch on stale KV",
+        async (pool) => {
+            const fetchMock = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementation(async () => new Response("image"));
+            await registerServer(url, pool, {
+                directUrl,
+                tunnelHealthy: false,
+            });
+            expect(await getRegisteredServers(pool)).toHaveLength(1);
+            const routeLog = vi
+                .spyOn(console, "info")
+                .mockImplementation(() => undefined);
+            const selected = await fetchFromWeightedServer(pool, options);
+            expect(selected.serverUrl).toBe(url);
+            setServerRegistryBinding(kv, "test");
+            await fetchFromWeightedServer(pool, options);
+            setServerRegistryBinding(kv, "test", { [url]: directUrl });
+            await registerServer(url, pool, { directUrl, tunnelHealthy: true });
+            await fetchFromWeightedServer(pool, options);
+            expect(routeLog).toHaveBeenCalledExactlyOnceWith(
+                `[${pool}] GPU route`,
+                {
+                    gpu: "tunnel.test",
+                    route: "direct",
+                },
+            );
+            expect(fetchMock.mock.calls.map(([target]) => target)).toEqual([
+                `${directUrl}/generate`,
+                `${url}/generate`,
+                `${url}/generate`,
+            ]);
+        },
+    );
 
     it.each([
         "https://other.test",

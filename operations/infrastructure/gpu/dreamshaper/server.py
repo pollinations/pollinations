@@ -1,5 +1,5 @@
-import fcntl
-import os, io, base64, logging, torch, time, threading, warnings, asyncio, aiohttp
+import os, io, base64, logging, torch, time, threading, warnings, asyncio
+from tunnel_heartbeat import post_heartbeat, report_tunnel
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -80,7 +80,7 @@ def get_public_ip():
         return None
 
 
-async def send_heartbeat(route=None):
+async def send_heartbeat():
     # Registering puts this worker into the live pool immediately. Keep it off
     # while validating a new host so a half-checked box cannot take traffic.
     if os.getenv("HEARTBEAT_ENABLED", "true").lower() not in ("1", "true", "yes"):
@@ -95,69 +95,14 @@ async def send_heartbeat(route=None):
         if not public_ip:
             return
         url = f"http://{public_ip}:{int(os.getenv('PORT', '8766'))}"
-    register_url = os.environ["REGISTER_URL"] if route else os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
-    # Pool key is "sana", not "dreamshaper": /register rejects unknown types, so
-    # keeping the old key lets this worker join the pool before the gen routing
-    # change deploys. See VALID_TYPES in gen's availableServers.ts.
-    service_type = os.getenv("SERVICE_TYPE", "sana")
-    token = os.getenv("PLN_GPU_TOKEN", "").split(",")[0]
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    # Gen drops a worker after 180s. A hung heartbeat must not consume that lease.
-    payload = {"url": url, "type": service_type, **(route or {})}
-    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=10)) as session:
-        async with session.post(register_url, json=payload, headers=headers, allow_redirects=False) as resp:
-            if 300 <= resp.status < 400:
-                raise RuntimeError("Unexpected registration redirect")
-            resp.raise_for_status()
-            logger.info("Heartbeat sent: %s", url)
-
-
-READY_URL = "http://127.0.0.1:20241/ready"
-
-
-async def report_tunnel(direct_url):
-    # Three Uvicorn processes share one connector. The OS releases this lock
-    # when the reporter exits so a surviving process can take over.
-    with open(__file__, "rb") as lock:
-        while True:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except BlockingIOError:
-                await asyncio.sleep(1)
-
-        healthy = None
-        streak = 0
-        renew_at = 0
-        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=1)) as session:
-            while True:
-                started = time.monotonic()
-                try:
-                    async with session.get(READY_URL, allow_redirects=False) as resp:
-                        ready = resp.status == 200
-                except (aiohttp.ClientError, TimeoutError):
-                    ready = False
-
-                streak = max(0, streak) + 1 if ready else min(0, streak) - 1
-                if healthy != ready and (streak >= 3 or streak <= -2):
-                    healthy = ready
-                    renew_at = 0
-                if healthy is not None and started >= renew_at:
-                    try:
-                        await send_heartbeat({"directUrl": direct_url, "tunnelHealthy": healthy})
-                        renew_at = started + 30
-                    except Exception as e:
-                        logger.error("Tunnel heartbeat failed: %s", e)
-                        renew_at = time.monotonic() + 5
-                await asyncio.sleep(max(0, started + 1 - time.monotonic()))
+    await post_heartbeat(url, os.getenv("SERVICE_TYPE", "sana"))
 
 
 async def periodic_heartbeat():
     if os.getenv("HEARTBEAT_ENABLED", "true").lower() not in ("1", "true", "yes"):
         return
-    if direct_url := os.getenv("DREAMSHAPER_DIRECT_URL"):
-        await report_tunnel(direct_url)
-        return
+    if os.getenv("GPU_DIRECT_URL"):
+        return await report_tunnel()
     while True:
         try:
             await send_heartbeat()
@@ -278,7 +223,7 @@ if __name__ == "__main__":
     # lock, so both the GPU work and the Python overhead actually overlap.
     # The model is only ~3 GB of the card's 24 GB, so several copies fit.
     workers = int(os.getenv("WORKERS", "1"))
-    host = "127.0.0.1" if os.getenv("DREAMSHAPER_DIRECT_URL") else "0.0.0.0"
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
     if workers > 1:
         uvicorn.run("server:app", host=host, port=port, workers=workers)
     else:

@@ -26,7 +26,7 @@ interface CloudflareBindings {
     OVHCLOUD_API_KEY: string;
     PLN_ENTER_TOKEN: string;
     PLN_GPU_TOKEN: string;
-    DREAMSHAPER_BACKUP_ROUTES?: Record<string, string>;
+    GPU_BACKUP_ROUTES?: Record<string, string>;
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;

@@ -112,12 +112,8 @@ const IMAGE_ENV_KEYS = [
 
 export function syncImageEnvironment(env: CloudflareBindings): void {
     syncImageEnv(env, IMAGE_ENV_KEYS);
-    setKleinVpcBinding(env.KLEIN_VPC);
-    setServerRegistryBinding(
-        env.KV,
-        env.ENVIRONMENT,
-        env.DREAMSHAPER_BACKUP_ROUTES,
-    );
+    setKleinVpcBinding(env.KLEIN_VPC, env.GPU_BACKUP_ROUTES?.klein);
+    setServerRegistryBinding(env.KV, env.ENVIRONMENT, env.GPU_BACKUP_ROUTES);
     // The Workers test Images binding can return empty bodies; route tests cover provider flow, not CF transforms.
     setImagesBinding(env.ENVIRONMENT === "test" ? undefined : env.IMAGES);
 }
@@ -643,12 +639,11 @@ export async function handleRegisterServer(c: ImageContext): Promise<Response> {
     let route: { directUrl: string; tunnelHealthy: boolean } | undefined;
     if (body.directUrl !== undefined || body.tunnelHealthy !== undefined) {
         if (
-            typeParam !== "sana" ||
             typeof body.directUrl !== "string" ||
             typeof body.tunnelHealthy !== "boolean"
         ) {
             return c.json(
-                { success: false, message: "Invalid DreamShaper route" },
+                { success: false, message: "Invalid GPU route" },
                 400,
             );
         }

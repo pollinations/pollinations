@@ -9,6 +9,7 @@ from fastapi import HTTPException
 from aiohttp import web
 
 import server
+import tunnel_heartbeat
 
 
 @mock.patch.object(server, "MAX_DIM", 768)
@@ -98,9 +99,9 @@ class HeartbeatTest(unittest.IsolatedAsyncioTestCase):
         return web.Response(status=self.ready_status)
 
     async def test_one_reporter_publishes_changes_before_renewal(self):
-        os.environ["DREAMSHAPER_DIRECT_URL"] = "https://backup.test"
+        os.environ["GPU_DIRECT_URL"] = "https://backup.test"
         ready_url = os.environ["REGISTER_URL"].replace("/register", "/ready")
-        with mock.patch.object(server, "READY_URL", ready_url):
+        with mock.patch.object(tunnel_heartbeat, "READY_URL", ready_url):
             reporters = [asyncio.create_task(server.periodic_heartbeat()) for _ in range(3)]
             try:
                 for status, healthy in [(200, True), (503, False), (200, True)]:
@@ -122,6 +123,28 @@ class HeartbeatTest(unittest.IsolatedAsyncioTestCase):
                 for task in reporters:
                     task.cancel()
                 await asyncio.gather(*reporters, return_exceptions=True)
+
+    async def test_pool_reporters_use_their_own_tunnel_and_token(self):
+        os.environ["GPU_DIRECT_URL"] = "https://backup.test"
+        ready_url = os.environ["REGISTER_URL"].replace("/register", "/ready")
+        self.ready_status = 503
+        with mock.patch.object(tunnel_heartbeat, "READY_URL", ready_url):
+            for pool in ("flux", "moss", "zimage"):
+                os.environ["SERVICE_TYPE"] = pool
+                os.environ["PUBLIC_IP"] = f"{pool}.test"
+                self.received.clear()
+                task = asyncio.create_task(tunnel_heartbeat.report_tunnel())
+                try:
+                    await asyncio.wait_for(self.received.wait(), 4)
+                    _, payload, auth = self.requests[-1]
+                    self.assertEqual(payload, {
+                        "url": f"https://{pool}.test", "type": pool,
+                        "directUrl": "https://backup.test", "tunnelHealthy": False,
+                    })
+                    self.assertEqual(auth, "Bearer local-test-only")
+                finally:
+                    task.cancel()
+                    await asyncio.gather(task, return_exceptions=True)
 
     async def register(self, request):
         self.requests.append((time.monotonic(), await request.json(), request.headers.get("Authorization")))

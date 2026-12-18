@@ -191,4 +191,5 @@ async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=8000)

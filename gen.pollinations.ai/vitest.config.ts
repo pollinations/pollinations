@@ -144,7 +144,7 @@ export default defineConfig(async ({ mode }) => {
                     ],
                     bindings: {
                         TEST_MIGRATIONS: migrations,
-                        DREAMSHAPER_BACKUP_ROUTES: {
+                        GPU_BACKUP_ROUTES: {
                             "https://dreamshaper-backend.test":
                                 "https://dreamshaper-backup.test",
                         },

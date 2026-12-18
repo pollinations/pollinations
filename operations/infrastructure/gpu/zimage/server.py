@@ -72,6 +72,10 @@ async def send_heartbeat():
 
 
 async def periodic_heartbeat():
+    if os.getenv("GPU_DIRECT_URL"):
+        from tunnel_heartbeat import report_tunnel
+
+        return await report_tunnel()
     while True:
         try:
             await send_heartbeat()
@@ -350,4 +354,5 @@ async def health():
 if __name__ == "__main__":
     import uvicorn
     port = int(os.getenv("PORT", "10002"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=port)

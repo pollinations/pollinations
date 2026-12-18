@@ -48,7 +48,7 @@ bound and the GPU never saturates. The 4090 only pulls ahead with micro-batching
 (22.8 img/s at batch 16), which this worker does not do. Even batched, the 3060
 is cheaper per image ($0.0033 vs $0.0044 per 1k).
 
-## Optional backup route for an isolated test
+## Optional GPU backup routes
 
 Leave both route settings unset for normal operation. The backup uses the
 same GPU and queue through the Cloudflare proxy. It can bypass a broken
@@ -63,19 +63,32 @@ tunnel while the host and Cloudflare are both reachable.
    and dedicated client CA separately. Verify Nginx starts after reboot.
    Expose only the TLS port. Check rejection without the client certificate
    or with the wrong backend token. Only POST /generate is proxied.
-3. Set `DREAMSHAPER_DIRECT_URL=https://backup.example.invalid` on the GPU
+3. Set `GPU_DIRECT_URL=https://backup.example.invalid` on the GPU
    with the real hostname and set `REGISTER_URL` to the isolated HTTPS
    /register endpoint. Inference binds to 127.0.0.1. Point the test tunnel
    at http://127.0.0.1:8766. Enable heartbeats only after private checks.
 4. In the isolated Gen environment set the JSON variable
-   `DREAMSHAPER_BACKUP_ROUTES` to the exact origin pair, for example
+   `GPU_BACKUP_ROUTES` to the exact origin pair, for example
    `{"https://tunnel.example.invalid":"https://backup.example.invalid"}`.
    Remove the pair or set the map to `{}` and redeploy Gen to return to
    tunnel-only routing, even for cached registrations. In production the
    change takes effect when the GitHub Actions deployment goes live.
    No shared environment enables it by default.
 
-One reporter polls cloudflared's local /ready endpoint every second. Two
+Flux, Z-Image and MOSS use the same settings. Deploy the shared
+[`tunnel_heartbeat.py`](../tunnel_heartbeat.py) with each backend and keep
+its relative link intact. Set the Nginx upstream and tunnel to that GPU's
+own loopback port (Flux 8765, Z-Image and MOSS 10002 by default). Use a
+separate hostname, certificate and origin port mapping for each worker.
+
+Klein uses a private VPC binding outside the pool. Its opt-in setting is
+`{"klein":"https://klein-backup.example.invalid"}` in the same Gen map.
+Set `GPU_DIRECT_URL` on Klein to bind inference to localhost. Use port 8000
+for its Nginx upstream and allow enough request body space for reference
+images. A failed VPC request can retry once over HTTPS. Klein has no
+heartbeat switch, so a stalled VPC call can still block that request.
+
+For each registered worker, one reporter polls cloudflared's local /ready endpoint every second. Two
 failures or three successes publish a change without waiting for renewal.
 While the update propagates, Gen can retry once via the backup on a 530,
 a tunnel 502 or a network failure. A 502 qualifies if it has

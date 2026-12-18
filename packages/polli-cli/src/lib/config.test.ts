@@ -143,3 +143,17 @@ it("keeps isolated staging on .dev with its own login", async () => {
         vi.resetModules();
     }
 });
+
+it("URL overrides drop a trailing slash", async () => {
+    vi.stubEnv("POLLINATIONS_ENV", "");
+    vi.stubEnv("POLLINATIONS_BASE_URL", "https://gen.example/");
+    vi.stubEnv("POLLINATIONS_ENTER_URL", "https://enter.example/");
+    vi.stubEnv("POLLINATIONS_MEDIA_URL", "https://media.example/");
+    vi.resetModules();
+    const { BASE_URL, ENTER_URL, MEDIA_URL } = await import("./config.js");
+    expect([BASE_URL, ENTER_URL, MEDIA_URL]).toEqual([
+        "https://gen.example",
+        "https://enter.example",
+        "https://media.example",
+    ]);
+});

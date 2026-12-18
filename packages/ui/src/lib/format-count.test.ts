@@ -20,4 +20,9 @@ describe("formatCount", () => {
         expect(formatCount(9_960)).toBe("9.9K");
         expect(formatCount(999_999)).toBe("999K");
     });
+
+    it("falls back to 0 for non-finite values", () => {
+        expect(formatCount(Number.NaN)).toBe("0");
+        expect(formatCount(Number.POSITIVE_INFINITY)).toBe("0");
+    });
 });

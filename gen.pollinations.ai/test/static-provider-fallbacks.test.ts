@@ -1459,41 +1459,43 @@ describe("static provider fallbacks", () => {
         ).toBe(true);
     });
 
-    it("prices Muse Ember 1.1 on Vercel at list rates and quotes the OpenRouter primary with its fee", () => {
+    it("quotes Muse Ember 1.1 at Vercel list rates and absorbs the OpenRouter fee on fallback", () => {
         const primary = TEXT_SERVICES["meta/muse-ember-1.1"];
-        const fallback = TEXT_SERVICES["meta/muse-ember-1.1:vercel"];
+        const fallback = TEXT_SERVICES["meta/muse-ember-1.1:openrouter"];
         expect(primary).toMatchObject({
-            provider: "openrouter",
+            provider: "vercel",
             paidOnly: true,
             priceMultiplier: 1,
             aliases: [],
-            fallbacks: ["meta/muse-ember-1.1:vercel"],
+            fallbacks: ["meta/muse-ember-1.1:openrouter"],
         });
         expect(fallback).toMatchObject({
-            provider: "vercel",
+            provider: "openrouter",
             hidden: true,
             fallbackOnly: true,
             aliases: [],
             tools: true,
         });
         expect(findModelByName("meta/muse-ember-1.1")?.config()).toMatchObject({
-            provider: "openrouter",
             model: "meta/muse-ember-1.1",
         });
         expect(
-            findModelByName("meta/muse-ember-1.1:vercel")?.config(),
-        ).toMatchObject({ model: "meta/muse-ember-1.1" });
+            findModelByName("meta/muse-ember-1.1:openrouter")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "meta/muse-ember-1.1",
+        });
         const billing = calculateUsageBilling({
             model: "meta/muse-ember-1.1",
             usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
             servedBy: fallback,
             quotedBy: primary,
         });
-        // Vercel list rates ($0.07 in, $0.35 out per 1M) set the cost; the
-        // OpenRouter quote with its 5.5% credit fee ($0.07385 in, $0.36925 out)
-        // sets the price.
-        expect(billing.cost.totalCost).toBeCloseTo(0.00042, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.0004431, 12);
+        // OpenRouter list rates plus its 5.5% credit fee ($0.07385 in,
+        // $0.36925 out per 1M) set the cost; the Vercel quote ($0.07 in,
+        // $0.35 out) sets the price.
+        expect(billing.cost.totalCost).toBeCloseTo(0.0004431, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00042, 12);
     });
 
     it("keeps the Azure gpt-5.6-luna quote when AWS serves it", () => {

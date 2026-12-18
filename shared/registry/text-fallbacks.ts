@@ -1177,17 +1177,16 @@ export const TEXT_FALLBACKS = {
         },
     },
     "meta/muse-ember-1.1": {
-        "meta/muse-ember-1.1:vercel": {
-            supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
-            provider: "vercel",
+        "meta/muse-ember-1.1:openrouter": {
+            provider: "openrouter",
             addedDate: new Date("2026-12-18").getTime(),
-            // Vercel AI Gateway lists OpenRouter's list rates and adds no fee of
-            // its own; cache reads are priced, cache writes are not.
+            // OpenRouter list rates (2026-12-18) with the 5.5% credit fee
+            // applied; callers keep the Vercel quote. Cache writes are free.
             cost: {
-                promptTextTokens: perMillion(0.07),
-                promptCachedTokens: perMillion(0.002),
+                promptTextTokens: perMillion(0.07) * 1.055,
+                promptCachedTokens: perMillion(0.002) * 1.055,
                 promptCacheWriteTokens: 0,
-                completionTextTokens: perMillion(0.35),
+                completionTextTokens: perMillion(0.35) * 1.055,
             },
         },
     },

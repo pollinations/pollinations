@@ -4262,27 +4262,26 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "meta/muse-ember-1.1": {
-        supportedParameters: CHAT_PARAMETERS.openRouterMuseWonder,
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Meta",
         category: "text",
         addedDate: new Date("2026-12-18").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter lists the same rates on its Meta and google-vertex
-        // endpoints (2026-12-18). Only cache reads are priced; cache writes bill
-        // at no charge.
+        // Vercel AI Gateway list rates with no gateway fee (2026-12-18). Only
+        // cache reads are priced; cache writes bill at no charge.
         cost: {
-            promptTextTokens: perMillion(0.07) * 1.055,
-            promptCachedTokens: perMillion(0.002) * 1.055,
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.002),
             promptCacheWriteTokens: 0,
-            completionTextTokens: perMillion(0.35) * 1.055,
+            completionTextTokens: perMillion(0.35),
         },
         title: "Muse Ember 1.1",
         description:
-            "Run high-volume coding subtasks, routing and document analysis with tool calls, images, audio or video across a 1M-token context",
-        inputModalities: ["text", "image", "audio", "video"],
+            "Run high-volume coding subtasks, routing and document analysis with tool calls and images across a 1M-token context",
+        inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,
         reasoning: true,

@@ -316,24 +316,27 @@ function SwitchedNotice({ provider }: { provider?: string | null }) {
     const email = provider === "google" ? lastSignIn()?.email : undefined;
     const login = email ? `${name} (${email})` : name;
     return (
-        <Alert className="mb-3 flex items-start gap-2">
-            <div className="min-w-0 flex-1">
-                <Text weight="bold">You’re signed in with {login}.</Text>
-                <Text size="sm">
-                    Next time, use {login} to access this account.
-                </Text>
+        <Alert className="mb-3">
+            {/* Alert wraps its children, so the row lives inside it. */}
+            <div className="flex items-start gap-2">
+                <div className="min-w-0 flex-1">
+                    <Text weight="bold">You’re signed in with {login}.</Text>
+                    <Text size="sm">
+                        Next time, use {login} to access this account.
+                    </Text>
+                </div>
+                <Button
+                    type="button"
+                    intent="neutral"
+                    size="sm"
+                    icon={<XIcon />}
+                    aria-label="Dismiss"
+                    onClick={() => {
+                        setShown(false);
+                        window.history.replaceState(null, "", "/account");
+                    }}
+                />
             </div>
-            <Button
-                type="button"
-                intent="neutral"
-                size="sm"
-                icon={<XIcon />}
-                aria-label="Dismiss"
-                onClick={() => {
-                    setShown(false);
-                    window.history.replaceState(null, "", "/account");
-                }}
-            />
         </Alert>
     );
 }

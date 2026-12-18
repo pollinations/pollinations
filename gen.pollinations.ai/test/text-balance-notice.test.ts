@@ -680,10 +680,10 @@ it.each(["qwen-safety", "qwen3guard-gen-8b"])(
             expect(JSON.parse(text).error.code).toBe("QUEST_POLLEN_ONLY");
         }
         expect(
-            upstream.mock.calls.some(([input]) =>
-                String(input instanceof Request ? input.url : input).includes(
-                    "kepler.ai.cloud.ovh.net",
-                ),
+            upstream.mock.calls.some(
+                ([input]) =>
+                    new URL(input instanceof Request ? input.url : input)
+                        .hostname === "oai.endpoints.kepler.ai.cloud.ovh.net",
             ),
         ).toBe(false);
         expect(await getUserBalance(drizzle(env.DB), caller.userId)).toEqual({

@@ -3802,6 +3802,60 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 10,
         billedSecondsFollowReference: true,
     },
+    // Replicate bills each output second: $0.025 in draft mode, $0.045 at
+    // full quality (model readme, checked 2026-12-18).
+    "prunaai/p-video-edit": {
+        aliases: [],
+        provider: "replicate",
+        publisher: "Pruna",
+        category: "video",
+        addedDate: new Date("2026-12-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        cost: { completionVideoSeconds: 0.025 },
+        ...defineCostVariants(
+            { full: { completionVideoSeconds: 0.045 } },
+            ({ input }) =>
+                input?.quality === "high" || input?.quality === "hd"
+                    ? "full"
+                    : undefined,
+            {
+                full: {
+                    label: "Full quality",
+                    description: "Applies when quality is high.",
+                },
+            },
+            "Draft",
+            [
+                {
+                    key: "quality",
+                    label: "Quality",
+                    values: { "": "Draft", full: "Full" },
+                },
+            ],
+        ),
+        aspectRatios: [],
+        // Measured on a draft edit (848x480 from a 640x360 source); the
+        // provider takes no resolution input.
+        resolutions: ["480p"],
+        title: "P-Video Edit",
+        description:
+            "Change a clip of up to 15 seconds with a text instruction, optionally matching up to four reference photos. Keeps the source length, motion and soundtrack. Renders a fast draft unless quality is high.",
+        inputModalities: ["text", "image", "video"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "reference_images",
+            "reference_videos",
+            "audio_output",
+        ],
+        videoTasks: ["edit"],
+        maxReferenceImages: 4,
+        maxReferenceVideos: 1,
+        minDuration: 1,
+        defaultDuration: 5, // Estimate only. The source sets the output length.
+        maxDuration: 15,
+        billedSecondsFollowReference: true,
+    },
     "prunaai/p-video-2-pro-lipsync": {
         aliases: [],
         provider: "replicate",

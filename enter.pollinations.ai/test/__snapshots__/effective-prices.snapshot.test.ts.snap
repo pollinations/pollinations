@@ -5743,6 +5743,19 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionVideoSeconds": 0.1,
     },
   },
+  "prunaai/p-video-edit": {
+    "cost": {
+      "completionVideoSeconds": 0.025,
+    },
+    "costVariants": {
+      "full": {
+        "completionVideoSeconds": 0.045,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0.025,
+    },
+  },
   "prunaai/p-video-upscale": {
     "cost": {
       "completionVideoSeconds": 0.007,

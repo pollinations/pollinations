@@ -1183,3 +1183,42 @@ test("DNS lookup accepts the root name without accepting empty labels", async (t
     }
     assert.equal(stub.mock.callCount(), 1);
 });
+
+
+test("email domain check treats malformed DMARC tag specs as invalid", async (t) => {
+    let dmarcRecord = "v=DMARC1; p=reject; garbage";
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const name = url.searchParams.get("name");
+        const type = url.searchParams.get("type");
+        if (type === "MX")
+            return Response.json({
+                Status: 0,
+                Answer: [{ type: 15, data: "10 mail.example.com." }],
+            });
+        if (name.startsWith("_dmarc."))
+            return Response.json({
+                Status: 0,
+                Answer: [{ type: 16, data: '"' + dmarcRecord + '"' }],
+            });
+        return Response.json({
+            Status: 0,
+            Answer: [{ type: 16, data: '"v=spf1 -all"' }],
+        });
+    });
+
+    for (const record of [
+        "v=DMARC1; p=reject; garbage",
+        "v=DMARC1; p=reject; =value",
+    ]) {
+        dmarcRecord = record;
+        const result = await inspectEmailDomain("example.com");
+        assert.equal(result.dmarc.status, "invalid", record);
+        assert.ok(
+            result.findings.some(
+                (item) => item.code === "invalid_dmarc_record",
+            ),
+            record,
+        );
+    }
+});

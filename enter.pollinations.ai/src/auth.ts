@@ -358,15 +358,16 @@ export function createAuth(
                     authContext.path === "/link-social" &&
                     Object.hasOwn(connectableProviders, linkProvider)
                 ) {
+                    const session = await getSessionFromCtx(authContext);
                     // A Google login joins only at sign-in, by the account's
-                    // email: one email per account.
-                    if (linkProvider === "google")
+                    // email: one email per account. Signed-out calls still
+                    // get Better Auth's 401.
+                    if (session && linkProvider === "google")
                         throw new APIError("BAD_REQUEST", {
                             code: "GOOGLE_SIGN_IN_ONLY",
                             message:
                                 "Sign in with Google using your account email to add it.",
                         });
-                    const session = await getSessionFromCtx(authContext);
                     if (
                         session &&
                         (await hasAccount(session.user.id, linkProvider))

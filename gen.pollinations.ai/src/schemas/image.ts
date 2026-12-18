@@ -64,7 +64,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .default("medium")
         .meta({
             description:
-                "Image quality level. Supported by GPT Image models and `grok-imagine-image-2.0`.",
+                "Image quality level. Supported by GPT Image models and `grok-imagine-image-2.0`. For `prunaai/p-video-edit`, `high` or `hd` selects full quality; other values use the cheaper draft quality.",
         }),
     image: z
         .string()

@@ -120,6 +120,7 @@ export async function callGeminiOmniAPI(
                 },
             ],
             generation_config: {
+                seed: safeParams.seed,
                 video_config: {
                     task:
                         safeParams.image.length > 0

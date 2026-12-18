@@ -432,6 +432,7 @@ test("GET /api/account/key - agent run token has no account permissions", {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent?.apiKey.id as string,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
     });
     const response = await SELF.fetch(`http://localhost:3000${endpoint}`, {
         headers: { Authorization: `Bearer ${runToken}` },

@@ -3,6 +3,7 @@ import {
     IMAGE_SERVICES,
     type ImageModelName,
 } from "@shared/registry/image.ts";
+import { mediaInputs } from "@shared/registry/media-inputs.ts";
 import {
     ASPECT_RATIOS,
     durationError,
@@ -372,6 +373,18 @@ export const ImageParamsSchema = z
                 path: ["reference_images"],
                 message:
                     "FLUX 3.1 Video accepts at most 8 reference images, videos and audio clips in total.",
+            });
+        }
+        const framePairLimit = mediaInputs(data.model)?.maxFramePairSeconds;
+        if (
+            framePairLimit !== undefined &&
+            data.image.length > 1 &&
+            (data.duration ?? 0) > framePairLimit
+        ) {
+            ctx.addIssue({
+                code: z.ZodIssueCode.custom,
+                path: ["duration"],
+                message: `${data.model} accepts at most ${framePairLimit} seconds with a start and end frame.`,
             });
         }
         if (

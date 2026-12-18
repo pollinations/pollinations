@@ -299,6 +299,25 @@ describe("ImageParamsSchema", () => {
                 }).success,
             ).toBe(false);
         }
+        // Start and end frames limit the output to 3-10 seconds.
+        const frames = [
+            "https://example.com/first.png",
+            "https://example.com/last.png",
+        ];
+        for (const [image, duration, ok] of [
+            [frames, 10, true],
+            [frames, 11, false],
+            [frames.slice(0, 1), 15, true],
+        ] as const) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model: "google/gemini-omni-1.2-flash",
+                    image,
+                    duration,
+                }).success,
+                `${image.length} frames, ${duration}s`,
+            ).toBe(ok);
+        }
     });
 
     it("rejects unsupported Grok Imagine Image 2.0 quality", () => {

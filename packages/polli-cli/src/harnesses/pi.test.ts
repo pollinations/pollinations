@@ -46,6 +46,14 @@ const snapshotFiles = () => {
 };
 
 describe("pi harness", () => {
+    it("does not echo a broken auth file in its parse error", () => {
+        mkdirSync(agentDir(), { recursive: true });
+        writeFileSync(authFile(), '{"other": sk_secret_value}');
+        expect(() => configurePi(ctx, settings)).toThrow("Cannot parse");
+        expect(() => configurePi(ctx, settings)).not.toThrow("sk_secret");
+        expect(() => disablePi(ctx)).toThrow("Cannot parse");
+    });
+
     it("writes provider, auth key, default model, and skill from scratch", () => {
         const result = configurePi(ctx, settings);
         expect(result).toMatchObject({

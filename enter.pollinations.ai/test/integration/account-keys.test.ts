@@ -1837,6 +1837,7 @@ describe("Account Key Management API", () => {
                 secret: env.BETTER_AUTH_SECRET,
                 parentApiKeyId: created.id,
                 parentRequestId: crypto.randomUUID(),
+                managedAgentId: "agent-listing-id",
             });
 
             expect((await rotate(created.id, accountToken)).status).toBe(200);

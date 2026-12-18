@@ -86,7 +86,8 @@ async function readFile({ path, startLine, endLine }) {
     } finally {
         await response.body?.cancel();
     }
-    const lines = text.split("\n");
+    // An empty file has no lines, not one empty line.
+    const lines = text === "" ? [] : text.split("\n");
     // A final newline ends the last line; it does not start another one.
     if (lines.length > 1 && lines.at(-1) === "") lines.pop();
     if (startLine > lines.length)

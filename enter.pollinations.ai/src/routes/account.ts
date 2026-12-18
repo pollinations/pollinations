@@ -16,7 +16,11 @@ import {
     validateRedirectUriFormat,
 } from "@shared/auth/api-key-creation.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import {
+    isPrepaidKey,
+    parseMetadata,
+    signInApp,
+} from "@shared/auth/api-key-metadata.ts";
 import {
     CONSENT_PERMISSIONS,
     sanitizeAuthorizeAccountPermissions,
@@ -70,7 +74,10 @@ import {
 } from "../services/action-cooldown.ts";
 import { discordConfigFromEnv } from "../services/discord.ts";
 import { listedAppSchema, listListedApps } from "../services/listed-apps.ts";
-import { checkQuestsForUser } from "../services/quest-checker.ts";
+import {
+    checkQuestsForUser,
+    previousQuestClaims,
+} from "../services/quest-checker.ts";
 import { QUEST_CATEGORIES } from "../services/quests/definitions.ts";
 import { attributeAppSignup } from "../services/quests/groups/referrals.ts";
 import {
@@ -257,7 +264,10 @@ async function grantFromCallerKey(
         pollenBudget: number | null;
     },
     budgetToReserve = grant.pollenBudget ?? 0,
-    { strictModels = true }: { strictModels?: boolean } = {},
+    {
+        strictModels = true,
+        ownerUserId,
+    }: { strictModels?: boolean; ownerUserId?: string } = {},
 ): Promise<number> {
     if (!callerKey) return 0;
     const deny = (message: string): never => {
@@ -280,6 +290,7 @@ async function grantFromCallerKey(
             grant.allowedModels &&
             (await keyAllowsModelPermissions(db, models, grant.allowedModels, {
                 strict: strictModels,
+                ownerUserId,
             }))
         )
     ) {
@@ -350,7 +361,7 @@ async function requireKeyWithinCallerKey(
             0,
             // A model removed from the catalog cannot be called, so it must
             // not stop another key from editing or revoking this key.
-            { strictModels: false },
+            { strictModels: false, ownerUserId: key.referenceId },
         ).then(
             () => true,
             (error) => {
@@ -995,7 +1006,7 @@ async function respondDetailedUsage(
         return c.json({ usage, count: usage.length });
     } catch (error) {
         if (error instanceof HTTPException) throw error;
-        log.error("Error fetching usage: {error}", { error });
+        log.error("Error fetching usage");
         return c.json({ error: "Failed to fetch usage data" }, 500);
     }
 }
@@ -1102,6 +1113,12 @@ const accountQuestsResponseSchema = z.object({
 });
 
 const accountQuestRewardsResponseSchema = z.object({
+    previousClaims: z
+        .record(z.string(), z.enum(["claimed", "unclaimed"]))
+        .optional()
+        .describe(
+            "Dashboard only. One-time quests unavailable after account deletion.",
+        ),
     rewards: z.array(
         accountQuestRewardSchema.extend({ url: z.string().nullable() }),
     ),
@@ -1247,6 +1264,8 @@ export const accountRoutes = new Hono<Env>()
     .on("DELETE", "/keys/:id", actionRateLimit("key-revoke"))
     .on("POST", "/keys/:id/rotate", actionRateLimit("key-rotate"))
     .on("PATCH", "/agents/:id", actionRateLimit("agent-update"))
+    // `.on()` would type the client's sync response as `unknown`.
+    .use("/agents/:id/sync", actionRateLimit("agent-sync"))
     .on("POST", "/my-models/:id/update", actionRateLimit("community-update"))
     .on("POST", "/quests/check", actionRateLimit("quest-check"))
     .on(
@@ -1483,12 +1502,18 @@ export const accountRoutes = new Hono<Env>()
             requireAccountPermission(c, "usage");
 
             const db = drizzle(c.env.DB, { schema });
-            const rows = await db
-                .select()
-                .from(rewardsTable)
-                .where(eq(rewardsTable.userId, user.id))
-                .orderBy(desc(rewardsTable.earnedAt));
+            const [rows, previousClaims] = await Promise.all([
+                db
+                    .select()
+                    .from(rewardsTable)
+                    .where(eq(rewardsTable.userId, user.id))
+                    .orderBy(desc(rewardsTable.earnedAt)),
+                c.var.auth.apiKey
+                    ? undefined
+                    : previousQuestClaims({ db, env: c.env }, user.id),
+            ]);
             return c.json({
+                previousClaims,
                 rewards: rows.map((row) => ({
                     ...formatReward(row),
                     url: row.url,
@@ -1690,15 +1715,13 @@ export const accountRoutes = new Hono<Env>()
             );
 
             log.debug(
-                "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} before={before} beforeEventId={beforeEventId} days={days}",
+                "Fetching usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} format={format} limit={limit} days={days}",
                 {
                     requesterUserId: user.id,
                     targetUserId: usageUserId,
                     override: usageUserOverridden,
                     format,
                     limit,
-                    before,
-                    beforeEventId,
                     days,
                 },
             );
@@ -1794,13 +1817,12 @@ export const accountRoutes = new Hono<Env>()
                 );
 
                 log.debug(
-                    "Fetched daily usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} days={days} apiKeyIds={apiKeyIds} count={count}",
+                    "Fetched daily usage: requesterUserId={requesterUserId} targetUserId={targetUserId} override={override} days={days} count={count}",
                     {
                         requesterUserId: user.id,
                         targetUserId: usageUserId,
                         override: usageUserOverridden,
                         days,
-                        apiKeyIds,
                         count: usage.length,
                     },
                 );
@@ -1822,7 +1844,7 @@ export const accountRoutes = new Hono<Env>()
                 });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching daily usage: {error}", { error });
+                log.error("Error fetching daily usage");
                 return c.json({ error: "Failed to fetch usage data" }, 500);
             }
         },
@@ -1911,9 +1933,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json({ transactions, count: transactions.length });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching earnings transactions: {error}", {
-                    error,
-                });
+                log.error("Error fetching earnings transactions");
                 return c.json(
                     { error: "Failed to fetch earnings transactions" },
                     500,
@@ -2011,7 +2031,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json({ daily, perEntity });
             } catch (error) {
                 if (error instanceof HTTPException) throw error;
-                log.error("Error fetching earnings: {error}", { error });
+                log.error("Error fetching earnings");
                 return c.json({ error: "Failed to fetch earnings data" }, 500);
             }
         },
@@ -2075,8 +2095,7 @@ export const accountRoutes = new Hono<Env>()
                 return c.json(
                     {
                         error: "rate_limited",
-                        message:
-                            "You can create one key every 10 seconds. Please retry.",
+                        message: `You can create one key every ${KEY_CREATION_COOLDOWN_SECONDS} seconds. Please retry.`,
                     },
                     429,
                     { "Retry-After": String(KEY_CREATION_COOLDOWN_SECONDS) },
@@ -2129,6 +2148,7 @@ export const accountRoutes = new Hono<Env>()
                       : await filterKnownModelPermissions(
                             c.env.DB,
                             inheritedModels,
+                            user.id,
                         );
             // The checked deadline is the one stored, so the time creation
             // takes can't stretch it past the calling key's.
@@ -2136,14 +2156,20 @@ export const accountRoutes = new Hono<Env>()
                 expiresIn === undefined
                     ? (callerKey?.expiresAt ?? null)
                     : new Date(Date.now() + expiresIn * 1000);
-            const budgetTaken = await grantFromCallerKey(c.env.DB, callerKey, {
-                accountPermissions,
-                allowedModels: keyModels ?? null,
-                expiresAt: keyExpiresAt,
-                // Publishable keys never have a budget.
-                pollenBudget:
-                    type === "publishable" ? 0 : (pollenBudget ?? null),
-            });
+            const budgetTaken = await grantFromCallerKey(
+                c.env.DB,
+                callerKey,
+                {
+                    accountPermissions,
+                    allowedModels: keyModels ?? null,
+                    expiresAt: keyExpiresAt,
+                    // Publishable keys never have a budget.
+                    pollenBudget:
+                        type === "publishable" ? 0 : (pollenBudget ?? null),
+                },
+                undefined,
+                { ownerUserId: user.id },
+            );
 
             const created = await createApiKeyForUser({
                 authClient: c.var.auth.client,
@@ -2156,17 +2182,15 @@ export const accountRoutes = new Hono<Env>()
                 pollenBudget,
                 // A child key can't spend what its creator can't.
                 questPollenOnly:
-                    questPollenOnly ||
-                    (c.var.auth.apiKey?.questPollenOnly ?? false),
+                    questPollenOnly || (callerKey?.questPollenOnly ?? false),
                 accountPermissions,
                 metadata,
                 defaultCreatedVia: createdVia,
-                createdByApiKeyId: c.var.auth.apiKey?.id,
+                createdByApiKeyId: callerKey?.id,
                 originAppKeyId:
-                    c.var.auth.apiKey?.byopClientKeyId ??
-                    (c.var.auth.apiKey?.metadata?.originAppKeyId as
-                        | string
-                        | undefined),
+                    callerKey?.byopClientKeyId ??
+                    (callerKey?.metadata?.originAppKeyId as string | undefined),
+                signInApp: signInApp(callerKey),
             }).catch(async (error) => {
                 // Give back the budget taken for a key that wasn't created.
                 if (callerKey && budgetTaken) {
@@ -2183,22 +2207,14 @@ export const accountRoutes = new Hono<Env>()
                     drizzle(c.env.DB, { schema }),
                     user.id,
                     created.byopClientKeyId,
-                ).catch((error) =>
-                    c.get("log").warn("App sign-up referral failed: {error}", {
-                        error,
-                    }),
-                );
+                ).catch(() => c.get("log").warn("App sign-up referral failed"));
             }
 
             // Awarding the first-key quest is a few D1 queries; awaiting it
             // means the balance and quests the caller reads next include it.
             await checkQuestsForUser(c.env, user.id, [
                 ACCOUNT_SETUP_QUEST_GROUP,
-            ]).catch((error) =>
-                c.get("log").warn("API key quest check failed: {error}", {
-                    error,
-                }),
-            );
+            ]).catch(() => c.get("log").warn("API key quest check failed"));
             return c.json(created);
         },
     )
@@ -2314,6 +2330,7 @@ export const accountRoutes = new Hono<Env>()
                     permissions.models = await toModelPermissions(
                         c.env.DB,
                         allowedModels,
+                        user.id,
                     );
                 } else delete permissions.models;
             }
@@ -2369,7 +2386,10 @@ export const accountRoutes = new Hono<Env>()
                     extendsExpiry ? (updatedBudget ?? 0) : budgetChange,
                     // Models the request leaves alone may have left the
                     // catalog since; only newly granted ones must resolve.
-                    { strictModels: allowedModels !== undefined },
+                    {
+                        strictModels: allowedModels !== undefined,
+                        ownerUserId: user.id,
+                    },
                 );
                 const unchangedSinceRead = and(
                     key.pollenBalance === null
@@ -2712,7 +2732,7 @@ export const accountRoutes = new Hono<Env>()
                                         .string()
                                         .nullable()
                                         .describe(
-                                            "Stable id of the user that owns this key — server-attested.",
+                                            "Stable id of the user that owns this key — server-attested. Null for x402 prepaid keys.",
                                         ),
                                     byopApp: z
                                         .object({
@@ -2804,7 +2824,11 @@ export const accountRoutes = new Hono<Env>()
                 // Server-attested identity. Downstream services (media catalog)
                 // stamp ownership from these values — never from request
                 // params — so user and BYOP app ids cannot be spoofed.
-                userId: c.var.auth.user?.id ?? null,
+                // Prepaid keys share one holding account, so they have no
+                // owner here; media refuses keys without one.
+                userId: isPrepaidKey(apiKey)
+                    ? null
+                    : (c.var.auth.user?.id ?? null),
                 byopApp,
             });
         },

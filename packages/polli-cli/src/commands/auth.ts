@@ -1,8 +1,10 @@
 import { Command, Option } from "commander";
 import { ApiError, gen } from "../lib/api.js";
 import {
+    authTarget,
     clearCredentials,
     ENTER_URL,
+    envApiKey,
     LOGIN_CLIENT_ID,
     resolveApiKey,
     saveCredentials,
@@ -198,7 +200,7 @@ export async function loginWithDeviceFlow(
         printInfo(
             "Fallback: printf '%s' '<your-key>' | polli auth login --with-token",
         );
-        printInfo("Get your key at: https://enter.pollinations.ai/keys");
+        printInfo(`Get your key at: ${ENTER_URL}/keys`);
         throw new ExitSignal(1);
     });
 
@@ -288,7 +290,7 @@ const logout = new Command("logout")
     .action(() => {
         clearCredentials();
         printSuccess("Logged out. Credentials cleared.");
-        const envKey = Boolean(process.env.POLLINATIONS_API_KEY);
+        const envKey = Boolean(envApiKey());
         if (envKey)
             printInfo("POLLINATIONS_API_KEY is still set and stays in use.");
         printInfo(flavor.logout);
@@ -304,6 +306,7 @@ export async function showAuthStatus(): Promise<void> {
     const key = resolveApiKey();
     if (!key) {
         printResult({
+            ...authTarget,
             authenticated: false,
             message: "Not logged in. Run: polli auth login",
         });
@@ -325,6 +328,7 @@ export async function showAuthStatus(): Promise<void> {
 
     if (profile instanceof ApiError || balance instanceof ApiError) {
         printResult({
+            ...authTarget,
             authenticated: false,
             key: masked,
             status: "API key rejected. Run: polli auth login",
@@ -332,13 +336,14 @@ export async function showAuthStatus(): Promise<void> {
         throw new ExitSignal(1);
     }
 
-    if (!profile) {
+    if (!profile && !balance) {
         printResult({
-            authenticated: true,
+            ...authTarget,
+            authenticated: null,
             key: masked,
-            status: "Could not reach API",
+            status: "Could not verify API key. Retry later.",
         });
-        return;
+        throw new ExitSignal(1);
     }
 
     // `balance` is a budgeted key's remaining budget, not the wallet; the
@@ -350,9 +355,10 @@ export async function showAuthStatus(): Promise<void> {
     // Scripts keep the `pollen` field; people read dollars.
     const human = getOutputMode() === "human";
     printResult({
+        ...authTarget,
         authenticated: true,
         key: masked,
-        name: profileName(profile),
+        name: profile ? profileName(profile) : undefined,
         ...(human
             ? {
                   balance:

@@ -415,6 +415,20 @@ const jsonClients: McpClientAdapter[] = [
         },
     }),
     jsonClient({
+        id: "antigravity",
+        label: "Antigravity",
+        description: "Antigravity (~/.gemini/config/mcp_config.json)",
+        target: {
+            file: (ctx) =>
+                join(ctx.home, ".gemini", "config", "mcp_config.json"),
+            table: "mcpServers",
+            entry: (server, key) => ({
+                serverUrl: server.url,
+                headers: bearerHeader(key),
+            }),
+        },
+    }),
+    jsonClient({
         id: "cline",
         label: "Cline",
         description: "Cline CLI (~/.cline/mcp.json)",
@@ -861,6 +875,7 @@ const PRIORITY = [
     "gemini",
     "copilot",
     "windsurf",
+    "antigravity",
     "cline",
     "amp",
     "kiro",

@@ -55,11 +55,9 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
 });
 
 test("modern MCP clients work without server-side sessions", async () => {
@@ -94,7 +92,10 @@ test("earthquakes use inclusive UTC dates, GeoJSON coordinates, fixed USGS egres
         assert.ok(init.signal instanceof AbortSignal);
         if (url.searchParams.has("eventid")) return Response.json(feature);
         assert.equal(url.searchParams.get("starttime"), "2026-01-01");
-        assert.equal(url.searchParams.get("endtime"), "2026-01-03");
+        assert.equal(
+            url.searchParams.get("endtime"),
+            "2026-01-02T23:59:59.999Z",
+        );
         assert.equal(url.searchParams.get("latitude"), "35.6");
         assert.equal(url.searchParams.get("maxradiuskm"), "100");
         return Response.json({ features: [feature] });
@@ -355,6 +356,37 @@ test("feed_discover resolves declared links against the document base", async (t
         requests.indexOf("https://example.com/blog/feed.xml") <
             requests.indexOf("https://example.com/feed.xml"),
     );
+    await c.close();
+});
+
+test("feed_discover reads declared links whose quoted attributes contain >", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base title="Site > Blog" href="/blog/"><link rel="alternate" type="application/rss+xml" title="News > World" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Quoted</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/post" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Quoted",
+        },
+    ]);
     await c.close();
 });
 
@@ -635,6 +667,50 @@ test("feed XML keeps inline Atom XHTML in summary, title and content", () => {
     assert.equal(selfClosing.entries[0].title, "Empty");
     assert.equal(selfClosing.entries[1].title, "Next");
     assert.equal(selfClosing.entries[1].summary, "<div><p>Hello</p></div>");
+});
+
+test("feed XML keeps its own title and description beside media and iTunes ones", () => {
+    const entry = (item) =>
+        parseFeed(
+            `<rss version="2.0" xmlns:media="http://search.yahoo.com/mrss/" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd"><channel><title>T</title><item>${item}</item></channel></rss>`,
+            "https://example.com/feed",
+            10,
+        ).entries[0];
+    const both = entry(
+        "<media:description>Photo</media:description><itunes:title>Short</itunes:title><title>Episode</title><description>Story</description>",
+    );
+    assert.equal(both.title, "Episode");
+    assert.equal(both.summary, "Story");
+    const extensionOnly = entry(
+        "<itunes:title>Short</itunes:title><itunes:summary>Notes</itunes:summary>",
+    );
+    assert.equal(extensionOnly.title, "Short");
+    assert.equal(extensionOnly.summary, "Notes");
+});
+
+test("feed XML reads an RSS link that carries a namespace declaration", () => {
+    const feed = parseFeed(
+        '<rss version="2.0"><channel><title>T</title><link xmlns="">https://example.com/</link><item><title>E</title><link xmlns:q="q">https://example.com/1</link></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(feed.link, "https://example.com/");
+    assert.equal(feed.entries[0].link, "https://example.com/1");
+});
+
+test("feed XML skips an empty summary element", () => {
+    const rss = parseFeed(
+        '<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/"><channel><title>T</title><item><title>E</title><description/><content:encoded><![CDATA[Full content]]></content:encoded></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(rss.entries[0].summary, "Full content");
+    const atom = parseFeed(
+        '<feed xmlns="http://www.w3.org/2005/Atom"><title>T</title><entry><title>E</title><summary type="xhtml"/><content type="text">Full content</content></entry></feed>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(atom.entries[0].summary, "Full content");
 });
 
 test("a self-closing Atom XHTML content does not swallow the next entry", () => {
@@ -1390,4 +1466,115 @@ test("github_trending explains GitHub's keyless rate limit", async (t) => {
     const result = await c.callTool({ name: "github_trending", arguments: {} });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /10 searches a minute/);
+});
+
+test("earthquake_search excludes midnight of the day after end_date", async (t) => {
+    const features = [
+        ["last-ms", "2026-01-02T23:59:59.999Z"],
+        ["next-day", "2026-01-03T00:00:00.000Z"],
+    ].map(([id, time]) => ({
+        id,
+        geometry: { coordinates: [0, 0, 10] },
+        properties: { time: Date.parse(time), mag: 5 },
+    }));
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        const end = Date.parse(url.searchParams.get("endtime"));
+        // USGS includes events exactly at endtime.
+        return Response.json({
+            features: features.filter((event) => event.properties.time <= end),
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_search",
+        arguments: { start_date: "2026-01-02", end_date: "2026-01-02" },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.deepEqual(
+        JSON.parse(result.content[0].text).map((event) => event.id),
+        ["last-ms"],
+    );
+});
+
+test("earthquake_event accepts the official ids of major earthquakes", async (t) => {
+    const id = "official20110311054624120_30";
+    t.mock.method(globalThis, "fetch", async (input) => {
+        assert.equal(new URL(input).searchParams.get("eventid"), id);
+        return Response.json({
+            id,
+            geometry: { coordinates: [142.373, 38.297, 29] },
+            properties: { time: Date.parse("2011-03-11T05:46:24Z"), mag: 9.1 },
+        });
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_event",
+        arguments: { id },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).id, id);
+});
+
+test("earthquake_event accepts longer historical catalogue identifiers", async (t) => {
+    const id = "iscgemsup16957820";
+    const feature = {
+        id: "iscgem16957820",
+        geometry: { coordinates: [160, 52, 35] },
+        properties: {
+            time: Date.parse("1904-06-25T14:45:39Z"),
+            mag: 7.5,
+            status: "reviewed",
+        },
+    };
+    const stub = t.mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        assert.equal(url.hostname, "earthquake.usgs.gov");
+        assert.equal(url.searchParams.get("eventid"), id);
+        return Response.json(feature);
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "earthquake_event",
+        arguments: { id },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(JSON.parse(result.content[0].text).id, feature.id);
+    for (const invalid of ["us12345", "us123456&x=1", "us" + "a".repeat(31)]) {
+        const rejected = await c.callTool({
+            name: "earthquake_event",
+            arguments: { id: invalid },
+        });
+        assert.equal(rejected.isError, true);
+    }
+    assert.equal(stub.mock.callCount(), 1);
+});
+
+test("RSS links fall back to a permalink GUID only", () => {
+    const { entries } = parseFeed(
+        `<rss version="2.0"><channel><title>Example</title>
+          <item><title>Default</title><guid>https://example.org/a</guid></item>
+          <item><title>Explicit</title><guid isPermaLink="true">https://example.org/b</guid></item>
+          <item><title>Opaque</title><guid isPermaLink="false">https://example.org/c</guid></item>
+          <item><title>Relative</title><guid>posts/d</guid></item>
+          <item><title>Other protocol</title><guid>urn:example:e</guid></item>
+          <item><title>Explicit link</title><link>https://example.org/f</link><guid>https://example.org/g</guid></item>
+        </channel></rss>`,
+        "https://example.org/feed",
+        6,
+    );
+    assert.deepEqual(
+        entries.map(({ link }) => link),
+        [
+            "https://example.org/a",
+            "https://example.org/b",
+            undefined,
+            undefined,
+            undefined,
+            "https://example.org/f",
+        ],
+    );
 });

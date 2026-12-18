@@ -41,15 +41,18 @@ describe("model per-dollar calculations", () => {
         ).toBe("50");
     });
 
-    it("identifies a zero-priced catalog model as free", () => {
-        const [freeModel] = getModelPricesFromCatalog([
+    it("keeps a zero-priced catalog model free even with older paid usage", () => {
+        const catalog: Parameters<typeof getModelPricesFromCatalog>[0] = [
             {
                 name: "community/free-model",
                 category: "text",
                 community: true,
                 pricing: { currency: "pollen" },
             },
-        ]);
+        ];
+        const [freeModel] = getModelPricesFromCatalog(catalog, {
+            "community/free-model": { avgCost: 0.02, requestCount: 1 },
+        });
 
         expect(freeModel?.free).toBe(true);
         expect(calculatePerPollen(freeModel)).toBe("∞");

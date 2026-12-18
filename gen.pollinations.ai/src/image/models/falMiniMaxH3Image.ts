@@ -71,9 +71,11 @@ export async function callFalMiniMaxH3Image(
     );
     // The standard and Highspeed endpoints meter weighted units at $0.001 per unit.
     const cost = falBillableUnits(response) * 0.001;
-    const data = (await response.json()) as { images?: { url?: string }[] };
+    const data = (await response.json()) as {
+        images?: { url?: string }[];
+    } | null;
     const usage = getOpenAIImageUsage(data);
-    const url = data.images?.[0]?.url;
+    const url = data?.images?.[0]?.url;
     if (!url)
         throw UpstreamError.fromProvider(502, {
             message: "fal H3 Image returned no image",

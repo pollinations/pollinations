@@ -1,3 +1,4 @@
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import { ModelCapabilitySchema } from "@shared/registry/model-info.ts";
 import { MODEL_CATEGORIES } from "@shared/registry/registry.ts";
 import { z } from "zod";
@@ -48,10 +49,12 @@ export const ModelListQueryParamsSchema = z.object({
         description:
             "`true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both.",
     }),
-    free: z.enum(["true", "false", "1", "0"]).optional().meta({
-        description:
-            "`true`/`1` returns only free models. Every price must be zero, with no surcharge or paid credit requirement. Agents are excluded because the generations they make are billed to the caller. `false`/`0` returns the rest. Prices can change before a request is made.",
-    }),
+    free: z
+        .enum(["true", "false", "1", "0"])
+        .optional()
+        .meta({
+            description: `\`true\`/\`1\` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. ${FREE_MODEL_LIMITS} \`false\`/\`0\` returns the rest. Prices can change before a request is made.`,
+        }),
     min_success_rate: z.coerce.number().min(0).max(100).optional().meta({
         description:
             "Minimum success rate (0-100) for public community models and agents, replacing the default reliable cutoff. Entries without a measured success rate are excluded. Official models and private models are unaffected.",

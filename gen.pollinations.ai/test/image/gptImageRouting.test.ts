@@ -17,6 +17,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import debug from "debug";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     hashGenerationCacheIdentity,
@@ -331,6 +332,31 @@ describe("transparent background entrypoint", () => {
 });
 
 describe("openai/gpt-image-2 Azure routing", () => {
+    it("keeps prompts and provider failures out of debug logs", async () => {
+        const previous = debug.disable();
+        const log = vi.spyOn(debug, "log").mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("private-marker response", { status: 400 }),
+        );
+        try {
+            debug.enable("pollinations:*");
+            await expect(
+                callGPTImage(
+                    "private-marker prompt",
+                    params,
+                    userInfo,
+                    "openai/gpt-image-2",
+                ),
+            ).rejects.toMatchObject({ upstreamStatus: 400 });
+            expect(log).toHaveBeenCalled();
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                "private-marker",
+            );
+        } finally {
+            debug.enable(previous);
+        }
+    });
+
     it("round robins across all Azure endpoints", async () => {
         const urls: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {

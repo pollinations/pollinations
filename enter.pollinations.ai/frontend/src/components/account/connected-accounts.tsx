@@ -147,19 +147,19 @@ export function ConnectedAccounts(props: ConnectionProps) {
     function card(provider: Provider, account?: Account) {
         const { name, Icon, description } = providers[provider];
         const current = account && account === active;
+        // GitHub is permanent and a lone Google is the only way in.
+        const permanent =
+            account &&
+            (provider === "github" || (provider === "google" && !github));
         const reason =
-            account && provider === "github"
-                ? "GitHub stays connected because quests and community models use your GitHub ID."
-                : account && provider === "google" && !github
-                  ? "Google is your only sign-in method."
-                  : account && provider === "google" && active !== github
-                    ? "Sign in with GitHub first to disconnect Google."
-                    : undefined;
+            account && provider === "google" && active !== github
+                ? "Sign in with GitHub first to disconnect Google."
+                : undefined;
         const unavailable =
             provider === "discord" &&
             (!props.discordAvailable || config.isolatedStaging);
         // Google has no Connect: it joins at sign-in by matching email.
-        const addable = account || provider !== "google";
+        const addable = !permanent && (account || provider !== "google");
         const action = account ? "Disconnect" : "Connect";
         return (
             <AccountCard

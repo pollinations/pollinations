@@ -404,6 +404,30 @@ export const ImageParamsSchema = z
                 });
             }
         }
+        if (data.task_type) {
+            const task = data.task_type;
+            let issue: string | undefined;
+            if (!data.model.startsWith("alibaba/happywan")) {
+                issue = `${data.model} does not support task_type.`;
+            } else if (
+                (task === "edit" || task === "extend") &&
+                !data.reference_videos?.length
+            ) {
+                issue = `task_type=${task} needs the source video as the first reference_videos URL.`;
+            } else if (
+                task === "extend" &&
+                (data.reference_images?.length || data.reference_audios?.length)
+            ) {
+                issue = "task_type=extend accepts only reference_videos.";
+            }
+            if (issue) {
+                ctx.addIssue({
+                    code: z.ZodIssueCode.custom,
+                    path: ["task_type"],
+                    message: issue,
+                });
+            }
+        }
         const durationIssue =
             data.duration === undefined
                 ? undefined

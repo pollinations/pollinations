@@ -34,7 +34,8 @@ function happyWanAspect(safeParams: ImageParams): string | undefined {
     ) {
         return requested;
     }
-    if (safeParams.width && safeParams.height) {
+    // Default dimensions are not a request: leave the provider's adaptive shape.
+    if (safeParams.dimensionsExplicit) {
         return closestRatioLogSpace(
             safeParams.width,
             safeParams.height,

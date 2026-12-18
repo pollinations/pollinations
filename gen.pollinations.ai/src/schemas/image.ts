@@ -177,7 +177,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
     }),
     task_type: z.enum(VIDEO_TASK_TYPES).optional().meta({
         description:
-            "`alibaba/happywan` and `alibaba/happywan-prime` only; other models ignore it. How to use `reference_videos`. `auto` (default) lets the model decide. `reference` uses the media as references for a new clip. `edit` changes the first reference video and keeps its length, timing and motion; omit `duration` and `aspectRatio`. `extend` continues the first reference video; `duration` sets the length of the new segment, and the output contains only that segment. Input video seconds are billed in all modes.",
+            "`alibaba/happywan` and `alibaba/happywan-prime` only. How to use `reference_videos`. `auto` (default) lets the model decide. `reference` uses the media as references for a new clip. `edit` restyles the first reference video at its own length and shape and follows its motion; `duration` and `aspectRatio` are ignored. `extend` continues the first reference video and accepts no reference images or audio; `duration` sets the length of the new segment, and the output contains only that segment in the source shape. Input video seconds are billed in all modes.",
     }),
     audio: BooleanQueryParamSchema.optional().meta({
         description:

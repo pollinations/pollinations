@@ -124,6 +124,35 @@ test("an address that keeps sending made-up keys is refused before D1", async ()
     }
 });
 
+test("one Worker sending made-up keys does not block other Workers on Cloudflare's shared address", async () => {
+    const pending: Promise<unknown>[] = [];
+    const guess = (worker: string, key: string) =>
+        authenticateApiKeyRequest({
+            ctx: { waitUntil: (promise) => void pending.push(promise) },
+            request: new Request("https://enter.test/", {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "CF-Connecting-IP": "2a06:98c0:3600::103",
+                    "CF-Worker": worker,
+                },
+            }),
+            env: {
+                ...env,
+                INVALID_KEY_RATE_LIMITER: {
+                    limit: async ({ key }: { key: string }) => ({
+                        success: !key.includes("flood.example"),
+                    }),
+                },
+            },
+        });
+    expect(await guess("flood.example", "sk_made_up_three")).toBeNull();
+    await Promise.all(pending);
+    await expect(
+        guess("flood.example", "sk_made_up_four"),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(await guess("other.example", "sk_made_up_five")).toBeNull();
+});
+
 test("a remembered key repeats without D1, and only where it is asked for", {
     timeout: 30000,
 }, async ({ accountToken, mocks }) => {

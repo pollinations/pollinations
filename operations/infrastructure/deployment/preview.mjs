@@ -83,6 +83,9 @@ function consent(url, env) {
 function dashboardTarget(target, env) {
     const home = `${env.BETTER_AUTH_URL}/account`;
     if (target?.origin !== env.BETTER_AUTH_URL) return home;
+    // After Connect found the login on another account, sign in to that one.
+    if (target.pathname === "/account" && target.search === "?switched=1")
+        return target.href;
     if (
         consent(target, env) ||
         ["/device", "/edit-key", "/top-up"].includes(target.pathname)
@@ -300,7 +303,14 @@ async function dashboard(request, url, env, ctx) {
         ? `${env.BETTER_AUTH_URL}/account`
         : dashboardTarget(URL.parse(input.callbackURL), env);
     const social = new Request(request, {
-        body: JSON.stringify({ provider: input.provider, callbackURL }),
+        body: JSON.stringify({
+            provider: input.provider,
+            callbackURL,
+            // Connect names the provider on its error page.
+            ...(link && {
+                errorCallbackURL: `${env.BETTER_AUTH_URL}/error?provider=${input.provider}`,
+            }),
+        }),
     });
     social.headers.set("Content-Type", "application/json");
     return worker.fetch(social, env, ctx);

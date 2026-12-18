@@ -16,7 +16,8 @@ export function useSocialSignIn(callbackURL?: string, hintLastUsed = true) {
         setError(null);
         const { error } = await authClient.signIn.social({
             provider,
-            callbackURL: callbackURL ?? window.location.href,
+            // Absolute, so the staging gate can check where it returns.
+            callbackURL: new URL(callbackURL ?? "", window.location.href).href,
             // Preselects the Google account that last signed in here.
             loginHint:
                 hintLastUsed &&

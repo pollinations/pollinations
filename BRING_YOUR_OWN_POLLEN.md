@@ -160,7 +160,7 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
 
 Send the same `client_id` as in step 1, or leave it out if step 1 had none. The authorization code is single-use and expires after 10 minutes. Token responses use RFC 6749 error objects such as `invalid_grant`, `invalid_request`, and `unsupported_grant_type`.
 
-Scopes: `profile` (name + email), `usage` (account balance + usage). `keys` (account admin: list keys, create, edit or revoke keys within the key's own limits and budget, and manage the user's agents and models) starts unticked. The response's `scope` echoes what the user actually granted, which may be narrower than requested. Generation needs no scope. The approved budget and expiry limit spending. There are no refresh tokens; re-run the flow when the key expires. Issued keys appear in the user's dashboard like any other API key and can be edited or revoked there at any time. Revocation is immediate.
+Scopes: `profile` (name + email), `usage` (account balance + usage). `keys` (account admin: list keys, create, edit or revoke keys within the key's own limits, give new keys budget from its own, and manage the user's agents and models) starts unticked. The response's `scope` echoes what the user actually granted, which may be narrower than requested. Generation needs no scope. The approved budget and expiry limit spending. There are no refresh tokens; re-run the flow when the key expires. Issued keys appear in the user's dashboard like any other API key and can be edited or revoked there at any time. Revocation is immediate.
 
 **Browser-only apps.** The same request works from `fetch`:
 

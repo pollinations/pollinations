@@ -134,6 +134,16 @@ export const IMAGE_FALLBACKS = {
             cost: { completionImageTokens: 0.09 },
         },
     },
+    "google/gemini-omni-1.2-flash": {
+        "google/gemini-omni-1.2-flash:openrouter": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Google AI Studio at Vertex list rates, verified
+            // 2026-12-18. Vercel serves Omni only as a text model. AI Studio
+            // refuses uploaded video there, so edits, extensions and video
+            // references have no backup.
+        },
+    },
     "google/gemini-nano-banana-3": {
         "google/gemini-nano-banana-3:vercel": {
             provider: "vercel",

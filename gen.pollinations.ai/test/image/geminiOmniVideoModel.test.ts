@@ -1,4 +1,8 @@
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { type FallbackAttempt, withModelFallback } from "../../src/fallback.ts";
+import { createAndReturnVideo } from "../../src/image/createAndReturnVideos.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callGeminiOmniAPI } from "../../src/image/models/geminiOmniVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
@@ -385,5 +389,164 @@ describe("geminiOmniVideoModel", () => {
         await expect(
             callGeminiOmniAPI("test", baseParams),
         ).rejects.toMatchObject({ status: 502 });
+    });
+});
+
+describe("Gemini Omni OpenRouter fallback", () => {
+    const OMNI = "google/gemini-omni-1.2-flash";
+    const BACKUP = "google/gemini-omni-1.2-flash:openrouter";
+    const POLL_URL = "https://openrouter.ai/api/v1/videos/job-omni";
+    const OUTPUT_URL = "https://video.example.com/omni.mp4";
+
+    function forceVertexOutage(openRouter: Record<string, unknown>[]) {
+        syncImageEnv(
+            {
+                GOOGLE_PROJECT_ID: "test-project",
+                OPENROUTER_API_KEY: "openrouter-test-key",
+            } as CloudflareBindings,
+            ["GOOGLE_PROJECT_ID", "OPENROUTER_API_KEY"],
+        );
+        vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue(
+            "test-token",
+        );
+        return vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (url, init) => {
+                const href = String(url);
+                if (href.endsWith("/locations/global/interactions")) {
+                    return Response.json(
+                        { error: { message: "Forced primary outage" } },
+                        { status: 503 },
+                    );
+                }
+                if (href === "https://openrouter.ai/api/v1/videos") {
+                    openRouter.push(JSON.parse(init?.body as string));
+                    return Response.json({
+                        id: "job-omni",
+                        polling_url: POLL_URL,
+                        status: "pending",
+                    });
+                }
+                if (href === POLL_URL) {
+                    return Response.json({
+                        id: "job-omni",
+                        polling_url: POLL_URL,
+                        status: "completed",
+                        unsigned_urls: [OUTPUT_URL],
+                        usage: { cost: 0.069516 },
+                    });
+                }
+                return new Response(VIDEO_BYTES, {
+                    headers: { "Content-Type": "video/mp4" },
+                });
+            });
+    }
+
+    function runWithFallback(params: ImageParams, attempts: FallbackAttempt[]) {
+        return withModelFallback(
+            [OMNI, ...IMAGE_SERVICES[OMNI].fallbacks].map((id) => ({
+                id,
+                definition: IMAGE_SERVICES[id as keyof typeof IMAGE_SERVICES],
+            })),
+            ({ id }) =>
+                createAndReturnVideo("a paper boat", {
+                    ...params,
+                    model: id as typeof OMNI | typeof BACKUP,
+                }),
+            attempts,
+        );
+    }
+
+    it("is a hidden backup with Omni's public contract", () => {
+        expect(IMAGE_SERVICES[OMNI].fallbacks).toEqual([BACKUP]);
+        expect(IMAGE_SERVICES[BACKUP]).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            paidOnly: true,
+            videoCapabilities: IMAGE_SERVICES[OMNI].videoCapabilities,
+        });
+    });
+
+    it("serves a Vertex outage from AI Studio, billed at OpenRouter's charge", async () => {
+        const openRouter: Record<string, unknown>[] = [];
+        forceVertexOutage(openRouter);
+        const attempts: FallbackAttempt[] = [];
+        const { result, index } = await runWithFallback(
+            {
+                ...baseParams,
+                resolution: "360p",
+                duration: 3,
+                image: [FIRST_FRAME_URL, LAST_FRAME_URL],
+                reference_images: ["https://image.example.com/ref.png"],
+            },
+            attempts,
+        );
+
+        expect(index).toBe(1);
+        expect(attempts.map(({ candidate }) => candidate.id)).toEqual([
+            OMNI,
+            BACKUP,
+        ]);
+        expect(openRouter).toEqual([
+            {
+                model: OMNI,
+                prompt: "a paper boat",
+                resolution: "360p",
+                aspect_ratio: "16:9",
+                duration: 3,
+                seed: 42,
+                provider: {
+                    only: ["google-ai-studio"],
+                    allow_fallbacks: false,
+                },
+                frame_images: [
+                    {
+                        type: "image_url",
+                        image_url: { url: FIRST_FRAME_URL },
+                        frame_type: "first_frame",
+                    },
+                    {
+                        type: "image_url",
+                        image_url: { url: LAST_FRAME_URL },
+                        frame_type: "last_frame",
+                    },
+                ],
+                input_references: [
+                    {
+                        type: "image_url",
+                        image_url: { url: "https://image.example.com/ref.png" },
+                    },
+                ],
+            },
+        ]);
+        expect(result.trackingData).toEqual({
+            actualModel: BACKUP,
+            usage: { completionVideoTokens: 3 * 1931 },
+            providerBilling: { units: 0.069516, unitCost: 1.055 },
+        });
+        const billing = calculateUsageBilling({
+            model: OMNI,
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES[BACKUP],
+            quotedBy: IMAGE_SERVICES[OMNI],
+            input: result.trackingData,
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.069516 * 1.055, 6);
+        // The caller pays what Vertex would have charged for the same clip.
+        expect(billing.price.totalPrice).toBeCloseTo(0.069516, 6);
+    });
+
+    it.each([
+        { task_type: "edit", reference_videos: [SOURCE_VIDEO_URL] },
+        { task_type: "extend", reference_videos: [SOURCE_VIDEO_URL] },
+        { reference_videos: [SOURCE_VIDEO_URL] },
+    ] as const)("leaves uploaded video to Vertex: %o", async (input) => {
+        const openRouter: Record<string, unknown>[] = [];
+        forceVertexOutage(openRouter);
+        await expect(
+            runWithFallback({ ...baseParams, ...input }, []),
+        ).rejects.toMatchObject({ status: 502 });
+        expect(openRouter).toEqual([]);
     });
 });

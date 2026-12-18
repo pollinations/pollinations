@@ -57,28 +57,33 @@ async function mediaInput(type: "image" | "video", url: string) {
     return { type, data: buffer.toString("base64"), mime_type: mimeType };
 }
 
+/** Output shape shared by the Vertex route and its OpenRouter backup. */
+export function geminiOmniShape(params: ImageParams) {
+    return {
+        duration: params.duration ?? 5,
+        // params.ts limits resolution to the registry's list.
+        resolution: (params.resolution ??
+            "720p") as (typeof RESOLUTIONS)[number],
+        aspectRatio:
+            params.aspectRatio === "16:9" || params.aspectRatio === "9:16"
+                ? params.aspectRatio
+                : params.dimensionsExplicit && params.height > params.width
+                  ? "9:16"
+                  : "16:9",
+    };
+}
+
 export async function callGeminiOmniAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult> {
     const publicModel = safeParams.model as GeminiOmniModel;
-    const duration = safeParams.duration ?? 5;
     if (safeParams.fps !== undefined && safeParams.fps !== 24) {
         throw UpstreamError.fromProvider(400, {
             message: `${publicModel} outputs video at 24 FPS.`,
         });
     }
-
-    // params.ts limits resolution to the registry's list.
-    const resolution = (safeParams.resolution ??
-        "720p") as (typeof RESOLUTIONS)[number];
-    const aspectRatio =
-        safeParams.aspectRatio === "16:9" || safeParams.aspectRatio === "9:16"
-            ? safeParams.aspectRatio
-            : safeParams.dimensionsExplicit &&
-                safeParams.height > safeParams.width
-              ? "9:16"
-              : "16:9";
+    const { duration, resolution, aspectRatio } = geminiOmniShape(safeParams);
 
     const projectId = getImageEnv("GOOGLE_PROJECT_ID");
     if (!projectId) {

@@ -1205,7 +1205,10 @@ export class Watch extends DurableObject {
                     rejected.add(channel);
                     continue;
                 }
-                for (const k of incident.quiet) state.quiet[k] = now;
+                // From delivery, after this cycle's probes: a failure is told
+                // again only from a later probe.
+                const told = Date.now();
+                for (const k of incident.quiet) state.quiet[k] = told;
                 if (incident.kind === "listings" && !--listingCards)
                     await this.ctx.storage.put("listings", listings.saved);
                 // A told mismatch needs a new check before it is due again.
@@ -1265,21 +1268,30 @@ export class Watch extends DurableObject {
     // The day's community listing changes for the agent, once a day from
     // 12:00 UTC, with the filtered set to save once it has read them. The
     // first day only saves the set. Null when today's are done or can't be
-    // judged yet.
+    // judged yet. Until the set is saved, retries get the same changes, kept
+    // as `pending` beside the set: a model filtered and listed again before
+    // a retry is still told back the next day.
     async listingsToday(gen, catalog, now) {
         const day = new Date(now - LISTINGS_DAY_STARTS_MS)
             .toISOString()
             .slice(0, 10);
         const before = await this.ctx.storage.get("listings");
         if (before?.day === day) return null;
+        if (before?.pending?.saved.day === day) return before.pending;
         const shown = await getJson(`${gen}/models?community=true`);
         const list = Array.isArray(shown) ? shown : shown.data;
         const filtered = filteredModels(catalog);
         if (!filtered) return null;
-        return {
+        const today = {
             changes: before && listingChanges(before.filtered, filtered, list),
             saved: { day, filtered: filtered.map((m) => m.name) },
         };
+        if (before)
+            await this.ctx.storage.put("listings", {
+                ...before,
+                pending: today,
+            });
+        return today;
     }
 
     // Sign-up bursts, each domain held at once; null if they couldn't be

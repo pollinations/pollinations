@@ -2104,6 +2104,26 @@ it("tells owners of a model failing with a server error or without an image twic
     expect(told[0].text).toMatch(/│ ERROR {3}HTTP 502 +│/);
 });
 
+it("tells a failure again only once a probe after the telling still finds it", async () => {
+    const stub = watch();
+    world.catalog = [community("community/o/down")];
+    world.probe = () => new Response("bad gateway", { status: 502 });
+    world.agent = tells();
+    await cycled(stub);
+    await later(stub, HOURS(24));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    // Past the quiet day, two failures back the next probe off to 48 hours:
+    // nothing new to tell yet.
+    await later(stub, HOURS(25));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(1);
+    // The next probe still fails: told again.
+    await later(stub, HOURS(24));
+    await cycled(stub);
+    expect(posts(COMMUNITY)).toHaveLength(2);
+});
+
 it("probes due models by Thomas's rule, and calls the agent only with incidents, through its own key", async () => {
     const stub = watch();
     world.catalog = [
@@ -2329,6 +2349,53 @@ it("tells each owner the day's listing changes once, moving the saved set only o
     await later(stub, 0);
     await cycled(stub);
     expect(world.agentFacts).toHaveLength(calls);
+});
+
+it("keeps the day's listing changes through a retry, so a model hidden and back before it is still told back", async () => {
+    const stub = watch();
+    const model = (name, success_rate) =>
+        community(name, {
+            health: { success_rate, listed: success_rate > 80 },
+        });
+    const nextDay = async (catalog) => {
+        world.catalog = catalog;
+        world.shown = catalog.filter((m) => m.health.listed);
+        await runInDurableObject(stub, async (_, state) => {
+            const saved = await state.storage.get("listings");
+            await state.storage.put("listings", {
+                ...saved,
+                day: "2000-01-01",
+            });
+        });
+        await later(stub, 0);
+        await cycled(stub);
+    };
+    world.probe = answers(() => false);
+    world.catalog = [model("community/o/a", 95), model("community/p/c", 95)];
+    world.shown = world.catalog;
+    await cycled(stub);
+    // Both get filtered; Discord refuses p's card.
+    world.agent = tells();
+    world.fails = (w) => w.path === COMMUNITY && w.text.includes("p/c");
+    await nextDay([model("community/o/a", 30), model("community/p/c", 30)]);
+    // a is listed again before the retry, which tells p.
+    world.fails = () => false;
+    world.catalog = [model("community/o/a", 90), model("community/p/c", 30)];
+    world.shown = [world.catalog[0]];
+    await later(stub, 0);
+    await cycled(stub);
+    expect(posts(COMMUNITY).map((w) => w.content)).toEqual([OWNER_O, "p"]);
+    // The next day o hears that a is back.
+    await nextDay(world.catalog);
+    expect(world.agentFacts.at(-1).incidents).toEqual([
+        {
+            id: "1",
+            kind: "listings",
+            to: "community",
+            newly: [],
+            back: [{ model: "community/o/a", health: 90 }],
+        },
+    ]);
 });
 
 it("keeps a shared failure the maintainers didn't get as gen's, past 4 hours and without new probes", async () => {

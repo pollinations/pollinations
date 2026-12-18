@@ -1,4 +1,4 @@
-import { writeFileSync } from "node:fs";
+import { statSync, writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
 import { fail, getOutputMode, printInfo, printMeta } from "../../lib/output.js";
@@ -58,6 +58,26 @@ export function createModel3dCommand() {
 
             // Before the paid request, so a bad --output folder costs nothing.
             if (opts.output !== undefined) prepareOutputPath(opts.output);
+            else {
+                // The response decides between .glb and .ply, so either default
+                // name can be the destination; reject an occupied directory now.
+                for (const extension of ["glb", "ply"]) {
+                    const candidate = `model.${extension}`;
+                    let occupied = false;
+                    try {
+                        occupied =
+                            statSync(candidate, {
+                                throwIfNoEntry: false,
+                            })?.isDirectory() === true;
+                    } catch {
+                        // Let the save path report unexpected stat failures.
+                    }
+                    if (occupied)
+                        fail(
+                            `Cannot write to ${candidate}: it is a directory, not a file. Pass --output <path> to choose another file.`,
+                        );
+                }
+            }
             if (isHuman)
                 printInfo("Generating 3D model (this can take a while)...");
 

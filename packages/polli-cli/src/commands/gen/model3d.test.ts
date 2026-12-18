@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -154,6 +154,41 @@ describe("gen 3d output", () => {
         ).rejects.toThrow("exit 1");
         expect(fetch).not.toHaveBeenCalled();
     });
+
+    it.each(["model.glb", "model.ply"])(
+        "rejects a directory at the inferred default %s before fetching",
+        async (name) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-3d-test-"));
+            try {
+                process.chdir(folder);
+                mkdirSync(name);
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                const errors: string[] = [];
+                vi.spyOn(process.stderr, "write").mockImplementation(
+                    (value) => {
+                        errors.push(String(value));
+                        return true;
+                    },
+                );
+                const fetch = vi.fn();
+                vi.stubGlobal("fetch", fetch);
+
+                await expect(
+                    createModel3dCommand().parseAsync(["a fox"], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow("exit 1");
+
+                expect(fetch).not.toHaveBeenCalled();
+                expect(errors.join("")).toContain(name);
+                expect(errors.join("")).toContain("--output");
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
 
     it("requires a prompt or --image", async () => {
         const fetch = vi.fn();

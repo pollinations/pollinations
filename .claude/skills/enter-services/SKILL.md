@@ -42,7 +42,7 @@ production`, dispatched from the `production` branch) — never
 
 Use **Deploy / Isolated staging** from `main`. Supply a trusted, same-repository PR number
 to deploy its merge preview, or leave it blank to deploy main. Review the resolved commit
-before approval. If the preview changes, start a new run. Every publish deploys all services,
+before approval. Start a new run to include later commits. Every publish deploys all services,
 applies pending isolated D1 migrations and runs smoke tests. Resetting to main leaves data and migrations intact.
 For a local full dry run, install dependencies in the root and `pollinations.ai`, then run
 `npm run deploy:isolated-staging -- --service all --generation`. Verify the isolated account

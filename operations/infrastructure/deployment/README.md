@@ -8,8 +8,8 @@ repository. To test a workflow change before merging, run from that PR's
 own branch with its number. Forks must stay in a sandbox without secrets.
 
 Review the resolved commit before approving the protected `staging` job.
-The workflow pins GitHub's merge preview (`refs/pull/N/merge`) and rechecks
-it after approval. Start a new run if main or the PR changed. The website
+The workflow pins main or GitHub's merge preview (`refs/pull/N/merge`) once.
+Start a new run to include changes made while waiting for approval. The website
 and Enter stripes show the source and the first eight characters of the
 deployed commit. Reload to see a new build.
 

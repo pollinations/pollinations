@@ -44,7 +44,7 @@ const env = {
     TMPDIR,
     USER,
     CI: "true",
-    VITE_STAGING_LABEL: process.env.VITE_STAGING_LABEL ?? "LOCAL",
+    VITE_STAGING_LABEL: process.env.VITE_STAGING_LABEL,
     CLOUDFLARE_ACCOUNT_ID: account,
     WRANGLER_SEND_METRICS: "false",
     WRANGLER_WRITE_LOGS: "false",

@@ -28,18 +28,17 @@ jobs:
       sha: ${{ steps.target.outputs.sha }}
       label: ${{ steps.target.outputs.label }}
     steps:
-      - &target
-        name: Resolve staging revision
+      - name: Resolve staging revision
         id: target
         uses: actions/github-script@v8
         env:
           PR: ${{ inputs.pr }}
         with:
           script: |
-            const { PR, EXPECTED_SHA } = process.env;
+            const { PR } = process.env;
             const repo = context.repo;
             const { data: main } = await github.rest.git.getRef({ ...repo, ref: 'heads/main' });
-            const fromMain = context.ref === 'refs/heads/main' && context.sha === main.object.sha;
+            const fromMain = context.ref === 'refs/heads/main';
             let sha = main.object.sha;
             let source = 'MAIN';
             if (PR) {
@@ -48,7 +47,7 @@ jobs:
               if (pr.state !== 'open' || pr.base.ref !== 'main' || pr.head.repo?.id !== pr.base.repo.id)
                 throw Error('Only open, same-repository PRs targeting main can use staging');
               if (!fromMain && (context.ref !== 'refs/heads/' + pr.head.ref || context.sha !== pr.head.sha))
-                throw Error('Run from current main or the selected PR branch');
+                throw Error('Run from main or the selected PR branch');
               if (!pr.mergeable || !pr.merge_commit_sha)
                 throw Error('No merge preview ready. Retry after GitHub computes it or resolve conflicts.');
               // GitHub's refs/pull/N/merge can lag behind a push to either branch.
@@ -58,10 +57,8 @@ jobs:
               sha = merge.sha;
               source = 'PR #' + PR;
             } else if (!fromMain) {
-              throw Error('Run from current main to reset staging');
+              throw Error('Run from main to reset staging');
             }
-            if (EXPECTED_SHA && sha !== EXPECTED_SHA)
-              throw Error('Staging revision changed during approval. Start a new run.');
             core.setOutput('sha', sha);
             core.setOutput('label', source + ' · ' + sha.slice(0, 8));
             core.info(source + ' · ' + sha);
@@ -71,10 +68,7 @@ jobs:
     name: Deploy ${{ needs.preview.outputs.label }}
     runs-on: ubuntu-latest
     environment: staging
-    env:
-      EXPECTED_SHA: ${{ needs.preview.outputs.sha }}
     steps:
-      - *target
       - uses: actions/checkout@v5
         with:
           ref: ${{ needs.preview.outputs.sha }}

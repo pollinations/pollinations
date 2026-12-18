@@ -19,7 +19,7 @@ import {
 const ACTIVE_USD = 0.0001;
 const MONTH_KEY = /^\d{4}-\d{2}$/;
 
-// Residual statuses carry provider cost that no Pollen model row owns.
+// Residual statuses carry provider cost that no metered model row owns.
 export type ModelAllocationStatus =
     | "allocated"
     | "missing usage"
@@ -58,7 +58,7 @@ export type ModelAllocationRow = {
     paidContributionUsd: number | null;
     questCashSubsidyUsd: number | null;
     netCashContributionUsd: number | null;
-    // For a grouped row: the Pollen ids the provider bills on one line.
+    // For a grouped row: the metered model IDs the provider bills on one line.
     members?: string[];
     // For a grouped row: the provider billing lines it sums.
     lines?: { label: string; usd: number }[];
@@ -66,7 +66,7 @@ export type ModelAllocationRow = {
 
 export type ModelReconcileStatus =
     | "both sources"
-    | "pollen only"
+    | "credit usage only"
     | "provider only";
 
 export type ModelReconcileRow = {
@@ -137,13 +137,13 @@ type ProviderMonth = {
     cashUsd: number;
     creditUsd: number;
     providerModels: Map<string, Funding>;
-    // Provider lines billed for several Pollen models of one upstream, keyed
+    // Provider lines billed for several metered models of one upstream, keyed
     // by the model set, with the billing lines they sum.
     sharedGroups: Map<
         string,
         Funding & { models: string[]; lines: Map<string, number> }
     >;
-    // Reviewed labels with no Pollen model at all, keyed by label.
+    // Reviewed labels with no metered model at all, keyed by label.
     providerOnlyLabels: Map<string, Funding>;
     unmapped: Funding;
     blank: Funding;
@@ -248,7 +248,7 @@ function modelFundingAllocation(
         providerUsageUsd > ACTIVE_USD
             ? Math.min(1, Math.max(0, funding.creditUsd / providerUsageUsd))
             : 0;
-    // Cash a model burned with no metered Pollen usage (a test, a fallback)
+    // Cash a model burned with no metered credit usage (a test, a fallback)
     // belongs to neither funding side but still reduces net cash.
     const unattributedCashUsd = funding.cashUsd - paidCashUsd - questCashUsd;
 
@@ -279,7 +279,7 @@ function modelFundingAllocation(
     };
 }
 
-// Provider cost that no Pollen model row owns. It stays visible under the
+// Provider cost that no metered model row owns. It stays visible under the
 // reason it could not be joined instead of being spread across models.
 function residualRow(
     model: string,
@@ -348,10 +348,10 @@ export function residualBuckets(
     return buckets;
 }
 
-// Pollen ids the provider bills on one line are the same model on the same
+// Metered model IDs the provider bills on one line are the same model on the same
 // provider. They form one accounting row per provider meter: the members'
-// Pollen usage summed, the shared lines plus each member's own lines attached,
-// never split. Two meters are never merged: a Pollen id that appears under
+// Credit usage summed, the shared lines plus each member's own lines attached,
+// never split. Two meters are never merged: a metered model ID that appears under
 // two meters in one month (it changed upstream mid-month) is left out of both
 // rows and shown on its own.
 type SharedGroup =
@@ -447,7 +447,7 @@ function allocationRows(entry: ProviderMonth): ModelAllocationRow[] {
     // A ledger line with no cash and no credit (for example a corrected fact
     // re-appended at zero) records no usage and is not a residual.
     // Keep a named provider cost without inventing zero usage or a settled
-    // model margin when this vendor/month has no matching Pollen row.
+    // model margin when this vendor/month has no matching usage row.
     for (const [model, funding] of entry.providerModels) {
         if (grouped.has(model)) continue;
         if (!entry.pollenModels.has(model) && hasFunding(funding)) {
@@ -473,7 +473,7 @@ function allocationRows(entry: ProviderMonth): ModelAllocationRow[] {
         );
     }
     if (entry.hasProvider && models.length === 0) {
-        models.push(residualRow("No Pollen usage", "provider only", entry));
+        models.push(residualRow("No credit usage", "provider only", entry));
     }
     for (const row of models) {
         if (
@@ -502,7 +502,7 @@ function allocationRows(entry: ProviderMonth): ModelAllocationRow[] {
     );
 }
 
-// Join provider labels to Pollen models only by exact Pollen id or through the
+// Join provider labels to metered models only by exact metered model ID or through the
 // reviewed label table. Keep unmatched costs separate; a missing model must
 // never redistribute another model's costs.
 export function modelReconcileRows(data: Data): ModelReconcileRow[] {
@@ -515,7 +515,7 @@ export function modelReconcileRows(data: Data): ModelReconcileRow[] {
         entry.hasPollen = true;
         const modelName =
             identity.model(row.month, row.vendor, row.model) ||
-            "Unassigned Pollen model";
+            "Unassigned metered model";
         const model = getOrInit(entry.pollenModels, modelName, () => ({
             model: modelName,
             paidPollenUsd: 0,
@@ -684,7 +684,7 @@ export function modelReconcileRows(data: Data): ModelReconcileRow[] {
                 status: both
                     ? "both sources"
                     : entry.hasPollen
-                      ? "pollen only"
+                      ? "credit usage only"
                       : "provider only",
                 paidPollenUsd,
                 questPollenUsd,
@@ -824,9 +824,9 @@ export function modelReconcileSummary(
             continue;
         }
 
-        // A source gap is Pollen usage with no provider data to check it
-        // against. Provider cost with no Pollen usage is ordinary cost.
-        if (row.status === "pollen only") {
+        // A source gap is credit usage with no provider data to check it
+        // against. Provider cost with no credit usage is ordinary cost.
+        if (row.status === "credit usage only") {
             summary.missingSideProviderMonths += 1;
             summary.pollenOnlyMeterUsd += row.pollenMeterUsd ?? 0;
         } else {

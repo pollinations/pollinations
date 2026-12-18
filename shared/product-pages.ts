@@ -12,6 +12,7 @@ export const enterPages = [
     "/terms",
     "/refunds",
     "/news",
+    "/help",
     "/pollen",
     "/keys",
     "/models",
@@ -20,6 +21,7 @@ export const enterPages = [
     "/sandboxes",
     "/quests",
     "/activity",
+    "/media",
     "/account",
 ] as const;
 

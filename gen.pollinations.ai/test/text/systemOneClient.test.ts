@@ -138,7 +138,11 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it.each(["typesafe/jev-1.14", "typesafe/jev-1.14:openrouter:typesafe"])(
+    it.each([
+        "typesafe/jev-1.14",
+        "typesafe/jev-1.14:openrouter:typesafe",
+        "typesafe/jev-1.16",
+    ])(
         "forwards Jev route pins without changing native question shapes: %s",
         async (model) => {
             const config: Record<string, unknown> = {
@@ -398,6 +402,14 @@ describe("System One adapter", () => {
         },
     );
 
+    it("serves Jev 1.16 as its own model and leaves the jev alias on 1.14", () => {
+        expect(findModelByName("typesafe/jev-1.16")?.name).toBe(
+            "typesafe/jev-1.16",
+        );
+        expect(findModelByName("jev-1.16")).toBeNull();
+        expect(findModelByName("jev")?.name).toBe("typesafe/jev-1.14");
+    });
+
     it("resolves Kev 4B only by its OpenRouter id", () => {
         expect(findModelByName("jaredpalmer/kev-4b")?.name).toBe(
             "jaredpalmer/kev-4b",
@@ -563,16 +575,16 @@ describe("System One adapter", () => {
     });
 
     it.each([false, true])(
-        "translates direct OpenAI decisions without losing confidence or legends (stream=%s)",
+        "translates Foundry decisions without losing confidence or legends (stream=%s)",
         async (stream) => {
             vi.spyOn(globalThis, "fetch").mockImplementationOnce(
                 async (input, init) => {
                     expect(String(input)).toBe(
-                        "https://api.openai.com/v1/decisions",
+                        "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/decisions",
                     );
-                    expect(
-                        new Headers(init?.headers).get("authorization"),
-                    ).toBe("Bearer test-key");
+                    expect(new Headers(init?.headers).get("api-key")).toBe(
+                        "test-key",
+                    );
                     const request = JSON.parse(String(init?.body));
                     expect(request.model).toBe("gpt-6-luna");
                     expect(request.input).toBe(JSON.stringify(nativeState));

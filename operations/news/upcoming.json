@@ -1,0 +1,8 @@
+[
+  {
+    "date": "2026-12-18",
+    "title": "Safety checks get a small fee",
+    "text": "Prompt safety checks start costing a small fee, whether you turn them on with `safe=` or a community model requires them.\n\n- `privacy`, `secrets`: hide personal data, keys and passwords, **$0.10 per million characters**\n- `sexual`, `violence`: block sexual, violent or hateful prompts, **$0.15 per million characters**\n- `shield`: blocks jailbreaks and prompt injection, **$0.15 per million characters**\n\n[Read the safety docs](https://gen.pollinations.ai/docs/tag/safety).",
+    "kind": "product"
+  }
+]

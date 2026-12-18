@@ -1,6 +1,6 @@
 import type { AgentRunClaims } from "../auth/agent-run-token.ts";
 import type { AuthenticatedApiKey } from "../auth/api-key.ts";
-import { PUBLIC_URLS } from "../public-urls.ts";
+import { PUBLIC_URLS, STAGING_WORKERS } from "../public-urls.ts";
 
 /**
  * Refusals the key's owner can fix. Each one links the enter page that fixes
@@ -37,7 +37,7 @@ export function fixLink(
     const base =
         c.env?.BETTER_AUTH_URL ??
         (c.env?.ENVIRONMENT === "staging"
-            ? PUBLIC_URLS.enter.staging
+            ? STAGING_WORKERS.enter
             : PUBLIC_URLS.enter.production);
     const url = new URL(path, base);
     for (const [key, value] of Object.entries({

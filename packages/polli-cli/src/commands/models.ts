@@ -143,14 +143,16 @@ export const modelsCommand = new Command("models")
                 // /models leaves out community models that fail health
                 // checks, and those are the ones stats are for.
                 if (!opts.reliability) params.set("reliability", "all");
-                const names = filtered
-                    ? new Set((await listModels()).map((m) => m.name))
+                const categories = filtered
+                    ? new Map(
+                          (await listModels()).map((m) => [m.name, m.category]),
+                      )
                     : undefined;
                 const valid = rows.filter(
                     (r) =>
                         r.model !== "undefined" &&
                         Number(r.total_requests ?? 0) > 1 &&
-                        (!names || names.has(String(r.model))),
+                        (!categories || categories.has(String(r.model))),
                 );
                 if (getOutputMode() === "json") {
                     printResult(valid);
@@ -165,10 +167,18 @@ export const modelsCommand = new Command("models")
                         else if (errPct > 1) errStr = chalk.yellow(errStr);
                         return {
                             model: String(r.model ?? "-"),
-                            type: String(r.event_type ?? "").replace(
-                                "generate.",
-                                "",
-                            ),
+                            ...(categories
+                                ? {
+                                      type:
+                                          categories.get(String(r.model)) ??
+                                          "-",
+                                  }
+                                : {
+                                      event: String(r.event_type ?? "").replace(
+                                          "generate.",
+                                          "",
+                                      ),
+                                  }),
                             requests: total,
                             "err%": errStr,
                             avg: `${(avg / 1000).toFixed(1)}s`,

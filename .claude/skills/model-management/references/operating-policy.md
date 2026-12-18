@@ -6,7 +6,7 @@ These are strategic defaults. The user's explicit, confirmed contract for a spec
 
 - Prefer managed serverless inference.
 - Offer the best price on the market without losing money. Compare routes by user price: the provider cost with every fee included (OpenRouter's 5.5%, search, cache storage) times the route's `priceMultiplier`.
-- Spend provider credits first, in this order: Azure, Fireworks, AWS. Azure is primary whenever it serves the exact model with the advertised capabilities. During a promo, the lower user price decides between Azure and Fireworks. A cash route is primary only when none of the three serves the model; then the lowest user price wins.
+- Use Microsoft Foundry as primary whenever it serves the exact model with the advertised capabilities under an offer covered by our Azure credits, including during promotions. Otherwise, use Fireworks credits before AWS credits. When only cash routes are available, choose the lowest user price.
 - Take every discount and pass it on: the price follows the current cost. State the discount's end date and the cost after it. When the end date is known, open the PR that restores the normal rate at the same time, as a [dated hold](verification-and-prs.md#scheduled-merges-and-holds).
 - A multiplier below 1 is only for routes with spare credits: 0.75 on Azure, where the credits are largest, though not on every Azure model, and 0.75 on Anthropic direct. Fireworks and AWS use 1.
 - Fallback is the next cheapest route, on another provider where possible. A fallback that costs more than the price is an accepted loss; show it in the approval row.

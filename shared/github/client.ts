@@ -1,4 +1,4 @@
-/** Minimal GitHub GraphQL client for GitHub App installation tokens. */
+/** Minimal GitHub API client for GitHub App installation tokens. */
 
 const GITHUB_API = "https://api.github.com";
 const USER_AGENT = "pollinations-enter";
@@ -31,4 +31,19 @@ export async function graphql<T>(
         throw new Error("GitHub GraphQL returned no data");
     }
     return body.data;
+}
+
+/** GET a REST endpoint. Throws on a non-OK response. */
+export async function rest<T>(token: string, path: string): Promise<T> {
+    const res = await fetch(`${GITHUB_API}${path}`, {
+        headers: {
+            Authorization: `token ${token}`,
+            "User-Agent": USER_AGENT,
+            Accept: "application/vnd.github+json",
+        },
+    });
+    if (!res.ok) {
+        throw new Error(`GitHub ${path} -> ${res.status}: ${await res.text()}`);
+    }
+    return (await res.json()) as T;
 }

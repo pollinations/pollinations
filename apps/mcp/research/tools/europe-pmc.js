@@ -33,7 +33,7 @@ export function decodeEntities(text) {
             const code = Number.parseInt(key.slice(1), 10);
             return code <= 0x10ffff ? String.fromCodePoint(code) : match;
         }
-        return ENTITIES[key] ?? match;
+        return Object.hasOwn(ENTITIES, key) ? ENTITIES[key] : match;
     });
 }
 
@@ -51,12 +51,13 @@ const BREAK_TAGS = new Set([
 
 export function abstractToText(html) {
     if (!html) return null;
-    const input = String(html);
+    const input = [...String(html)];
     let text = "";
     let inTag = false;
     let tagName = "";
 
-    for (const char of input) {
+    for (let index = 0; index < input.length; index += 1) {
+        const char = input[index];
         if (inTag) {
             if (char === ">") {
                 inTag = false;
@@ -73,9 +74,20 @@ export function abstractToText(html) {
             continue;
         }
         if (char === "<") {
-            inTag = true;
-            tagName = "";
-            continue;
+            // Markup starts with /, !, ? or an ASCII letter, and a closing
+            // tag is / followed by an ASCII letter. A literal less-than in
+            // prose ("p < 0.05", "<30%", "</⩾0.25") is text, not a tag.
+            const next = input[index + 1] ?? "";
+            if (
+                next === "!" ||
+                next === "?" ||
+                /[A-Za-z]/.test(next) ||
+                (next === "/" && /[A-Za-z]/.test(input[index + 2] ?? ""))
+            ) {
+                inTag = true;
+                tagName = "";
+                continue;
+            }
         }
         text += char;
     }
@@ -205,7 +217,9 @@ export const europePmcTools = [
                 .string()
                 .min(1)
                 .max(200)
-                .regex(/^[A-Za-z0-9._/():-]+$/)
+                .regex(
+                    /^(?:10\.\d{4,9}\/[A-Za-z0-9._/():;<>-]+|[A-Za-z0-9._/():-]+)$/,
+                )
                 .describe(
                     "PMID (32554568), DOI (10.1016/S0140-6736(20)30752-2), or PMCID (PMC7566194).",
                 ),

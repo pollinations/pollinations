@@ -1,10 +1,11 @@
+import { findClientKey, findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { getRedirectUris } from "@shared/auth/api-key-metadata.ts";
+import { redirectUrisOf } from "@shared/auth/api-key-metadata.ts";
 import {
     isClientMetadataUrl,
     PKCE_S256_CHALLENGE_REGEX,
 } from "@shared/auth/authorize-config.ts";
-import { redirectUriMatchesAllowlistExact } from "@shared/auth/redirect-uri.ts";
+import { redirectUriMatchesAllowlist } from "@shared/auth/redirect-uri.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -101,23 +102,24 @@ export const oauthRoutes = new Hono<Env>()
             // Re-validate the client/redirect binding server-side; the same
             // check runs at sk_ minting, but the code is the artifact that
             // leaves our origin, so it must never bind an unregistered
-            // redirect (RFC 6749 §3.1.2). verifyApiKey returns the key row
-            // with metadata already parsed. A metadata-document client has
+            // redirect (RFC 6749 §3.1.2). findClientKey also refuses a
+            // banned owner's App Key. A metadata-document client has
             // no pk_ to check at minting, so this is its only binding check;
             // its allowlist is the document's redirect_uris. A keyless
             // client registers nothing: as in the fragment flow, the user
             // approved the redirect hostname shown on the consent page.
+            // Only a registered App Key has a stored attribution ID.
+            let clientKeyId: string | null = null;
             if (body.clientId) {
                 let allowlist: string[] | undefined;
                 if (isClientMetadataUrl(body.clientId)) {
                     allowlist = (await fetchClientMetadata(body.clientId))
                         ?.redirectUris;
                 } else {
-                    const result = await c.var.auth.client.api.verifyApiKey({
-                        body: { key: body.clientId },
-                    });
-                    if (result.valid && result.key) {
-                        allowlist = getRedirectUris(result.key.metadata ?? {});
+                    const client = await findClientKey(c.env, body.clientId);
+                    if (client) {
+                        clientKeyId = client.key.id;
+                        allowlist = redirectUrisOf(client.key);
                     }
                 }
                 if (!allowlist) {
@@ -129,16 +131,27 @@ export const oauthRoutes = new Hono<Env>()
                 // string, so the legacy flow's extra-query leniency doesn't
                 // apply here.
                 if (
-                    !redirectUriMatchesAllowlistExact(
-                        body.redirectUri,
-                        allowlist,
-                    )
+                    !redirectUriMatchesAllowlist(body.redirectUri, allowlist, {
+                        exactQuery: true,
+                    })
                 ) {
                     throw new HTTPException(400, {
                         message:
                             "redirect_uri is not registered for this client_id",
                     });
                 }
+            }
+
+            const key = await findUsableApiKey(c.env, body.apiKey);
+            if (
+                !key ||
+                key.referenceId !== user.id ||
+                key.prefix !== "sk" ||
+                key.byopClientKeyId !== clientKeyId
+            ) {
+                throw new HTTPException(400, {
+                    message: "Invalid authorization key",
+                });
             }
 
             const code = generateCode(CODE_LENGTH);

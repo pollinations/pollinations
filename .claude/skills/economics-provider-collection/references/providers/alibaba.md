@@ -16,7 +16,7 @@ Primary evidence sources:
 - CLI: `aliyun bssopenapi QueryInstanceBill --BillingCycle <YYYY-MM> --Granularity MONTHLY --IsBillingItem true --IsHideZeroCharge true --PageSize 300 -p pollinations-finops`
 - Summary fallback: `aliyun bssopenapi QueryBillOverview --BillingCycle <YYYY-MM> -p pollinations-finops`
 - Archived 2026 billing-item history: https://drive.google.com/file/d/1ImP3PS7o4eeq6BZapWElDJ3KUnsVY0PR/view?usp=drivesdk
-- 2026 provider/Pollen reconciliation: https://drive.google.com/file/d/1G8HF_KyAhBgwBUUnnCQ426eLiGwqKSJk/view?usp=drivesdk
+- 2026 provider/usage reconciliation: https://drive.google.com/file/d/1G8HF_KyAhBgwBUUnnCQ426eLiGwqKSJk/view?usp=drivesdk
 - Invoice/payment: Alibaba Cloud invoice, billing email, or Wise/card transaction.
 - Dashboard: <https://billing-cost.console.alibabacloud.com/fortune/billing-account>
   for balance and bill cross-checks.

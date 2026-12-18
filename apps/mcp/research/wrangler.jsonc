@@ -6,13 +6,9 @@
   "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
   "workers_dev": false,
   "preview_urls": false,
-  "observability": { "enabled": true },
-  "env": {
-    "staging": {
-      "name": "pollinations-research-mcp-staging",
-      "workers_dev": false,
-      "preview_urls": false,
-      "observability": { "enabled": true }
-    }
+  "observability": {
+    "enabled": true,
+    "redact_query_string": true,
+    "logs": { "enabled": true, "invocation_logs": false }
   }
 }

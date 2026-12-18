@@ -298,7 +298,7 @@ describe("BYOP markup", () => {
         expect(await resolveDevMarkup(db, pkId, 4, payerId)).toBeNull();
     });
 
-    it("credits creator Quest Pollen when payer spends Quest Pollen", async () => {
+    it("pays the creator in quest credit when the payer spends quest credit", async () => {
         const { payerId, devId, pkId } = await setupPayerAndDev();
 
         const { markup } = await handleBalanceDeduction({
@@ -415,7 +415,7 @@ describe("BYOP markup", () => {
         );
     });
 
-    it("rejects a Quest Pollen only key when Quest Pollen can't cover the estimate", async () => {
+    it("rejects a quest-only key when quest credit can't cover the estimate", async () => {
         const vars = {
             auth: {
                 user: { id: "preflight-payer" },
@@ -436,7 +436,7 @@ describe("BYOP markup", () => {
         );
     });
 
-    it("rejects paid-only models for a Quest Pollen only key", async () => {
+    it("rejects paid-only models for a quest-only key", async () => {
         const vars = {
             auth: {
                 user: { id: "preflight-payer" },

@@ -93,6 +93,24 @@ const save = (text: string) => {
 };
 
 describe("gen decide", () => {
+    it("strips a leading BOM from a request file", async () => {
+        await run(save("\uFEFF" + JSON.stringify(request)));
+
+        expect(requests).toEqual([
+            {
+                url: "https://gen.pollinations.ai/alpha/decisions",
+                body: request,
+            },
+        ]);
+    });
+
+    it("strips a leading BOM from stdin", async () => {
+        pipeText("\uFEFF" + JSON.stringify(request));
+        await run();
+
+        expect(requests[0].body).toEqual(request);
+    });
+
     it("sends a request file and prints one readable answer per question", async () => {
         await run(save(JSON.stringify(request)));
 

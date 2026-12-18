@@ -167,7 +167,6 @@ export async function proxy(host: string) {
     }).finally(() => {
         clearInterval(renew);
         clearInterval(drainTimer);
-        drainTimer = undefined;
         process.stdin.off("data", onData);
         process.stdin.off("end", onEnd);
         process.stdin.destroy();

@@ -92,18 +92,19 @@ function AccountPage() {
                         <div className="flex items-center gap-2">
                             <BrandMark
                                 aria-hidden="true"
-                                className="size-5 shrink-0 text-theme-text-strong"
+                                className="size-4 shrink-0 text-theme-text-strong"
                             />
-                            <Text tone="strong" weight="semibold">
-                                Pollinations account
+                            <Text
+                                size="sm"
+                                tone="muted"
+                                className="leading-snug"
+                            >
+                                Emails and receipts go to{" "}
+                                <span className="text-theme-text-strong">
+                                    {user.email}
+                                </span>
                             </Text>
                         </div>
-                        <Text size="sm" tone="muted" className="leading-snug">
-                            Emails and receipts go to{" "}
-                            <span className="text-theme-text-strong">
-                                {user.email}
-                            </span>
-                        </Text>
                         <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <Since date={user.createdAt} member />
                             <CopyField

@@ -375,7 +375,8 @@ export function ConnectedApps() {
                     />
                     <span>
                         Enable “Connectors” in your agent, then try “Summarize
-                        my unread Gmail.”
+                        my unread Gmail.” Hosted agents ask you to connect
+                        separately for each agent.
                         <br />
                         Powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">

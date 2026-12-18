@@ -268,12 +268,92 @@ type FalVideoConfig = {
     providerPriced?: boolean;
     // The endpoints' schemas have no seed field.
     noSeed?: boolean;
+    // Endpoint and input for task_type or reference media requests, when the
+    // model serves them on their own endpoints. Billed on fal's reported
+    // units at the endpoint's live price.
+    mediaRequest?: (params: ImageParams) => FalMediaRequest | undefined;
 };
+
+type FalMediaRequest = {
+    endpoint: string;
+    input: Record<string, unknown>;
+    noSeed?: boolean;
+};
+
+const MUSE_VIDEO = "meta/muse-video-2";
+
+// Muse edits videos (or follows them as references) on video-to-video,
+// continues one on continue-video (output is only the new part), and
+// follows images and audio on reference-to-video.
+function museMediaRequest(params: ImageParams): FalMediaRequest | undefined {
+    const videos = params.reference_videos ?? [];
+    const references = {
+        ...(params.reference_images?.length
+            ? { reference_image_urls: params.reference_images }
+            : {}),
+        ...(params.reference_audios?.length
+            ? { reference_audio_urls: params.reference_audios }
+            : {}),
+    };
+    if (params.task_type === "extend") {
+        if (videos.length > 1) {
+            throw UpstreamError.fromProvider(400, {
+                message:
+                    "Muse Video 2 extends one source video; other reference_videos are not supported.",
+            });
+        }
+        return {
+            endpoint: `${MUSE_VIDEO}/continue-video`,
+            input: {
+                video_url: videos[0],
+                duration: params.duration ?? 5,
+                ...references,
+            },
+        };
+    }
+    if (videos.length) {
+        // An edit keeps fal's output length unless the caller sets one.
+        const duration =
+            params.task_type === "edit"
+                ? params.duration
+                : (params.duration ?? 5);
+        return {
+            endpoint: `${MUSE_VIDEO}/video-to-video`,
+            input: {
+                video_urls: videos,
+                ...(duration !== undefined ? { duration } : {}),
+                ...(params.aspectRatio
+                    ? { aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS) }
+                    : {}),
+                ...references,
+            },
+        };
+    }
+    if (!params.reference_images?.length && !params.reference_audios?.length)
+        return undefined;
+    return {
+        endpoint: `${MUSE_VIDEO}/reference-to-video`,
+        input: {
+            duration: params.duration ?? 5,
+            aspect_ratio: aspectRatio(params, SEEDANCE_RATIOS),
+            ...references,
+        },
+    };
+}
 
 const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
     "x-ai/grok-imagine-video:fal": {
         textEndpoint: "xai/grok-imagine-video/text-to-video",
         imageEndpoint: "xai/grok-imagine-video/image-to-video",
+        // An edit keeps the source's length and shape: send only the source.
+        mediaRequest: (params) =>
+            params.task_type === "edit" && params.reference_videos?.[0]
+                ? {
+                      endpoint: "xai/grok-imagine-video/edit-video",
+                      input: { video_url: params.reference_videos[0] },
+                      noSeed: true,
+                  }
+                : undefined,
         input: (params, duration) => ({
             duration,
             resolution: "720p",
@@ -328,6 +408,19 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
                 : {}),
             ...(params.image[1] ? { end_image_url: params.image[1] } : {}),
         }),
+        // Renders 81 frames (~5 s at 16 fps) in the source's shape; resampling
+        // reads the source at 16 fps so its motion keeps its speed.
+        mediaRequest: (params) =>
+            params.reference_videos?.[0]
+                ? {
+                      endpoint: "fal-ai/wan/v2.2-a14b/video-to-video",
+                      input: {
+                          video_url: params.reference_videos[0],
+                          resolution: "480p",
+                          resample_fps: true,
+                      },
+                  }
+                : undefined,
     },
     "bytedance/seedance-1-pro-fast": {
         textEndpoint: "fal-ai/bytedance/seedance/v1/pro/fast/text-to-video",
@@ -354,9 +447,10 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
         providerPriced: true,
     },
     // Always renders 720p with sound; image-to-video follows the source ratio.
-    "meta/muse-video-2": {
-        textEndpoint: "meta/muse-video-2/text-to-video",
-        imageEndpoint: "meta/muse-video-2/image-to-video",
+    [MUSE_VIDEO]: {
+        textEndpoint: `${MUSE_VIDEO}/text-to-video`,
+        imageEndpoint: `${MUSE_VIDEO}/image-to-video`,
+        mediaRequest: museMediaRequest,
         input: (params, duration, hasImage) => ({
             duration,
             resolution: "720p",
@@ -410,6 +504,13 @@ export async function callFalFallbackVideo(
             message: `Unsupported Fal video fallback: ${params.model}`,
         });
     }
+    const media = config.mediaRequest?.(params);
+    // Never drop a task or source video the route has no endpoint for.
+    if (!media && (params.task_type || params.reference_videos?.length)) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${params.model} cannot serve ${params.task_type ? `task_type=${params.task_type}` : "reference_videos"}.`,
+        });
+    }
     const image = params.image[0];
     const duration = params.duration ?? 5;
     const usage = {
@@ -417,25 +518,33 @@ export async function callFalFallbackVideo(
         completionVideoSeconds: duration,
     };
     try {
-        const endpoint = image ? config.imageEndpoint : config.textEndpoint;
+        const endpoint =
+            media?.endpoint ??
+            (image ? config.imageEndpoint : config.textEndpoint);
         const apiKey = requireFalKey();
-        const unitCost = config.providerPriced
-            ? await falUnitPrice(endpoint, apiKey)
-            : undefined;
+        const unitCost =
+            config.providerPriced || media
+                ? await falUnitPrice(endpoint, apiKey)
+                : undefined;
         const imageRatio =
-            image && config.imageRatios
+            !media && image && config.imageRatios
                 ? await inputImageRatio(image, config.imageRatios)
                 : undefined;
-        const input = {
-            prompt,
-            ...config.input(params, duration, Boolean(image)),
-            ...(image ? { image_url: image } : {}),
-            ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
-        };
+        const input = media
+            ? { prompt, ...media.input }
+            : {
+                  prompt,
+                  ...config.input(params, duration, Boolean(image)),
+                  ...(image ? { image_url: image } : {}),
+                  ...(imageRatio ? { aspect_ratio: imageRatio } : {}),
+              };
         const response = await runFalJobResponse(
             {
                 endpoint,
-                input: config.noSeed ? input : withSeed(input, params),
+                input:
+                    config.noSeed || media?.noSeed
+                        ? input
+                        : withSeed(input, params),
             },
             apiKey,
         );

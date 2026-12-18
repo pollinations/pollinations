@@ -25,6 +25,10 @@ export function quoteMediaRequest(
     if (definition.billedSecondsFollowReference && input.hasReferenceVideo) {
         return undefined;
     }
+    // Edit and extend output length follows the source video.
+    if (params.task_type === "edit" || params.task_type === "extend") {
+        return undefined;
+    }
 
     const bill = (usage: Usage) =>
         calculateUsageBilling({ model, usage, servedBy: definition, input });

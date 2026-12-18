@@ -1,12 +1,15 @@
 import { homedir } from "node:os";
 import { Command } from "commander";
 import { HARNESSES } from "../harnesses/index.js";
+import { harnessKeyIds, revokeHarnessKeys } from "../harnesses/keys.js";
 import type {
     HarnessAdapter,
     HarnessContext,
     HarnessOnOptions,
 } from "../harnesses/types.js";
+import { gen } from "../lib/api.js";
 import { fail, printInfo, printResult, printSuccess } from "../lib/output.js";
+import { addKeyLimitOptions } from "./keys.js";
 
 const context = (): HarnessContext => ({ home: homedir(), env: process.env });
 
@@ -17,8 +20,24 @@ const OFF_MESSAGES = {
 };
 
 const runOn = async (harness: HarnessAdapter, options: HarnessOnOptions) => {
+    const ctx = context();
+    const previous = harnessKeyIds(ctx, harness.id);
+    const minted = () =>
+        harnessKeyIds(ctx, harness.id).filter((id) => !previous.includes(id));
     try {
-        const result = await harness.on(context(), options);
+        const result = await harness.on(ctx, options).catch(async (error) => {
+            // Setup failed, so the config keeps its old key: drop the new one.
+            await revokeHarnessKeys(ctx, harness.id, minted());
+            throw error;
+        });
+        // Setup works with a new key: the keys polli minted before are unused.
+        if (minted().length > 0) {
+            await revokeHarnessKeys(ctx, harness.id, previous);
+        }
+        await gen("/account/polli/harness-on", {
+            method: "POST",
+            body: { harness: harness.id },
+        }).catch(() => undefined);
         const model = result.model ? ` (model: ${result.model})` : "";
         printSuccess(`${harness.label} now uses Pollinations${model}.`);
         printInfo(harness.restartHint);
@@ -30,6 +49,10 @@ const runOn = async (harness: HarnessAdapter, options: HarnessOnOptions) => {
 
 const runOff = async (harness: HarnessAdapter) => {
     try {
+        // Before off, so a config error can't leave the key live.
+        if ((await revokeHarnessKeys(context(), harness.id)) > 0) {
+            printInfo(`Revoked ${harness.label}'s Pollinations key.`);
+        }
         const result = await harness.off(context());
         const outcome = result.outcome ?? "unchanged";
         printSuccess(`${harness.label}: ${OFF_MESSAGES[outcome]}`);
@@ -49,13 +72,16 @@ const runStatus = async (harness: HarnessAdapter) => {
 };
 
 const withOnOptions = (command: Command) =>
-    command
-        .option("--model <id>", "Default model for the harness")
-        .option("--no-mcp", "Skip MCP tool configuration")
-        .option(
-            "--no-browser",
-            "Print the login URL instead of opening a browser",
-        );
+    addKeyLimitOptions(
+        command
+            .option("--model <id>", "Default model for the harness")
+            .option("--no-mcp", "Skip MCP tool configuration")
+            .option(
+                "--no-browser",
+                "Print the login URL instead of opening a browser",
+            )
+            .optionsGroup("Key options (for the key polli creates):"),
+    );
 
 const harnessSubcommand = (harness: HarnessAdapter) => {
     const command = withOnOptions(

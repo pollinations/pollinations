@@ -27,6 +27,8 @@ export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
      * the wrapped shell layout and replaces the standalone chevron trigger.
      */
     startContent?: ReactNode;
+    /** Use the rounded search treatment for catalog filters. */
+    search?: boolean;
     /** Optional class for the suggestions panel. */
     contentClassName?: string;
 };
@@ -53,7 +55,7 @@ export function EditableComboboxToken({
             type="button"
             data-highlighted={highlighted ? "" : undefined}
             className={cn(
-                "polli-control polli:flex polli:h-7 polli:max-w-full polli:shrink-0 polli:items-center polli:gap-1 polli:rounded polli:px-1.5 polli:text-xs polli:transition-colors polli:hover:bg-theme-bg-hover polli:data-[highlighted]:bg-theme-bg-active",
+                "polli-control polli:flex polli:h-7 polli:max-w-full polli:shrink-0 polli:items-center polli:gap-1 polli:rounded polli:px-1.5 polli:text-xs polli:transition-colors polli:hover:bg-theme-fill-wash polli:data-[highlighted]:bg-theme-fill-wash",
                 className,
             )}
             {...buttonProps}
@@ -77,6 +79,7 @@ export function EditableCombobox({
     onOpenChange,
     closeOnSelect,
     startContent,
+    search,
     contentClassName,
     className,
     disabled,
@@ -138,6 +141,7 @@ export function EditableCombobox({
                     "polli:relative polli:w-full",
                     hasStartContent &&
                         "polli-input-shell polli:flex polli:min-h-10 polli:flex-wrap polli:items-center polli:gap-2 polli:border polli:rounded-lg polli:px-2 polli:py-1",
+                    search && hasStartContent && "polli-search polli:px-3",
                 )}
             >
                 {startContent}
@@ -151,6 +155,7 @@ export function EditableCombobox({
                             hasStartContent
                                 ? "polli:min-w-28 polli:flex-1 polli:px-1 polli:py-1"
                                 : "polli:w-full polli:pr-10",
+                            search && !hasStartContent && "polli-search",
                             className,
                         )}
                     />
@@ -185,9 +190,9 @@ export function EditableCombobox({
                                     key={option}
                                     item={option}
                                     className={cn(
-                                        "polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:rounded-lg polli:bg-transparent polli:px-3 polli:py-2 polli:text-left polli:text-sm polli:font-medium polli:text-theme-text-base polli:transition-colors polli:hover:bg-theme-bg-hover polli:data-[highlighted]:bg-theme-bg-hover",
+                                        "polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:rounded-lg polli:bg-transparent polli:px-3 polli:py-2 polli:text-left polli:text-sm polli:font-medium polli:text-theme-text-base polli:transition-colors polli:hover:bg-theme-fill-wash polli:data-[highlighted]:bg-theme-fill-wash",
                                         value === option &&
-                                            "polli:bg-theme-bg-active polli:text-theme-text-strong",
+                                            "polli:bg-theme-fill polli:text-theme-on-fill polli:hover:bg-theme-fill polli:data-[highlighted]:bg-theme-fill",
                                     )}
                                 >
                                     <Combobox.ItemText className="polli:truncate polli:font-mono">

@@ -19,7 +19,7 @@ import type { HarnessAdapter, HarnessContext, HarnessResult } from "./types.js";
 const ID = "hermes";
 const LABEL = "Hermes Agent";
 const PROVIDER = "pollinations";
-const DEFAULT_MODEL = "openai/gpt-5.4-nano";
+const DEFAULT_MODEL = "openai/gpt-6-sol";
 const KEY_ENV = "POLLI_HERMES_API_KEY";
 // Never fold long scalars (the API key) across lines.
 const YAML_OUT = { lineWidth: 0 };
@@ -231,7 +231,7 @@ const hermesInstalled = (ctx: HarnessContext) =>
         join(hermesHome(ctx), "bin", "hermes"),
     ]);
 
-export const hermes: HarnessAdapter = {
+export const hermes = {
     id: ID,
     label: LABEL,
     description: "Configure Hermes Agent to use Pollinations",
@@ -244,15 +244,17 @@ export const hermes: HarnessAdapter = {
                 `Hermes Agent was not found. Install it first: ${INSTALL_HINT}`,
             );
         }
-        const model = options.model ?? DEFAULT_MODEL;
-        await fetchHarnessModels(model);
+        const { model } = await fetchHarnessModels(
+            options.model ?? DEFAULT_MODEL,
+        );
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
-            { browser: options.browser },
+            options,
         );
         return configureHermes(ctx, { apiKey, model });
     },
 
     off: disableHermes,
     status: result,
-};
+} satisfies HarnessAdapter;

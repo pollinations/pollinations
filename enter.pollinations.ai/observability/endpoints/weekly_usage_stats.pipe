@@ -20,7 +20,7 @@ SQL >
             startsWith(request_path, '/3d/'), '3d',
             token_count_completion_video_seconds > 0 OR token_count_completion_video_tokens > 0, 'video',
             event_type = 'generate.audio' OR token_count_completion_audio > 0 OR token_count_completion_audio_seconds > 0, 'audio',
-            event_type = 'generate.image' OR token_count_completion_image > 0, 'image',
+            event_type = 'generate.image' OR usage_completion_image_units > 0, 'image',
             event_type = 'generate.text', 'text',
             'other'
         ) AS spend_category,
@@ -35,7 +35,7 @@ SQL >
         sum(token_count_prompt_text) AS prompt_tokens,
         sum(token_count_completion_text) AS completion_tokens,
         sum(token_count_prompt_text + token_count_completion_text) AS total_tokens,
-        sum(total_price) AS revenue_usd,
+        sum(billed_pollen) AS revenue_usd,
         sumIf(billed_pollen, spend_category = 'text') AS pollen_text,
         sumIf(billed_pollen, spend_category = 'image') AS pollen_image,
         sumIf(billed_pollen, spend_category = 'video') AS pollen_video,
@@ -71,7 +71,7 @@ SQL >
             total_cost
         )) AS cost_usd,
         uniq(user_id) AS active_users,
-        -- See weekly_active_users: 402 is an out-of-Pollen rejection, counted
+        -- See weekly_active_users: 402 is an out-of-credit rejection, counted
         -- as a user and a request today but never served.
         uniq(if(response_status != 402, user_id, null)) AS served_users,
         countIf(response_status != 402) AS served_requests,
@@ -119,7 +119,7 @@ SQL >
         ) AS community_availability
     FROM generation_events_classified
     WHERE
-        traffic_group != 'legacy'  -- legacy bridges are not customer usage
+        traffic_group = 'regular'  -- exclude legacy, company operations and development tests
         AND
         {% if defined(start_date) %}
         start_time >= toDate({{ String(start_date) }})

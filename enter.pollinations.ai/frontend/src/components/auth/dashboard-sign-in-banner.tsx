@@ -1,24 +1,41 @@
-import { Text } from "@pollinations/ui";
-import { DashboardSignInTrigger } from "./dashboard-sign-in-trigger.tsx";
+import { Button, Text } from "@pollinations/ui";
+import { useState } from "react";
+import { SignInScreen } from "./sign-in-screen.tsx";
 
-export function DashboardSignInBanner({
-    defaultOpen = false,
-    message = "Create your Pollinations account to start building.",
-}: {
-    defaultOpen?: boolean;
-    message?: string;
-}) {
+export function DashboardSignInDialog({ onCancel }: { onCancel: () => void }) {
+    return (
+        <SignInScreen
+            title="Sign in to Pollinations"
+            description="Continuing creates your account if you don’t have one yet."
+            onCancel={onCancel}
+        />
+    );
+}
+
+/** Below desktop the rail's sign-in button sits in a closed drawer. */
+export function DashboardSignInBanner() {
+    const [open, setOpen] = useState(false);
     return (
         <aside
             aria-label="Sign in to Pollinations.ai"
-            className="flex w-full flex-wrap items-center gap-4"
+            className="flex min-h-16 items-center justify-between gap-3 pr-4 pl-16"
         >
-            <Text size="body" tone="muted">
-                {message}
+            <Text
+                tone="muted"
+                className="text-balance max-[24rem]:text-sm max-[22rem]:text-xs"
+            >
+                Start building with Pollinations.
             </Text>
-            <div className="flex shrink-0">
-                <DashboardSignInTrigger defaultOpen={defaultOpen} />
-            </div>
+            <Button
+                intent="brand"
+                size="sm"
+                className="polli:shrink-0"
+                aria-haspopup="dialog"
+                onClick={() => setOpen(true)}
+            >
+                Sign in
+            </Button>
+            {open && <DashboardSignInDialog onCancel={() => setOpen(false)} />}
         </aside>
     );
 }

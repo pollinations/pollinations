@@ -1,5 +1,3 @@
-/// <reference types="@cloudflare/workers-types" />
-
 export type StoredR2Object = {
     body: Uint8Array;
     httpMetadata?: R2HTTPMetadata;
@@ -62,6 +60,9 @@ export function createTestR2Bucket(): TestR2Bucket {
                 uploaded: new Date(uploadTime),
             });
             return null;
+        },
+        delete: async (keys: string | string[]) => {
+            for (const key of [keys].flat()) objects.delete(key);
         },
         getObject: (key: string) => objects.get(key),
         get putCount() {

@@ -1,42 +1,51 @@
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import { handleRegisterServer } from "@/image/handler.ts";
+import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import { auth } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import { deduplicateGeneration } from "@/middleware/generation-deduplication.ts";
-import {
-    audioCache,
-    imageCache,
-    model3dCache,
-} from "@/middleware/media-cache.ts";
-import { resolveModel } from "@/middleware/model.ts";
-import { frontendKeyRateLimit } from "@/middleware/rate-limit-durable.ts";
+import { imageCache, model3dCache } from "@/middleware/media-cache.ts";
+import { getRequiredSafetyFeatures, resolveModel } from "@/middleware/model.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { textCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
+import { model3dRequestCost } from "@/model3d/handler.ts";
 import {
     MediaChatCompletionSchema,
     MediaResponseSchema,
     mediaResponseDescription,
 } from "../media/response-output.ts";
 import { mediaResponses } from "../media/responses.ts";
+import { largeChatBody } from "../middleware/large-chat-body.ts";
+import {
+    ingestInputs,
+    raiseInputError,
+} from "../middleware/multipart-inputs.ts";
 import { textBalanceNotice } from "../middleware/text-balance-notice.ts";
+import { MAX_IMAGE_SIZE } from "../userImage.ts";
 import {
     formatOpenAIImageResponse,
     handleImageGeneration,
+    MAX_EDIT_IMAGES,
+    mediaRequestPrice,
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
+import { modelListMarkdown } from "./model-list-markdown.ts";
 
 // Wrapper for resolver that enables schema deduplication via $ref
 // Schemas with .meta({ $id: "Name" }) will be extracted to components/schemas
 const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
     baseResolver(schema, { reused: "ref" });
 
+import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { getPublicOrigin } from "@shared/public-origin.ts";
 import { AUDIO_VOICES } from "@shared/registry/audio.ts";
 import {
     DEFAULT_IMAGE_MODEL,
@@ -44,6 +53,7 @@ import {
     getVideoModelIds,
 } from "@shared/registry/image.ts";
 import { ModelInfoSchema } from "@shared/registry/model-info.ts";
+import { keyAllowsModel } from "@shared/registry/model-permissions.ts";
 import {
     DEFAULT_3D_MODEL,
     getModel3dModelIds,
@@ -52,6 +62,7 @@ import {
     DEFAULT_REALTIME_MODEL,
     REALTIME_MODEL_NAMES,
 } from "@shared/registry/realtime.ts";
+import { getVisibleImageModels } from "@shared/registry/registry.ts";
 import {
     CreateDecisionRequestSchema,
     CreateDecisionResponseSchema,
@@ -81,8 +92,10 @@ import {
     CreateEmbeddingResponseSchema,
 } from "@/schemas/embeddings.ts";
 import {
+    FLUX_SIZE_DESCRIPTION,
     GenerateImageRequestQueryParamsSchema,
     GenerateVideoRequestQueryParamsSchema,
+    IMAGE_DIMENSIONS_HEADER,
 } from "@/schemas/image.ts";
 import {
     Generate3dRequestBodySchema,
@@ -96,15 +109,13 @@ import { RealtimeRequestQueryParamsSchema } from "@/schemas/realtime.ts";
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import {
-    apiKeyBudgetReservation,
-    generationAccess,
-} from "@/utils/generation-access.ts";
+import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
-import { handleSimpleAudio } from "./audio.ts";
+import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
     generateEmbeddingsResponse,
@@ -114,6 +125,8 @@ import {
     generateTextContent,
     simpleAudioQuerySchema,
     textBodyLimit,
+    textRequestCost,
+    urlOnlyBodyLimit,
 } from "./generation-handlers.ts";
 import {
     attachModelHealth,
@@ -145,12 +158,16 @@ const ImageEditMultipartSchema = z
             "Provide source files or URLs using image or image[]. Repeat either field for multiple images.",
     });
 
-// Build dynamic model lists from registry for use in API descriptions
+// Build dynamic model lists from registry for use in API descriptions,
+// leaving out hidden models as /models does
+const visibleImageIds = new Set<string>(getVisibleImageModels());
 const imageModelNames = getImageModelIds()
+    .filter((id) => visibleImageIds.has(id))
     .map((id) => `\`${id}\``)
     .join(", ");
 
 const videoModelNames = getVideoModelIds()
+    .filter((id) => visibleImageIds.has(id))
     .map((id) => `\`${id}\``)
     .join(", ");
 
@@ -165,40 +182,65 @@ function describeRealtimeWebSocket(path: "/realtime" | "/v1/realtime") {
         description: [
             "OpenAI-compatible Realtime WebSocket for voice, multimodal, and transcription sessions.",
             "",
-            `Connect with \`wss://gen.pollinations.ai${path}?model=${DEFAULT_REALTIME_MODEL}\` and send/receive OpenAI Realtime JSON events over the socket. Selecting \`elevenlabs/scribe-v2-realtime\` creates a transcription session automatically.`,
-            "Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebSocket clients can use `?key=pk_...` because they cannot set custom authorization headers.",
+            `Connect with \`wss://gen.pollinations.ai${path}?model=${DEFAULT_REALTIME_MODEL}\` and send/receive OpenAI Realtime JSON events over the socket. Selecting \`elevenlabs/scribe-v2-realtime\`, \`elevenlabs/scribe-v3-live\`, or \`google/gemini-3.5-transcribe-live\` opens a transcription session automatically.`,
+            "Server clients can authenticate with `Authorization: Bearer <key>`. Browser WebSocket clients pass their user-authorized secret key (`sk_`) in `?key=`.",
             "",
             `**Models:** ${REALTIME_MODEL_NAMES.map((model) => `\`${model}\``).join(", ")}.`,
             "",
-            "**Billing:** requires a positive balance and settles one session total when the socket closes.",
+            "The handshake checks the account balance and key budget. A budgeted key reserves the estimate until the session closes. Billing is based on actual usage. A budget refusal returns HTTP 402 without a charge.",
         ].join("\n"),
         responses: {
             101: {
                 description: "WebSocket connection established",
             },
-            ...errorResponseDescriptions(
-                400,
-                401,
-                402,
-                403,
-                426,
-                429,
-                500,
-                503,
-            ),
+            ...errorResponseDescriptions(401, 402, 403, 429, 500, 503),
+            400: {
+                description:
+                    "Invalid request or failed WebSocket handshake. A provider can return its own error body.",
+                content: {
+                    "application/json": {
+                        schema: resolver(
+                            z.union([
+                                createErrorResponseSchema(400),
+                                z.object({
+                                    error: z.object({
+                                        code: z.string(),
+                                        message: z.string(),
+                                    }),
+                                }),
+                            ]),
+                        ),
+                    },
+                },
+            },
+            426: {
+                description: "Send a WebSocket upgrade to open a session.",
+                content: {
+                    "text/plain": { schema: { type: "string" as const } },
+                },
+            },
         },
     });
 }
 
 const factory = createFactory<Env>();
 
+const imageResponseHeaders = {
+    ...mediaResponseHeaders,
+    [IMAGE_DIMENSIONS_HEADER]: {
+        description:
+            "Produced FLUX Schnell image dimensions in pixels as WIDTHxHEIGHT. Older cached images may omit this header.",
+        schema: { type: "string" as const },
+        example: "1024x704",
+    },
+};
+
 // Shared handler for image and video generation (used by both /image/ and /video/ routes)
 const imageVideoHandlers = factory.createHandlers(
     track("generate.image"),
     imageCache,
-    generationAccess,
+    every(mediaRequestPrice, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateImageVideo,
 );
 
@@ -207,15 +249,14 @@ const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
     track("generate.image"),
     model3dCache,
-    generationAccess,
+    every(model3dRequestCost, generationAccess),
     deduplicateGeneration,
-    apiKeyBudgetReservation,
     generateModel3d,
 );
 
 // Group access/coordination to stay within Hono's typed handler-count limit.
 const chatCompletionHandlers = factory.createHandlers(
-    textBodyLimit,
+    every(largeChatBody, textBodyLimit),
     validator("json", CreateChatCompletionRequestSchema),
     mediaResponses("chat/completions"),
     resolveModel("generate.text", {
@@ -223,8 +264,7 @@ const chatCompletionHandlers = factory.createHandlers(
     }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     generateChatCompletion,
 );
 
@@ -237,20 +277,31 @@ const decisionHandlers = factory.createHandlers(
     }),
     track("generate.text"),
     textCache,
-    every(generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     generateDecision,
 );
+
+// Shared by `/alpha/decisions` and its TypeSafe-path alias `/v1/systemone`.
+const decisionResponses = {
+    200: {
+        description: "Decision answers with token usage",
+        content: {
+            "application/json": {
+                schema: resolver(CreateDecisionResponseSchema),
+            },
+        },
+    },
+    ...errorResponseDescriptions(400, 401, 402, 403, 429, 500, 502),
+};
 
 const responsesHandlers = factory.createHandlers(
     textBodyLimit,
     validator("json", CreateResponseRequestSchema),
     mediaResponses("responses"),
-    resolveModel("generate.text"),
+    resolveModel("generate.text", { supportedEndpoint: "/v1/responses" }),
     every(textBalanceNotice, track("generate.text")),
     textCache,
-    every(generationAccess, deduplicateGeneration),
-    apiKeyBudgetReservation,
+    every(textRequestCost, generationAccess, deduplicateGeneration),
     generateCreateResponse,
 );
 
@@ -261,7 +312,9 @@ function filterEntriesByPermissions(
     hasPaidBalance?: boolean,
 ): GenerationModelEntry[] {
     return entries.filter((entry) => {
-        if (allowedModels && !allowedModels.includes(entry.id)) return false;
+        if (!keyAllowsModel(allowedModels, entry.id, entry.definition)) {
+            return false;
+        }
         if (entry.info.paid_only && hasPaidBalance === false) return false;
         return true;
     });
@@ -274,6 +327,8 @@ function filterEntriesByPermissions(
 function hasPaidBalance(c: any): boolean | undefined {
     const user = c.var?.auth?.user;
     if (!user) return undefined;
+    // A Quest-balance-only key can't use paid-only models whatever the balance.
+    if (c.var.auth.apiKey?.questPollenOnly) return false;
     return (user.packBalance ?? 0) > 0;
 }
 
@@ -296,7 +351,28 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            return c.json(catalog.map((entry) => entry.info));
+            const models = catalog.map((entry) => entry.info);
+            // An agent picking a model pays for every byte it reads, and the
+            // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
+            // gets one line per model instead; anything else keeps the JSON.
+            // Both bodies depend on Accept, so caches must key on it.
+            c.header("Vary", "Accept", { append: true });
+            if (
+                acceptsMarkdown(
+                    c.req.header("accept") ?? "",
+                    "application/json",
+                )
+            ) {
+                // The list also depends on the key and the model-filter
+                // headers, and Cloudflare ignores Vary, so nothing may store it.
+                c.header("Cache-Control", "no-store");
+                return c.body(
+                    modelListMarkdown(models, getPublicOrigin(c)),
+                    200,
+                    { "Content-Type": "text/markdown; charset=utf-8" },
+                );
+            }
+            return c.json(models);
         },
     ] as const;
 
@@ -351,32 +427,82 @@ function toOpenAIModelEntry(entry: GenerationModelEntry) {
         aliases: entry.info.aliases,
         category: entry.info.category,
         community: entry.info.community,
+        // Open WebUI's model tag shape; its model picker filters by these.
+        tags: [
+            { name: entry.info.category },
+            ...(entry.info.community ? [{ name: "community" }] : []),
+            ...(entry.info.agent ? [{ name: "agent" }] : []),
+        ],
         title: entry.info.title,
         description: entry.info.description,
         input_modalities: entry.info.input_modalities,
+        output_formats: entry.info.output_formats,
         output_modalities: entry.info.output_modalities,
+        required_safety: getRequiredSafetyFeatures(entry),
         supported_endpoints: entry.supportedEndpoints,
         ...(entry.info.agent && { agent: true }),
         ...(entry.info.base_model && {
             base_model: entry.info.base_model,
         }),
+        ...(entry.info.mcp_servers && {
+            mcp_servers: entry.info.mcp_servers,
+        }),
+        paid_only: entry.info.paid_only,
         pricing: entry.info.pricing,
+        pricing_units: entry.info.pricing_units,
+        ...(entry.info.pricing_variants && {
+            pricing_variants: entry.info.pricing_variants,
+        }),
+        ...(entry.info.pricing_default_label && {
+            pricing_default_label: entry.info.pricing_default_label,
+        }),
+        ...(entry.info.pricing_dimensions && {
+            pricing_dimensions: entry.info.pricing_dimensions,
+        }),
+        ...(entry.info.pricing_adjustments && {
+            pricing_adjustments: entry.info.pricing_adjustments,
+        }),
+        ...(entry.info.flat_rate !== undefined && {
+            flat_rate: entry.info.flat_rate,
+        }),
+        ...(entry.info.is_specialized && { is_specialized: true }),
+        top_provider: {
+            max_completion_tokens: entry.info.max_completion_tokens ?? null,
+        },
         capabilities: entry.info.capabilities,
         supported_parameters: entry.info.supported_parameters,
         ...(entry.info.tools && { tools: entry.info.tools }),
         ...(entry.info.reasoning && { reasoning: entry.info.reasoning }),
+        ...(entry.info.alpha && { alpha: entry.info.alpha }),
+        ...(entry.info.supports_streaming === false && {
+            supports_streaming: false,
+        }),
         ...(entry.info.context_length && {
             context_length: entry.info.context_length,
         }),
         ...(entry.info.per_user_rpm !== undefined && {
             per_user_rpm: entry.info.per_user_rpm,
         }),
+        video_capabilities: entry.info.video_capabilities,
+        min_duration: entry.info.min_duration,
+        max_duration: entry.info.max_duration,
+        default_duration: entry.info.default_duration,
+        allowed_durations: entry.info.allowed_durations,
+        resolutions: entry.info.resolutions,
+        aspect_ratios: entry.info.aspect_ratios,
+        sizes: entry.info.sizes,
+        voices: entry.info.voices,
+        max_reference_images: entry.info.max_reference_images,
+        max_reference_videos: entry.info.max_reference_videos,
+        max_reference_audios: entry.info.max_reference_audios,
+        audio_input_constraints: entry.info.audio_input_constraints,
+        transcription_options: entry.info.transcription_options,
         ...(entry.info.health && { health: entry.info.health }),
     };
 }
 
 // Resolve one model by ID or alias against the caller-visible registry view.
-// Returns null when unknown, hidden, or a private community model owned by
+// Returns null when unknown, unavailable, or a private community model owned by
 // someone else.
 async function resolveVisibleModelEntry(
     c: Context<Env>,
@@ -399,9 +525,26 @@ async function resolveVisibleModelEntry(
 export const proxyRoutes = new Hono<Env>()
     // Edge rate limiter: first line of defense (10 req/s per IP)
     .use("*", edgeRateLimit)
+    // These routes parse the body before auth, so cap it first.
+    .use("/v1/images/*", textBodyLimit)
+    .use("/3d/*", urlOnlyBodyLimit)
+    .use(
+        "/register",
+        bodyLimit({
+            maxSize: 64 * 1024,
+            onError: () => {
+                throw new HTTPException(413, {
+                    message:
+                        "Request body exceeds the 64 KiB limit. Send only the url and type fields.",
+                });
+            },
+        }),
+    )
     // Optional auth for models endpoints - doesn't require auth but uses it if provided
     .use("/v1/models", auth())
-    .use("/v1/models/:model", auth())
+    // Canonical IDs contain slashes (`openai/gpt-5-nano`), so match the rest
+    // of the path instead of one segment.
+    .use("/v1/models/:model{.+}", auth())
     .use("/image/models", auth())
     .use("/3d/models", auth())
     .use("/video/models", auth())
@@ -413,9 +556,10 @@ export const proxyRoutes = new Hono<Env>()
         "/v1/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List Models (OpenAI-compatible)",
             description:
-                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
+                'Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner\'s private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.',
             responses: {
                 200: {
                     description: "Success",
@@ -448,9 +592,10 @@ export const proxyRoutes = new Hono<Env>()
         },
     )
     .get(
-        "/v1/models/:model",
+        "/v1/models/:model{.+}",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "Retrieve Model (OpenAI-compatible)",
             description:
                 "Returns a single model by ID or alias in the OpenAI-compatible format, resolved to its canonical ID with stable created timestamps and Pollinations pricing and capability extensions. Manual visibility, API-key model permissions, and paid-only rules match the list endpoint. Retrieval does not apply the automatic reliability filter. Metadata matches the `/v1/models?reliability=all` entry, including `health`. Returns 404 when the model does not exist or is not accessible to the caller.",
@@ -474,7 +619,9 @@ export const proxyRoutes = new Hono<Env>()
             const visible = await resolveVisibleModelEntry(c, modelId);
             if (!visible) {
                 throw new HTTPException(404, {
-                    message: `Model '${modelId}' not found`,
+                    message:
+                        getRetiredModelMessage(modelId) ??
+                        `Model '${modelId}' not found`,
                 });
             }
             // Same permission and paid-only semantics as the list endpoint.
@@ -490,7 +637,7 @@ export const proxyRoutes = new Hono<Env>()
             }
             // Same shared mapper as the list endpoint, so retrieve and list
             // return byte-identical entries for the same model.
-            const lookup = await getModelHealthLookup([entry]);
+            const lookup = await getModelHealthLookup(c.env, [entry]);
             return c.json(toOpenAIModelEntry(attachModelHealth(entry, lookup)));
         },
     )
@@ -498,9 +645,10 @@ export const proxyRoutes = new Hono<Env>()
         "/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List Models",
             description:
-                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -519,9 +667,10 @@ export const proxyRoutes = new Hono<Env>()
         "/3d/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List 3D Models",
             description:
-                "Returns all available 3D model generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available 3D model generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -540,9 +689,10 @@ export const proxyRoutes = new Hono<Env>()
         "/image/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List Image & Video Models",
             description:
-                "Returns all available image and video generation models with pricing, capabilities, and metadata. Video models are included here — check the `output_modalities` field to distinguish image vs video models. When authenticated: models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available image and video generation models with pricing, capabilities, and metadata. Video models are included here. Check the `output_modalities` field to distinguish image vs video models. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -561,9 +711,10 @@ export const proxyRoutes = new Hono<Env>()
         "/video/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List Video Models",
             description:
-                "Returns all available video generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available video generation models with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -582,9 +733,10 @@ export const proxyRoutes = new Hono<Env>()
         "/text/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List Text Models (Detailed)",
             description:
-                "Returns all available text generation and community text models with pricing, capabilities, and metadata including context window size, supported modalities, and tool support. When authenticated: the owner's private community models are included, models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available text generation and community text models with pricing, capabilities, and metadata including context window size, supported modalities, and tool support. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -605,9 +757,10 @@ export const proxyRoutes = new Hono<Env>()
         "/audio/models",
         describeRoute({
             tags: ["🤖 Models"],
+            security: [],
             summary: "List Audio Models",
             description:
-                "Returns all available audio models (text-to-speech, music generation, and transcription) with pricing, capabilities, and metadata. When authenticated: models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns all available audio models (text-to-speech, music generation, and transcription) with pricing, capabilities, and metadata. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -628,9 +781,10 @@ export const proxyRoutes = new Hono<Env>()
         "/embeddings/models",
         describeRoute({
             tags: ["🔢 Embeddings"],
+            security: [],
             summary: "List Embedding Models",
             description:
-                "Returns available embedding models with pricing, capabilities, and supported input modalities. When authenticated: models are filtered by API key permissions, and `paid_only` models are hidden if the account has no paid balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`) summarizing the last 50 eligible final requests within seven days for community proxies and the last 24 hours for other models, refreshed roughly every 60s. Public community proxy models at or below 80% success are omitted from lists; official models, agents, and models without observations remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
+                "Returns available embedding models with pricing, capabilities, and supported input modalities. When authenticated: models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.",
             responses: {
                 200: {
                     description: "Success",
@@ -651,7 +805,6 @@ export const proxyRoutes = new Hono<Env>()
     .get("/register", handleRegisterServer)
     // Auth required for all endpoints below (API key only - no session cookies)
     .use(auth())
-    .use(frontendKeyRateLimit)
     .use(balance)
     .get(
         "/realtime",
@@ -677,13 +830,16 @@ export const proxyRoutes = new Hono<Env>()
             tags: ["✍️ Text"],
             summary: "Chat Completions",
             description: [
-                "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API — use any OpenAI SDK by pointing it to `https://gen.pollinations.ai`.",
+                "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",
                 "Metadata is passed unchanged to endpoint agents; see the agent’s documentation for supported keys.",
+                "",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
                 "",
                 mediaResponseDescription,
             ].join("\n"),
@@ -710,7 +866,16 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500, 502),
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
             },
         }),
         ...chatCompletionHandlers,
@@ -723,7 +888,7 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Answer typed questions about a state and get calibrated probabilities instead of free text. Request-compatible with the OpenRouter decisions API.",
                 "",
-                "Each question is one of three types. `choice` selects among named options and returns the chosen key with per-option probabilities. `score` rates on an ordered scale and returns a fractional position plus a `legend` mapping each index back to its rung — read the legend before interpreting the score. `noul` returns the probability that a yes/no proposition is true.",
+                "Each question is one of three types. `choice` selects among named options and returns the chosen key with per-option probabilities. `score` rates on an ordered scale and returns a fractional position plus a `legend` mapping each index back to its rung. Read the legend before interpreting the score. `noul` returns the probability that a yes/no proposition is true.",
                 "",
                 "Questions are answered independently and returned under the keys you supplied. `state`, `instructions`, and criteria values accept a string or arbitrary JSON.",
                 "",
@@ -731,17 +896,18 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Models that support this endpoint list `/alpha/decisions` in `supported_endpoints`. The response is JSON only; there is no streaming.",
             ].join("\n"),
-            responses: {
-                200: {
-                    description: "Decision answers with token usage",
-                    content: {
-                        "application/json": {
-                            schema: resolver(CreateDecisionResponseSchema),
-                        },
-                    },
-                },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500, 502),
-            },
+            responses: decisionResponses,
+        }),
+        ...decisionHandlers,
+    )
+    .post(
+        "/v1/systemone",
+        describeRoute({
+            tags: ["✍️ Text"],
+            summary: "Create Decision (System One path)",
+            description:
+                "TypeSafe's System One path for clients that append `/v1/systemone` to a base URL. Same request, response, models, and billing as `POST /alpha/decisions`.",
+            responses: decisionResponses,
         }),
         ...decisionHandlers,
     )
@@ -752,12 +918,13 @@ export const proxyRoutes = new Hono<Env>()
             summary: "Create Response",
             description: [
                 "Generate a stateless OpenAI-compatible Response through a model that advertises `/v1/responses` in `supported_endpoints`.",
+                "JSON request bodies may be up to 32 MiB, including inline images.",
                 "",
-                "Built-in models use their configured Responses URL. Community text models and endpoint agents registered with the Responses API use their selected URL for both Responses and adapted Chat requests. Managed prompt agents serialize Responses JSON and SSE around their configured prompt and MCP tool loop. Built-in Chat routes may use a separate upstream API.",
+                "Built-in models use their configured Responses URL. Community text models and endpoint agents registered with the Responses API use their selected URL for both Responses and adapted Chat requests. Managed prompt agents serialize Responses JSON and SSE around their configured prompt and MCP tool loop. Every other text model, including community models registered with Chat Completions, runs through the Chat Completions pipeline with the same billing, key permissions, safety, rate limits, caching and fallback; `max_tool_calls`, automatic `truncation`, `top_logprobs` and hosted tools return 400 on these models.",
                 "",
                 "OpenAI prompt_cache_options and prompt_cache_breakpoint controls pass through direct Responses requests and Chat requests adapted to Responses. Managed prompt agents preserve caller breakpoints or apply an explicit breakpoint after their configured static prompt.",
                 "",
-                "Response storage, previous response IDs, conversations, background execution, and encrypted or referenced state are not supported. Prompt agents execute their configured MCP tools on the server and return caller-supplied function calls for the client to execute. Replay output items with matching function_call_output results to continue. Completed MCP pairs are history, not client tool requests. Caller tool names must not start with mcp__; tool_choice supports only auto.",
+                "Response storage, previous response IDs, conversations, background execution, and item references are not supported; encrypted reasoning items may be replayed in input. Prompt and code agents execute their own tools on the server and return caller-supplied function calls for the client to execute. Replay output items with matching function_call_output results to continue. Completed MCP pairs are history, not client tool requests. Caller tool names must not start with mcp__; tool_choice supports only auto.",
                 "",
                 "Successful text JSON responses and terminal streaming events contain usage; missing text-provider usage fails the response.",
                 "",
@@ -788,7 +955,16 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500, 502),
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
             },
         }),
         ...responsesHandlers,
@@ -801,17 +977,17 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate vector embeddings with an OpenAI-compatible response format.",
                 "",
-                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` supports text and one image. OpenAI and Qwen embedding models are text-only.",
+                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` and `cohere/embed-v5.0-fast` support text and one image per input. OpenAI and Qwen embedding models are text-only.",
                 "",
                 "**Input:** Pass a string, an array of up to 32 strings, or supported multimodal content parts (`text`, `image_url`, `input_audio`, `video_url`) in the `input` field.",
                 "",
                 "**Retrieval roles:** Use `task_type` with Gemini text input; it is converted to the model's recommended prompt instruction. Use `input_type` (`query` or `document`) with Cohere.",
                 "",
-                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere image requests expose one combined usage count, so text accompanying an image is billed at the image-input rate.",
+                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere Embed 5 Fast bills text and image tokens at their respective rates. Cohere Embed 4 bills the combined usage for requests containing an image at the image-input rate.",
                 "",
                 "**Gemini migration:** `google/gemini-embedding-2` uses the GA embedding space. Do not mix preview-era and GA vectors; re-embed stored `google/gemini-embedding-2` data before comparing it with new results.",
                 "",
-                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere supports 256, 512, 1024, or 1536.",
+                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere Embed 4 supports 256, 512, 1024, or 1536. Embed 5 Fast also supports 768 and 2048.",
             ].join("\n"),
             responses: {
                 200: {
@@ -833,7 +1009,7 @@ export const proxyRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateEmbeddingsResponse),
+        generateEmbeddingsResponse,
     )
     .post(
         "/text",
@@ -844,6 +1020,8 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text from an OpenAI-style messages array and return the assistant content directly.",
                 "",
                 "Use `/v1/chat/completions` when you need the full OpenAI-compatible JSON response.",
+                "",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
             ].join("\n"),
             responses: {
                 200: {
@@ -858,9 +1036,8 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateTextContent,
     )
     .get(
@@ -871,7 +1048,9 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate text from a prompt via a simple GET request. Returns plain text.",
                 "",
-                "This is a simplified alternative to the OpenAI-compatible `/v1/chat/completions` endpoint — ideal for quick prototyping or simple integrations.",
+                "This is a simplified alternative to the OpenAI-compatible `/v1/chat/completions` endpoint for quick prototyping or simple integrations.",
+                "",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new answer.",
             ].join("\n"),
             responses: {
                 200: {
@@ -898,9 +1077,8 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.text"),
         every(textBalanceNotice, track("generate.text")),
         textCache,
-        generationAccess,
+        every(textRequestCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         generateSimpleText,
     )
     .get(
@@ -912,7 +1090,9 @@ export const proxyRoutes = new Hono<Env>()
             tags: ["🖼️ Image"],
             summary: "Generate Image",
             description: [
-                "Generate an image from a text prompt. Returns JPEG, PNG, or SVG depending on the selected model.",
+                "Generate an image from a text prompt. Returns JPEG, PNG, WebP, GIF, or SVG depending on the selected model.",
+                "",
+                "Identical requests may be answered from a shared cache. Change the prompt or `seed` to get a new image.",
                 "",
                 `**Available models:** ${imageModelNames}. \`${DEFAULT_IMAGE_MODEL}\` is the default.`,
                 "",
@@ -921,7 +1101,7 @@ export const proxyRoutes = new Hono<Env>()
             responses: {
                 200: {
                     description: "Success - Returns the generated image",
-                    headers: mediaResponseHeaders,
+                    headers: imageResponseHeaders,
                     content: {
                         "image/jpeg": {
                             schema: {
@@ -930,6 +1110,18 @@ export const proxyRoutes = new Hono<Env>()
                             },
                         },
                         "image/png": {
+                            schema: {
+                                type: "string",
+                                format: "binary",
+                            },
+                        },
+                        "image/webp": {
+                            schema: {
+                                type: "string",
+                                format: "binary",
+                            },
+                        },
+                        "image/gif": {
                             schema: {
                                 type: "string",
                                 format: "binary",
@@ -974,6 +1166,8 @@ export const proxyRoutes = new Hono<Env>()
                 "You can pass reference images via the `image` parameter: `image[0]` is the start frame, and `image[1]` is the end frame for models with `end_frame` in `video_capabilities`.",
                 "",
                 "Seedance 2.0, Seedance 2.5, Wan 3.0, and MiniMax H3 Max also accept `reference_images`, `reference_videos`, and `reference_audios` for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "",
+                "`mirelo/sfx-2.0` adds sound effects to an existing video: pass exactly one `reference_videos` URL and describe the sound in the prompt. The output keeps the source dimensions. It covers the first 120 seconds, or the whole video if shorter; set `duration` to cover less. Billing is per returned second.",
                 "",
                 "Browse all available models and their `video_capabilities` at [`/image/models`](https://gen.pollinations.ai/image/models).",
             ].join("\n"),
@@ -1088,7 +1282,7 @@ export const proxyRoutes = new Hono<Env>()
                 .object({
                     key: z.string().optional().meta({
                         description:
-                            "API key (alternative to Authorization header)",
+                            "Secret key (alternative to Authorization header)",
                     }),
                     safe: SafeSchema,
                 })
@@ -1098,9 +1292,9 @@ export const proxyRoutes = new Hono<Env>()
         resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
         track("generate.image"),
         every(prepareGenerationRequest, model3dCache),
-        generationAccess,
+        every(model3dRequestCost, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, generateModel3d),
+        generateModel3d,
     )
     .get(
         "/audio/:text",
@@ -1119,6 +1313,8 @@ export const proxyRoutes = new Hono<Env>()
                 "**Dialogue:** Set `model=elevenlabs/eleven-v3:dialogue`; provide one `<voice>: <text>` turn per line.",
                 "",
                 "**Music generation:** Set `model=elevenlabs/music-v2`, `elevenlabs/music-v2.5`, `google/lyria-3-clip-preview`, `google/lyria-3.5`, `stability-ai/stable-audio-3-medium`, or `stability-ai/stable-audio-3` to generate music instead of speech. `google/lyria-3.5` returns MP3 songs with approximate length described in the prompt and does not accept `duration`; `google/lyria-3-clip-preview` returns a fixed 30-second MP3 clip; the ElevenLabs Music models support `duration` (3-300 seconds) and `instrumental` mode; the Stable Audio models support `seconds` (1-380), `steps`, `seed`, and `negative_prompt`. Pass any publicly accessible audio URL as `reference_audio` to `POST /v1/audio/speech`.",
+                "",
+                "**Sound effects for a video:** Set `model=sonilo/sonilo-1.1-sfx` and pass the video's public URL as `reference_video`; describe the sound in the prompt. Returns one MP3 track timed to the whole video, billed per second of video.",
             ].join("\n"),
             responses: {
                 200: {
@@ -1148,10 +1344,9 @@ export const proxyRoutes = new Hono<Env>()
             supportedEndpoint: "/audio/{text}",
         }),
         track("generate.audio"),
-        audioCache,
+        speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSimpleAudio,
     )
     .post(
@@ -1163,31 +1358,44 @@ export const proxyRoutes = new Hono<Env>()
                 "OpenAI-compatible image generation endpoint.",
                 "",
                 'Generate images from text prompts. Supports `response_format: "url"` (returns the stored media URL; fetching it never generates an image) or `"b64_json"` (returns base64-encoded image data, default).',
+                "`hotshotco/hotshot-xl` returns a 512×512 animated GIF when selected. Omit `output_format` for this model.",
                 "",
-                "**Authentication:** Include your API key as `Authorization: Bearer YOUR_API_KEY`.",
+                FLUX_SIZE_DESCRIPTION,
+                "",
+                "**Authentication:** Include your secret key as `Authorization: Bearer YOUR_API_KEY`.",
             ].join("\n"),
             responses: {
                 200: {
                     description: "Success",
-                    headers: mediaResponseHeaders,
+                    headers: imageResponseHeaders,
                     content: {
                         "application/json": {
                             schema: resolver(CreateImageResponseSchema),
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
+        // Validation errors on this route are not tracked, so Media's refusal
+        // is raised before validation replaces it.
+        every(
+            ingestInputs({
+                fileFields: [],
+                jsonFields: ["image"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            raiseInputError,
+        ),
         validator("json", CreateImageRequestSchema),
         resolveModel("generate.image"),
         track("generate.image"),
         every(prepareOpenAIImageGeneration, formatOpenAIImageResponse),
-        prepareGenerationRequest,
         imageCache,
-        generationAccess,
+        every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        every(apiKeyBudgetReservation, handleImageGeneration),
+        handleImageGeneration,
     )
     .post(
         "/v1/images/edits",
@@ -1216,10 +1424,12 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "Edit images using a text prompt and one or more source images.",
                 "Accepts JSON with image URLs or multipart/form-data with file uploads.",
+                "Uploaded files, and base64 data URIs in JSON bodies over 1 MiB, (up to 20 MiB each) are stored at an unlisted media URL for about two days, as described under Media Storage.",
+                "Video models that advertise this endpoint in `/models` use the images as frame inputs. The Pollinations extensions `duration` (seconds) and `audio` (boolean) are forwarded in both JSON and multipart requests; supported values depend on the model.",
                 'Set response_format to "url" for a stored media URL, or "b64_json" for base64 image data (default).',
                 "Community image models forward edits to the registrant's OpenAI-compatible endpoint as multipart form data.",
                 "",
-                "**Authentication:** Include your API key as `Authorization: Bearer YOUR_API_KEY`.",
+                "**Authentication:** Include your secret key as `Authorization: Bearer YOUR_API_KEY`.",
             ].join("\n"),
             responses: {
                 200: {
@@ -1231,18 +1441,31 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 500),
+                ...errorResponseDescriptions(400, 401, 402, 403, 413, 429, 500),
             },
         }),
-        resolveModel("generate.image", {
-            defaultModel: "black-forest-labs/flux.1-schnell",
-        }),
+        every(
+            ingestInputs({
+                fileFields: ["image", "image[]"],
+                jsonFields: ["image", "image_url"],
+                maxFiles: MAX_EDIT_IMAGES,
+                maxFileSize: MAX_IMAGE_SIZE,
+            }),
+            // Editing defaults to a cheap model that reads the source image; the
+            // generation default (schnell) is text-only and would drop it.
+            resolveModel("generate.image", {
+                defaultModel: "openai/gpt-image-1-mini",
+            }),
+        ),
         track("generate.image"),
-        every(prepareOpenAIImageEdit, formatOpenAIImageResponse),
-        prepareGenerationRequest,
+        // Raised after tracking starts, so a refusal counts for the model.
+        every(
+            raiseInputError,
+            prepareOpenAIImageEdit,
+            formatOpenAIImageResponse,
+        ),
         imageCache,
-        generationAccess,
+        every(mediaRequestPrice, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleImageGeneration,
     );

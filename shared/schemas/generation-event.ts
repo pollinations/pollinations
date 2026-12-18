@@ -1,6 +1,10 @@
 import type { ApiKeyType } from "../auth/api-key-creation.ts";
 import type { CommunityEndpointRuntime } from "../community-endpoints.ts";
-import type { PriceDefinition, Usage } from "../registry/registry.ts";
+import {
+    effectiveRates,
+    type PriceDefinition,
+    type Usage,
+} from "../registry/registry.ts";
 import type { ContentFilterResult } from "./openai.ts";
 
 export type EventType =
@@ -10,7 +14,7 @@ export type EventType =
     | "generate.embedding"
     | "generate.realtime";
 
-export type TinybirdEventType = EventType | "mcp.call";
+export type TinybirdEventType = EventType | "mcp.call" | "sandbox.lease";
 
 // Plain TypeScript type for Tinybird events (no D1 table - events sent directly to Tinybird)
 export type TinybirdEvent = {
@@ -22,6 +26,9 @@ export type TinybirdEvent = {
     // minted it. Groups one agent call's model steps and tool calls; the parent
     // row is free, so a run costs the sum over its children.
     parentRequestId?: string;
+    // The provider's own ID for the call (Azure: apim-request-id), so a request
+    // the provider names in a support or abuse notice maps to an account.
+    upstreamRequestId?: string;
     requestPath?: string;
     startTime: Date;
     endTime?: Date;
@@ -50,6 +57,9 @@ export type TinybirdEvent = {
     apiKeyCreatedForApp?: string;
     apiKeyCreatedForUserId?: string;
     apiKeyClientId?: string;
+    apiKeyCreatedById?: string;
+    apiKeyOriginAppId?: string;
+    polliClientVersion?: string;
 
     // Meter
     selectedMeterId?: string;
@@ -67,10 +77,6 @@ export type TinybirdEvent = {
     ipSubnet?: string;
     ipHash?: string;
 
-    // Referrer
-    referrerUrl?: string;
-    referrerDomain?: string;
-
     // Model
     /** Caller input, which may be an alias. */
     modelRequested?: string | null;
@@ -78,6 +84,10 @@ export type TinybirdEvent = {
     resolvedModelRequested?: string;
     /** Resolved request's listing type at execution time, not today's catalog. */
     communityEndpointType?: CommunityEndpointRuntime["type"];
+    /** The requested model was owner-only; public stats skip the row. */
+    privateModel?: boolean;
+    /** The serving model was owner-only; public stats count the row but don't name the route. */
+    privateRoute?: boolean;
     /** Exact registry ID attempted: the primary or a fallback, on success or failure. */
     modelUsed?: string;
     modelProviderUsed?: string;
@@ -159,6 +169,7 @@ export type TinybirdEvent = {
     moderationCompletionProtectedMaterialTextDetected?: boolean;
 
     // Error
+    upstreamStatus?: number;
     errorResponseCode?: string;
     errorSource?: string;
     errorMessage?: string;
@@ -203,15 +214,17 @@ export type GenerationEventUsageParams = {
 export function priceToEventParams(
     priceDefinition?: PriceDefinition,
 ): GenerationEventPriceParams {
+    // The cached and cache-write rates the lines were billed at.
+    const billed = priceDefinition && effectiveRates(priceDefinition);
     // biome-ignore format: custom formatting
     // Rates are now just numbers (DPT), not objects with .rate property
     return {
         tokenPricePromptText: 
             priceDefinition?.promptTextTokens || 0,
         tokenPricePromptCached: 
-            priceDefinition?.promptCachedTokens || 0,
+            billed?.promptCachedTokens || 0,
         tokenPricePromptCacheWrite:
-            priceDefinition?.promptCacheWriteTokens || 0,
+            billed?.promptCacheWriteTokens || 0,
         tokenPricePromptAudio: 
             priceDefinition?.promptAudioTokens || 0,
         tokenPricePromptAudioSeconds:
@@ -219,7 +232,9 @@ export function priceToEventParams(
         tokenPricePromptVideoSeconds:
             priceDefinition?.promptVideoSeconds || 0,
         tokenPricePromptImage:
-            priceDefinition?.promptImageTokens || 0,
+            priceDefinition?.promptImageTokens ??
+            priceDefinition?.promptTextTokens ??
+            0,
         tokenPricePromptVideo:
             priceDefinition?.promptVideoTokens || 0,
         tokenPriceCompletionText:

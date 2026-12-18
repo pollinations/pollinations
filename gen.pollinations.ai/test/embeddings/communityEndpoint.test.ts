@@ -28,6 +28,7 @@ function buildRuntime(
         inputModalities: ["text"] as ModelInputModality[],
         baseUrl: "https://example.com/v1",
         upstreamModel: "upstream-model",
+        paidOnly: false,
         bearerTokenCiphertext: "ciphertext",
         visibility: "public" as CommunityEndpointVisibility,
         delegatesGeneration: false,
@@ -316,5 +317,44 @@ describe("generateCommunityEmbeddings", () => {
                 SECRET,
             ),
         ).rejects.toMatchObject({ status: 502 });
+    });
+
+    // A token per UTF-8 byte plus 64 template tokens: "hello" is 5 bytes,
+    // "héllo日本" 12.
+    it.each([
+        ["hello", 69, "bills"],
+        ["hello", 70, "rejects"],
+        ["héllo日本", 76, "bills"],
+        ["héllo日本", 77, "rejects"],
+    ])("%j with %i prompt tokens: %s", async (input, tokens, outcome) => {
+        vi.stubGlobal(
+            "fetch",
+            vi.fn().mockResolvedValue(
+                upstreamResponse({
+                    prompt_tokens: tokens,
+                    total_tokens: tokens,
+                }),
+            ),
+        );
+
+        const call = generateCommunityEmbeddings(
+            buildRuntime(),
+            {
+                model: "upstream-model",
+                encoding_format: "float",
+                input,
+            },
+            "owner/bge",
+            SECRET,
+        );
+
+        if (outcome === "bills") {
+            const response = await call;
+            expect(response.headers.get("x-usage-prompt-text-tokens")).toBe(
+                String(tokens),
+            );
+        } else {
+            await expect(call).rejects.toMatchObject({ status: 502 });
+        }
     });
 });

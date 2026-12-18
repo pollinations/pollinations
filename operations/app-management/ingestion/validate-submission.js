@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 
 const { execFileSync } = require("node:child_process");
+const { downloadScreenshot, screenshotErrors } = require("./screenshot.js");
 const {
     buildApp,
     findCatalogDuplicate,
@@ -34,11 +35,11 @@ function isOpenQuest(number) {
     }
     return (
         issue.state === "OPEN" &&
-        issue.labels.some((label) => label.name === "POLLEN-QUEST")
+        issue.labels.some((label) => label.name === "QUEST")
     );
 }
 
-function main() {
+async function main() {
     if (!/^\d+$/.test(ISSUE_NUMBER || ""))
         throw new Error("ISSUE_NUMBER must be numeric");
     if (!/^[A-Za-z0-9-]+$/.test(ISSUE_AUTHOR || ""))
@@ -69,6 +70,21 @@ function main() {
         throw new Error("Issue snapshot metadata is incomplete");
     const submission = parseSubmission(issue.body);
     const errors = validateSubmission(submission);
+    if (submission.screenshotUrl) {
+        try {
+            errors.push(
+                ...(await screenshotErrors(
+                    await downloadScreenshot(submission.screenshotUrl),
+                )),
+            );
+        } catch (error) {
+            errors.push(
+                error instanceof RangeError
+                    ? error.message
+                    : "Screenshot could not be downloaded; upload it again in the Screenshot field.",
+            );
+        }
+    }
     const duplicate = findCatalogDuplicate(
         submission,
         undefined,
@@ -108,7 +124,10 @@ function main() {
                     githubUserId: candidate.author?.id || "",
                 },
             ],
-            githubUser.node_id || "",
+            // The pending issue's `author.id` is the numeric GitHub user id,
+            // the same field the catalog stores as githubUserId (see the
+            // catalog check above); a node id never matches it.
+            githubUser.id,
         );
     });
     if (pendingDuplicate) {
@@ -119,7 +138,7 @@ function main() {
 
     if (/^\d+$/.test(submission.quest) && !isOpenQuest(submission.quest)) {
         errors.push(
-            `Quest #${submission.quest} is not an open POLLEN-QUEST issue. Enter an open quest or leave the Quest field empty.`,
+            `Quest #${submission.quest} is not an open community quest. Enter an open quest or leave the Quest field empty.`,
         );
     }
 
@@ -144,11 +163,9 @@ function main() {
     if (!result.valid) process.exitCode = 2;
 }
 
-try {
-    main();
-} catch (error) {
+main().catch((error) => {
     process.stdout.write(
         `${JSON.stringify({ valid: false, system_error: error.message })}\n`,
     );
     process.exitCode = 1;
-}
+});

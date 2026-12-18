@@ -3,7 +3,7 @@ import { InlineLink } from "@pollinations/ui";
 export const OPEN_WEBUI_URL =
     import.meta.env.MODE === "staging"
         ? "https://openwebui-staging.elliot-b6e.workers.dev"
-        : "https://openwebui.pollinations.ai";
+        : "https://openwebui.pollinations.app";
 
 /**
  * Open WebUI signs in with Pollinations OAuth and fetches its model list with
@@ -33,15 +33,18 @@ export function isOpenWebUiChattable(model: {
 export function OpenWebUiLink({
     modelId,
     title,
+    "aria-describedby": describedBy,
 }: {
     modelId: string;
     title: string;
+    "aria-describedby"?: string;
 }) {
     return (
         <InlineLink
             href={openWebUiChatUrl(modelId)}
             className="model-title-link inline-flex min-w-0 max-w-full items-baseline"
             aria-label={`Open ${title} in Open WebUI`}
+            aria-describedby={describedBy}
         >
             <span className="min-w-0 truncate">{title}</span>
         </InlineLink>

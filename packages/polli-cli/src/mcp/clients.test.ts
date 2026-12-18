@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
 import { commandExists } from "../harnesses/fs.js";
@@ -30,7 +30,7 @@ const freshCtx = (): McpContext => ({
 });
 
 describe("client table", () => {
-    it("covers all 14 clients in the issue's priority order", () => {
+    it("lists the supported clients in priority order", () => {
         expect(MCP_CLIENTS.map((client) => client.id)).toEqual([
             "claude-code",
             "codex",
@@ -40,17 +40,89 @@ describe("client table", () => {
             "gemini",
             "copilot",
             "windsurf",
+            "antigravity",
             "cline",
             "amp",
             "kiro",
             "zed",
             "warp",
             "hermes",
+            "pi",
         ]);
     });
 });
 
 describe("json config clients", () => {
+    it.each([undefined, "~/custom-pi"])(
+        "Pi preserves unrelated config and supports its agent directory (%s)",
+        async (agentDir) => {
+            const ctx = freshCtx();
+            ctx.env.PI_CODING_AGENT_DIR = agentDir;
+            const file = join(
+                ctx.home,
+                agentDir ? "custom-pi" : ".pi/agent",
+                "mcp.json",
+            );
+            const foreign = { url: "https://example.org/mcp" };
+            writeJsonObject(file, {
+                autoEnableCodemode: false,
+                mcpServers: { personal: foreign, ffmpeg: foreign },
+            });
+            const client = findClient("pi");
+            if (!client) throw new Error("Missing Pi adapter");
+            await client.install(ctx, SERVERS, "sk-test");
+            await client.install(ctx, SERVERS, "sk-test");
+            const config = JSON.parse(readFileSync(file, "utf8"));
+            expect(config.mcpServers.pollinations).toEqual({
+                url: SERVERS[0].url,
+                headers: { Authorization: "Bearer sk-test" },
+            });
+            expect(client.status(ctx).installed).toEqual(["pollinations"]);
+            expect(client.existingKey?.(ctx)).toBe("sk-test");
+            expect((await client.remove(ctx)).removed).toEqual([
+                "pollinations",
+            ]);
+            expect(JSON.parse(readFileSync(file, "utf8"))).toEqual({
+                autoEnableCodemode: false,
+                mcpServers: { personal: foreign, ffmpeg: foreign },
+            });
+        },
+    );
+
+    it.each([
+        ["0.84.4", 0, false],
+        ["0.98.9", 0, false],
+        ["0.99.0", 0, true],
+        ["1.0.0", 0, true],
+        ["unrecognized", 0, false],
+        ["1.0.0", 1, false],
+    ])("Pi MCP preflight checks %s (exit %s)", (version, exit, supported) => {
+        const ctx = freshCtx();
+        // npm installs Pi as a .cmd shim on Windows; Node cannot spawn that
+        // directly, so the fixture has to be a shim there too.
+        const windows = process.platform === "win32";
+        const bin = join(ctx.home, windows ? "pi.cmd" : "pi");
+        writeFileSync(
+            bin,
+            windows
+                ? `@echo off\r\n"${process.execPath}" -e "process.stdout.write('${version}');process.exit(${exit})"\r\n`
+                : `#!/usr/bin/env node\nprocess.stdout.write(${JSON.stringify(version)}); process.exit(${exit});\n`,
+            { mode: 0o700 },
+        );
+        ctx.env.PATH = [ctx.home, dirname(process.execPath)].join(delimiter);
+        const check = () => findClient("pi")?.preflight?.(ctx);
+        if (supported) expect(check).not.toThrow();
+        else expect(check).toThrow("Pi 0.99+ is required");
+    });
+
+    it("Pi MCP preflight fails when Pi is not installed", () => {
+        const ctx = freshCtx();
+        ctx.env.PATH = ctx.home;
+        expect(() => findClient("pi")?.preflight?.(ctx)).toThrow(
+            "Install or upgrade:",
+        );
+    });
+
     it("preserves settings when installing into OpenCode's existing JSONC file", async () => {
         const ctx = freshCtx();
         const dir = join(ctx.home, ".config", "opencode");
@@ -196,23 +268,33 @@ describe("json config clients", () => {
         });
     });
 
-    it("zed uses native authenticated HTTP", async () => {
+    // Zed's own config dir per platform (zed crates/paths config_dir).
+    it.each([
+        ["win32", ["Roaming", "Zed"]],
+        ["darwin", [".config", "zed"]],
+        ["linux", ["xdg", "zed"]],
+    ])("zed uses native authenticated HTTP on %s", async (platform, dir) => {
         const ctx = freshCtx();
-        const zed = findClient("zed");
-        await zed?.install(ctx, [SERVERS[1]], "sk-test");
-        const config = JSON.parse(
-            readFileSync(
-                join(ctx.home, ".config", "zed", "settings.json"),
-                "utf-8",
-            ),
-        );
-        expect(config.context_servers.ffmpeg).toEqual({
-            url: `${BASE_URL}/mcp/ffmpeg`,
-            headers: { Authorization: "Bearer sk-test" },
-        });
-        expect(zed?.status(ctx).installed).toEqual(["ffmpeg"]);
-        const removed = await zed?.remove(ctx);
-        expect(removed?.removed).toEqual(["ffmpeg"]);
+        ctx.env.APPDATA = join(ctx.home, "Roaming");
+        ctx.env.XDG_CONFIG_HOME = join(ctx.home, "xdg");
+        const original = Object.getOwnPropertyDescriptor(process, "platform");
+        Object.defineProperty(process, "platform", { value: platform });
+        try {
+            const zed = findClient("zed");
+            await zed?.install(ctx, [SERVERS[1]], "sk-test");
+            const config = JSON.parse(
+                readFileSync(join(ctx.home, ...dir, "settings.json"), "utf-8"),
+            );
+            expect(config.context_servers.ffmpeg).toEqual({
+                url: `${BASE_URL}/mcp/ffmpeg`,
+                headers: { Authorization: "Bearer sk-test" },
+            });
+            expect(zed?.status(ctx).installed).toEqual(["ffmpeg"]);
+            const removed = await zed?.remove(ctx);
+            expect(removed?.removed).toEqual(["ffmpeg"]);
+        } finally {
+            if (original) Object.defineProperty(process, "platform", original);
+        }
     });
 
     it("windsurf uses serverUrl; cline declares streamableHttp; kiro and warp use url", async () => {
@@ -272,6 +354,18 @@ describe("json config clients", () => {
 });
 
 describe("hermes yaml client", () => {
+    it("installs into a bare mcp_servers section", async () => {
+        const ctx = freshCtx();
+        const file = join(hermesHome(ctx), "config.yaml");
+        mkdirSync(dirname(file), { recursive: true });
+        writeFileSync(file, "model:\n  provider: openai-api\nmcp_servers:\n");
+        const client = findClient("hermes");
+        await client?.install(ctx, SERVERS, "sk-test");
+        const config = parse(readFileSync(file, "utf8"));
+        expect(config.model.provider).toBe("openai-api");
+        expect(config.mcp_servers.pollinations.url).toBe(SERVERS[0].url);
+    });
+
     it("preserves comments within foreign MCP entries and skips collisions", async () => {
         const ctx = freshCtx();
         const file = join(hermesHome(ctx), "config.yaml");
@@ -328,6 +422,25 @@ describe("hermes yaml client", () => {
         const removed = await findClient("hermes")?.remove(ctx);
         expect(removed?.removed).toEqual([]);
         expect(readFileSync(file, "utf8")).toBe(original);
+    });
+});
+
+describe("Claude config directory", () => {
+    it("reads servers and the key from CLAUDE_CONFIG_DIR", () => {
+        const ctx = freshCtx();
+        ctx.env.CLAUDE_CONFIG_DIR = join(ctx.home, "custom-claude");
+        writeJsonObject(join(ctx.env.CLAUDE_CONFIG_DIR, ".claude.json"), {
+            mcpServers: {
+                pollinations: {
+                    type: "http",
+                    url: SERVERS[0].url,
+                    headers: { Authorization: "Bearer sk-stored" },
+                },
+            },
+        });
+        const client = findClient("claude-code");
+        expect(client?.status(ctx).installed).toEqual(["pollinations"]);
+        expect(client?.existingKey?.(ctx)).toBe("sk-stored");
     });
 });
 
@@ -453,5 +566,21 @@ value = 1
     it("handles quoted server names", () => {
         const toml = `[mcp_servers."ffmpeg"]\nurl = "${BASE_URL}/mcp/ffmpeg"\n`;
         expect(codexInstalledIds(toml, BASE_URL)).toEqual(["ffmpeg"]);
+    });
+});
+
+describe("antigravity adapter", () => {
+    it("installs, recovers key, and removes servers in ~/.gemini/config/mcp_config.json", async () => {
+        const ctx = freshCtx();
+        const client = findClient("antigravity");
+        expect(client).toBeDefined();
+        await client?.install(ctx, SERVERS, "sk-agy");
+        expect(client?.status(ctx).installed).toEqual([
+            "pollinations",
+            "ffmpeg",
+        ]);
+        expect(client?.existingKey?.(ctx)).toBe("sk-agy");
+        await client?.remove(ctx, ["ffmpeg"]);
+        expect(client?.status(ctx).installed).toEqual(["pollinations"]);
     });
 });

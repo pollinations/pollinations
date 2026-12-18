@@ -12,7 +12,7 @@ import {
 const log = getLogger(["enter", "quests", "model-usage"]);
 
 /**
- * Model-usage quests: one per modality (text / image / audio).
+ * Model-usage quests: one per modality (text / image / audio / video).
  * Completion comes from the quest_model_modalities Tinybird pipe, which returns
  * the current user's boolean flags per modality (a billed, successful
  * generation in that modality within the populated recent window). The pipe
@@ -24,7 +24,7 @@ const useTextModelQuest: QuestDefinition = {
     id: "use_text_model",
     title: "Use a text model",
     description:
-        "Make one successful request from any of the [text](https://gen.pollinations.ai/docs#tag/text) models.",
+        "Make one billed, successful request from any of the [text](https://gen.pollinations.ai/docs/tag/text) models. Cached and free requests don't count.",
     category: "setup",
     scope: "perUser",
     rewardAmount: 0.25,
@@ -35,7 +35,7 @@ const useImageModelQuest: QuestDefinition = {
     id: "use_image_model",
     title: "Use an image model",
     description:
-        "Make one successful request from any of the [image](https://gen.pollinations.ai/docs#tag/image) models.",
+        "Make one billed, successful request from any of the [image](https://gen.pollinations.ai/docs/tag/image) models. Cached and free requests don't count.",
     category: "setup",
     scope: "perUser",
     rewardAmount: 0.25,
@@ -46,14 +46,30 @@ const useAudioModelQuest: QuestDefinition = {
     id: "use_audio_model",
     title: "Use an audio model",
     description:
-        "Make one successful request from any of the [audio](https://gen.pollinations.ai/docs#tag/audio) models.",
+        "Make one billed, successful request from any of the [audio](https://gen.pollinations.ai/docs/tag/audio) models. Cached and free requests don't count.",
     category: "setup",
     scope: "perUser",
     rewardAmount: 0.25,
     balanceBucket: "tier",
 };
 
-const QUESTS = [useTextModelQuest, useImageModelQuest, useAudioModelQuest];
+const useVideoModelQuest: QuestDefinition = {
+    id: "use_video_model",
+    title: "Use a video model",
+    description:
+        "Make one billed, successful request from any of the [video](https://gen.pollinations.ai/docs/tag/video) models. Every video model is paid-only, so this needs a paid balance — Quest balance does not cover them.",
+    category: "setup",
+    scope: "perUser",
+    rewardAmount: 1,
+    balanceBucket: "tier",
+};
+
+const QUESTS = [
+    useTextModelQuest,
+    useImageModelQuest,
+    useAudioModelQuest,
+    useVideoModelQuest,
+];
 
 // One row per user from quest_model_modalities.json. Flags are 0/1 (UInt8).
 type ModalityRow = {
@@ -61,6 +77,7 @@ type ModalityRow = {
     usedText: number;
     usedImage: number;
     usedAudio: number;
+    usedVideo: number;
 };
 
 export async function listQuestCards(
@@ -98,6 +115,7 @@ export async function evaluateUser(
                 usedText: r.usedText,
                 usedImage: r.usedImage,
                 usedAudio: r.usedAudio,
+                usedVideo: r.usedVideo,
             })),
         },
     );
@@ -112,6 +130,9 @@ export async function evaluateUser(
         }
         if (row.usedAudio) {
             proposals.push({ quest: useAudioModelQuest, userId: row.userId });
+        }
+        if (row.usedVideo) {
+            proposals.push({ quest: useVideoModelQuest, userId: row.userId });
         }
     }
     log.info(

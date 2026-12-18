@@ -10,6 +10,7 @@ import {
     type CommunityEndpointPrices,
     type CommunityEndpointVisibility,
     communityEndpointPriceFieldsForModality,
+    isFreeCommunityEndpoint,
     MAX_COMMUNITY_PRICE_PER_IMAGE,
     MAX_COMMUNITY_PRICE_PER_MILLION_TOKENS,
     MAX_COMMUNITY_PRICE_PER_SECOND,
@@ -19,6 +20,7 @@ import {
     normalizeCommunityEndpointInputModalities,
     normalizeCommunityEndpointModality,
 } from "@shared/community-endpoints.ts";
+import { freeModelRpm } from "@shared/registry/free-model-limits.ts";
 import type { McpServerId } from "@shared/registry/mcp.ts";
 import type { ModelInputModality, Usage } from "@shared/registry/registry.ts";
 import type { SafetyFeature } from "@shared/schemas/safety.ts";
@@ -83,13 +85,11 @@ type CommunityEndpointBase = {
     title: string;
     description: string | null;
     requiredSafetyFeatures: SafetyFeature[];
-    // private → owner-only, shown only to the owner, no owner-set price;
-    // public → globally listed + billed to callers.
+    // Private is owner-only and free at runtime; saved public pricing remains.
     visibility: CommunityEndpointVisibility;
     pending: PendingCommunityEndpointChange | null;
-    hidden: boolean;
-    hiddenReason: string | null;
-    hiddenAt: string | null;
+    // A public model with no successful call is warned, then made private.
+    noSuccess: { since: string; unpublishAt: string } | null;
 };
 
 export type ProxyCommunityEndpoint = CommunityEndpointBase &
@@ -132,19 +132,31 @@ export type CommunityEndpoint =
     | CodeAgentCommunityEndpoint
     | EndpointAgentCommunityEndpoint;
 
+export function effectiveEndpointRpm(
+    endpoint: CommunityEndpoint,
+): number | null {
+    if (!("perUserRpm" in endpoint)) return null;
+    if (
+        endpoint.type === "proxy" &&
+        (endpoint.visibility === "private" || isFreeCommunityEndpoint(endpoint))
+    ) {
+        return freeModelRpm(endpoint.perUserRpm);
+    }
+    return endpoint.perUserRpm;
+}
+
 export type EditableEndpoint =
     | ProxyCommunityEndpoint
     | EndpointAgentCommunityEndpoint;
 
 /**
  * The model id to offer as an Open WebUI test link, or null when Open WebUI
- * cannot chat with it: a hidden model is not served, and image, video,
+ * cannot chat with it: image, video,
  * transcription and embedding models never reach its chat picker.
  */
 export function openWebUiTestableModelId(
     endpoint: CommunityEndpoint,
 ): string | null {
-    if (endpoint.hidden) return null;
     if (endpoint.type === "proxy" && endpoint.modality !== "text") return null;
     return endpoint.modelId;
 }
@@ -156,7 +168,7 @@ export type FallbackModelOption = {
 
 /**
  * Public community models from the model catalog, in dialog option form. The
- * catalog already excludes private and hidden models, and the server
+ * catalog already excludes private models, and the server
  * re-validates modality and pricing on write.
  */
 export function publicCommunityFallbackOptions(
@@ -216,11 +228,13 @@ export type EndpointFormState = ModelListingFormState & {
     modality: CommunityEndpointModality;
     // Detected by the endpoint test for image models; "request" until tested.
     imagePricing: CommunityEndpointImagePricing;
+    // Detected by the endpoint test for text models; true until tested.
+    streaming: boolean;
     api: CommunityEndpointApi;
     url: string;
     upstreamModel: string;
     bearerToken: string;
-    // Callers may only spend Paid Pollen. Useful for pay-as-you-go upstreams.
+    // Callers may only spend paid balance. Useful for pay-as-you-go upstreams.
     paidOnly: boolean;
     requiredSafetyFeatures: SafetyFeature[];
     // Public community model ids, tried in the order listed.
@@ -262,6 +276,7 @@ export type CommunityEndpointTestResponse = {
     imagePricing?: CommunityEndpointImagePricing;
     inputModalities?: ModelInputModality[];
     imageEditError?: string;
+    streaming?: false;
 };
 
 export type ActionState = {
@@ -290,6 +305,7 @@ export const emptyForm: EndpointFormState = {
     ...emptyListingForm,
     modality: "text",
     imagePricing: "request",
+    streaming: true,
     api: "chat_completions",
     url: "",
     upstreamModel: "",
@@ -409,6 +425,7 @@ export function endpointToForm(endpoint: EditableEndpoint): EndpointFormState {
         inputModalities: endpoint.inputModalities,
         capabilities: endpoint.advertised.capabilities ?? [],
         contextLength: endpoint.advertised.contextLength?.toString() ?? "",
+        streaming: endpoint.advertised.streaming !== false,
         name: endpoint.name,
         title: endpoint.title,
         description: endpoint.description ?? "",
@@ -603,15 +620,14 @@ export function toEndpointPayload(form: EndpointFormState): EndpointPayload {
                 contextLength: form.contextLength.trim()
                     ? Number(form.contextLength)
                     : undefined,
+                streaming: form.streaming ? undefined : false,
             },
             modality,
         ),
         upstreamModel: form.upstreamModel.trim() || form.name.trim(),
-        paidOnly: form.visibility === "public" ? form.paidOnly : false,
+        paidOnly: form.paidOnly,
         requiredSafetyFeatures: form.requiredSafetyFeatures,
-        // Private models carry no public pricing, so their fallbacks cannot be
-        // validated against a quoted price.
-        fallbacks: form.visibility === "public" ? form.fallbacks : [],
+        fallbacks: form.fallbacks,
         ...formPricesToPayload(form, modality, imagePricing),
     };
 }
@@ -623,11 +639,12 @@ export function isValidPerUserRpm(value: string): boolean {
     return Number.isFinite(parsed) && parsed > 0;
 }
 
-/** Keep the public model id in sync with the provider model until edited. */
+/** Suggest a public model ID from the provider model when creating a listing. */
 export function nextFormState(
     current: EndpointFormState,
     key: keyof EndpointFormState,
     value: string,
+    isEdit: boolean,
 ): EndpointFormState {
     if (key === "modality") {
         const modality = normalizeCommunityEndpointModality(value);
@@ -646,6 +663,7 @@ export function nextFormState(
     }
     const next = { ...current, [key]: value };
     if (
+        !isEdit &&
         key === "upstreamModel" &&
         (!current.name.trim() || current.name === current.upstreamModel)
     ) {
@@ -668,7 +686,9 @@ export function providerModelHelper(
     return "Sent as the OpenAI model value. Fetch models or type any model id.";
 }
 
-export async function readError(response: Response): Promise<string> {
+export async function readError(
+    response: Pick<Response, "statusText" | "text">,
+): Promise<string> {
     const fallback = response.statusText || "Request failed";
     try {
         const text = await response.text();

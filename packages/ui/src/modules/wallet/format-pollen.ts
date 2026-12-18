@@ -1,4 +1,4 @@
-// 5-digit budget for pollen display. Integer takes its space, decimals fill
+// 5-digit budget for credit display. Integer takes its space, decimals fill
 // the remainder (capped at 4), floor toward -infinity, trailing zeros stripped.
 // Integers needing >=6 digits switch to compact (K/M/B, 3 sig figs).
 // Decimal point and minus sign do not count toward the budget.
@@ -8,6 +8,8 @@ const MAX_DECIMALS = 4;
 const COMPACT_THRESHOLD = 100_000;
 
 function floorTo(value: number, decimals: number): number {
+    // Avoid scaling error when the value already fits the display precision.
+    if (Number(value.toFixed(decimals)) === value) return value;
     const factor = 10 ** decimals;
     return Math.floor(value * factor) / factor;
 }

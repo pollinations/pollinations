@@ -3,9 +3,9 @@ import {
     AGENT_RUN_TOKEN_TTL_SECONDS,
     signAgentRunToken,
     verifyAgentRunToken,
+    verifyGrantAgent,
 } from "@shared/auth/agent-run-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import { atomicReserveApiKeyBalance } from "@shared/billing/deduction.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
@@ -38,6 +38,7 @@ function communityProbe(type: CommunityEndpointRuntime["type"] = "proxy") {
             c.set("model", {
                 requested: "Itachi-1824/polli",
                 resolved: "Itachi-1824/polli",
+                definition: { category: "text", aliases: [] },
                 communityEndpoint: {
                     id: "managed-agent-id",
                     modelId: "Itachi-1824/polli",
@@ -71,9 +72,10 @@ async function probe(app: Hono<AuthEnv>, url: string, token?: string) {
     );
 }
 
-test("resolves to the parent key, without its account scope", async () => {
+test("keeps the parent key's generation limits but not account permissions", async () => {
     const parent = await createTestApiKey({
         allowedModels: [RESTRICTED_TEXT_TEST_MODEL],
+        accountPermissions: ["usage", "machines"],
         pollenBudget: 42,
         user: { tierBalance: 100 },
     });
@@ -87,15 +89,15 @@ test("resolves to the parent key, without its account scope", async () => {
         token,
     );
     expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
+    const result = await response.json();
+    expect(result).toMatchObject({
         userId: parent.userId,
         apiKeyId: parent.id,
         pollenBalance: 42,
-        // Model access is inherited; every other scope the parent may hold is
-        // dropped, so the token cannot manage the owner's account.
         permissions: { models: [RESTRICTED_TEXT_TEST_MODEL] },
         agentRun: { parentApiKeyId: parent.id },
     });
+    expect(result).not.toHaveProperty("permissions.account");
 });
 
 test("preserves the managed agent scope", async () => {
@@ -115,6 +117,23 @@ test("preserves the managed agent scope", async () => {
     });
 });
 
+test("a busy agent run reuses its parent key's row for a moment", async () => {
+    const parent = await createTestApiKey({ user: { tierBalance: 100 } });
+    const token = await runTokenFor(parent.id);
+    const url = `https://gen.pollinations.ai/?run=${crypto.randomUUID()}`;
+    expect((await probe(authProbe, url, token)).status).toBe(200);
+    // Let the remembered row land before the parent key changes.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await drizzle(env.DB)
+        .update(apiKeyTable)
+        .set({ enabled: false })
+        .where(eq(apiKeyTable.id, parent.id));
+
+    // Served from the 2 s memo without reading D1, like an API key.
+    const remembered = await probe(authProbe, url, token);
+    expect(await remembered.json()).toMatchObject({ apiKeyId: parent.id });
+});
+
 test("surfaces the parent request id", async () => {
     const parent = await createTestApiKey({ user: { tierBalance: 100 } });
 
@@ -127,6 +146,50 @@ test("surfaces the parent request id", async () => {
         await probe(authProbe, "https://gen.pollinations.ai/", token)
     ).json();
     expect(body).toMatchObject({ agentRun: { parentRequestId: "req-abc" } });
+});
+
+test("a refusal during an agent run names the agent in a signed grant link", async () => {
+    const parent = await createTestApiKey({
+        allowedModels: ["image"],
+        user: { tierBalance: 100 },
+    });
+    const agent = "community/alice/research-buddy";
+    const token = await signAgentRunToken({
+        secret: env.BETTER_AUTH_SECRET,
+        parentApiKeyId: parent.id,
+        parentRequestId: crypto.randomUUID(),
+        agentModelId: agent,
+    });
+
+    const response = await probe(
+        communityProbe(),
+        "https://gen.pollinations.ai/",
+        token,
+    );
+    expect(response.status).toBe(403);
+    const link = new URL(
+        (await response.text()).match(/https:\/\/\S+/)?.[0] ?? "",
+    );
+    expect(link.pathname).toBe("/grant");
+    expect(link.searchParams.get("agent")).toBe(agent);
+
+    const signed = {
+        secret: env.BETTER_AUTH_SECRET,
+        apiKeyId: parent.id,
+        grant: { category: "text" },
+        agent,
+        sig: link.searchParams.get("sig") ?? "",
+    };
+    expect(verifyGrantAgent(signed)).toBe(true);
+    // The link passes through the agent. Its signature covers the agent, the
+    // key and the grant, so none of them can be swapped.
+    expect(
+        verifyGrantAgent({ ...signed, agent: "community/pollinations/floret" }),
+    ).toBe(false);
+    expect(
+        verifyGrantAgent({ ...signed, grant: { permission: "machines" } }),
+    ).toBe(false);
+    expect(verifyGrantAgent({ ...signed, apiKeyId: "other-key" })).toBe(false);
 });
 
 test("agent run tokens can call community models and agents", async () => {
@@ -208,11 +271,6 @@ test("spends the parent key's budget and the parent user's wallet", async () => 
     };
 
     const db = drizzle(env.DB);
-    const { reserved } = await atomicReserveApiKeyBalance(
-        db,
-        probed.apiKeyId,
-        1,
-    );
     await handleBalanceDeduction({
         db,
         isBilledUsage: true,
@@ -220,7 +278,6 @@ test("spends the parent key's budget and the parent user's wallet", async () => 
         userId: probed.userId,
         apiKeyId: probed.apiKeyId,
         apiKeyPollenBalance: probed.pollenBalance,
-        apiKeyReservedAmount: reserved,
     });
 
     expect((await getUserBalance(db, parent.userId)).tierBalance).toBeCloseTo(
@@ -266,7 +323,11 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     ).rejects.toThrow("Invalid agent run token lifetime");
     // Correctly signed but missing the subject: the signature proves origin, it
     // does not prove the payload has the shape the auth layer reads.
-    const malformedJwt = await new SignJWT({ version: 1 })
+    const malformedJwt = await new SignJWT({
+        version: 1,
+        depth: 1,
+        parentRequestId: "parent-request-id",
+    })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer("gen.pollinations.ai")
         .setAudience("pollinations-api")
@@ -289,8 +350,8 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     // The parent request id is what groups a run's generations, so a token
     // that cannot be attributed is rejected rather than billed untagged.
     for (const payload of [
-        { version: 1 },
-        { version: 1, parentRequestId: "" },
+        { version: 1, depth: 1 },
+        { version: 1, depth: 1, parentRequestId: "" },
     ]) {
         const untagged = await new SignJWT(payload)
             .setProtectedHeader({ alg: "HS256", typ: "JWT" })

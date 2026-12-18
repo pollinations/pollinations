@@ -79,6 +79,22 @@ describe("gen 3d output", () => {
         }
     });
 
+    it("creates a missing --output folder", async () => {
+        const { folder, meta } = await run(
+            ["a fox", "--output", "out/nested/fox.glb"],
+            "model/gltf-binary",
+        );
+        try {
+            expect(meta.path).toBe("out/nested/fox.glb");
+            expect([
+                ...readFileSync(join(folder, "out/nested/fox.glb")),
+            ]).toEqual([1, 2, 3]);
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("forwards model, resolution, seed, and repeated --image", async () => {
         const { request } = await run(
             [
@@ -103,6 +119,27 @@ describe("gen 3d output", () => {
         expect(query.get("image")).toBe(
             "https://example.com/a.png|https://example.com/b.png",
         );
+    });
+
+    it("rejects an empty --output before fetching", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("json");
+        const errors: string[] = [];
+        vi.spyOn(process.stderr, "write").mockImplementation((value) => {
+            errors.push(String(value));
+            return true;
+        });
+        const fetch = vi.fn();
+        vi.stubGlobal("fetch", fetch);
+
+        await expect(
+            createModel3dCommand().parseAsync(["a fox", "--output", ""], {
+                from: "user",
+            }),
+        ).rejects.toThrow();
+
+        expect(fetch).not.toHaveBeenCalled();
+        expect(errors.join("")).toContain("empty output path");
     });
 
     it("rejects a local --image path before fetching", async () => {

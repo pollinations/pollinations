@@ -6,8 +6,18 @@ export {
     type ModelAccessIconProps,
 } from "./ModelAccessIcon.tsx";
 export {
+    getCommunityModelIcon,
+    getModelBrandLogoPath,
+    ModelBrandIcon,
+} from "./ModelBrandIcon.tsx";
+export {
     categoryLabel,
     ModelSelector,
     type ModelSelectorCategory,
 } from "./ModelSelector.tsx";
-export { getModalityKey } from "./themes.ts";
+export { OrganizationIcon } from "./OrganizationIcon.tsx";
+export {
+    getModalityKey,
+    modalityBgVar,
+    modalityTextColor,
+} from "./themes.ts";

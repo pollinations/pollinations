@@ -46,7 +46,8 @@ The root `@pollinations/ui` entry also ships a browser IIFE bundle for
 no-build pages. It exposes SDK-free primitives and compositions on
 `window.PollinationsUI`. Non-root subpaths such as `@pollinations/ui/auth`,
 `@pollinations/ui/wallet`, `@pollinations/ui/gen`, and
-`@pollinations/ui/app-user-menu/sdk` remain ESM/CJS-only.
+`@pollinations/ui/app-user-menu/sdk` are ESM-only. The alpha package ships
+ES modules with shared chunks; it does not include a CommonJS build.
 
 React 19 no longer ships UMD builds, so load React from an ESM CDN first, set
 the globals expected by the IIFE bundle, then load `@pollinations/ui`:
@@ -54,7 +55,7 @@ the globals expected by the IIFE bundle, then load `@pollinations/ui`:
 ```html
 <link
   rel="stylesheet"
-  href="https://cdn.jsdelivr.net/npm/@pollinations/ui@alpha/styles.css"
+  href="https://cdn.jsdelivr.net/npm/@pollinations/ui@alpha/dist/styles.css"
 />
 <div id="root"></div>
 <script type="module">
@@ -82,11 +83,16 @@ the globals expected by the IIFE bundle, then load `@pollinations/ui`:
 ```
 
 The browser bundle keeps React and ReactDOM external via those globals, but it
-does bundle the root entry's package dependencies, including Ark UI,
-react-markdown, remark, and rehype.
+does bundle the root entry's package dependencies, including Ark UI. Markdown
+and its react-markdown/remark/rehype dependencies are available only through
+the ESM `@pollinations/ui/markdown` subpath.
 
 React's guidance on loading React 19 without UMD builds:
 https://react.dev/blog/2024/04/25/react-19-upgrade-guide#umd-builds-removed
+
+`dist/connect.js` is a separate, self-contained bundle (React included) that
+defines the `<polli-connect>` Connect button. Usage:
+[Drop-in Button](../../BRING_YOUR_OWN_POLLEN.md#-drop-in-button-no-build-step).
 
 For Pollinations apps that use unprefixed Tailwind utilities, import the
 package-owned app stylesheet instead:
@@ -130,16 +136,27 @@ Wallet colors and utilities are bundled into the main stylesheet
 
 ## Dialog layout
 
-`Dialog` uses one responsive frame for forms, confirmations, and results:
-full viewport without a border below 640px, contained with rounded corners on
-larger screens. `size` controls desktop width only. Use `DialogHeader`, `DialogBody` (scrolling content), and `DialogFooter`
-for consistent spacing and actions; avoid overriding viewport dimensions
-in consumers. The frame uses Enter’s themed panel color; inset cards use the
-neutral `Surface` default. `AuthModal` uses the same frame for standalone pages.
+`Dialog` keeps rounded corners at every width. Below 480px it spans the phone
+width with an 8px vertical gap; larger viewports have a 16px outer inset and use
+the `size` width limit. Height follows the content, capped by the available
+viewport. Confirmations and completed results follow the same phone-width rule.
 
-Enter's `ResourceDialog` keeps dashboard forms and confirmations contained on
-mobile too, with viewport margins and scrollable content. Keep that exception
-in the shared dashboard wrapper rather than repeating dimensions in consumers.
+Use `DialogHeader`, `DialogBody` (scrolling content), and `DialogFooter` for
+consistent spacing and actions. The frame uses Enter's themed panel color;
+inner cards use the neutral `Surface` default. `AuthModal` uses the same frame
+for standalone pages. Content such as document previews can request a height,
+which remains capped by the shared frame.
+
+Enter's `ResourceDialog` keeps expandable forms top-aligned at every width;
+completed results use the centered `Dialog`. Both inherit the same viewport sizing.
+
+Actions that write server data use a bordered button (`intent="commit"`).
+Navigation and export actions, including device Continue and Copy and close,
+use the default filled style. Sign-in uses `intent="brand"`; destructive
+confirmations use `intent="danger"`. Cancel/Decline/Close actions use the muted,
+borderless `intent="neutral"` style.
+Saved-card checkout preserves its dedicated footer: full-width Confirm with
+Cancel and the alternative payment-method link on the line below.
 
 ## What's exported
 
@@ -180,11 +197,17 @@ in the shared dashboard wrapper rather than repeating dimensions in consumers.
   `IconButton`, `InlineLink`, `Input`, `ScrollArea`, `Slider`, `Surface`,
   `Switch`, `TabButton`, `Table`, `TableBody`, `TableCell`, `TableHead`,
   `TableHeaderCell`, `TableRow`, `Text`, `Textarea`, `Tooltip`.
-- **Design compositions** — `Alert`, `CodeBlock`, `Collapsible`,
-  `CopyButton`, `EditableCombobox`, `EditableComboboxToken`,
+- **Design compositions** — `Alert`, `AudioInput`, `AudioRecorder`, `CodeBlock`, `Collapsible`,
+  `CopyButton`, `CopyStateIcon`, `EditableCombobox`, `EditableComboboxToken`,
   `ExternalLinkButton`, `FieldStack`, `FileUpload`, `InfoTip`, `LinkCard`,
   `MediaPlaceholder`, `MultiSelect`, `NavItem`, `PeriodPicker`, `Section`,
   `StatCard`.
+  `AudioInput` accepts imported files and microphone recordings. Pass `value`,
+  `onChange`, and `maxSizeBytes`. Record and Import appear while there is room
+  for another clip. At the limit (one clip by default), remove a clip to add another.
+  Clips stay local until the app submits them.
+  `CopyButton` shows the one copy feedback (a check and "Copied"); a spot that
+  draws its own icon uses `CopyStateIcon`, a clipboard that turns into a check.
   `FieldStack` supports label, helper, action, error, and opt-in aligned label
   rows for compact forms.
   `EditableCombobox.startContent` renders content inside a wrapping input shell
@@ -261,9 +284,9 @@ Wallet tokens are public (bundled into `@pollinations/ui/styles.css`):
 | `--polli-color-paid-pale`     | Paid-balance wash.                            |
 | `--polli-color-paid-soft`     | Paid-balance marker.                          |
 | `--polli-color-paid-deep`     | Paid-balance text.                            |
-| `--polli-color-tier-pale`     | Quest Pollen wash.                            |
-| `--polli-color-tier-soft`     | Quest Pollen marker.                          |
-| `--polli-color-tier-deep`     | Quest Pollen text.                            |
+| `--polli-color-tier-pale`     | Quest balance wash.                           |
+| `--polli-color-tier-soft`     | Quest balance marker.                         |
+| `--polli-color-tier-deep`     | Quest balance text.                           |
 
 **Intent (theme-independent):**
 

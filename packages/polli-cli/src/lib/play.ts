@@ -1,7 +1,12 @@
 import { spawn, spawnSync } from "node:child_process";
 import { platform } from "node:os";
+import { resolve } from "node:path";
 
-type Player = { cmd: string; args: (file: string) => string[] };
+type Player = {
+    cmd: string;
+    args: (file: string) => string[];
+    env?: (file: string) => NodeJS.ProcessEnv;
+};
 
 const PLAYERS: Record<string, Player[]> = {
     darwin: [{ cmd: "afplay", args: (f) => [f] }],
@@ -14,23 +19,29 @@ const PLAYERS: Record<string, Player[]> = {
         { cmd: "mpv", args: (f) => ["--no-video", "--really-quiet", f] },
         { cmd: "mpg123", args: (f) => ["-q", f] },
     ],
-    // Windows: MediaPlayer handles mp3 (SoundPlayer is wav-only).
+    // Windows: MediaPlayer handles mp3 (SoundPlayer is wav-only). It needs an
+    // absolute path: a relative [uri] never loads and playback times out.
     win32: [
         {
             cmd: "powershell",
-            args: (f) => [
+            // Pass the resolved path via an environment variable rather than
+            // interpolating into -Command, because PowerShell also treats
+            // Unicode single quotes (U+2018/U+2019/U+201A/U+201B) as string
+            // delimiters.
+            args: () => [
                 "-NoProfile",
                 "-Command",
-                `Add-Type -AssemblyName PresentationCore;` +
-                    `$p=New-Object System.Windows.Media.MediaPlayer;` +
-                    `$p.Open([uri]'${f.replace(/'/g, "''")}');` +
-                    `$p.Play();` +
-                    `$deadline=(Get-Date).AddSeconds(10);` +
-                    `while(-not $p.NaturalDuration.HasTimeSpan){` +
-                    `if((Get-Date) -ge $deadline){throw 'Audio playback could not start'};` +
-                    `Start-Sleep -Milliseconds 50};` +
-                    `Start-Sleep -Seconds $p.NaturalDuration.TimeSpan.TotalSeconds`,
+                "Add-Type -AssemblyName PresentationCore;" +
+                    "$p=New-Object System.Windows.Media.MediaPlayer;" +
+                    "$p.Open([uri]$env:POLLI_AUDIO_PATH);" +
+                    "$p.Play();" +
+                    "$deadline=(Get-Date).AddSeconds(10);" +
+                    "while(-not $p.NaturalDuration.HasTimeSpan){" +
+                    "if((Get-Date) -ge $deadline){throw 'Audio playback could not start'};" +
+                    "Start-Sleep -Milliseconds 50};" +
+                    "Start-Sleep -Seconds $p.NaturalDuration.TimeSpan.TotalSeconds",
             ],
+            env: (f) => ({ ...process.env, POLLI_AUDIO_PATH: resolve(f) }),
         },
     ],
 };
@@ -56,6 +67,7 @@ export const playAudio = async (filePath: string): Promise<boolean> => {
     return new Promise((resolve) => {
         const child = spawn(player.cmd, player.args(filePath), {
             stdio: "ignore",
+            ...(player.env ? { env: player.env(filePath) } : {}),
         });
         child.on("error", () => resolve(false));
         child.on("exit", (code) => resolve(code === 0));

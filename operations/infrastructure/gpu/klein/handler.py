@@ -21,7 +21,7 @@ os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 import torch
 import uvicorn
 from fastapi import Depends, FastAPI, Header, HTTPException
-from PIL import Image, UnidentifiedImageError
+from PIL import Image
 from pydantic import BaseModel, Field, model_validator
 
 logging.basicConfig(level=logging.INFO)
@@ -29,6 +29,7 @@ logger = logging.getLogger("klein")
 
 MODEL_ID = "black-forest-labs/FLUX.2-klein-4B"
 MAX_PIXELS = 1536 * 1536
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 if not BACKEND_TOKEN:
     logger.critical("PLN_GPU_TOKEN not configured - refusing to start")
@@ -50,13 +51,24 @@ pipe = Flux2KleinPipeline.from_pretrained(
 ).to("cuda")
 logger.info("Model loaded and ready!")
 
+# Off until a canary shows the compiled output matches eager and VRAM stays in budget.
+COMPILE_TRANSFORMER = os.getenv("COMPILE_TRANSFORMER", "").strip().lower() in {"1", "true", "yes"}
+if COMPILE_TRANSFORMER:
+    # Compile each repeated transformer block (regional compilation), then run
+    # one small generation, called like /generate, so the compile finishes
+    # before the server answers /health.
+    pipe.transformer.compile_repeated_blocks(mode="default", dynamic=True)
+    warmup_start = time.time()
+    pipe(prompt="warmup", width=256, height=256, guidance_scale=4.0, num_inference_steps=4)
+    logger.info("Compile warmup took %.2fs", time.time() - warmup_start)
+
 app = FastAPI()
 
 
 def verify_backend_token(
     x_backend_token: str = Header(None, alias="x-backend-token"),
 ):
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -88,18 +100,12 @@ class ImageRequest(BaseModel):
 
 @app.get("/health")
 async def health():
-    return {"status": "ok", "model": MODEL_ID}
+    return {"status": "ok", "model": MODEL_ID, "compile_transformer": COMPILE_TRANSFORMER}
 
 
 @app.post("/generate")
 async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
     prompt = request.prompts[0] if request.prompts else ""
-
-    generator = None
-    seed = request.seed
-    if seed is None:
-        seed = int(torch.randint(0, 2**32, (1,)).item())
-    generator = torch.Generator(device="cuda").manual_seed(seed)
 
     # Decode reference images if provided
     reference_images = None
@@ -112,13 +118,25 @@ async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
             try:
                 img_bytes = base64.b64decode(img_b64)
                 img = Image.open(BytesIO(img_bytes)).convert("RGB")
-            except (UnidentifiedImageError, base64.binascii.Error, ValueError) as e:
+                # The pipeline's size/aspect checks are input errors too.
+                pipe.image_processor.check_image_input(img)
+            except (
+                OSError,
+                base64.binascii.Error,
+                ValueError,
+                Image.DecompressionBombError,
+            ) as e:
                 raise HTTPException(
                     status_code=400, detail=f"Invalid reference image: {e}"
                 ) from e
             reference_images.append(img)
         if len(reference_images) == 1:
             reference_images = reference_images[0]
+
+    seed = request.seed
+    if seed is None:
+        seed = int(torch.randint(0, 2**32, (1,)).item())
+    generator = torch.Generator(device="cuda").manual_seed(seed)
 
     reference_count = min(len(request.images), 10)
     logger.info(

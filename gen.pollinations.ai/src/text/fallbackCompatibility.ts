@@ -4,6 +4,9 @@ import {
 } from "@shared/community-endpoints.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 
+import { requestsAudioOutput } from "./requestUtils.ts";
+import { isGoogleSearchTool } from "./transforms/createGeminiToolsTransform.ts";
+
 function forcesToolChoice(toolChoice: unknown): boolean {
     if (toolChoice === "required") return true;
     if (!toolChoice || typeof toolChoice !== "object") return false;
@@ -15,21 +18,32 @@ function forcesToolChoice(toolChoice: unknown): boolean {
     );
 }
 
-function countReferenceImages(value: unknown): number {
+function countParts(value: unknown, types: string[]): number {
     if (Array.isArray(value)) {
         return value.reduce(
-            (total, item) => total + countReferenceImages(item),
+            (total, item) => total + countParts(item, types),
             0,
         );
     }
     if (!value || typeof value !== "object") return 0;
 
     const record = value as Record<string, unknown>;
-    if (record.type === "image_url" || record.type === "input_image") return 1;
+    if (types.includes(record.type as string)) return 1;
     return Object.values(record).reduce<number>(
-        (total, item) => total + countReferenceImages(item),
+        (total, item) => total + countParts(item, types),
         0,
     );
+}
+
+/**
+ * Count parts only in messages and input items, where model input lives. Tool
+ * schemas and response formats are arbitrary JSON with their own `type` keys.
+ */
+function countRequestParts(
+    request: Record<string, unknown>,
+    types: string[],
+): number {
+    return countParts([request.messages, request.input], types);
 }
 
 function requestedCompletionTokens(request: Record<string, unknown>): number {
@@ -55,6 +69,17 @@ function hasToolHistory(value: unknown): boolean {
                 item.type === "function_call_output" ||
                 item.function_call != null ||
                 (Array.isArray(item.tool_calls) && item.tool_calls.length > 0)),
+    );
+}
+
+function hasPromptCacheBreakpoint(value: unknown): boolean {
+    if (Array.isArray(value)) return value.some(hasPromptCacheBreakpoint);
+    if (!value || typeof value !== "object") return false;
+    const item = value as Record<string, unknown>;
+    return (
+        item.prompt_cache_breakpoint != null ||
+        item.cache_control != null ||
+        hasPromptCacheBreakpoint(item.content)
     );
 }
 
@@ -84,6 +109,17 @@ export function textCapabilityError(
 ): string | undefined {
     if (!definition) return;
     if (
+        requestsAudioOutput(request) &&
+        !definition.outputModalities?.includes("audio")
+    )
+        return "This model does not support audio output";
+    if (
+        definition.search === false &&
+        Array.isArray(request.tools) &&
+        request.tools.some(isGoogleSearchTool)
+    )
+        return "This model does not support web search; choose a model with web_search capability";
+    if (
         definition.tools === false &&
         ((Array.isArray(request.tools) && request.tools.length > 0) ||
             (Array.isArray(request.functions) &&
@@ -112,19 +148,54 @@ export function textCapabilityError(
         requestedCompletionTokens(request) > definition.maxCompletionTokens
     )
         return `This model supports at most ${definition.maxCompletionTokens} output tokens`;
-    const referenceImages = countReferenceImages(request);
-    // Agents hand images to their own base model or code, which decides.
-    if (
-        !(communityEndpoint && usesAgentRunToken(communityEndpoint)) &&
-        referenceImages > 0 &&
-        definition.inputModalities?.includes("image") === false
-    )
+    const referenceImages = countRequestParts(request, [
+        "image_url",
+        "input_image",
+    ]);
+    // OpenRouter Responses and Fireworks-style Chat use other part names.
+    const referenceVideos = countRequestParts(request, [
+        "video_url",
+        "input_video",
+    ]);
+    const referenceAudios = countRequestParts(request, [
+        "input_audio",
+        "audio_url",
+    ]);
+    // Agents hand media to their own base model or code, which decides.
+    const agent = communityEndpoint && usesAgentRunToken(communityEndpoint);
+    const textOnly = definition.inputModalities?.includes("image") === false;
+    if (!agent && referenceImages > 0 && textOnly)
         return "This model does not support image input";
+    if (
+        !agent &&
+        referenceVideos > 0 &&
+        definition.inputModalities?.includes("video") === false
+    )
+        return "This model does not support video input";
+    if (
+        !agent &&
+        referenceAudios > 0 &&
+        definition.inputModalities?.includes("audio") === false
+    )
+        return "This model does not support audio input";
+    // Outside OpenRouter, which parses PDFs for any model, PDFs need vision.
+    if (
+        !agent &&
+        textOnly &&
+        definition.provider !== "openrouter" &&
+        countRequestParts(request, ["file", "input_file"]) > 0
+    )
+        return "This model does not support PDF or file input; choose a model with image input";
     if (
         definition.maxReferenceImages !== undefined &&
         referenceImages > definition.maxReferenceImages
     )
         return `This model supports at most ${definition.maxReferenceImages} reference images`;
+    if (
+        definition.maxReferenceVideos !== undefined &&
+        referenceVideos > definition.maxReferenceVideos
+    )
+        return `This model supports at most ${definition.maxReferenceVideos} reference videos`;
 }
 
 /** Whether a fallback route can honor this text request's public contract. */
@@ -132,5 +203,34 @@ export function supportsTextFallbackRequest(
     definition: ModelDefinition | undefined,
     request: Record<string, unknown>,
 ): boolean {
+    // Azure chat audio has voices that the direct OpenAI fallback cannot serve.
+    const audio = request.audio as { voice?: string } | undefined;
+    const voice = audio?.voice ?? request.voice;
+    if (
+        typeof voice === "string" &&
+        definition?.voices &&
+        !definition.voices.includes(voice)
+    )
+        return false;
+    const include = request.include;
+    if (
+        definition?.supportsLogprobs === false &&
+        (request.logprobs === true ||
+            request.top_logprobs != null ||
+            (Array.isArray(include) &&
+                include.includes("message.output_text.logprobs")))
+    )
+        return false;
+    if (
+        definition?.supportsChatVerbosity === false &&
+        request.verbosity != null
+    )
+        return false;
+    if (
+        definition?.supportsExplicitPromptCache === false &&
+        (request.prompt_cache_options != null ||
+            hasPromptCacheBreakpoint(request.messages ?? request.input))
+    )
+        return false;
     return textCapabilityError(definition, request) === undefined;
 }

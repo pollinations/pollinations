@@ -686,6 +686,16 @@ export function errorCategory(error: Error): string {
         /unauthori|forbidden|api.?key|authenticat/i.test(text)
     )
         return "authentication";
+    // Caller input that providers (or Gen's own pre-send check) reject: a
+    // max_tokens below the route minimum or too small to finish the answer.
+    if (
+        /max_output_tokens'?: integer below minimum|max_tokens must be at least|output token limit of at least|max_tokens or model output limit was reached/i.test(
+            text,
+        )
+    )
+        return "output_limit_too_low";
+    if (/unsupported (parameter|value)/i.test(text))
+        return "unsupported_parameter";
     if (/time.?out|timed out|deadline/i.test(text)) return "timeout";
     if (/overload|capacity|unavailable/i.test(text)) return "overloaded";
     if (/network|connection|socket|fetch failed|econn/i.test(text))

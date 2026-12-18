@@ -159,6 +159,30 @@ describe("gen worker routing", () => {
         );
     });
 
+    it("rejects incomplete or mistyped tunnel health reports", async () => {
+        const report = {
+            url: "https://dreamshaper-backend.test",
+            type: "sana",
+            directUrl: "https://dreamshaper-backup.test",
+        };
+        for (const body of [
+            report,
+            { ...report, tunnelHealthy: "false" },
+            { ...report, type: "unknown", tunnelHealthy: false },
+            { ...report, directUrl: 42, tunnelHealthy: false },
+        ]) {
+            const response = await fetchWorker("/register", env, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${env.PLN_GPU_TOKEN}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+            });
+            expect(response.status).toBe(400);
+        }
+    });
+
     it("accepts either GPU token during a rotation", async () => {
         const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
         const status = async (token: string) =>

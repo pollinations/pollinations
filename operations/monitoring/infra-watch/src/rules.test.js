@@ -10,6 +10,7 @@ import {
     dailyDigest,
     duration,
     earlyErrors,
+    gpuBackupAlerts,
     gpuPoolsMissing,
     heartbeat,
     jobsStale,
@@ -1168,6 +1169,22 @@ test("a job is stale past its table's max age, after 3 checks, pinging as the ta
         { now: 0 },
     );
     assert.match(plain(card.text), /No update in the last day/);
+});
+
+test("stale backup checks keep existing failures open and warn about the probe feed", () => {
+    const key = "backup:route:ds.test";
+    const info = { kind: "GPU_BACKUP", host: "ds.test", status: 525 };
+    const open = { [key]: { info } };
+    const snapshot = {
+        at: 1,
+        routes: { "ds.test": { status: 204, confirmed: false } },
+    };
+    const now = 16 * 60_000;
+    const alerts = gpuBackupAlerts(snapshot, open, now);
+    assert.deepEqual(alerts[key], info);
+    assert.equal(alerts["backup:monitor"].kind, "SOURCE_DOWN");
+    assert.deepEqual(gpuBackupAlerts({ ...snapshot, at: now }, open, now), {});
+    assert.deepEqual(gpuBackupAlerts({ at: 1, routes: {} }, {}, now), {});
 });
 
 test("GPU pool counts flag capacity below the expected fleet and allow replacements", () => {

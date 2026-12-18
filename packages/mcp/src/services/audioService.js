@@ -12,10 +12,9 @@ import {
     requestMedia,
 } from "../utils/coreUtils.js";
 
-// gen's input limits: 25 MB for transcription, 50 MB for voice isolation,
-// voice changing and stem separation.
-const TRANSCRIPTION_MAX_MB = 25;
-const SPEECH_TRANSFORM_MAX_MB = 50;
+// gen's input limit for audio uploads (transcription, voice isolation,
+// voice changing and stem separation).
+const AUDIO_MAX_MB = 50;
 const SOURCE_AUDIO_TIMEOUT_MS = 60_000;
 
 function publicAudioUrl(source) {
@@ -86,7 +85,7 @@ async function transformSpeech(params, context, { endpoint, name }) {
     const { source, ...fields } = params;
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(source),
-        SPEECH_TRANSFORM_MAX_MB,
+        AUDIO_MAX_MB,
         context,
     );
 
@@ -116,7 +115,7 @@ export async function transcribeAudio(params, context) {
     requireApiKey(context);
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(params.source),
-        TRANSCRIPTION_MAX_MB,
+        AUDIO_MAX_MB,
         context,
     );
 
@@ -290,7 +289,7 @@ export const audioTools = [
             source: z
                 .url()
                 .describe(
-                    "Direct public HTTPS URL for an audio file, up to 25 MB",
+                    "Direct public HTTPS URL for an audio file, up to 50 MB",
                 ),
             model: z
                 .string()

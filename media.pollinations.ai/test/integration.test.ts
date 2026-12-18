@@ -4725,6 +4725,20 @@ describe("media.pollinations.ai", () => {
             }
         });
 
+        it("stores a data URL under a JSON-escaped property name", async () => {
+            const json = `{"im\\u0061ge":${JSON.stringify(dataUrl(variant(23)))}}`;
+            const result = await ingest(json, 3);
+            if ("error" in result) throw new Error(result.error.message);
+            expect(result.inputs).toHaveLength(1);
+            expect(result.inputs[0]).toMatchObject({
+                sha256: sha256Hex(variant(23)),
+                contentType: "image/png",
+            });
+            expect(JSON.parse(result.json)).toEqual({
+                image: result.inputs[0].url,
+            });
+        });
+
         it("stores a data URL whose media type has parameters", async () => {
             const result = await ingest(
                 JSON.stringify({

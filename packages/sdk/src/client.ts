@@ -638,6 +638,18 @@ export class Pollinations {
         }
 
         const { image, model } = options;
+        const controls = this.stripUndefined({
+            size: options.size,
+            quality: options.quality,
+            seed: options.seed,
+            output_format: options.outputFormat,
+            frame_count: options.frameCount,
+            frame_duration_ms: options.frameDurationMs,
+            background: options.background,
+            response_format: options.responseFormat,
+            resolution: options.resolution,
+            safe: options.safe,
+        });
         const images = Array.isArray(image) ? image : image ? [image] : [];
         let body: BodyInit;
         let headers: Record<string, string>;
@@ -646,6 +658,9 @@ export class Pollinations {
             const form = new FormData();
             form.append("prompt", prompt);
             if (model !== undefined) form.append("model", model);
+            for (const [key, value] of Object.entries(controls)) {
+                form.append(key, String(value));
+            }
             for (const entry of images) form.append("image", entry);
             body = form;
             // Let fetch set the multipart boundary.
@@ -658,6 +673,7 @@ export class Pollinations {
                 image: Array.isArray(image)
                     ? image.map((image_url) => ({ image_url }))
                     : image || undefined,
+                ...controls,
             });
             headers = this.getHeaders("application/json");
         }

@@ -443,13 +443,13 @@ export const MCP_SERVERS = [
         forwardAuthorization: true,
         name: "Pollinations Code",
         description:
-            "Run JavaScript that combines Pollinations discovery and generation tools.",
+            "Run JavaScript that combines the tools of every other hosted MCP server.",
         binding: "POLLINATIONS_CODE_MCP",
         priceMultiplier: 1,
         billing: "downstream",
         pricing: {
             description:
-                "Generation uses the selected model's listed rate. No additional execution fee.",
+                "Each call inside the code is billed at that server's rate. No additional execution fee.",
             rates: [],
         },
     },

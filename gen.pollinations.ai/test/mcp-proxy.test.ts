@@ -384,11 +384,11 @@ test("lists the MCP servers exposed through Gen", async () => {
                 alpha: true,
                 name: "Pollinations Code",
                 description:
-                    "Run JavaScript that combines Pollinations discovery and generation tools.",
+                    "Run JavaScript that combines the tools of every other hosted MCP server.",
                 url: "https://gen.pollinations.ai/mcp/pollinations-code",
                 pricing: {
                     description:
-                        "Generation uses the selected model's listed rate. No additional execution fee.",
+                        "Each call inside the code is billed at that server's rate. No additional execution fee.",
                     rates: [],
                 },
             },

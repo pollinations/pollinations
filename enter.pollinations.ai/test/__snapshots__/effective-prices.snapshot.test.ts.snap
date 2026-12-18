@@ -1235,8 +1235,8 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000000844,
     },
     "price": {
-      "promptImageTokens": 0.0000003,
-      "promptTextTokens": 0.00000006,
+      "promptImageTokens": 0.0000003165,
+      "promptTextTokens": 0.0000000633,
     },
   },
   "cohere/embed-v5.0-fast:vercel": {
@@ -1265,8 +1265,8 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000001266,
     },
     "price": {
-      "promptImageTokens": 0.0000003,
-      "promptTextTokens": 0.00000009,
+      "promptImageTokens": 0.0000003165,
+      "promptTextTokens": 0.00000009495,
     },
   },
   "cohere/embed-v5.0-pro:vercel": {

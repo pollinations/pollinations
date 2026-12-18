@@ -93,6 +93,46 @@ const EMBEDDING_BASE_SERVICES = {
         outputModalities: ["embedding"],
         contextLength: 128000,
     },
+    "cohere/embed-v5.0-fast": {
+        aliases: [],
+        provider: "azure",
+        publisher: "Cohere",
+        category: "embedding",
+        addedDate: new Date("2026-12-13").getTime(),
+        priceMultiplier: 0.75,
+        paidOnly: false,
+        // Azure Cohere retail rates (Global).
+        cost: {
+            promptTextTokens: perMillion(0.08),
+            promptImageTokens: perMillion(0.4),
+        },
+        title: "Embed 5 Fast",
+        description:
+            "Search text and images with low-latency multilingual embeddings of up to 2,048 dimensions.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["embedding"],
+        contextLength: 128000,
+    },
+    "cohere/embed-v5.0-pro": {
+        aliases: [],
+        provider: "azure",
+        publisher: "Cohere",
+        category: "embedding",
+        addedDate: new Date("2026-12-13").getTime(),
+        priceMultiplier: 0.75,
+        paidOnly: false,
+        // Azure Cohere retail rates (Global).
+        cost: {
+            promptTextTokens: perMillion(0.12),
+            promptImageTokens: perMillion(0.4),
+        },
+        title: "Embed 5 Pro",
+        description:
+            "Retrieve relevant text and images with high-quality multilingual embeddings of up to 2,048 dimensions.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["embedding"],
+        contextLength: 128000,
+    },
     "qwen/qwen3-embedding-8b": {
         aliases: ["qwen3-embedding", "qwen3-embedding-8b"],
         provider: "deepinfra",

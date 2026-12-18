@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
+import { freeModelRpm } from "./free-model-limits.ts";
 import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
+    ASPECT_RATIOS,
     type BillingAdjustmentRule,
     getPriceDefinitionForModel,
     getRegistryModelDefinition,
@@ -20,6 +22,7 @@ import {
     type ModelName,
     PRICE_UNITS,
     type PriceDefinition,
+    sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
 } from "./registry";
 
@@ -47,6 +50,10 @@ export const ModelHealthSchema = z
             description:
                 "Number of eligible final responses in the health sample (at most 50 for community proxies).",
         }),
+        listed: z.boolean().meta({
+            description:
+                "Whether default model lists include this model. Public community models need more than 80% success; once hidden, they return above 85%. Always true for official and private models.",
+        }),
     })
     .meta({
         description:
@@ -70,7 +77,7 @@ export const AGENT_FIELD_DESCRIPTIONS = {
     mcp_servers:
         "MCP servers a prompt agent can call tools on, by server id. Absent when Gen cannot see an agent's tools.",
     pricing:
-        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
+        'Rates in US dollars per billed unit; `currency` is always `"pollen"`, the API\'s name for US dollars. Cached, cache-write and image input tokens without a listed rate bill at `promptTextTokens`; a listed `"0"` means free. Paid tool calls an agent makes are billed on top. An agent without `base_model` lists only `currency`: its charges depend on the calls it makes.',
 };
 
 export const ModelInfoSchema = z.object({
@@ -160,9 +167,48 @@ export const ModelInfoSchema = z.object({
         )
         .optional(),
     resolutions: z.array(z.string()).optional(),
+    aspect_ratios: z
+        .array(z.enum(ASPECT_RATIOS))
+        .optional()
+        .describe(
+            "Selectable `aspectRatio` values. An empty list means the source sets the ratio. An omitted list means unspecified. A start frame can override the selection. Some models also accept adaptive or map other ratios to a supported shape.",
+        ),
+    sizes: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "The only width×height values the model accepts, as `WxH`; others are rejected. The first entry is the default. Omitted when the model declares none.",
+        ),
     title: z.string(),
     description: z.string().optional(),
     input_modalities: z.array(z.enum(MODEL_INPUT_MODALITIES)).optional(),
+    output_formats: z
+        .record(
+            z.string(),
+            z.object({
+                mode: z
+                    .enum(["default", "native", "selectable"])
+                    .describe(
+                        "Default is returned when output_format is omitted. Native means the model always returns this format and callers omit output_format. For selectable formats, send the format key as output_format.",
+                    ),
+                input_modalities: z
+                    .array(z.enum(MODEL_INPUT_MODALITIES))
+                    .describe("Inputs accepted when generating this format."),
+                frame_defaults: z
+                    .object({
+                        frame_count: z.number().int().positive(),
+                        frame_duration_ms: z.number().int().positive(),
+                    })
+                    .optional()
+                    .describe(
+                        "Suggested values for the required animation request parameters.",
+                    ),
+            }),
+        )
+        .optional()
+        .describe(
+            "Verified format-specific generation options, keyed by output format. Omission means unspecified. Other formats may be available.",
+        ),
     output_modalities: z.array(z.enum(MODEL_OUTPUT_MODALITIES)).optional(),
     required_safety: z.array(z.enum(SAFETY_FEATURES)).optional(),
     supported_endpoints: z.array(z.string()).optional(),
@@ -172,8 +218,62 @@ export const ModelInfoSchema = z.object({
     default_duration: z.number().positive().optional(),
     allowed_durations: z.array(z.number().positive()).optional(),
     duration_step: z.number().positive().optional(),
-    max_reference_images: z.number().int().positive().optional(),
+    max_reference_images: z
+        .number()
+        .int()
+        .nonnegative()
+        .optional()
+        .describe(
+            "Maximum input images. For video this limits reference_images only. Use start_frame and end_frame in video_capabilities for keyframes. Omitted when unspecified.",
+        ),
+    frame_conflicts: z
+        .enum(["all", "images"])
+        .optional()
+        .describe(
+            "With a first or last frame, 'all' excludes all reference inputs and 'images' excludes only reference_images. Omitted when no conflict is declared.",
+        ),
     max_reference_videos: z.number().int().positive().optional(),
+    max_reference_audios: z.number().int().positive().optional(),
+    audio_input_constraints: z
+        .object({
+            min_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Minimum length of each input audio clip, in seconds.",
+                ),
+            max_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum length of each input audio clip, in seconds.",
+                ),
+            max_total_seconds: z
+                .number()
+                .positive()
+                .optional()
+                .describe(
+                    "Maximum combined length of all input audio clips, in seconds.",
+                ),
+            requires_reference_visual: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Whether reference audio must come with a reference image or video.",
+                ),
+        })
+        .optional()
+        .describe(
+            "Verified provider limits on input audio. Omission means unspecified; providers may apply further checks.",
+        ),
+    transcription_options: z
+        .array(z.enum(["language", "prompt"]))
+        .optional()
+        .describe(
+            "Optional transcription inputs the model uses. Omission means unspecified. An empty array means it accepts neither language nor prompt.",
+        ),
     capabilities: z.array(ModelCapabilitySchema),
     supported_parameters: z
         .array(z.string())
@@ -255,14 +355,27 @@ type ModelInfoOptions = {
     verified?: boolean;
 };
 
+// Rates that bill at `promptTextTokens` when a sheet leaves them out.
+const INPUT_RATE_DEFAULTS = new Set([
+    "promptCachedTokens",
+    "promptCacheWriteTokens",
+    "promptImageTokens",
+]);
+
 function pricingInfoFromDefinition(
     priceDefinition: PriceDefinition,
 ): Record<string, string> & { currency: "pollen" } {
     const pricing: Record<string, string> & { currency: "pollen" } = {
         currency: "pollen",
     };
+    const hasInputRate = (priceDefinition.promptTextTokens ?? 0) > 0;
     for (const [key, value] of Object.entries(priceDefinition)) {
-        if (typeof value === "number" && value > 0) {
+        if (typeof value !== "number") continue;
+        // An explicit 0 for a rate that would otherwise bill at input is shown.
+        if (
+            value > 0 ||
+            (value === 0 && hasInputRate && INPUT_RATE_DEFAULTS.has(key))
+        ) {
             pricing[key] = toFixedPoint(value);
         }
     }
@@ -291,7 +404,9 @@ export function modelInfoFromDefinition(
         community: options.community ?? false,
         agent: options.agent || undefined,
         verified: options.verified || undefined,
-        per_user_rpm: service.perUserRpm,
+        per_user_rpm: sharesFreeModelLimits(service, options.agent)
+            ? freeModelRpm(service.perUserRpm)
+            : service.perUserRpm,
         pricing: pricingInfoFromDefinition(getPriceDefinitionForModel(service)),
         pricing_variants:
             service.costVariants && service.costVariantMetadata
@@ -313,10 +428,15 @@ export function modelInfoFromDefinition(
             pricingAdjustmentInfoFromRule(rule, service),
         ),
         resolutions: service.resolutions ? [...service.resolutions] : undefined,
+        aspect_ratios: (
+            service.aspectRatios ?? service.selectableAspectRatios
+        )?.slice(),
+        sizes: service.sizes,
         // User-facing metadata from service definition
         title: service.title,
         description: service.description,
         input_modalities: service.inputModalities,
+        output_formats: service.outputFormats,
         output_modalities: service.outputModalities,
         required_safety: service.requiredSafetyFeatures,
         supported_endpoints: service.supportedEndpoints,
@@ -329,7 +449,11 @@ export function modelInfoFromDefinition(
             : undefined,
         duration_step: service.durationStep,
         max_reference_images: service.maxReferenceImages,
+        frame_conflicts: service.frameConflicts,
         max_reference_videos: service.maxReferenceVideos,
+        max_reference_audios: service.maxReferenceAudios,
+        audio_input_constraints: service.audioInputConstraints,
+        transcription_options: service.transcriptionOptions,
         capabilities: getCapabilities(service),
         supported_parameters: service.supportedParameters,
         tools: service.tools,

@@ -1,6 +1,7 @@
 import { AccountIcon, InfoTip, InlineLink } from "@pollinations/ui";
 import { AuthAccessItem, AuthInfoCard } from "@pollinations/ui/auth";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
+import type { ConsentPermission } from "@shared/auth/authorize-config.ts";
 import type { FC, ReactNode } from "react";
 import { useRef, useState } from "react";
 import { AccountPermissionsInput } from "./account-permissions-input.tsx";
@@ -16,7 +17,7 @@ export interface KeyPermissions {
     allowedModels: string[] | null;
     pollenBudget: number | null;
     expiryDays: number | null;
-    accountPermissions: string[] | null;
+    accountPermissions: ConsentPermission[] | null;
     questPollenOnly: boolean;
 }
 
@@ -29,7 +30,7 @@ export function useKeyPermissions(initial: Partial<KeyPermissions> = {}) {
     );
     const [expiryDays, setExpiryDays] = useState(initial.expiryDays ?? null);
     const [accountPermissions, setAccountPermissions] = useState<
-        string[] | null
+        ConsentPermission[] | null
     >(initial.accountPermissions ?? []);
     const [questPollenOnly, setQuestPollenOnly] = useState(
         initial.questPollenOnly ?? false,
@@ -99,7 +100,7 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
     };
     const accountPermissionProps = {
         value: permissions.accountPermissions,
-        onChange: (next: string[]) =>
+        onChange: (next: ConsentPermission[]) =>
             setAccountPermissions(next.length ? next : null),
         disabled,
         visiblePermissions,

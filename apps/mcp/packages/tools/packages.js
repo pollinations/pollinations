@@ -2,6 +2,20 @@ import { prerelease, rcompare, valid } from "semver";
 import { z } from "zod";
 import { fetchJson, fetchText } from "../fetch.js";
 
+// Older PyPI packages name their licence only in a classifier, and some put the
+// whole licence text in `license`.
+function pypiLicense({ license_expression, license, classifiers }) {
+    const named = classifiers
+        ?.filter((c) => c.startsWith("License :: "))
+        .map((c) => c.split(" :: ").at(-1))
+        .join(", ");
+    // setuptools wrote UNKNOWN when the package declared no license.
+    const declared =
+        license?.trim().toUpperCase() === "UNKNOWN" ? undefined : license;
+    const short = declared?.length <= 100 && declared;
+    return license_expression || short || named || license;
+}
+
 // Registry metadata selection from xiaotian1171 (#17699).
 export async function lookup({ ecosystem, name, version }) {
     const patterns = {
@@ -10,9 +24,15 @@ export async function lookup({ ecosystem, name, version }) {
         crates: /^[A-Za-z][A-Za-z0-9_-]{0,63}$/,
         rubygems: /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/,
         // Go path elements allow letters, digits and -._~ but cannot start with a dot.
-        golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)+$/,
+        golang: /^[A-Za-z0-9][-A-Za-z0-9_.]*(?:\/[-A-Za-z0-9_~][-A-Za-z0-9_.~]*)*$/,
         packagist:
             /^[a-z0-9]+(?:[_.-][a-z0-9]+)*\/[a-z0-9]+(?:[_.-][a-z0-9]+)*$/,
+        pubdev: /^[a-z_][a-z0-9_]{0,63}$/,
+        homebrew: /^(?!.*\.\.)[a-z0-9][a-z0-9+_@.-]{0,127}$/,
+        clojars:
+            /^(?!.*\.\.)[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?(?:\/[A-Za-z0-9_-](?:[A-Za-z0-9._-]*[A-Za-z0-9_-])?)?$/,
+        cran: /^(?!.*\.\.)[A-Za-z][A-Za-z0-9.]{0,63}[A-Za-z0-9]$/,
+        hex: /^[a-z][a-z0-9_]{0,63}$/,
     };
     if (!patterns[ecosystem].test(name))
         throw new Error(`Invalid ${ecosystem} package name`);
@@ -43,6 +63,10 @@ export async function lookup({ ecosystem, name, version }) {
     if (ecosystem === "pypi") {
         const data = await fetchJson(
             `https://pypi.org/pypi/${encoded}/${version ? `${encodeURIComponent(version)}/` : ""}json`,
+            undefined,
+            // Without a version PyPI lists every file ever released: about
+            // 10 MB for aiohttp and grpcio.
+            16,
         );
         const info = data.info;
         return {
@@ -50,7 +74,7 @@ export async function lookup({ ecosystem, name, version }) {
             name: info.name,
             version: info.version,
             description: info.summary,
-            license: info.license_expression || info.license,
+            license: pypiLicense(info),
             projectUrls: info.project_urls,
             requiresPython: info.requires_python,
             dependencies: info.requires_dist,
@@ -144,6 +168,32 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://packagist.org/packages/${encodeURIComponent(vendor)}/${encodeURIComponent(pkg)}`,
         };
     }
+    if (ecosystem === "homebrew") {
+        if (version !== undefined)
+            throw new Error(
+                "Homebrew formula lookup only returns the current formula version; omit version",
+            );
+        const data = await fetchJson(
+            `https://formulae.brew.sh/api/formula/${encoded}.json`,
+        );
+        return {
+            ecosystem,
+            name: data.name,
+            fullName: data.full_name,
+            version: data.versions?.stable,
+            revision: data.revision,
+            description: data.desc,
+            license: data.license,
+            homepage: data.homepage,
+            tap: data.tap,
+            dependencies: data.dependencies ?? [],
+            buildDependencies: data.build_dependencies ?? [],
+            deprecated: Boolean(data.deprecated),
+            deprecationReason: data.deprecation_reason ?? undefined,
+            disabled: Boolean(data.disabled),
+            registryUrl: `https://formulae.brew.sh/formula/${encodeURIComponent(data.name)}`,
+        };
+    }
     if (ecosystem === "golang") {
         // The Go proxy writes each capital as "!" plus the lowercase letter.
         const goEscape = (value) =>
@@ -166,15 +216,127 @@ export async function lookup({ ecosystem, name, version }) {
             registryUrl: `https://pkg.go.dev/${name}@${encodeURIComponent(info.Version)}`,
         };
     }
+    if (ecosystem === "pubdev") {
+        const data = await fetchJson(`https://pub.dev/api/packages/${encoded}`);
+        const target = version
+            ? data.versions?.find((v) => v.version === version)
+            : data.latest;
+        if (!target) throw new Error("pub.dev package version not found");
+        const pubspec = target.pubspec ?? {};
+        return {
+            ecosystem,
+            name: data.name,
+            version: target.version,
+            description: pubspec.description ?? null,
+            homepage: pubspec.homepage ?? null,
+            repository: pubspec.repository ?? null,
+            environment: pubspec.environment ?? null,
+            dependencies: pubspec.dependencies ?? {},
+            isDiscontinued: Boolean(data.isDiscontinued),
+            registryUrl: `https://pub.dev/packages/${encoded}/versions/${encodeURIComponent(target.version)}`,
+        };
+    }
+    if (ecosystem === "clojars") {
+        if (version)
+            throw new Error(
+                "Clojars artifact lookup returns the latest release and recent versions; omit version",
+            );
+        const [group, artifact = group] = name.split("/");
+        const data = await fetchJson(
+            `https://clojars.org/api/artifacts/${encodeURIComponent(group)}/${encodeURIComponent(artifact)}`,
+        );
+        return {
+            ecosystem,
+            name: `${data.group_name}/${data.jar_name}`,
+            group: data.group_name,
+            artifact: data.jar_name,
+            version: data.latest_release ?? data.latest_version,
+            description: data.description,
+            homepage: data.homepage,
+            downloads: data.downloads,
+            recentVersions: (data.recent_versions ?? [])
+                .slice(0, 10)
+                .map((v) => v.version),
+            registryUrl: `https://clojars.org/${encodeURIComponent(data.group_name)}/${encodeURIComponent(data.jar_name)}`,
+        };
+    }
+    if (ecosystem === "cran") {
+        const data = await fetchJson(
+            `https://crandb.r-pkg.org/${encoded}${version ? `/${encodeURIComponent(version)}` : ""}`,
+        );
+        return {
+            ecosystem,
+            name: data.Package,
+            version: data.Version,
+            title: data.Title,
+            description: data.Description,
+            license: data.License,
+            maintainer: data.Maintainer,
+            url: data.URL,
+            depends: data.Depends,
+            imports: data.Imports,
+            publishedAt: data["Date/Publication"],
+            registryUrl: `https://cran.r-project.org/package=${encoded}`,
+        };
+    }
+    if (ecosystem === "hex") {
+        if (version) {
+            const release = await fetchJson(
+                `https://hex.pm/api/packages/${encoded}/releases/${encodeURIComponent(version)}`,
+            );
+            return {
+                ecosystem,
+                name,
+                version: release.version,
+                hasDocs: release.has_docs,
+                retirement: release.retirement ?? undefined,
+                requirements: release.requirements,
+                insertedAt: release.inserted_at,
+                registryUrl:
+                    release.html_url ??
+                    `https://hex.pm/packages/${encoded}/${encodeURIComponent(release.version)}`,
+            };
+        }
+        const data = await fetchJson(`https://hex.pm/api/packages/${encoded}`);
+        return {
+            ecosystem,
+            name: data.name,
+            version:
+                data.latest_stable_version ??
+                data.latest_version ??
+                data.releases?.[0]?.version,
+            latestVersion: data.latest_version,
+            description: data.meta?.description,
+            licenses: data.meta?.licenses ?? [],
+            links: data.meta?.links,
+            downloads: data.downloads,
+            updatedAt: data.updated_at,
+            registryUrl: data.html_url ?? `https://hex.pm/packages/${encoded}`,
+        };
+    }
     // crates.io asks clients to prefer its unlimited sparse index to the 1 rps API.
     const lower = name.toLowerCase();
-    const path =
-        lower.length < 3
-            ? `${lower.length}/${lower}`
-            : lower.length === 3
-              ? `3/${lower[0]}/${lower}`
-              : `${lower.slice(0, 2)}/${lower.slice(2, 4)}/${lower}`;
-    const releases = (await fetchText(`https://index.crates.io/${path}`))
+    const index = (crate) => {
+        const path =
+            crate.length < 3
+                ? `${crate.length}/${crate}`
+                : crate.length === 3
+                  ? `3/${crate[0]}/${crate}`
+                  : `${crate.slice(0, 2)}/${crate.slice(2, 4)}/${crate}`;
+        return fetchText(`https://index.crates.io/${path}`);
+    };
+    // crates.io treats - and _ as the same, but its index has only the
+    // published spelling. Rust code writes async-trait as async_trait.
+    const other = lower.includes("_")
+        ? lower.replaceAll("_", "-")
+        : lower.replaceAll("-", "_");
+    const releases = (
+        await index(lower).catch((error) => {
+            if (other === lower || !error.message.endsWith("HTTP 404"))
+                throw error;
+            return index(other);
+        })
+    )
         .trim()
         .split("\n")
         .map((line) => JSON.parse(line));
@@ -203,7 +365,7 @@ export async function lookup({ ecosystem, name, version }) {
 export const packageTools = [
     [
         "package_lookup",
-        "Read live npm/PyPI/RubyGems/Packagist (PHP) package metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
+        "Read live npm/PyPI/RubyGems/Packagist (PHP)/pub.dev (Dart)/Homebrew formula/Clojars (Clojure)/CRAN (R)/Hex.pm (Elixir/Erlang) metadata, Go module proxy info and go.mod, or crates.io sparse-index versions, dependencies and runtime requirements. Default: npm latest tag, PyPI latest, RubyGems current version, Go latest, Rust highest non-yanked stable version, PHP highest stable version, pub.dev latest, Homebrew current formula version (version parameter not supported for homebrew), Clojars latest release and recent versions (omit version), CRAN latest version, Hex latest stable version. Rust descriptive metadata (license/homepage) is at registryUrl. Does not install or execute packages.",
         {
             ecosystem: z
                 .enum([
@@ -213,6 +375,11 @@ export const packageTools = [
                     "rubygems",
                     "golang",
                     "packagist",
+                    "pubdev",
+                    "homebrew",
+                    "clojars",
+                    "cran",
+                    "hex",
                 ])
                 .default("npm"),
             name: z.string().trim().min(1).max(214),

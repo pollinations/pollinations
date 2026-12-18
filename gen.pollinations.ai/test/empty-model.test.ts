@@ -227,13 +227,15 @@ test.for([
         await mocks.enable("tinybird");
         const form = new FormData();
         for (const [key, value] of Object.entries(fields))
-            form.set(
-                key,
-                new Blob(["x"], {
-                    type: value === "audio" ? "audio/mpeg" : "image/png",
-                }),
-                value,
-            );
+            if (value === "audio" || value === "image")
+                form.set(
+                    key,
+                    new Blob(["x"], {
+                        type: value === "audio" ? "audio/mpeg" : "image/png",
+                    }),
+                    value,
+                );
+            else form.set(key, value);
         // A file in the model field: FormData.get("model") returns a File.
         form.set("model", new Blob(["m"], { type: "text/plain" }), "m.txt");
 

@@ -1,7 +1,7 @@
 /** biome-ignore-all lint/suspicious/noUnknownAtRules: tailwind handles it */
 
 :root {
-    /* Paid pollen is the honey orange everywhere: soft is honey itself, pale
+    /* Paid credit is the honey orange everywhere: soft is honey itself, pale
        and deep are its chip background and its readable text. */
     --polli-color-paid-pale: oklch(0.95 0.055 calc(var(--polli-hue) - 12));
     --polli-color-paid-soft: var(--polli-color-honey);

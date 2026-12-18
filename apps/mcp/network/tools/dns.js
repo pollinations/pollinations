@@ -59,9 +59,11 @@ export const dnsTools = [
                 .trim()
                 .min(1)
                 .max(254)
-                .regex(/^(?:[a-zA-Z0-9_*-]{1,63}\.)*[a-zA-Z0-9_*-]{1,63}\.?$/)
+                .regex(
+                    /^(?:\.|(?:[a-zA-Z0-9_*-]{1,63}\.)*[a-zA-Z0-9_*-]{1,63}\.?)$/,
+                )
                 .describe(
-                    "DNS name in ASCII/punycode; underscores for TXT/SRV records are supported",
+                    "DNS name in ASCII/punycode, or . for the root; underscores for TXT/SRV records are supported",
                 ),
             type: z
                 .union([

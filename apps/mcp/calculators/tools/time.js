@@ -63,7 +63,7 @@ export const timeTools = [
         {
             start: timestamp,
             changes: z
-                .object(
+                .strictObject(
                     Object.fromEntries(
                         [
                             "years",
@@ -90,6 +90,21 @@ export const timeTools = [
         ({ start, changes, end }) => {
             if ((changes === undefined) === (end === undefined))
                 throw new Error("Provide exactly one of changes or end");
+            // The shape has no required field, and Temporal answers an empty
+            // duration with "No valid fields: days,hours,microseconds,...",
+            // which names units this tool does not accept.
+            if (changes !== undefined && Object.keys(changes).length === 0)
+                throw new Error(
+                    "changes needs at least one unit, for example { days: 1 }",
+                );
+            const changeValues = Object.values(changes ?? {}).filter(
+                (value) => value !== undefined,
+            );
+            if (
+                changeValues.some((value) => value > 0) &&
+                changeValues.some((value) => value < 0)
+            )
+                throw new Error("changes values must have the same sign");
             const from = instant(start).toZonedDateTimeISO("UTC");
             if (end !== undefined) {
                 const to = instant(end).toZonedDateTimeISO("UTC");

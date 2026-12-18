@@ -4,8 +4,8 @@ import {
     buildUrl,
     createMCPResponse,
     createTextContent,
-    fetchJsonWithAuth,
-    fetchMediaLink,
+    readMediaLink,
+    requestMedia,
 } from "../utils/coreUtils.js";
 import { validateImageModel, validateVideoModel } from "../utils/models.js";
 
@@ -27,6 +27,7 @@ async function generateImage(params, context) {
         model: params.model,
         n: params.n,
         size: params.size,
+        resolution: params.resolution,
         quality: params.quality,
         response_format: "url",
         user: params.user,
@@ -36,7 +37,7 @@ async function generateImage(params, context) {
         transparent: params.transparent,
         guidance_scale: params.guidance_scale,
     };
-    const result = await fetchJsonWithAuth(
+    const { job, response } = await requestMedia(
         buildUrl("/v1/images/generations"),
         {
             method: "POST",
@@ -44,7 +45,10 @@ async function generateImage(params, context) {
             body: JSON.stringify(body),
         },
         context,
+        params.async,
     );
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const result = await response.json();
     const image = result.data?.[0];
     if (!image?.url) throw new Error("Image API returned no image URL");
 
@@ -65,8 +69,14 @@ async function prepareVideoRequest(params, context) {
         model = "veo",
         duration,
         aspectRatio,
+        resolution,
+        width,
+        height,
         audio,
         image,
+        reference_images,
+        reference_videos,
+        reference_audios,
         seed,
         safe,
     } = params;
@@ -85,8 +95,14 @@ async function prepareVideoRequest(params, context) {
             model,
             duration,
             aspectRatio,
+            resolution,
+            width,
+            height,
             audio,
             image,
+            reference_images,
+            reference_videos,
+            reference_audios,
             seed,
             safe,
         },
@@ -100,11 +116,15 @@ async function generateVideo(params, context) {
         params,
         context,
     );
-    const { contentType, mediaUrl } = await fetchMediaLink(
-        buildUrl(`/video/${encodedPrompt}`, queryParams),
+    const url = buildUrl(`/video/${encodedPrompt}`, queryParams);
+    const { job, response } = await requestMedia(
+        url,
         {},
         context,
+        params.async,
     );
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -123,6 +143,13 @@ async function generateVideo(params, context) {
     ]);
 }
 
+const resolutionSchema = z
+    .enum(["1k", "2k", "360p", "480p", "720p", "768p", "1080p", "4k"])
+    .optional()
+    .describe(
+        "Output resolution, one of the model's resolutions in listModels. The first is the default; higher ones can cost more",
+    );
+
 const imageParamsSchema = {
     prompt: z.string().min(1).max(32000).describe("Image prompt"),
     model: z
@@ -139,8 +166,9 @@ const imageParamsSchema = {
         .string()
         .optional()
         .describe("Image size as WIDTHxHEIGHT, for example 1024x1024"),
+    resolution: resolutionSchema,
     quality: z
-        .enum(["standard", "hd", "low", "medium", "high"])
+        .enum(["standard", "hd", "low", "medium", "high", "auto"])
         .optional()
         .describe("Image quality"),
     user: z.string().optional().describe("End-user identifier"),
@@ -161,6 +189,12 @@ const imageParamsSchema = {
         .number()
         .optional()
         .describe("Guidance scale where supported"),
+    async: z
+        .boolean()
+        .optional()
+        .describe(
+            "Return a job id immediately instead of waiting for the image; poll getGenerationJob for the result",
+        ),
 };
 
 const videoParamsSchema = {
@@ -169,11 +203,35 @@ const videoParamsSchema = {
         .string()
         .optional()
         .describe("Video model (default: veo). Use listModels with type=video"),
-    duration: z.number().optional().describe("Video duration in seconds"),
+    duration: z
+        .number()
+        .int()
+        .min(1)
+        .max(120)
+        .optional()
+        .describe("Video duration in seconds"),
     aspectRatio: z
         .string()
         .optional()
         .describe("Aspect ratio, for example 16:9 or 9:16"),
+    resolution: resolutionSchema,
+    // Match Gen GET /video/{prompt}: width/height derive aspect ratio when omitted.
+    width: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Video width in pixels. With height, Gen derives the aspect ratio when aspectRatio is omitted",
+        ),
+    height: z
+        .number()
+        .int()
+        .positive()
+        .optional()
+        .describe(
+            "Video height in pixels. With width, Gen derives the aspect ratio when aspectRatio is omitted",
+        ),
     audio: z
         .boolean()
         .optional()
@@ -181,12 +239,34 @@ const videoParamsSchema = {
     image: z
         .union([z.string(), z.array(z.string())])
         .optional()
-        .describe("Reference image URL or URLs for image-to-video generation"),
+        .describe("Reference image URL or URLs for first/last video frames"),
+    reference_images: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Public HTTP(S) image URLs for visual guidance where supported",
+        ),
+    reference_videos: z
+        .array(z.string())
+        .optional()
+        .describe("Public HTTP(S) video URLs for motion or style guidance"),
+    reference_audios: z
+        .array(z.string())
+        .optional()
+        .describe(
+            "Public HTTP(S) audio URLs for audio-driven video generation",
+        ),
     seed: z.number().int().optional().describe("Random seed"),
     safe: z
         .union([z.string(), z.boolean()])
         .optional()
         .describe("Pollinations safety options"),
+    async: z
+        .boolean()
+        .optional()
+        .describe(
+            "Return a job id immediately instead of waiting for the video; poll getGenerationJob for the result",
+        ),
 };
 
 export const imageTools = [

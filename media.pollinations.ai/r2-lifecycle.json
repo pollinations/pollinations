@@ -15,6 +15,14 @@
       "deleteObjectsTransition": {
         "condition": { "type": "Age", "maxAge": 2592000 }
       }
+    },
+    {
+      "id": "inputs-2days",
+      "enabled": true,
+      "conditions": { "prefix": "i_" },
+      "deleteObjectsTransition": {
+        "condition": { "type": "Age", "maxAge": 172800 }
+      }
     }
   ]
 }

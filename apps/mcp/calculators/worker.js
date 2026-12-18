@@ -1,16 +1,35 @@
 import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import { baseTools } from "./tools/bases.js";
+import { calendarTools } from "./tools/calendar.js";
 import { checkDigitTools } from "./tools/checkdigit.js";
+import { checksumTools } from "./tools/checksum.js";
+import { colorTools } from "./tools/color.js";
+import { combinatoricsTools } from "./tools/combinatorics.js";
 import { contrastTools } from "./tools/contrast.js";
 import { currencyTools } from "./tools/currency.js";
 import { diffTools } from "./tools/diff.js";
+import { encodingTools } from "./tools/encoding.js";
+import { expressionTools } from "./tools/expression.js";
+import { factorTools } from "./tools/factor.js";
 import { fractionTools } from "./tools/fraction.js";
+import { geoTools } from "./tools/geo.js";
+import { geohashTools } from "./tools/geohash.js";
 import { hashTools } from "./tools/hash.js";
+import { identityTools } from "./tools/identity.js";
 import { integerTools } from "./tools/integer.js";
+import { levenshteinTools } from "./tools/levenshtein.js";
+import { loanTools } from "./tools/loan.js";
+import { modularTools } from "./tools/modular.js";
 import { qrTools } from "./tools/qr.js";
+import { roboticsTools } from "./tools/robotics.js";
+import { rruleTools } from "./tools/rrule.js";
+import { statsTools } from "./tools/stats.js";
+import { textTools } from "./tools/text.js";
 import { timeTools } from "./tools/time.js";
 import { unicodeTools } from "./tools/unicode.js";
+import { unitTools } from "./tools/units.js";
+import { urlTools } from "./tools/url.js";
 import { versionTools } from "./tools/versions.js";
 
 const handler = createMcpHandler(
@@ -29,9 +48,28 @@ const handler = createMcpHandler(
             ...baseTools,
             ...checkDigitTools,
             ...integerTools,
+            ...loanTools,
             ...diffTools,
             ...fractionTools,
             ...versionTools,
+            ...calendarTools,
+            ...geoTools,
+            ...colorTools,
+            ...roboticsTools,
+            ...rruleTools,
+            ...geohashTools,
+            ...statsTools,
+            ...unitTools,
+            ...expressionTools,
+            ...factorTools,
+            ...modularTools,
+            ...combinatoricsTools,
+            ...checksumTools,
+            ...identityTools,
+            ...urlTools,
+            ...levenshteinTools,
+            ...encodingTools,
+            ...textTools,
         ]) {
             server.registerTool(
                 name,

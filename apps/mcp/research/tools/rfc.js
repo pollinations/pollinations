@@ -16,31 +16,49 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
     if (section !== undefined) {
         const normalized = section.trim().replace(/\.$/, "");
         const escaped = normalized.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+        // Top-level appendices are headed "Appendix A.  Title".
         const headingPattern = new RegExp(
-            `^(?:Section\\s+)?${escaped}(?:\\.|\\s)\\s*\\S`,
+            `^(?:(?:Section|Appendix)\\s+)?${escaped}[.:]?\\s+\\S`,
             "i",
         );
         const topLevelDepth = normalized.split(".").length;
-        let matchIndex = -1;
-        for (let i = 0; i < lines.length; i++) {
-            const line = lines[i];
-            if (headingPattern.test(line) && !/\.{4,}\s*\d+\s*$/.test(line)) {
-                matchIndex = i;
-                break;
-            }
+        const findHeading = (rows) =>
+            rows.findIndex(
+                (line) =>
+                    headingPattern.test(line) && !/\.{4,}\s*\d+\s*$/.test(line),
+            );
+        let headings = lines;
+        let matchIndex = findHeading(headings);
+        if (matchIndex === -1) {
+            // Older RFCs such as 1122 and 2328 indent subsection headings. A
+            // blank line before them tells them from a wrapped reference.
+            headings = lines.map((line, i) =>
+                lines[i - 1]?.trim()
+                    ? line
+                    : line.replace(
+                          /^ +(?=(?:\d+|[A-Z])(?:(?:\.\d+)+\.?|\.)\s+["A-Z])/,
+                          "",
+                      ),
+            );
+            matchIndex = findHeading(headings);
         }
         if (matchIndex === -1)
             throw new Error(`Section ${normalized} not found in RFC text`);
 
         let endIndex = Math.min(lines.length, matchIndex + maxLines);
-        for (let i = matchIndex + 1; i < endIndex; i++) {
-            const m = lines[i].match(/^(\d+(?:\.\d+)*)\.?\s+\S/);
+        let truncated = endIndex < lines.length;
+        for (let i = matchIndex + 1; i <= endIndex && i < lines.length; i++) {
+            // "Appendix B" may lack the period that bare "A.1" headings need.
+            const m = headings[i].match(
+                /^(?:Appendix\s+([A-Z](?:\.\d+)*)(?=[.:]?\s|$)|((?:\d+|[A-Z](?=\.))(?:\.\d+)*)\.?\s+\S)/,
+            );
             if (
                 m &&
-                !/\.{4,}\s*\d+\s*$/.test(lines[i]) &&
-                m[1].split(".").length <= topLevelDepth
+                !/\.{4,}\s*\d+\s*$/.test(headings[i]) &&
+                (m[1] ?? m[2]).split(".").length <= topLevelDepth
             ) {
                 endIndex = i;
+                truncated = false;
                 break;
             }
         }
@@ -48,7 +66,7 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
             startLine: matchIndex + 1,
             endLine: endIndex,
             totalLines: lines.length,
-            truncated: endIndex - matchIndex >= maxLines,
+            truncated,
             content: lines.slice(matchIndex, endIndex).join("\n"),
         };
     }
@@ -67,6 +85,19 @@ export function extractSection(text, { section, startLine, maxLines = 120 }) {
         content: lines.slice(start - 1, end).join("\n"),
     };
 }
+
+// Datatracker links these fields as API paths: "/api/v1/name/stdlevelname/ps/".
+const slug = (path) => path?.split("/").filter(Boolean).at(-1);
+const STD_LEVELS = {
+    bcp: "Best Current Practice",
+    ds: "Draft Standard",
+    exp: "Experimental",
+    hist: "Historic",
+    inf: "Informational",
+    ps: "Proposed Standard",
+    std: "Internet Standard",
+    unkn: "Unknown",
+};
 
 export const rfcTools = [
     [
@@ -104,8 +135,10 @@ export const rfcTools = [
                         abstract: doc.abstract?.trim(),
                         pages: doc.pages,
                         modifiedAt: doc.time,
-                        stdLevel: doc.std_level,
-                        stream: doc.stream,
+                        stdLevel:
+                            STD_LEVELS[slug(doc.std_level)] ??
+                            slug(doc.std_level),
+                        stream: slug(doc.stream),
                         url: Number.isFinite(num)
                             ? `https://www.rfc-editor.org/rfc/rfc${num}`
                             : undefined,

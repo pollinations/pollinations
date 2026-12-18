@@ -723,7 +723,19 @@ function streamResponse(
                 } catch (error) {
                     if (cancelled) return;
                     const message = errorMessage(error);
-                    const responseError = { code: "agent_error", message };
+                    // Streaming has already sent HTTP 200. Preserve caller
+                    // rejections from the nested Gen request for health tracking.
+                    const status = APICallError.isInstance(error)
+                        ? error.statusCode
+                        : undefined;
+                    const responseError = {
+                        code: "agent_error",
+                        message,
+                        status:
+                            status === 400 || status === 429
+                                ? status
+                                : undefined,
+                    };
                     send("error", { ...responseError, param: null });
                     send("response.failed", {
                         response: {

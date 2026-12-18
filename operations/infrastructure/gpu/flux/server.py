@@ -1,5 +1,4 @@
 import os
-import sys
 import time
 import uuid
 from typing import List, Dict, Any
@@ -21,6 +20,7 @@ import base64
 from contextlib import asynccontextmanager
 
 from dimensions import nearest_valid_dimensions
+from threads import run_to_completion
 
 # Configure logging
 logging.basicConfig(level=logging.INFO)
@@ -46,10 +46,11 @@ class ImageRequest(BaseModel):
 
 pipe = None
 gpu_semaphore = asyncio.Semaphore(1)  # Serialize GPU inference to prevent CUDA hangs
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 # Shed load instead of building unbounded backlog: beyond this many in-flight
 # requests, reply 503 so the gateway falls back to its secondary provider.
-QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "3"))
+QUEUE_LIMIT = int(os.getenv("QUEUE_LIMIT", "5"))
 HEARTBEAT_ENABLED = os.getenv("HEARTBEAT_ENABLED", "true").lower() in {
     "1",
     "true",
@@ -82,7 +83,7 @@ async def send_heartbeat():
             url = f"https://{public_ip}" if port == 443 else f"http://{public_ip}:{port}"
             service_type = os.getenv("SERVICE_TYPE", "flux")  # Get service type from environment variable
             register_url = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
-            token = os.getenv("PLN_GPU_TOKEN", "")
+            token = os.getenv("PLN_GPU_TOKEN", "").split(",")[0]
             headers = {"Authorization": f"Bearer {token}"} if token else {}
             async with aiohttp.ClientSession() as session:
                 async with session.post(register_url, json={'url': url, 'type': service_type}, headers=headers) as response:
@@ -175,7 +176,7 @@ def verify_backend_token(
     
     Requires x-backend-token header validated against PLN_GPU_TOKEN env var.
     """
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -193,6 +194,25 @@ async def generate(request: ImageRequest, _auth: bool = Depends(verify_backend_t
         return await _generate(request)
     finally:
         pending_requests -= 1
+
+
+def _render(request: ImageRequest, generator, width: int, height: int):
+    with torch.inference_mode():
+        output = pipe(
+            prompt=request.prompts[0],
+            generator=generator,
+            width=width,
+            height=height,
+            num_inference_steps=request.steps,
+        )
+
+    image = output.images[0]
+    concepts, has_nsfw = check_safety([image], request.safety_checker_adj)
+
+    img_byte_arr = io.BytesIO()
+    image.save(img_byte_arr, format='JPEG', quality=95)
+    img_base64 = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+    return img_base64, has_nsfw, concepts
 
 
 async def _generate(request: ImageRequest):
@@ -216,23 +236,11 @@ async def _generate(request: ImageRequest):
 
     try:
         async with gpu_semaphore:
-            with torch.inference_mode():
-                output = pipe(
-                    prompt=request.prompts[0],
-                    generator=generator,
-                    width=width,
-                    height=height,
-                    num_inference_steps=request.steps,
-                )
-
-            # Check for NSFW content
-            image = output.images[0]
-            concepts, has_nsfw = check_safety([image], request.safety_checker_adj)
-
-            # Convert image to base64
-            img_byte_arr = io.BytesIO()
-            image.save(img_byte_arr, format='JPEG', quality=95)
-            img_base64 = base64.b64encode(img_byte_arr.getvalue()).decode('utf-8')
+            # Run the blocking GPU call in a thread so the event loop keeps
+            # accepting, queueing and shedding requests while an image renders.
+            img_base64, has_nsfw, concepts = await run_to_completion(
+                _render, request, generator, width, height
+            )
 
         response_content = [{
             "image": img_base64,
@@ -249,14 +257,14 @@ async def _generate(request: ImageRequest):
         return JSONResponse(content=response_content)
     
     except torch.cuda.OutOfMemoryError as e:
-        logger.error(f"CUDA OOM Error: {str(e)} - Exiting to trigger systemd restart")
-        # Exit with non-zero status to trigger systemd restart
-        sys.exit(1)
+        logger.error(f"CUDA OOM Error: {str(e)} - Exiting to trigger supervisor restart")
+        # Exit the worker process so its supervisor restarts it.
+        os._exit(1)
     except Exception as e:
         error_msg = str(e).lower()
         if "out of memory" in error_msg or "cuda error" in error_msg:
             logger.error(f"CUDA error detected: {str(e)} - Exiting to trigger restart")
-            sys.exit(1)
+            os._exit(1)
         logger.error(f"Unexpected error during generation: {str(e)}")
         raise HTTPException(status_code=500, detail=f"Generation failed: {str(e)}")
 

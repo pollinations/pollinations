@@ -1,5 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, test, vi } from "vitest";
+import { CopyButton } from "../compositions/CopyButton.tsx";
 import { ExternalLinkButton } from "../compositions/ExternalLinkButton.tsx";
 import { Button } from "./Button.tsx";
 import { DialogFooter } from "./Dialog.tsx";
@@ -85,16 +86,125 @@ describe("Button appearances", () => {
         expect(standalone).toContain('type="submit"');
     });
 
-    test("shows Polli in the icon slot of any busy button", () => {
+    test("shows Polli in the icon slot of any loading button", () => {
         for (const intent of ["commit", "neutral", undefined] as const) {
-            const busy = renderToStaticMarkup(
-                <Button intent={intent} icon={<span>i</span>} aria-busy>
-                    Working
-                </Button>,
-            );
-            expect(busy).toContain("polli-bee");
-            expect(busy).not.toContain("polli:animate-spin");
+            for (const icon of [<span key="i">i</span>, undefined]) {
+                const busy = renderToStaticMarkup(
+                    <Button intent={intent} icon={icon} loading>
+                        Working
+                    </Button>,
+                );
+                expect(busy).toContain("polli-bee");
+                expect(busy).not.toContain("polli:animate-spin");
+            }
         }
+    });
+
+    test("keeps a loading button focusable, undimmed and inert", () => {
+        const element = Button({
+            intent: "commit",
+            loading: true,
+            disabled: true,
+            onClick: vi.fn(),
+            children: "Saving",
+        });
+        const props = element.props as {
+            "aria-busy"?: boolean;
+            "aria-disabled"?: boolean;
+            className: string;
+            disabled?: boolean;
+            onClick: (event: {
+                preventDefault: () => void;
+                stopPropagation: () => void;
+            }) => void;
+        };
+        const event = {
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+        };
+
+        props.onClick(event);
+
+        expect(props.disabled).toBe(false);
+        expect(props["aria-busy"]).toBe(true);
+        expect(props["aria-disabled"]).toBe(true);
+        expect(props.className).not.toContain("polli:opacity-50");
+        expect(event.preventDefault).toHaveBeenCalledOnce();
+    });
+
+    test("keeps a loading link focusable but impossible to follow", () => {
+        const element = Button({
+            as: "a",
+            href: "/next",
+            loading: true,
+            children: "Opening",
+        });
+        const props = element.props as {
+            "aria-busy"?: boolean;
+            "aria-disabled"?: boolean;
+            href?: string;
+            role?: string;
+            tabIndex?: number;
+            onClick: (event: {
+                preventDefault: () => void;
+                stopPropagation: () => void;
+            }) => void;
+        };
+        const event = {
+            preventDefault: vi.fn(),
+            stopPropagation: vi.fn(),
+        };
+
+        props.onClick(event);
+
+        // No href, so middle-click cannot open it; still a focusable link.
+        expect(props.href).toBeUndefined();
+        expect(props.role).toBe("link");
+        expect(props.tabIndex).toBe(0);
+        expect(props["aria-busy"]).toBe(true);
+        expect(props["aria-disabled"]).toBe(true);
+        expect(event.preventDefault).toHaveBeenCalledOnce();
+    });
+
+    test("rejects raw busy and disabled ARIA props at compile time", () => {
+        // TypeScript skips unknown hyphenated JSX attributes, so these only
+        // fail because Button declares them as `never`.
+        const busy = (
+            // @ts-expect-error use `loading`
+            <Button aria-busy>Saving</Button>
+        );
+        const unavailable = (
+            // @ts-expect-error use `disabled` or `loading`
+            <Button aria-disabled>Saving</Button>
+        );
+        // Wrappers that pass props through to Button reject them too.
+        const link = (
+            // @ts-expect-error use `disabled` or `loading`
+            <ExternalLinkButton href="/next" aria-disabled>
+                Next
+            </ExternalLinkButton>
+        );
+        const copy = (
+            // @ts-expect-error CopyButton manages its own state
+            <CopyButton variant="button" value="x" aria-busy>
+                Copy
+            </CopyButton>
+        );
+        expect(busy).toBeTruthy();
+        expect(unavailable).toBeTruthy();
+        expect(link).toBeTruthy();
+        expect(copy).toBeTruthy();
+    });
+
+    test("dims a button that is unavailable", () => {
+        const markup = renderToStaticMarkup(
+            <Button intent="commit" disabled>
+                Redeem
+            </Button>,
+        );
+        expect(markup).toContain('disabled=""');
+        expect(markup).toContain("polli:opacity-50");
+        expect(markup).not.toContain("aria-busy");
     });
 
     test("shows a done action with a pollen puff and keeps it undimmed", () => {

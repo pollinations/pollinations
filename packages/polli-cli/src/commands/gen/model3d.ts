@@ -57,7 +57,7 @@ export function createModel3dCommand() {
             const path = `/3d/${encodedPrompt}?${params}`;
 
             // Before the paid request, so a bad --output folder costs nothing.
-            if (opts.output) prepareOutputPath(opts.output);
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
             if (isHuman)
                 printInfo("Generating 3D model (this can take a while)...");
 

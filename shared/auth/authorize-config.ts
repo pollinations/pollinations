@@ -9,6 +9,12 @@ import {
  * comma-separated format (`permissions=usage,keys`).
  */
 export function parseScopeList(val: unknown): string[] | null {
+    // The router JSON-encodes arrays in search params, so a scope list passed
+    // to navigate() (as /device does) comes back as an array.
+    if (Array.isArray(val))
+        return parseScopeList(
+            val.filter((item) => typeof item === "string").join(" "),
+        );
     if (typeof val !== "string" || !val) return null;
     const items = val
         .split(/[\s,]+/)
@@ -70,18 +76,22 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  * - `profile`: read account name and email
  * - `usage`: read full account balance + account-wide usage (key's own
  *   balance and usage are free regardless)
- * - `agents`: create, read, update, and delete the caller's own agents.
- * - `keys`: account admin; create, list, and revoke API keys, plus My Models
- *   access where enabled.
+ * - `listings`: create, edit, and delete the user's own listings (My Models
+ *   and agents), including what those agents do with their own connected apps
+ *   and Computer.
+ * - `keys`: account admin; create, list, and revoke API keys. Includes
+ *   `listings`, since it could create a key with it anyway.
  * - `machines`: create and run hosted sandboxes.
  */
 export const CONSENT_PERMISSIONS = [
     "profile",
     "usage",
-    "agents",
+    "listings",
     "keys",
     "machines",
 ] as const;
+
+export type ConsentPermission = (typeof CONSENT_PERMISSIONS)[number];
 
 export const OAUTH_SCOPES = ["generate", ...CONSENT_PERMISSIONS] as const;
 
@@ -99,15 +109,13 @@ export function getGrantedOAuthScope(
 
 export function sanitizeAuthorizeAccountPermissions(
     permissions: string[] | null | undefined,
-): string[] | null {
+): ConsentPermission[] | null {
     if (!permissions?.length) return null;
 
     const filtered = Array.from(
         new Set(
-            permissions.filter((permission) =>
-                CONSENT_PERMISSIONS.includes(
-                    permission as (typeof CONSENT_PERMISSIONS)[number],
-                ),
+            permissions.filter((permission): permission is ConsentPermission =>
+                CONSENT_PERMISSIONS.includes(permission as ConsentPermission),
             ),
         ),
     );
@@ -116,12 +124,12 @@ export function sanitizeAuthorizeAccountPermissions(
 }
 
 /**
- * Most people click "Allow" without reading, so a link can request `agents`,
- * `keys`, and `machines` but never tick them: the user has to grant those on
+ * Most people click "Allow" without reading, so a link can request `listings`,
+ * `keys` and `machines` but never tick them: the user has to grant those on
  * purpose.
  */
 const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = [
-    "agents",
+    "listings",
     "keys",
     "machines",
 ];
@@ -129,7 +137,7 @@ const DELIBERATE_CONSENT_PERMISSIONS: readonly string[] = [
 /** The requested account permissions the consent screen starts with ticked. */
 export function getPreselectedConsentPermissions(
     permissions: string[] | null | undefined,
-): string[] | null {
+): ConsentPermission[] | null {
     const preselected = sanitizeAuthorizeAccountPermissions(
         permissions,
     )?.filter(
@@ -153,7 +161,7 @@ export function getConsentPermissionChoices(
     requested: ReadonlySet<string>,
     isDeviceFlow: boolean,
     redirectUrl: URL | null,
-): string[] {
+): ConsentPermission[] {
     const offersKeys = isDeviceFlow || isLoopbackRedirect(redirectUrl);
     return CONSENT_PERMISSIONS.filter(
         (permission) =>

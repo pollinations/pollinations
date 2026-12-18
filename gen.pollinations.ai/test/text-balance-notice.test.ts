@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import type { TinybirdEvent } from "@shared/schemas/generation-event.ts";
@@ -66,6 +67,11 @@ describe("text balance notice", () => {
             );
             const text = await response.text();
             expect(response.status).toBe(enabled ? 200 : 402);
+            // The reply stays a chat message; the header is what makes the failure
+            // machine-readable. Disabled means the plain 402, so no notice is claimed.
+            expect(response.headers.get("X-Pollinations-Notice")).toBe(
+                enabled ? "QUEST_POLLEN_RESTRICTED" : null,
+            );
             expect(text).toContain(
                 enabled ? "Quest balance is locked" : "QUEST_POLLEN_RESTRICTED",
             );
@@ -302,11 +308,19 @@ describe("text balance notice", () => {
                 )[0].pollenBalance,
             ).toBe(1);
 
-            // A funded retry must pass access checks, not replay the previous notice.
+            // A funded retry must pass access checks, not replay the previous
+            // notice, once the key's remembered wallet has lapsed.
             await db
                 .update(user)
                 .set({ packBalance: 10 })
                 .where(eq(user.id, caller.userId));
+            // Evict the remembered key instead of waiting out its cache window.
+            await (await caches.open("valid-api-keys")).delete(
+                new URL(
+                    `/__valid-api-key/${await defaultKeyHasher(caller.key)}`,
+                    url,
+                ),
+            );
             const fundedCtx = createExecutionContext();
             const funded = await worker.fetch(request(), bindings, fundedCtx);
             expect(await funded.text()).not.toContain(

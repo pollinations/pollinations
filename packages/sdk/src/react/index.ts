@@ -3,6 +3,7 @@ export { usePollinationsChatTransport } from "./chat-transport.js";
 export type {
     AuthActionsValue,
     AuthContextValue,
+    AuthorizeRequest,
     AuthStateValue,
 } from "./contexts.js";
 export {

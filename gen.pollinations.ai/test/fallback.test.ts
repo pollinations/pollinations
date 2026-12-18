@@ -21,6 +21,7 @@ import {
     isNetworkFailure,
     isRetryableFallbackError,
     linkFallbackEntries,
+    skipsModel,
     withModelFallback,
     withModelFallbackResponse,
 } from "../src/fallback.ts";
@@ -32,6 +33,7 @@ import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
 } from "../src/model-registry.ts";
+import { UserImageError } from "../src/userImage.ts";
 
 function registryEntry(
     id: string,
@@ -257,7 +259,7 @@ describe("registry fallback linking", () => {
         ).toEqual(["public", "owner/private", "owner/disabled"]);
     });
 
-    it("keeps a paid-only target off a primary that takes Quest Pollen", () => {
+    it("keeps a paid-only target off a primary that takes quest credit", () => {
         const anyPollen = communityEntry("owner/any", "owner", "public", null, [
             "other/paid",
             "other/free",
@@ -430,7 +432,7 @@ describe("registry fallback linking", () => {
             expect(primary.fallbackEntries).toBeUndefined();
         });
 
-        it("rejects a paid-only static target for a primary that takes Quest Pollen", () => {
+        it("rejects a paid-only static target for a primary that takes quest credit", () => {
             const anyPollen = communityEntry(
                 "owner/any",
                 "owner",
@@ -863,15 +865,15 @@ describe("withModelFallback", () => {
         );
 
     it.each([429, 503])(
-        "routes Glyph to Kilo only for an upstream 429 (got %s)",
+        "routes Sound Effects v2 to fal only for an upstream 429 (got %s)",
         async (status) => {
-            const id = "stealth/glyph-cluster";
+            const id = "elevenlabs/eleven-text-to-sound-v2";
             const primary = await resolveModelDefinition(
                 id,
-                "generate.text",
+                "generate.audio",
                 env,
             );
-            expect(primary.definition.provider).toBe("vercel");
+            expect(primary.definition.provider).toBe("elevenlabs");
             const candidates = fallbackCandidates(primary);
             const error = Object.assign(
                 new Error("upstream rejected request"),
@@ -892,10 +894,10 @@ describe("withModelFallback", () => {
 
             if (status === 429) {
                 await expect(result).resolves.toMatchObject({
-                    result: "kilo",
+                    result: "fal",
                     index: 1,
                 });
-                expect(seen(attempts)).toEqual([id, `${id}:kilo`]);
+                expect(seen(attempts)).toEqual([id, `${id}:fal`]);
             } else {
                 await expect(result).rejects.toBe(error);
                 expect(seen(attempts)).toEqual([`${id}!`]);
@@ -960,6 +962,98 @@ describe("withModelFallback", () => {
         // model, and that name is the only thing the response cannot carry.
         expect(seen(attempts)).toEqual(["primary!"]);
     });
+
+    // Production 2026-12-14: Azure blocked GPT-6.1 Terra with a 403, Bedrock
+    // rejected the request with a 400, and direct OpenAI was never tried.
+    const blocked = UpstreamError.fromProvider(403, {
+        message:
+            "Your resource has been temporarily blocked for content policy reasons",
+    });
+    const aws = registryEntry("aws");
+    aws.definition.fallbackOnly = true;
+    const rejected = UpstreamError.fromProvider(400, {
+        message: "Unsupported parameter",
+    });
+
+    it("moves past an internal route's 400 once the primary broke", async () => {
+        const attempts: FallbackAttempt[] = [];
+        const result = await withModelFallback(
+            [candidate("primary"), aws, candidate("openai")],
+            async (c) => {
+                if (c.id === "primary") throw blocked;
+                if (c.id === "aws") throw rejected;
+                return c.id;
+            },
+            attempts,
+        );
+        expect(result).toMatchObject({ result: "openai", index: 2 });
+        expect(seen(attempts)).toEqual(["primary", "aws", "openai"]);
+    });
+
+    it.each([
+        {
+            reason: "a caller-listed model's 400",
+            second: candidate("alternate"),
+            error: rejected,
+        },
+        {
+            reason: "an Azure content_filter code without a detailed message",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                responseBody: '{"error":{"code":"content_filter"}}',
+            }),
+        },
+        {
+            reason: "a moderation refusal",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                message: "content_policy_violation",
+            }),
+        },
+        {
+            reason: "a provider 400 classified as a policy refusal",
+            second: aws,
+            error: new UpstreamError(422, {
+                upstreamStatus: 400,
+                message: "Provider returned error",
+            }),
+        },
+        {
+            reason: "the caller's image host returns 400",
+            second: aws,
+            error: new UserImageError(
+                "Couldn't download the reference image",
+                "failed_to_download_image",
+                new URL("https://images.example.com/reference.png"),
+                400,
+            ),
+        },
+        {
+            reason: "a billed completion that exhausted its token limit",
+            second: aws,
+            error: new UpstreamError(400, {
+                errorCode: "output_token_limit_exceeded",
+                billedUsage: { completionTextTokens: 16 },
+            }),
+        },
+    ])(
+        "stops after $reason even if the primary broke",
+        async ({ second, error }) => {
+            const attempts: FallbackAttempt[] = [];
+            await expect(
+                withModelFallback(
+                    [candidate("primary"), second, candidate("third")],
+                    async (c) => {
+                        if (c.id === "primary") throw blocked;
+                        if (c.id === second.id) throw error;
+                        return c.id;
+                    },
+                    attempts,
+                ),
+            ).rejects.toBe(error);
+            expect(seen(attempts)).toEqual(["primary", `${second.id}!`]);
+        },
+    );
 
     it("supports a route-specific fallback policy", async () => {
         const attempt = vi.fn(async () => "served");
@@ -1088,6 +1182,41 @@ describe("withModelFallback", () => {
         ).rejects.toThrow("second costs too much");
         expect(attempt).toHaveBeenCalledTimes(1);
     });
+
+    it("skips a model whose own limit refused it and answers with the first refusal when none ran", async () => {
+        const answeredBy: string[] = [];
+        const beforeAttempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "third" || current.id === "broken") return;
+            throw skipsModel(
+                new UpstreamError(429, {
+                    message: `Per-user limit exceeded for ${current.id}`,
+                    errorCode: "community_model_rate_limit",
+                }),
+                () => answeredBy.push(current.id),
+            );
+        });
+        const attempt = vi.fn(async (current: FallbackCandidate) => {
+            if (current.id === "broken") throw rateLimited();
+            return current.id;
+        });
+        const run = (...ids: string[]) =>
+            withModelFallback(ids.map(candidate), attempt, [], beforeAttempt);
+
+        await expect(run("primary", "second", "third")).resolves.toMatchObject({
+            result: "third",
+            index: 2,
+        });
+        expect(answeredBy).toEqual([]);
+
+        // A model that ran answers with its own failure, not a skipped limit.
+        await expect(run("primary", "broken")).rejects.toThrow("429 upstream");
+        expect(answeredBy).toEqual([]);
+
+        await expect(run("primary", "second")).rejects.toThrow(
+            "Per-user limit exceeded for primary",
+        );
+        expect(answeredBy).toEqual(["primary"]);
+    });
 });
 
 describe("withModelFallbackResponse", () => {
@@ -1183,7 +1312,7 @@ describe("caller-listed model chains", () => {
         ]);
     });
 
-    it("keeps configured fallbacks for a single-model request", async () => {
+    it("keeps provider routes for a key limited to the public model", async () => {
         const registry = await getGenerationModelRegistry(env);
         const entry = registry
             .visibleEntries()
@@ -1199,6 +1328,9 @@ describe("caller-listed model chains", () => {
             entry.id,
             "generate.text",
             env,
+            undefined,
+            undefined,
+            (candidate) => candidate.id === entry.id,
         );
         expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
     });
@@ -1227,6 +1359,56 @@ describe("caller-listed model chains", () => {
             "openai/gpt-5-nano",
         ]);
         expect(index).toBe(2);
+    });
+
+    it("treats a trailing comma as one model with its configured fallbacks", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const entry = registry
+            .visibleEntries()
+            .find(
+                (entry) =>
+                    entry.eventType === "generate.text" &&
+                    !entry.definition.supportedEndpoints &&
+                    entry.fallbackEntries?.length,
+            );
+        if (!entry) throw new Error("Missing model with configured fallbacks");
+
+        const model = await resolveModelDefinition(
+            `${entry.id},`,
+            "generate.text",
+            env,
+        );
+        expect(model.requested).toBe(entry.id);
+        expect(model.fallbackEntries).toEqual(entry.fallbackEntries);
+    });
+
+    it("skips listed models the key may not use, the first one too", async () => {
+        const model = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast,openai",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            (entry) => entry.id !== "perplexity/sonar",
+        );
+        expect(model.requested).toBe("perplexity/sonar,openai-fast,openai");
+        expect(fallbackCandidates(model).map(({ id }) => id)).toEqual([
+            "openai/gpt-5-nano",
+            "openai/gpt-5.4-nano",
+        ]);
+
+        // With no model allowed, the first stays to answer with the 403.
+        const refused = await resolveModelDefinition(
+            "perplexity/sonar,openai-fast",
+            "generate.text",
+            env,
+            undefined,
+            undefined,
+            () => false,
+        );
+        expect(fallbackCandidates(refused).map(({ id }) => id)).toEqual([
+            "perplexity/sonar",
+        ]);
     });
 
     it("keeps the string the caller sent so a chain gets its own cache key", async () => {

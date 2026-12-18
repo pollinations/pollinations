@@ -4,22 +4,18 @@ import { PageLoading } from "./dashboard-loading.tsx";
 import { DashboardShell } from "./dashboard-shell.tsx";
 
 const pageTitles: Record<string, readonly string[]> = {
-    "/news": ["News", "FAQ"],
+    "/news": ["Updates", "Changelog"],
+    "/help": ["Help", "Start here"],
     "/models": ["Models"],
     "/agents": ["Agents"],
     "/my-models": ["My listings"],
     "/sandboxes": ["Sandboxes"],
+    "/media": ["Media"],
     "/keys": ["Keys"],
     "/pollen": ["Balances", "Top-up", "Billing"],
     "/activity": ["Overview", "Last events"],
     "/quests": ["Progress", "Leaderboard"],
-    "/account": [
-        "Profile",
-        "Community",
-        "Connected apps",
-        "Need help?",
-        "Delete account",
-    ],
+    "/account": ["Profile", "Connected apps", "Delete account"],
 };
 
 const authTitles: Record<string, string> = {

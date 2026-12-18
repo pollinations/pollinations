@@ -18,7 +18,7 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
 import { deriveCreateProxyPolicy } from "../../src/routes/community-endpoints/proxy-policy.ts";
-import { test } from "../fixtures.ts";
+import { createApiKeyViaApi, test } from "../fixtures.ts";
 
 const endpointUrl = "http://localhost:3000/api/account/my-models";
 
@@ -377,6 +377,62 @@ describe("community endpoint configuration policy", () => {
         );
         expect(response.status, await response.clone().text()).toBe(200);
         expect(await response.json()).toMatchObject({ type: "prompt_agent" });
+    });
+
+    test("answers a taken agent or model name with 409 and the existing id", async ({
+        accountToken,
+    }) => {
+        const post = (url: string, body: Record<string, unknown>) =>
+            SELF.fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify(body),
+            });
+        const agentsUrl = "http://localhost:3000/api/account/agents";
+        const agent = {
+            name: "taken-agent",
+            title: "Taken agent",
+            systemPrompt: "Answer briefly.",
+            baseModel: "openai",
+        };
+        const created = await post(agentsUrl, agent);
+        expect(created.status, await created.clone().text()).toBe(200);
+        const { id } = await created.json<{ id: string }>();
+
+        const duplicate = await post(agentsUrl, agent);
+        expect(duplicate.status).toBe(409);
+        const body = await duplicate.json<{
+            error: { code: string; message: string };
+        }>();
+        expect(body.error.code).toBe("CONFLICT");
+        expect(body.error.message).toContain("already registered");
+        expect(body.error.message).toContain(id);
+
+        const other = await post(agentsUrl, { ...agent, name: "other-agent" });
+        expect(other.status, await other.clone().text()).toBe(200);
+        const { id: otherId } = await other.json<{ id: string }>();
+        const renamed = await SELF.fetch(`${agentsUrl}/${otherId}`, {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({ name: "taken-agent" }),
+        });
+        expect(renamed.status).toBe(409);
+        expect(await renamed.text()).toContain(id);
+
+        const endpointAgent = await post(`${endpointUrl}/endpoint-agents`, {
+            name: "taken-agent",
+            title: "Taken agent",
+            api: "responses",
+            url: "https://agent.example.com/responses",
+        });
+        expect(endpointAgent.status).toBe(409);
+        expect(await endpointAgent.text()).toContain(id);
     });
 
     test("accepts descriptions up to the limit and names it when rejecting", async ({
@@ -850,6 +906,117 @@ describe("community endpoint configuration policy", () => {
             where: eq(schema.communityEndpoint.id, created.id as string),
         });
         expect(after?.payload).toBe(before?.payload);
+    });
+
+    test("lets a listings key manage models and agents but not keys", async ({
+        accountToken,
+    }) => {
+        const get = async (permissions: string[], path: string) => {
+            const { key } = await createApiKeyViaApi(accountToken, {
+                name: `scope-${permissions.join("-") || "none"}`,
+                accountPermissions: permissions,
+            });
+            return SELF.fetch(`http://localhost:3000/api/account/${path}`, {
+                headers: { Authorization: `Bearer ${key}` },
+            });
+        };
+
+        expect((await get(["listings"], "my-models")).status).toBe(200);
+        expect((await get(["listings"], "agents")).status).toBe(200);
+        expect((await get(["listings"], "keys")).status).toBe(403);
+        // `keys` can mint itself a listings key, so it includes listings.
+        expect((await get(["keys"], "my-models")).status).toBe(200);
+        const refused = await get(["usage"], "agents");
+        expect(refused.status).toBe(403);
+        expect(await refused.text()).toContain("'account:listings'");
+    });
+
+    test("needs the token again to move a model to another host", async ({
+        accountToken,
+    }) => {
+        const created = await postModel(accountToken, "", {
+            name: "host-move",
+            title: "Host move",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "saved-provider-token",
+            modality: "text",
+        });
+        const update = (body: Record<string, unknown>) =>
+            SELF.fetch(`${endpointUrl}/${created.id as string}/update`, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify(body),
+            });
+
+        const moved = await update({
+            api: "chat_completions",
+            url: "https://elsewhere.example.net/v1/chat/completions",
+        });
+        expect(moved.status).toBe(400);
+        expect(await moved.text()).toContain("bearerToken");
+        expect(
+            (
+                await update({
+                    api: "chat_completions",
+                    url: "https://text.example.com/v2/chat/completions",
+                })
+            ).status,
+        ).toBe(200);
+        expect(
+            (
+                await update({
+                    api: "chat_completions",
+                    url: "https://elsewhere.example.net/v1/chat/completions",
+                    bearerToken: "new-provider-token",
+                })
+            ).status,
+        ).toBe(200);
+    });
+
+    test("never pairs a queued token with a moved host when going private", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "queued-token",
+            title: "Queued token",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "saved-provider-token",
+            modality: "text",
+        });
+        const id = created.id as string;
+        const db = drizzle(env.DB, { schema });
+        const storedToken = async () =>
+            parseListingPayload(
+                "proxy",
+                (
+                    await db.query.communityEndpoint.findFirst({
+                        where: eq(schema.communityEndpoint.id, id),
+                    })
+                )?.payload ?? null,
+            )?.bearerTokenCiphertext;
+
+        const original = await storedToken();
+        // Publishing queues a payload that holds the saved token.
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "public",
+        });
+        await postModel(accountToken, `/${id}/update`, {
+            api: "chat_completions",
+            url: "https://elsewhere.example.net/v1/chat/completions",
+            bearerToken: "new-provider-token",
+        });
+        const moved = await storedToken();
+        expect(moved).not.toBe(original);
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+        expect(await storedToken()).toBe(moved);
     });
 
     test("tests a saved model with its stored token and reports its health", async ({

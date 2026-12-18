@@ -140,23 +140,58 @@ export async function postChatCompletion(body, context) {
 }
 
 /**
- * @param {string} url - URL to fetch
- * @param {Object} [options] - Fetch options, such as method and body
- * @param {Object} context - Request context carrying the caller's bearer token
+ * @param {Response} response - Media response carrying the stored-file link
  * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
  */
-export async function fetchMediaLink(url, options = {}, context) {
-    const response = await fetchResponseWithAuth(url, options, context);
+export async function readMediaLink(response) {
     const contentType =
         response.headers.get("content-type") || "application/octet-stream";
 
     const mediaUrl = response.headers
         .get("Link")
         ?.match(/^<([^>]+)>; rel="enclosure"$/)?.[1];
-    await response.body?.cancel();
+    // The stored URL remains useful even if the unused response body fails.
+    await response.body?.cancel().catch(() => undefined);
     if (!mediaUrl)
         throw new Error("Media generation returned no public file URL");
     return { contentType, mediaUrl };
+}
+
+/**
+ * @param {string} url - URL to fetch
+ * @param {Object} [options] - Fetch options, such as method and body
+ * @param {Object} context - Request context carrying the caller's bearer token
+ * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
+ */
+export async function fetchMediaLink(url, options = {}, context) {
+    return readMediaLink(await fetchResponseWithAuth(url, options, context));
+}
+
+/**
+ * Request a media generation. With `preferAsync`, gen answers an uncached
+ * request with HTTP 202 and a job instead of holding the connection open. A
+ * cached result still comes back as HTTP 200 and is returned as `response`,
+ * so the caller reads it without a second request.
+ *
+ * @param {string} url - Generation URL
+ * @param {Object} options - Fetch options, such as method and body
+ * @param {Object} context - Request context carrying the caller's bearer token
+ * @param {boolean} [preferAsync] - Send `Prefer: respond-async`
+ * @returns {Promise<{job?: Object, response?: Response}>}
+ */
+export async function requestMedia(url, options, context, preferAsync) {
+    const response = await fetchResponseWithAuth(
+        url,
+        preferAsync
+            ? {
+                  ...options,
+                  headers: { ...options.headers, Prefer: "respond-async" },
+              }
+            : options,
+        context,
+    );
+    if (response.status !== 202) return { response };
+    return { job: await response.json() };
 }
 
 /**

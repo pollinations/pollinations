@@ -6,6 +6,9 @@ Generate images from text prompts via a simple GET request. Returns JPEG, PNG, o
 https://gen.pollinations.ai/image/a%20cat%20in%20space?model=black-forest-labs/flux.1-schnell
 ```
 
+Without a key, only an already cached URL returns an image. Generating a new
+image needs `Authorization: Bearer YOUR_API_KEY`.
+
 **Available models:** {{IMAGE_MODELS}}
 
 ### Community image models

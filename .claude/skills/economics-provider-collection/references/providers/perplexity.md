@@ -42,7 +42,7 @@ Collection steps:
 5. Use this skill to extract or reconcile it.
 6. For model attribution, retain Paid/Quest usage from
    `economics_pollen_usage_api` separately. Join exact provider lines through
-   the reviewed registry; never distribute an invoice total by Pollen ratios.
+   the reviewed registry; never distribute an invoice total by usage ratios.
 
 ## Verified — 2026-09-05
 
@@ -68,7 +68,7 @@ Collection steps:
   match each invoice line's quantity and rounded cost before using its billed
   amount. Preserve the provider's unrounded API total separately; do not rebuild
   prices or allocate a rounding residual. Record what is exact and flag the
-  rest; do not fill it from Pollen.
+  rest; do not fill it from credit usage.
   Use only completed weekly buckets: an incomplete bucket can carry a future
   end date. Refresh YTD evidence because later-arriving product lines can be
   absent from an older export. Retain `response_api_model` and other raw
@@ -96,9 +96,9 @@ Known traps:
 - Do not maintain a local balance cache or forecast from the partial month.
 - A credit purchase invoice is cash evidence, not model usage; do not add the
   purchase to `economics_vendor_ledger` usage.
-- Perplexity per-request search fees were absent from the retained Pollen meter
+- Perplexity per-request search fees were absent from the retained internal meter
   until commit `0aa5fb55ef6030493fd4884f209d17fb58737b04` shipped on
-  2026-07-03. January–June provider/Pollen drift is therefore historical
+  2026-07-03. January–June provider/usage drift is therefore historical
   under-metering; July is the partial rollout month. Preserve both source
   ledgers and record the reviewed limitation in the authenticated Economics
   private configuration instead of fabricating a Paid/Quest allocation for the

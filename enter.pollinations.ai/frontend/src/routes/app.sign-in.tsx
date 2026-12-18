@@ -19,14 +19,11 @@ export const Route = createFileRoute("/app/sign-in")({
     component: AppSignIn,
 });
 
-// Any OAuth app lands here, ours or a developer's. Name Pollinations as the
-// account and the app by its signed callback host, which an app cannot fake
-// the way it can pick a display name. Each app states its own requirements
-// (such as admin access) on its own screen.
-const title = "Sign in to Pollinations";
-
+// Enter registers only internal OAuth clients. Identify the destination by
+// its signed callback host. Each app still checks its own role requirement.
 function AppSignIn() {
     const { client_id, redirect_uri } = Route.useSearch();
+    const title = "Sign in to Pollinations";
     const { data: session, isPending } = authClient.useSession();
     // Signed-out background checks can set isPending again.
     const [sessionChecked, setSessionChecked] = useState(!isPending);
@@ -42,7 +39,6 @@ function AppSignIn() {
     const [continuation, setContinuation] = useState<
         "idle" | "pending" | "invalid" | "error"
     >("idle");
-    // biome-ignore lint/correctness/useExhaustiveDependencies: lookupAttempt re-runs the check when the user selects Try again.
     useEffect(() => {
         let cancelled = false;
         setClient("loading");
@@ -132,11 +128,11 @@ function AppSignIn() {
         setContinuation("error");
     }
 
-    if (user) {
+    if (user && session.session.googleVerified) {
         return (
             <AuthFlowScreen
                 title="Continue"
-                description={`to ${redirectHost} as ${user.email}.`}
+                description={`Signed in as ${user.email}. Continue to ${redirectHost}?`}
                 accountHref="/account"
                 error={
                     continuation === "error"
@@ -147,8 +143,7 @@ function AppSignIn() {
                 actions={
                     <Button
                         icon={<ArrowRightIcon />}
-                        aria-busy={continuation === "pending"}
-                        disabled={continuation === "pending"}
+                        loading={continuation === "pending"}
                         onClick={() => void confirmAccount()}
                     >
                         Continue
@@ -160,9 +155,10 @@ function AppSignIn() {
 
     return (
         <SignInScreen
+            googleOnly
             title={title}
             // No full stop: after a host it reads as part of the address.
-            description={`to continue to ${redirectHost}`}
+            description={`Use the Google account that matches your Pollinations email to continue to ${redirectHost}`}
             callbackURL={callbackURL}
         />
     );

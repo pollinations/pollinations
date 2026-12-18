@@ -49,4 +49,13 @@ describe.each([
         const url = "https://a.example/image?next=1,HTTPS://b.example/image";
         expect(parseImage(url)).toEqual([url]);
     });
+
+    it("accepts case-insensitive URL schemes", () => {
+        const urls = [
+            "HTTPS://a.example/1.png",
+            "HtTp://b.example/w_1,h_2.png",
+        ];
+        expect(parseImage(urls[0])).toEqual([urls[0]]);
+        expect(parseImage(urls.join("|"))).toEqual(urls);
+    });
 });

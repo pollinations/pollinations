@@ -3,7 +3,7 @@ import { z } from "zod";
 // Parse a decimal string into an exact {numerator, denominator} pair using BigInt.
 // No floating point: "0.1" is exactly 1/10 here, where Number("0.1") is
 // 0.1000000000000000055511151231257827.
-function parseDecimal(body) {
+export function parseDecimal(body) {
     const parts = body.split(".");
     if (parts.length > 2) throw new Error("more than one decimal point.");
     const [whole, frac = ""] = parts;
@@ -20,7 +20,7 @@ function parseDecimal(body) {
     return { numerator, denominator };
 }
 
-function gcd(a, b) {
+export function gcd(a, b) {
     a = a < 0n ? -a : a;
     b = b < 0n ? -b : b;
     while (b !== 0n) [a, b] = [b, a % b];

@@ -1,7 +1,8 @@
-import { chmodSync, mkdtempSync, readFileSync, statSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
+import { expectOwnerOnly } from "../testing/file-mode.js";
 import {
     isOwnedEntry,
     ownedEntryNames,
@@ -87,13 +88,13 @@ describe("secret file permissions", () => {
         writeJsonObject(jsonFile, {});
         chmodSync(jsonFile, 0o644);
         writeJsonObject(jsonFile, { mcpServers: {} });
-        expect(statSync(jsonFile).mode & 0o777).toBe(0o600);
+        expectOwnerOnly(jsonFile);
 
         const envFile = join(dir, ".env");
         upsertEnvFile(envFile, { A: "1" });
         chmodSync(envFile, 0o644);
         upsertEnvFile(envFile, { A: "2" });
-        expect(statSync(envFile).mode & 0o777).toBe(0o600);
+        expectOwnerOnly(envFile);
     });
 });
 
@@ -107,5 +108,16 @@ describe("upsertEnvFile", () => {
         expect(text).toContain("POLLI_KEY=two");
         expect(text).toContain("OTHER=x");
         expect(text).not.toContain("POLLI_KEY=one");
+    });
+
+    it("replaces an exported value instead of adding a second line", () => {
+        const dir = mkdtempSync(join(tmpdir(), "polli-mcp-"));
+        const file = join(dir, ".env");
+        writeFileSync(file, "export POLLI_KEY=old\nOTHER=keep\n");
+        upsertEnvFile(file, { POLLI_KEY: "new" });
+        const text = readFileSync(file, "utf-8");
+        expect(text.match(/POLLI_KEY=/g)).toHaveLength(1);
+        expect(text).toContain("POLLI_KEY=new");
+        expect(text).toContain("OTHER=keep");
     });
 });

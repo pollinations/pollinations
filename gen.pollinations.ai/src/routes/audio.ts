@@ -217,12 +217,19 @@ type AudioContext = Context<Env>;
 async function withAudioFallback(
     c: AudioContext,
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
+    model = c.var.model,
+    beforeHold?: (candidate: FallbackCandidate) => Promise<void>,
 ): Promise<Response> {
     return withModelFallbackResponse(
-        c.var.model,
+        model,
         attempt,
         c.var.track?.attempts,
-        (candidate) => requireModelAttemptAccess(c, candidate),
+        (candidate) =>
+            requireModelAttemptAccess(
+                c,
+                candidate,
+                beforeHold && (() => beforeHold(candidate)),
+            ),
         // Only the attempt that ends the request is billed, so an attempt the
         // provider already charged for (a paid music reference upload) ends it.
         (error) =>
@@ -4137,14 +4144,13 @@ async function generateAudioFromSpeechRequest(
     // separate turns). Settle any scan fee before reserving generation funds:
     // an unsized generation may set aside the account's entire balance.
     let prepared!: () => Promise<Response>;
-    return withModelFallbackResponse(
-        eligibleModel,
+    return withAudioFallback(
+        c,
         () => prepared(),
-        c.var.track?.attempts,
-        (candidate) =>
-            requireModelAttemptAccess(c, candidate, async () => {
-                prepared = await prepareAttempt(candidate);
-            }),
+        eligibleModel,
+        async (candidate) => {
+            prepared = await prepareAttempt(candidate);
+        },
     );
 }
 

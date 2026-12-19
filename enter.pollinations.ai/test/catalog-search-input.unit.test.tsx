@@ -14,6 +14,7 @@ vi.mock("@pollinations/ui", async (importOriginal) => ({
     EditableCombobox: () => null,
 }));
 vi.mock("@tanstack/react-router", () => ({
+    Link: ({ children }: { children: ReactNode }) => children,
     useNavigate: () => vi.fn(),
     useSearch: () => ({}),
 }));

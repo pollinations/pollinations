@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Echo Vault",
+    "url": "https://echo-vault.pollinations.app",
+    "description": "A riddle game you play by speaking: the keeper reads riddles aloud over Pollinations realtime voice, you answer out loud to open five vault doors. Runs on quest credit.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "minecraftgamefz-dev",
+    "githubUserId": "277225734",
+    "repositoryUrl": "https://github.com/minecraftgamefz-dev/echo-vault",
+    "repositoryStars": null,
+    "discordUsername": "V0idStic",
+    "other": null,
+    "submittedDate": "2026-12-14",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22760",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/96225810-1d49-4fd5-a583-2cf2e482d0e4"
+  },
+  {
+    "emoji": "🎮",
     "name": "Readback",
     "url": "https://readback.pollinations.app",
     "description": "Run an airport tower by voice. Pilots repeat every instruction and some get it wrong: catch them. Built on Pollinations realtime voice; players sign in and use their own balance.",

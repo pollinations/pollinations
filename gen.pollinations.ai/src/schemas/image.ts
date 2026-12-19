@@ -55,7 +55,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .default(0)
         .meta({
             description:
-                "Seed for reproducible results. -1 maps to the stable compatibility seed. Supported by: black-forest-labs/flux.1-schnell, black-forest-labs/flux.1.1-pro, tongyi-mai/z-image-turbo, openmoss/moss-image, bytedance/seedream-4.0, black-forest-labs/flux.2-klein-4b, bytedance/seedance-2.0, google/veo-3.1-fast, google/gemini-omni-1.2-flash. Other models ignore this parameter.",
+                "Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result. Supported by: black-forest-labs/flux.1-schnell, black-forest-labs/flux.1.1-pro, tongyi-mai/z-image-turbo, openmoss/moss-image, black-forest-labs/flux.2-klein-4b, bytedance/seedance-2.0, google/veo-3.1-fast, google/gemini-omni-1.2-flash. Other models ignore this parameter.",
         }),
     safe: SafeSchema,
     quality: z

@@ -34,6 +34,7 @@ import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
     callOpenRouterFlux31VideoAPI,
+    callOpenRouterGeminiOmniAPI,
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedanceAPI,
 } from "./models/openRouterVideoModel.ts";
@@ -77,6 +78,9 @@ export async function createAndReturnVideo(
     switch (safeParams.model) {
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
+            break;
+        case "google/gemini-omni-1.2-flash:openrouter":
+            result = await callOpenRouterGeminiOmniAPI(prompt, safeParams);
             break;
         case "google/veo-3.1-fast":
             result = await callVeoAPI(prompt, safeParams);

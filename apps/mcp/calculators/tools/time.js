@@ -8,7 +8,7 @@ const timestamp = z
     .min(1)
     .max(100)
     .regex(
-        /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/,
+        /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/,
     )
     .describe("ISO date/time; include Z or an offset for an absolute instant");
 const zone = z

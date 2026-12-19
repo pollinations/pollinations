@@ -1289,7 +1289,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "OpenMOSS",
         category: "image",
         addedDate: new Date("2026-12-10").getTime(),
-        priceMultiplier: 1,
+        priceMultiplier: 0.5,
         paidOnly: false,
         perUserRpm: 60,
         cost: {
@@ -1540,6 +1540,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s.
+        billedSecondsFollowReference: true,
     },
     "bytedance/seedance-2.0-mini": {
         aliases: ["seedance-2.0-mini"],
@@ -1643,6 +1645,10 @@ const IMAGE_BASE_SERVICES = {
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s,
+        // Replicate's duration maximum, above this maxDuration.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 15,
     },
     "bytedance/seedance-2.0-fast": {
         aliases: ["seedance-2.0-fast"],
@@ -1719,6 +1725,10 @@ const IMAGE_BASE_SERVICES = {
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s,
+        // Replicate's duration maximum, above this maxDuration.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 15,
     },
     "alibaba/wan-2.6": {
         aliases: ["wan2.6", "wan-i2v", "wan"],
@@ -1975,6 +1985,10 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
+        // Alibaba and fal accept up to 15 s of reference video in total.
+        maxReferenceVideoSeconds: 15,
+        // Without a duration, the provider keeps the source length.
+        billedSecondsFollowReference: true,
     },
     "alibaba/happywan": {
         aliases: [],
@@ -2906,6 +2920,8 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 4,
         defaultDuration: 4,
         billedSecondsFollowReference: true,
+        // Edits follow the reference video, up to Replicate's 30 s output cap.
+        maxPickedSeconds: 30,
     },
     "bytedance/seedance-2.6": {
         aliases: ["seedance-2.6"],

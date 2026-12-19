@@ -1133,6 +1133,46 @@ describe("Account Key Management API", () => {
             expect(response.status).toBe(200);
         });
 
+        test("a scoped key manages an app key whatever scopes an old row stores", async ({
+            accountToken,
+        }) => {
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "scoped",
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+                pollenBudget: 5,
+            });
+            const app = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "app",
+                    type: "publishable",
+                })
+            ).json();
+            // Rows from before pk_ stopped authenticating still carry scopes,
+            // budgets and expiries that their app key never uses.
+            await drizzle(env.DB)
+                .update(schema.apikey)
+                .set({
+                    permissions: JSON.stringify({
+                        account: ["usage"],
+                        models: ["image"],
+                    }),
+                    pollenBalance: 100,
+                    expiresAt: new Date("2030-01-01T00:00:00Z"),
+                })
+                .where(eq(schema.apikey.id, app.id));
+            const url = `/keys/${app.id}`;
+
+            const renewed = await call(caller.key, url, "PATCH", {
+                name: "renamed",
+                expiresAt: "2031-01-01T00:00:00Z",
+            });
+            expect(renewed.status).toBe(200);
+            // Renewing the app key reserves none of the caller's budget.
+            expect(await budgetOf(caller.key)).toBe(5);
+            expect((await call(caller.key, url, "DELETE")).status).toBe(200);
+        });
+
         test("only the account owner changes an app key's redirect URLs", async ({
             accountToken,
         }) => {

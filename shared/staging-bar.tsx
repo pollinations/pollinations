@@ -14,7 +14,7 @@ export function StagingBar() {
                 textAlign: "center",
             }}
         >
-            STAGING
+            STAGING · {import.meta.env.VITE_STAGING_LABEL ?? "LOCAL"}
         </div>
     );
 }

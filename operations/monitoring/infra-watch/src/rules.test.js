@@ -539,10 +539,11 @@ test("confirmed R2 writes name the generation result failure and preserve mixed 
     assert.doesNotMatch(text, /API keys|sign-in|billing/);
 });
 
-const gh = (started, returned, completed) => ({
+const gh = (started, returned, completed, rejected = 0) => ({
     provider: "github",
     started,
     returned,
+    rejected,
     completed,
 });
 const google = (started, returned, completed) => ({
@@ -563,10 +564,26 @@ test("sign-in fails under 60% sessions with 10+ returns, never at a week's worst
                 provider: "github",
                 stage: "callback",
                 returned: 10,
+                rejected: 0,
                 completed: 5,
             },
         ],
     });
+});
+
+test("sign-in leaves out returns that failed on the user's side, but not most of them", () => {
+    // 18 Dec 2026 08:19: 13 returns, 7 of them stale links, 4 sessions.
+    assert.deepEqual(signInFailing([gh(8, 13, 4, 7)]), {});
+    // 6 of our own 10 returns failed.
+    assert.equal(
+        signInFailing([gh(20, 20, 4, 10)]).signin.providers[0].stage,
+        "callback",
+    );
+    // Broken state handling shows as user-side reasons: under 20% of all.
+    assert.equal(
+        signInFailing([gh(20, 20, 3, 17)]).signin.providers[0].stage,
+        "callback",
+    );
 });
 
 test("sign-in fails per provider when the provider sends under 5% back, never at a month's worst", () => {
@@ -1303,6 +1320,22 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(red.color, 0xe24b4a);
     assert.match(red.text, /4 accounts affected.*20 holds.*160 refusals/s);
     assert.match(red.text, /5 concurrent paid requests per account/);
+    // The D1 checks take turns and reorder the accounts; the card stays put.
+    const card4 = (accounts) =>
+        compactCard(
+            "lockout",
+            {
+                kind: "LOCKOUT",
+                openedAt: 0,
+                info: { ...many.lockout, accounts },
+                start: many.lockout,
+            },
+            { now: 60_000 },
+        ).text;
+    assert.equal(
+        card4(many.lockout.accounts.toReversed()),
+        card4(many.lockout.accounts),
+    );
 });
 
 test("rolling memory counts keep the peak and last failure through recovery", () => {

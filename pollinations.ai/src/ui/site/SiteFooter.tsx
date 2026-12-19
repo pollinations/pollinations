@@ -55,6 +55,7 @@ export function SiteFooter() {
                                 rel="noopener noreferrer"
                                 variant="ghost"
                                 size="md"
+                                className="min-h-11 min-w-11 min-[880px]:min-h-9 min-[880px]:min-w-9"
                                 aria-label={label}
                             >
                                 <Icon className="h-4 w-4" />
@@ -79,7 +80,7 @@ export function SiteFooter() {
                                         external={false}
                                         tone="quiet"
                                         size="footer"
-                                        className="w-fit py-0.5 min-[880px]:py-0"
+                                        className="flex min-h-6 w-fit items-center py-0.5 min-[880px]:py-0"
                                     >
                                         {link.label}
                                     </InlineLink>
@@ -89,7 +90,7 @@ export function SiteFooter() {
                                         href={link.href}
                                         tone="quiet"
                                         size="footer"
-                                        className="w-fit py-0.5 min-[880px]:py-0"
+                                        className="flex min-h-6 w-fit items-center py-0.5 min-[880px]:py-0"
                                     >
                                         {link.label}
                                     </InlineLink>

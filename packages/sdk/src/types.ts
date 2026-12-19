@@ -1545,9 +1545,13 @@ export interface ModelInfo {
         min_seconds?: number;
         max_seconds?: number;
         max_total_seconds?: number;
+        /** Maximum size of each input audio file in bytes. */
+        max_bytes?: number;
         /** Reference audio must come with a reference image or video. */
         requires_reference_visual?: boolean;
     };
+    /** Maximum characters accepted in audio speech `input` by the model handler. */
+    max_input_chars?: number;
     /** Omission means unspecified. An empty array means neither is accepted. */
     transcription_options?: ("language" | "prompt")[];
     capabilities?: ModelCapability[];

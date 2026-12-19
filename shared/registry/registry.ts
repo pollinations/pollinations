@@ -295,6 +295,8 @@ export type ModelDefinition = {
     maxReferenceVideos?: number; // Models with video input: effective accepted reference videos
     maxReferenceAudios?: number; // Models with audio input: effective accepted reference audio clips
     audioInputConstraints?: ModelInfo["audio_input_constraints"];
+    /** Audio models: maximum characters accepted in speech `input` by the model handler. */
+    maxInputChars?: number;
     transcriptionOptions?: ModelInfo["transcription_options"];
     supportsTransparency?: boolean; // Image-only: `transparent=true` returns a PNG with alpha; other models reject it
     /** Output-token limit enforced on public requests and fallback routes. */

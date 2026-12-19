@@ -1,64 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-18T06:07:03.605798+00:00",
+  "generated_at": "2026-12-19T06:07:00.931565+00:00",
   "models": [
-    {
-      "id": "2026-11-18:openai/tts-1-hd",
-      "model_id": "openai/tts-1-hd",
-      "title": "TTS-1 HD",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "audio",
-      "date": "2026-11-18",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "pricing": {
-          "before": {
-            "currency": "pollen",
-            "completionAudioTokens": "0.00003"
-          },
-          "after": {
-            "currency": "pollen",
-            "completionAudioTokens": "0.0000363"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-18:zyphra/zonos3-mini",
-      "model_id": "zyphra/zonos3-mini",
-      "title": "ZONOS3-Mini",
-      "previous_title": null,
-      "action": "UPDATE",
-      "category": "audio",
-      "date": "2026-11-18",
-      "pricing_units": {
-        "before": {
-          "completionAudioTokens": {
-            "unit": "byte"
-          }
-        },
-        "after": {
-          "completionAudioTokens": {
-            "unit": "byte"
-          }
-        }
-      },
-      "changes": {
-        "input_modalities": {
-          "before": [
-            "text"
-          ],
-          "after": [
-            "text",
-            "audio"
-          ]
-        }
-      }
-    },
     {
       "id": "2026-11-19:quiverai/arrow-2",
       "model_id": "quiverai/arrow-2",
@@ -6040,6 +5983,530 @@
           }
         }
       }
+    },
+    {
+      "id": "2026-12-18:vllm-sr/d3",
+      "model_id": "vllm-sr/d3",
+      "title": "D3",
+      "previous_title": null,
+      "action": "RETIRE",
+      "category": "decision",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": [],
+          "after": null
+        },
+        "context_length": {
+          "before": 65536,
+          "after": null
+        },
+        "input_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "output_modalities": {
+          "before": [
+            "text"
+          ],
+          "after": null
+        },
+        "paid_only": {
+          "before": false,
+          "after": null
+        },
+        "per_user_rpm": {
+          "before": 20,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen"
+          },
+          "after": null
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:google/gemini-omni-1.2-flash",
+      "model_id": "google/gemini-omni-1.2-flash",
+      "title": "Gemini Omni 1.2 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 6
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptImageTokens": "0.0000015",
+            "completionTextTokens": "0.000009",
+            "completionVideoTokens": "0.000012"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.0000015",
+            "promptImageTokens": "0.0000015",
+            "promptVideoTokens": "0.0000015",
+            "promptAudioTokens": "0.0000015",
+            "completionTextTokens": "0.000009",
+            "completionVideoTokens": "0.000012"
+          }
+        },
+        "capabilities": {
+          "before": [
+            "audio_output",
+            "end_frame",
+            "start_frame"
+          ],
+          "after": [
+            "audio_output",
+            "end_frame",
+            "reference_images",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:x-ai/grok-imagine-video",
+      "model_id": "x-ai/grok-imagine-video",
+      "title": "Grok Video Pro",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "capabilities": {
+          "before": [
+            "start_frame"
+          ],
+          "after": [
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:kwaivgi/kling-v4.0-flash",
+      "model_id": "kwaivgi/kling-v4.0-flash",
+      "title": "Kling 4.0 Flash",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 10
+        },
+        "capabilities": {
+          "before": [
+            "audio_output",
+            "start_frame"
+          ],
+          "after": [
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:openmoss/moss-image",
+      "model_id": "openmoss/moss-image",
+      "title": "MOSS Image",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "image",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionImageTokens": "0.004"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionImageTokens": "0.002"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:minimax/minimax-h3-max-turbo",
+      "model_id": "minimax/minimax-h3-max-turbo",
+      "title": "MiniMax H3 Max Turbo",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "capabilities": {
+          "before": [
+            "audio_output",
+            "end_frame",
+            "start_frame"
+          ],
+          "after": [
+            "audio_output",
+            "end_frame",
+            "reference_audios",
+            "reference_images",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:meta/muse-ember-1.1",
+      "model_id": "meta/muse-ember-1.1",
+      "title": "Muse Ember 1.1",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1048576
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000007",
+            "promptCachedTokens": "0.000000002",
+            "promptCacheWriteTokens": "0",
+            "completionTextTokens": "0.00000035"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:meta/muse-video-2",
+      "model_id": "meta/muse-video-2",
+      "title": "Muse Video 2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 20
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.04"
+          },
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.04",
+            "promptVideoSeconds": "0.04"
+          }
+        },
+        "capabilities": {
+          "before": [
+            "audio_output",
+            "start_frame"
+          ],
+          "after": [
+            "audio_output",
+            "reference_audios",
+            "reference_images",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:qwen/qwen3guard-gen-8b",
+      "model_id": "qwen/qwen3guard-gen-8b",
+      "title": "Qwen3Guard 8B",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": false,
+          "after": true
+        },
+        "per_user_rpm": {
+          "before": 20,
+          "after": null
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.00000012"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:bytedance/seedance-2.0-fast",
+      "model_id": "bytedance/seedance-2.0-fast",
+      "title": "Seedance 2.0 Fast",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 9
+        },
+        "capabilities": {
+          "before": [
+            "audio_output",
+            "end_frame",
+            "start_frame"
+          ],
+          "after": [
+            "audio_output",
+            "end_frame",
+            "reference_audios",
+            "reference_images",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:bytedance/seedance-2.0-mini",
+      "model_id": "bytedance/seedance-2.0-mini",
+      "title": "Seedance 2.0 Mini",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 9
+        },
+        "capabilities": {
+          "before": [
+            "audio_output",
+            "end_frame",
+            "start_frame"
+          ],
+          "after": [
+            "audio_output",
+            "end_frame",
+            "reference_audios",
+            "reference_images",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026-12-18:alibaba/wan-2.2-fast",
+      "model_id": "alibaba/wan-2.2-fast",
+      "title": "Wan 2.2",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "video",
+      "date": "2026-12-18",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "input_modalities": {
+          "before": [
+            "text",
+            "image"
+          ],
+          "after": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "capabilities": {
+          "before": [
+            "end_frame",
+            "start_frame"
+          ],
+          "after": [
+            "end_frame",
+            "reference_videos",
+            "start_frame"
+          ]
+        }
+      }
     }
   ],
   "api": [
@@ -6141,6 +6608,67 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-18",
+      "emoji": "🎨",
+      "title": "Edit and extend video",
+      "text": "Supported video models now accept `task_type` for reference-guided clips, edits, and extensions. Check each model's `video_tasks` for accepted options; source-media and duration rules vary by model. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23510,
+        23517
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-18",
+      "emoji": "🤖",
+      "title": "Cohere Embed 5 Pro",
+      "text": "Use `cohere/embed-v5.0-pro` for multilingual text and image retrieval through `/v1/embeddings`. It supports a 128,000-token context and six output dimensions, with Quest or paid credit. [View the model](https://enter.pollinations.ai/models?q=cohere/embed-v5.0-pro).",
+      "prs": [
+        22446
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-18",
+      "emoji": "🤖",
+      "title": "Muse Ember 1.1",
+      "text": "Meta's `meta/muse-ember-1.1` accepts text and images, with tool calls, reasoning, structured output, and streaming. It has a 1,048,576-token context window and requires paid balance. [View the model](https://enter.pollinations.ai/models?q=meta/muse-ember-1.1).",
+      "prs": [
+        23572
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-18",
+      "emoji": "🔗",
+      "title": "More tools for hosted agents",
+      "text": "Hosted agents can use every built-in MCP server, including Connectors and Pollinations Code. Connector accounts are linked separately for each agent, and tool calls charge the caller's key. [Read the MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22447
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-18",
+      "emoji": "💡",
+      "title": "Code Mode reaches more tools",
+      "text": "Code Mode scripts can combine tools from all 14 other hosted MCP servers. Use `codemode.describe()` to inspect tools; runs allow up to 20 calls and 240 seconds, with each called server's billing and limits. [Read the MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22448
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-18",
+      "emoji": "🔗",
+      "title": "Recover a linked login",
+      "text": "If a GitHub, Google, or Discord login belongs to another account, Connect now shows an “Already connected” recovery screen. GitHub and Google offer a sign-in path; Discord explains that it must be disconnected from the other account first.",
+      "prs": [
+        23538
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-18",
       "title": "Safety checks get a small fee",
@@ -7753,49 +8281,6 @@
       "text": "Enter’s model catalog now hides models marked down by default. Use the status link to show them when you need the full list; direct model IDs and the API catalog are unchanged. [Browse models](https://enter.pollinations.ai/models).",
       "prs": [
         20341
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-18",
-      "emoji": "🤖",
-      "title": "Qwen 4 Max added",
-      "text": "Use paid-only `qwen/qwen4-max` with text or image input, tools, reasoning, and a 1,000,000-token context. [Browse the model](https://enter.pollinations.ai/models?q=qwen/qwen4-max).",
-      "prs": [
-        19889
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-18",
-      "emoji": "🎵",
-      "title": "Clone a ZONOS voice",
-      "text": "Send a public HTTP(S) `reference_audio` URL with `zyphra/zonos3-mini` speech requests to generate text in that voice. Audio can be up to 20 MiB; the model uses its first 60 seconds. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        20129
-      ],
-      "kind": "api"
-    },
-    {
-      "date": "2026-11-18",
-      "emoji": "🔗",
-      "title": "Connect without an App Key",
-      "text": "Apps can sign users in through Pollinations Connect without an App Key. PKCE is still required; an App Key still enables app-name display, usage attribution, and developer earnings. [Read the React SDK guide](https://github.com/pollinations/pollinations/tree/main/packages/sdk#react-auth-provider).",
-      "prs": [
-        19980
-      ],
-      "kind": "product"
-    },
-    {
-      "date": "2026-11-18",
-      "emoji": "🎯",
-      "title": "Quests, grouped by progress",
-      "text": "Browse Setup, Grow, Contribute, and Community tabs, then check claimable work and the separate monthly leaderboard. Quest amounts identify whether they add to Quest or Paid balance.",
-      "prs": [
-        19952,
-        20038,
-        20039,
-        20080
       ],
       "kind": "product"
     }

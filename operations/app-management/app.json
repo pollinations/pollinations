@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎬",
+    "name": "Video Director",
+    "url": null,
+    "description": "Turn a prompt into a narrated MP4 rendered by code it writes itself: shot plan, Pollinations images + voice, ffmpeg/Manim shots, vision self-check. Quest credit by default. Pollinations Pay sign-in.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "api",
+    "githubUsername": "minecraftgamefz-dev",
+    "githubUserId": "277225734",
+    "repositoryUrl": "https://github.com/minecraftgamefz-dev/video-director",
+    "repositoryStars": null,
+    "discordUsername": "V0idStic",
+    "other": null,
+    "submittedDate": "2026-12-16",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23258",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9371bfe5-94a2-4fca-ad80-d86b8cd2d9e4"
+  },
+  {
+    "emoji": "🎬",
     "name": "Table Read for Blender",
     "url": "https://github.com/tomdacatto/pollinations-table-read/releases/tag/v1.0.0",
     "description": "Write dialogue as NAME: line and get AI voices laid on the Video Sequencer, one track per speaker, timed from the script. Cached lines, markers, subtitles.",

@@ -9,6 +9,7 @@ import {
     lt,
     or,
     type SQL,
+    sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
@@ -639,6 +640,12 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");
+    const appKey = alias(schema.apikey, "app_key");
+    const appOwner = alias(schema.user, "app_owner");
+    // The App Key signInApp() names, in its order, so a key is banned with
+    // the app it acts for. json_valid skips unparsable metadata.
+    const metadata = schema.apikey.metadata;
+    const appKeyId = sql`coalesce(case when json_valid(${metadata}) then coalesce(json_extract(${metadata}, '$.signInApp'), json_extract(${metadata}, '$.originAppKeyId')) end, ${schema.apikey.byopClientKeyId})`;
     return db
         .select({
             apiKey: getTableColumns(schema.apikey),
@@ -647,6 +654,10 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
             byopOwner: {
                 banned: byopOwner.banned,
                 banExpires: byopOwner.banExpires,
+            },
+            appOwner: {
+                banned: appOwner.banned,
+                banExpires: appOwner.banExpires,
             },
             byopClientUserId: byopClientKey.referenceId,
             byopClientPrefix: byopClientKey.prefix,
@@ -662,6 +673,8 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
         )
         .where(where)
         .leftJoin(byopOwner, eq(byopOwner.id, byopClientKey.referenceId))
+        .leftJoin(appKey, eq(appKey.id, appKeyId))
+        .leftJoin(appOwner, eq(appOwner.id, appKey.referenceId))
         .get();
 }
 
@@ -679,6 +692,7 @@ function toActiveAuthResult(
 
     assertNotBanned(row.user);
     if (row.byopOwner) assertNotBanned(row.byopOwner);
+    if (row.appOwner) assertNotBanned(row.appOwner);
     assertStagingAccess(env, row.user);
 
     return {

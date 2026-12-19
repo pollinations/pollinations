@@ -491,12 +491,12 @@ class ReadmeTest(unittest.TestCase):
         badge = '<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top">'
         item = {"date": "2026-12-18", "kind": "product", "title": "Fee <b>now</b> [x](https://evil.example)",
                 "text": "A fee <!-- news:end --> ![p](https://evil.example/p.png) [[a](https://evil.example)](https://evil.example)."
-                        " See https://evil.example or WWW.evil.example.\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
+                        " See https://evil.example or WWW.evil.example or _www.evil.example_.\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
         self.assertEqual(readme.news_lines({"daily": [item]}), [
             f"- {badge} **Fee &lt;b&gt;now&lt;/b&gt; &#91;x&#93;(https:&#47;&#47;evil.example)** <sub>Dec 18</sub>"
             "<br>A fee &lt;!-- news:end --&gt; !&#91;p&#93;(https:&#47;&#47;evil.example/p.png) "
             "&#91;&#91;a&#93;(https:&#47;&#47;evil.example)&#93;(https:&#47;&#47;evil.example). "
-            "See https:&#47;&#47;evil.example or WWW&#46;evil.example.\n  \n  &#91;x&#93;: https:&#47;&#47;evil.example"])
+            "See https:&#47;&#47;evil.example or WWW&#46;evil.example or _www&#46;evil.example_.\n  \n  &#91;x&#93;: https:&#47;&#47;evil.example"])
         # Brackets in a title keep its link working.
         self.assertEqual(readme.news_lines({"daily": [{**item, "title": "Models [beta]", "text": "[Try](https://pollinations.ai/m)."}]}),
                          [f"- [{badge} **Models &#91;beta&#93;**](https://pollinations.ai/m) <sub>Dec 18</sub><br>"])

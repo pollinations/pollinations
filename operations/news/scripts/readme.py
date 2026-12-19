@@ -33,7 +33,7 @@ def plain(text: str) -> str:
     URLs GitHub would link. Inside `code` the escapes show as written; news text rarely needs them there."""
     for char, entity in ESCAPES.items():
         text = text.replace(char, entity)
-    return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
+    return re.sub(r"(?i)(www)\.", r"\1&#46;", text)  # GitHub also links _www. and *www.
 
 
 def news_lines(index: dict) -> list[str]:

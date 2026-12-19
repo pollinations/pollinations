@@ -639,6 +639,7 @@ async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
 async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
+    const byopOwner = alias(schema.user, "byop_owner");
     const appKey = alias(schema.apikey, "app_key");
     const appOwner = alias(schema.user, "app_owner");
     // The App Key signInApp() names, in its order, so a key is banned with
@@ -650,6 +651,10 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
             apiKey: getTableColumns(schema.apikey),
             user: getTableColumns(schema.user),
             byopClientName: byopClientKey.name,
+            byopOwner: {
+                banned: byopOwner.banned,
+                banExpires: byopOwner.banExpires,
+            },
             appOwner: {
                 banned: appOwner.banned,
                 banExpires: appOwner.banExpires,
@@ -667,6 +672,7 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
             eq(byopClientKey.id, schema.apikey.byopClientKeyId),
         )
         .where(where)
+        .leftJoin(byopOwner, eq(byopOwner.id, byopClientKey.referenceId))
         .leftJoin(appKey, eq(appKey.id, appKeyId))
         .leftJoin(appOwner, eq(appOwner.id, appKey.referenceId))
         .get();
@@ -685,6 +691,7 @@ function toActiveAuthResult(
     }
 
     assertNotBanned(row.user);
+    if (row.byopOwner) assertNotBanned(row.byopOwner);
     if (row.appOwner) assertNotBanned(row.appOwner);
     assertStagingAccess(env, row.user);
 

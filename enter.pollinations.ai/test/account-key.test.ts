@@ -649,8 +649,26 @@ test("GET /api/account/key - one sign-in app for app, keyless and child keys", {
         banned: true,
         banReason: "Test ban",
     });
-    await updateKey(app.id, { referenceId: "app-developer" });
     const banned = { name: "BannedAccountError" };
+    // A key billed to another app is also refused with that app.
+    const other = await createApiKeyViaApi(accountToken, {
+        name: "other-app",
+        type: "publishable",
+    });
+    await updateKey(other.id, { referenceId: "app-developer" });
+    const billedElsewhere = await createApiKeyViaApi(accountToken, {
+        name: "billed-elsewhere",
+    });
+    await updateKey(billedElsewhere.id, {
+        byopClientKeyId: other.id,
+        metadata: JSON.stringify({ signInApp: app.id }),
+    });
+    await expect(authenticateKey(billedElsewhere.key)).rejects.toMatchObject(
+        banned,
+    );
+    expect(await signInAppOf(child.key)).toBe(app.id);
+
+    await updateKey(app.id, { referenceId: "app-developer" });
     await expect(authenticateKey(child.key)).rejects.toMatchObject(banned);
     // Unparsable metadata still falls back to the key's App Key.
     await updateKey(signIn.id, { metadata: "not json" });

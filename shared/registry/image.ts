@@ -1289,7 +1289,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "OpenMOSS",
         category: "image",
         addedDate: new Date("2026-12-10").getTime(),
-        priceMultiplier: 1,
+        priceMultiplier: 0.5,
         paidOnly: false,
         perUserRpm: 60,
         cost: {
@@ -1540,6 +1540,8 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 4,
         maxDuration: 15,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s.
+        billedSecondsFollowReference: true,
     },
     "bytedance/seedance-2.0-mini": {
         aliases: ["seedance-2.0-mini"],
@@ -1643,6 +1645,10 @@ const IMAGE_BASE_SERVICES = {
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 10,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s,
+        // Replicate's duration maximum, above this maxDuration.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 15,
     },
     "bytedance/seedance-2.0-fast": {
         aliases: ["seedance-2.0-fast"],
@@ -1719,6 +1725,10 @@ const IMAGE_BASE_SERVICES = {
         // Replicate allows 15 s; capped at the verified synchronous latency limit.
         maxDuration: 5,
         defaultDuration: 5,
+        // With a reference video and no duration, Replicate picks up to 15 s,
+        // Replicate's duration maximum, above this maxDuration.
+        billedSecondsFollowReference: true,
+        maxPickedSeconds: 15,
     },
     "alibaba/wan-2.6": {
         aliases: ["wan2.6", "wan-i2v", "wan"],
@@ -1975,6 +1985,10 @@ const IMAGE_BASE_SERVICES = {
         minDuration: 2,
         maxDuration: 15,
         defaultDuration: 5,
+        // Alibaba and fal accept up to 15 s of reference video in total.
+        maxReferenceVideoSeconds: 15,
+        // Without a duration, the provider keeps the source length.
+        billedSecondsFollowReference: true,
     },
     "alibaba/happywan": {
         aliases: [],
@@ -2906,6 +2920,105 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 4,
         defaultDuration: 4,
         billedSecondsFollowReference: true,
+        // Edits follow the reference video, up to Replicate's 30 s output cap.
+        maxPickedSeconds: 30,
+    },
+    "bytedance/seedance-2.6": {
+        aliases: ["seedance-2.6"],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+        },
+        // Vercel AI Gateway rates per million video tokens (2026-12-18), which
+        // cover input and output video. OpenRouter lists the same rates; fal
+        // charges about twice as much.
+        cost: { completionVideoTokens: perMillion(11.7) },
+        ...defineCostVariants(
+            {
+                "1080p": {
+                    completionVideoTokens: perMillion(12.8),
+                },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(7),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(7.7),
+                },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferenceVideo) {
+                    return hd ? "video_in_1080p" : "video_in_720p";
+                }
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+                video_in_1080p: {
+                    label: "1080p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "video_in_720p": "720p",
+                        "video_in_1080p": "1080p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "1080p": "No",
+                        "video_in_720p": "Yes",
+                        "video_in_1080p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "Seedance 2.6",
+        description:
+            "Create a video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
+        frameConflicts: "all",
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
     },
     "alibaba/happyhorse-1.1": {
         aliases: ["happyhorse", "happy-horse-1.1", "happyhorse-1.1"],

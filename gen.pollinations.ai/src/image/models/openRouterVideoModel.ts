@@ -264,26 +264,42 @@ export function seedanceFlashShape(params: ImageParams) {
     };
 }
 
-export async function callOpenRouterSeedance25FlashAPI(
+/** Seedance 2.5 Flash and 2.6 through OpenRouter's ByteDance endpoint. */
+export async function callOpenRouterSeedanceAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<StreamedVideoGenerationResult> {
-    // OpenRouter lists no task selector for this model (`supported_tasks`
-    // null, and `task: "edit"` is a 400), so it can serve only the default.
+    const model = safeParams.model.replace(/:openrouter$/, "");
     const task = safeParams.task_type;
-    if (task && task !== "auto") {
+    const explicitTask = task && task !== "auto" ? task : undefined;
+    if (
+        explicitTask &&
+        (model !== "bytedance/seedance-2.6" || explicitTask === "reference")
+    ) {
         throw UpstreamError.fromProvider(400, {
-            message: `Seedance 2.5 Flash on OpenRouter cannot select task_type=${task}.`,
+            message: `${model} on OpenRouter cannot select task_type=${explicitTask}.`,
         });
     }
     const { aspectRatio, duration } = seedanceFlashShape(safeParams);
     const requestBody: Record<string, unknown> = {
-        model: SEEDANCE25_FLASH_MODEL,
+        model,
         prompt,
-        resolution: safeParams.resolution ?? "480p",
+        resolution:
+            safeParams.resolution ??
+            (model === SEEDANCE25_FLASH_MODEL ? "480p" : "720p"),
         duration,
         generate_audio: safeParams.audio ?? true,
-        provider: { only: ["seed"], allow_fallbacks: false },
+        provider: {
+            only: ["seed"],
+            allow_fallbacks: false,
+            ...(explicitTask && {
+                options: {
+                    seed: {
+                        parameters: { omni_reference_task_type: explicitTask },
+                    },
+                },
+            }),
+        },
     };
     if (safeParams.seed !== undefined && safeParams.seed !== -1) {
         requestBody.seed = safeParams.seed;
@@ -314,7 +330,7 @@ export async function callOpenRouterSeedance25FlashAPI(
         // Streaming opened the download before this check.
         rejectVideoDownload(
             response,
-            "OpenRouter Seedance 2.5 Flash returned invalid billing cost",
+            `OpenRouter ${model} returned invalid billing cost`,
         );
     }
     // With -1 the model picks the length, and OpenRouter does not report it.

@@ -33,6 +33,8 @@ const uiSources = {
     "@pollinations/ui": "index.ts",
     "@pollinations/ui/app-user-menu/sdk": "modules/app-user-menu/sdk.ts",
     "@pollinations/ui/gen": "modules/gen/index.ts",
+    "@pollinations/ui/hooks": "hooks/index.ts",
+    "@pollinations/ui/hooks/sdk": "hooks/sdk.ts",
     "@pollinations/ui/markdown": "markdown.ts",
     "@pollinations/ui/wallet": "modules/wallet/index.ts",
 };

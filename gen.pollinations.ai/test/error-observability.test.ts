@@ -242,6 +242,34 @@ describe("error observability", () => {
         },
     );
 
+    it.each([
+        ["refusal", "Provider returned error", 422],
+        ["permission_denied", "Request blocked by the content filter", 502],
+    ])(
+        "classifies an OpenRouter image 403 typed %s",
+        async (errorType, message, status) => {
+            const responseBody = JSON.stringify({
+                error: {
+                    code: 403,
+                    message,
+                    metadata: { error_type: errorType },
+                },
+            });
+            const error = await ensureUpstreamOk(
+                new Response(responseBody, { status: 403 }),
+                "https://openrouter.ai/api/v1/chat/completions",
+            ).catch((error) => error);
+            expect(isRetryableFallbackError(error)).toBe(status >= 500);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({ status, upstreamStatus: 403 });
+        },
+    );
+
     it("does not classify echoed prompt words as an image moderation failure", async () => {
         const responseBody = JSON.stringify({
             error: { code: "over_capacity" },
@@ -900,6 +928,127 @@ describe("error observability", () => {
         ],
     ])("names the Media write failure %j", (message, label) => {
         expect(errorCategory(new Error(message))).toBe(label);
+    });
+
+    it.each([
+        [
+            "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            "output_limit_too_low",
+        ],
+        [
+            "400 Bad Request: azure-openai error: max_tokens must be at least 2 for this deployment.",
+            "output_limit_too_low",
+        ],
+        [
+            "400 Bad Request: azure-openai error: Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.",
+            "output_limit_too_low",
+        ],
+        [
+            "Unsupported parameter: 'stop' is not supported with this model.",
+            "unsupported_parameter",
+        ],
+        [
+            "Unsupported value: 'temperature' does not support 0.5 with this model.",
+            "unsupported_parameter",
+        ],
+        [
+            "Invalid 'temperature': integer below minimum value.",
+            "upstream_error",
+        ],
+    ])("labels the provider 400 %j", (message, label) => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({ error: { message } }),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it.each([
+        [JSON.stringify({ detail: "Queue full" }), "queue_full"],
+        [JSON.stringify({ detail: "Model not loaded" }), "upstream_error"],
+        // A typed refusal outranks the queue text.
+        [
+            JSON.stringify({ detail: "Queue full", error_type: "refusal" }),
+            "content_filtered",
+        ],
+        // Only the GPU worker's JSON shape counts, not any matching text.
+        ["Queue full", "upstream_error"],
+    ])("labels a GPU worker 503 %s", (responseBody, label) => {
+        const error = UpstreamError.fromProvider(503, {
+            message: "Image backend rejected request with status 503",
+            responseBody,
+            requestUrl: new URL("https://flux.example.test/generate"),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it("keeps an empty GPU pool an outage, not a full queue", () => {
+        const error = UpstreamError.fromProvider(503, {
+            message: "No active flux servers available",
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it.each([
+        [
+            {
+                error: {
+                    message: "Provider returned error",
+                    metadata: { error_type: "refusal" },
+                },
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: { message: "Provider returned error" },
+                error_type: "content_policy_violation",
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: {
+                    message: "Request blocked by the content filter guardrail",
+                    metadata: { error_type: "permission_denied" },
+                },
+            },
+            "authentication",
+        ],
+    ])("labels an OpenRouter 403 by its typed error %j", (body, label) => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 403,
+            responseBody: JSON.stringify(body),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it("labels Gen's own output-limit check without an upstream status", () => {
+        const error = new UpstreamError(400, {
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(errorCategory(error)).toBe("output_limit_too_low");
+    });
+
+    it("keeps a provider 5xx mentioning an unsupported parameter on its label", () => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 500,
+            responseBody: JSON.stringify({
+                error: { message: "Unsupported parameter: 'stop'" },
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it("ignores an output-limit phrase echoed outside the provider error fields", () => {
+        const error = new UpstreamError(400, {
+            upstreamStatus: 400,
+            responseBody: JSON.stringify({
+                error: { message: "Invalid request" },
+                input: "Tell me why max_tokens must be at least 2",
+            }),
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
     });
 
     it("asks clients to retry later when D1 is overloaded", async () => {

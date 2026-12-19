@@ -201,6 +201,21 @@ describe("openaiUsageToUsage", () => {
         expect(usage.completionReasoningTokens).toBe(150);
     });
 
+    it("bills accepted and rejected prediction tokens as completion text", () => {
+        const usage = openaiUsageToUsage({
+            prompt_tokens: 100,
+            completion_tokens: 200,
+            total_tokens: 300,
+            completion_tokens_details: {
+                accepted_prediction_tokens: 120,
+                rejected_prediction_tokens: 80,
+                reasoning_tokens: 0,
+            },
+        });
+
+        expect(usage.completionTextTokens).toBe(200);
+    });
+
     it("should handle audio tokens in both prompt and completion", () => {
         const openaiUsage = {
             prompt_tokens: 100,

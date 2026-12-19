@@ -162,7 +162,7 @@ export function applyGeminiTaskInstruction(
     );
 }
 
-type CohereImageInput = {
+export type CohereImageInput = {
     image: string;
     text?: string;
 };
@@ -222,6 +222,14 @@ export function inputToText(
     }
 
     return textParts.join("\n");
+}
+
+export function hasImageInput(input: EmbeddingRequest["input"]): boolean {
+    return normalizeInputs(input).some(
+        (item) =>
+            typeof item !== "string" &&
+            item.some((part) => part.type === "image_url"),
+    );
 }
 
 export function normalizeInputs(

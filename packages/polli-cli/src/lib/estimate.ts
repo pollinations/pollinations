@@ -2,7 +2,7 @@ import { gen } from "./api.js";
 import { resolveApiKey } from "./config.js";
 import { fail, getOutputMode, printResult } from "./output.js";
 
-// What `/image/models` reports for a model; only the fields an estimate needs.
+// What the model catalog reports for a model; only the fields an estimate needs.
 export interface MediaModel {
     name: string;
     aliases?: string[];
@@ -33,13 +33,16 @@ export interface MediaModel {
 }
 
 export interface MediaRequest {
-    kind: "image" | "video";
+    kind: "image" | "video" | "audio";
     width: number;
     height: number;
     references: number;
     resolution?: string;
     duration?: number;
     audio?: boolean;
+    // Audio input size for character- and byte-billed speech models.
+    characters?: number;
+    bytes?: number;
 }
 
 export interface EstimateLine {
@@ -76,6 +79,12 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
     for (const field of Object.keys(pricing)) {
         const price = rate(field);
         if (field === "currency" || price === undefined) continue;
+        // `polli gen audio` sends no reference audio; those input rates do not apply.
+        if (
+            req.kind === "audio" &&
+            (field === "promptAudioSeconds" || field === "promptAudioTokens")
+        )
+            continue;
         const declared = model.pricing_units?.[field];
         const add = (quantity: number, unit: string) => {
             const unitRate = price * (declared?.quantity ?? 1);
@@ -97,8 +106,17 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
             add(req.references, "input image");
         else if (field === "completionVideoSeconds" && duration)
             add(duration, "second");
-        else if (field === "completionAudioSeconds" && duration) {
-            if (req.audio) add(duration, "audio second");
+        else if (field === "completionAudioTokens") {
+            if (model.flat_rate) add(1, "generation");
+            else if (declared?.unit === "byte" && req.bytes !== undefined)
+                add(req.bytes, "byte");
+            else if (declared?.unit === "token") unpriced.push(field);
+            else if (req.kind === "audio" && req.characters !== undefined)
+                add(req.characters, "character");
+            else unpriced.push(field);
+        } else if (field === "completionAudioSeconds" && duration) {
+            if (req.kind === "audio" || req.audio)
+                add(duration, "audio second");
         } else if (field === "promptVideoSeconds") continue;
         else unpriced.push(field);
     }
@@ -128,12 +146,15 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
 const round = (n: number) => Number(n.toPrecision(4));
 
 /** The catalog entry for a media model. `/image/models` lists image and video
- * models alike, and it includes paid-only models even for Quest-only keys. */
+ * models alike; `/audio/models` lists audio models. Both include paid-only
+ * models even for Quest-only keys. */
 export async function resolveMediaModel(
     modelName: string,
+    kind: MediaRequest["kind"] = "image",
 ): Promise<MediaModel | undefined> {
+    const path = kind === "audio" ? "/audio/models" : "/image/models";
     const findModel = async (apiKey: string) => {
-        const models = await gen<MediaModel[]>("/image/models", {
+        const models = await gen<MediaModel[]>(path, {
             apiKey,
         }).catch((err) => fail("Failed to fetch model pricing", err));
         return models.find(
@@ -169,7 +190,7 @@ export function durationRejection(
 
 /** Reads catalog pricing for `--estimate` without generating media. */
 export async function printEstimate(modelName: string, req: MediaRequest) {
-    const model = await resolveMediaModel(modelName);
+    const model = await resolveMediaModel(modelName, req.kind);
     if (!model)
         fail(
             `Unknown ${req.kind} model: ${modelName}. Run: polli models --type ${req.kind}`,
@@ -177,7 +198,10 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
     // Generation leaves per-model duration rules to the API. An estimate has
     // no such round trip, so don't quote a price for a duration that would be
     // rejected — we already have the model here, at no extra request.
-    if (req.kind === "video" && req.duration !== undefined) {
+    if (
+        (req.kind === "video" || req.kind === "audio") &&
+        req.duration !== undefined
+    ) {
         const rejected = durationRejection(model as MediaModel, req.duration);
         if (rejected) fail(rejected);
     }

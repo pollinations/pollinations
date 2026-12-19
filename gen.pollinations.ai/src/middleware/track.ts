@@ -577,17 +577,22 @@ export const track = (eventType: EventType) =>
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
                     billedPrice = deduction.billedPrice;
-                    if (
-                        payerBucket === "tier" &&
-                        isPaidBackup(
-                            finalCandidate.definition,
-                            billingModel.definition,
-                        )
+                    // Replace the estimate set aside with what the backup cost
+                    // us; a later route without a cash cost counts nothing. An
+                    // unknown cost (a disconnected stream) keeps the estimate.
+                    const reserved = servedHold?.questBackup;
+                    const cost = isPaidBackup(
+                        finalCandidate.definition,
+                        billingModel.definition,
                     )
+                        ? responseTracking.cost?.totalCost
+                        : 0;
+                    if (reserved && payerBucket && cost !== undefined)
                         // Charged already: a lost count must not undo the bill.
                         await recordQuestBackupSpend(
                             db,
-                            responseTracking.cost?.totalCost ?? 0,
+                            cost - reserved.amount,
+                            reserved.day,
                         ).catch((error) =>
                             log.error(
                                 "Quest backup spend not recorded: {error}",

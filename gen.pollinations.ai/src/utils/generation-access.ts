@@ -7,7 +7,7 @@ import {
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
     isPaidBackup,
-    questBackupBudgetLeft,
+    reserveQuestBackupSpend,
 } from "@shared/billing/quest-backup-budget.ts";
 import { moveWalletHoldToPaid } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
@@ -28,6 +28,7 @@ import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
     reserveFunds,
+    UNSIZED_HOLD,
     type WalletHold,
 } from "./wallet-hold.ts";
 
@@ -158,17 +159,20 @@ export async function requireAccountFunds(
 }
 
 /**
- * Keep the requested price. Quest credit funds a paid-only backup until the
- * day's cap is spent; after that the backup moves the hold to paid credit.
+ * Keep the requested price. Quest credit funds a paid-only backup while its
+ * hold fits in the day's cap; otherwise the backup moves the hold to paid
+ * credit. Live voice keeps spending after it starts, so it always does.
  */
 export async function requirePaidFallbackAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
     hold: WalletHold | undefined = c.var.walletHold,
+    questFunded = true,
 ): Promise<void> {
     if (
         !isPaidBackup(candidate.definition, c.var.model?.definition) ||
-        hold?.bucket === "pack"
+        hold?.bucket === "pack" ||
+        hold?.questBackup !== undefined
     )
         return;
 
@@ -176,7 +180,16 @@ export async function requirePaidFallbackAccess(
     const { auth } = c.var;
     if (hold) {
         const db = drizzle(c.env.DB);
-        if (await questBackupBudgetLeft(db)) return;
+        // At least an unsized hold, which can shrink to a nearly empty
+        // balance, so at most 100 backups run on the budget at once.
+        const reserve = Math.max(hold.amount, UNSIZED_HOLD);
+        const day = questFunded
+            ? await reserveQuestBackupSpend(db, reserve)
+            : undefined;
+        if (day) {
+            hold.questBackup = { day, amount: reserve };
+            return;
+        }
         const amount = auth.apiKey?.questPollenOnly
             ? undefined
             : await moveWalletHoldToPaid(

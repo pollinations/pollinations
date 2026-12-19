@@ -11,8 +11,8 @@ import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
     QUEST_BACKUP_DAILY_CAP,
-    questBackupBudgetLeft,
     recordQuestBackupSpend,
+    reserveQuestBackupSpend,
 } from "@shared/billing/quest-backup-budget.ts";
 import * as billing from "@shared/billing/track-helpers.ts";
 import {
@@ -1931,5 +1931,40 @@ it("closes the Quest backup budget once small costs add up to the cap", async ()
     // Plain float addition would leave 9.99999999999998 and allow one more.
     for (let i = 0; i < QUEST_BACKUP_DAILY_CAP * 10; i++)
         await recordQuestBackupSpend(db, 0.1);
-    expect(await questBackupBudgetLeft(db)).toBe(false);
+    expect(await reserveQuestBackupSpend(db, 0.01)).toBeUndefined();
+});
+
+it("sets Quest backup holds aside so backups running at once stay under the cap", async () => {
+    const db = drizzle(env.DB);
+    const started = await Promise.all(
+        Array.from({ length: QUEST_BACKUP_DAILY_CAP + 5 }, () =>
+            reserveQuestBackupSpend(db, 1),
+        ),
+    );
+    expect(started.filter(Boolean)).toHaveLength(QUEST_BACKUP_DAILY_CAP);
+    // A backup that settles below its hold frees the difference.
+    await recordQuestBackupSpend(db, 0.4 - 1);
+    // An unbilled backup gives its estimate back to the day it counted on,
+    // once, however often its hold is released.
+    const today = started[0];
+    if (!today) throw new Error("Expected a reservation");
+    const ctx = {
+        env,
+        var: { auth: { user: { id: "nobody" } } },
+    } as unknown as Parameters<typeof releaseFunds>[0];
+    const unbilled = {
+        id: "unbilled",
+        bucket: "tier" as const,
+        amount: 1,
+        questBackup: { day: today, amount: 1 },
+    };
+    await releaseFunds(ctx, unbilled);
+    await releaseFunds(ctx, unbilled);
+    // One that started before midnight corrects its own day, not today.
+    await releaseFunds(ctx, {
+        ...unbilled,
+        questBackup: { day: "2000-01-01", amount: 1 },
+    });
+    expect(await reserveQuestBackupSpend(db, 1.6)).toBe(today);
+    expect(await reserveQuestBackupSpend(db, 0.01)).toBeUndefined();
 });

@@ -5,10 +5,11 @@ import { POLLEN_BILLING_PRECISION } from "./precision.ts";
 
 /**
  * Most that paid-only backups funded by Quest credit may cost us each UTC day,
- * in dollars of provider cost (not the price the caller pays). A soft cap:
- * requests that started before it is reached still run and settle. Overshoot
- * is about the requests running at once times their cost, plus realtime
- * sessions, which count only when they end and keep spending until then.
+ * in dollars of provider cost (not the price the caller pays). Each backup
+ * sets its wallet hold aside from the day's total before it starts, so
+ * requests running at once cannot pass the cap together; settlement then
+ * corrects the total to the real cost. Only a backup that costs more than its
+ * hold can overshoot.
  */
 export const QUEST_BACKUP_DAILY_CAP = 25;
 
@@ -18,23 +19,33 @@ export const isPaidBackup = (
     requested: ModelDefinition | undefined,
 ) => Boolean(served?.fallbackOnly && served.paidOnly && !requested?.paidOnly);
 
-/** Whether Quest credit can still fund a paid-only backup today. */
-export async function questBackupBudgetLeft(
+/**
+ * Sets `amount` aside from today's Quest backup budget if it still fits.
+ * Returns the UTC day it counts on, which its correction must use too.
+ */
+export async function reserveQuestBackupSpend(
     db: DrizzleD1Database,
-): Promise<boolean> {
-    const row = await db.get<{ amount: number }>(
-        sql`SELECT amount FROM quest_backup_spend WHERE day = date('now')`,
-    );
-    return (row?.amount ?? 0) < QUEST_BACKUP_DAILY_CAP;
+    amount: number,
+): Promise<string | undefined> {
+    const row = await db.get<{ day: string }>(sql`
+        INSERT INTO quest_backup_spend (day, amount)
+        SELECT date('now'), ROUND(${amount}, ${POLLEN_BILLING_PRECISION})
+        WHERE ${amount} <= ${QUEST_BACKUP_DAILY_CAP}
+        ON CONFLICT (day) DO UPDATE SET amount = ROUND(amount + excluded.amount, ${POLLEN_BILLING_PRECISION})
+        WHERE ROUND(amount + excluded.amount, ${POLLEN_BILLING_PRECISION}) <= ${QUEST_BACKUP_DAILY_CAP}
+        RETURNING day`);
+    return row?.day;
 }
 
-/** Adds a Quest-funded backup's provider cost to today's total. */
+/** Adds `amount` (negative to give some back) to `day`'s total, today by default. */
 export async function recordQuestBackupSpend(
     db: DrizzleD1Database,
     amount: number,
+    day?: string,
 ): Promise<void> {
-    if (!(amount > 0)) return;
+    if (!amount) return;
     await db.run(sql`
-        INSERT INTO quest_backup_spend (day, amount) VALUES (date('now'), ${amount})
+        INSERT INTO quest_backup_spend (day, amount)
+        VALUES (COALESCE(${day ?? null}, date('now')), ROUND(${amount}, ${POLLEN_BILLING_PRECISION}))
         ON CONFLICT (day) DO UPDATE SET amount = ROUND(amount + excluded.amount, ${POLLEN_BILLING_PRECISION})`);
 }

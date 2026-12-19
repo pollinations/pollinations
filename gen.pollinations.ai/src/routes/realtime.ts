@@ -6,10 +6,6 @@ import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
-    isPaidBackup,
-    recordQuestBackupSpend,
-} from "@shared/billing/quest-backup-budget.ts";
-import {
     handleBalanceDeduction,
     type MarkupResolution,
 } from "@shared/billing/track-helpers.ts";
@@ -928,18 +924,6 @@ async function settleRealtimeSession(
             await releaseSessionHold(c, tracking);
             throw error;
         });
-        if (
-            tracking.deduction.payerBucket === "tier" &&
-            isPaidBackup(
-                tracking.servingRoute?.definition,
-                tracking.modelDefinition,
-            )
-        )
-            await recordQuestBackupSpend(db, cost.totalCost).catch((error) =>
-                c.var.log.error("Quest backup spend not recorded: {error}", {
-                    error: String(error),
-                }),
-            );
     }
 
     const balances = await getUserBalance(db, tracking.identity.userId);
@@ -1833,7 +1817,12 @@ export async function handleRealtimeWebSocket(
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
             undefined,
             (candidate) =>
-                requirePaidFallbackAccess(c, candidate, tracking.walletHold),
+                requirePaidFallbackAccess(
+                    c,
+                    candidate,
+                    tracking.walletHold,
+                    false,
+                ),
         );
         ({ socket: upstream, deployment } = result);
         tracking.upstreamRequestId = result.requestId;

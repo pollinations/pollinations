@@ -6,6 +6,7 @@ import {
     POLLEN_BILLING_PRECISION,
     roundPollenLedgerAmount,
 } from "@shared/billing/precision.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     atRequestLimit,
     type HoldBucket,
@@ -46,6 +47,8 @@ export type WalletHold = {
     /** Only unsized holds can shrink to a smaller balance on a paid backup. */
     minimum?: number;
     keyReserved?: number;
+    /** What a Quest-funded paid backup set aside from that day's backup cap. */
+    questBackup?: { day: string; amount: number };
 };
 
 // English text averages about four bytes per token. Dense text can run to
@@ -358,7 +361,13 @@ export async function releaseFunds(
     const userId = c.var.auth?.user?.id;
     if (!userId || !hold) return;
     try {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+        const db = drizzle(c.env.DB);
+        const reserved = hold.questBackup;
+        hold.questBackup = undefined;
+        await releaseWalletHold(db, userId, hold.id);
+        // Unbilled, so the backup's estimate goes back to its day's budget.
+        if (reserved)
+            await recordQuestBackupSpend(db, -reserved.amount, reserved.day);
     } catch (error) {
         c.var.log.error("Wallet hold {holdId} not released: {error}", {
             holdId: hold.id,

@@ -1385,9 +1385,10 @@ describe("model status", () => {
             "public, max-age=300",
         );
         expect(await response.json()).toEqual(stats);
-        expect(String(upstream.mock.calls[0]?.[0])).toMatch(
-            /\/v0\/pipes\/public_model_stats\.json$/,
-        );
+        const url = new URL(String(upstream.mock.calls[0]?.[0]));
+        expect(url.pathname).toBe("/v0/pipes/public_model_stats.json");
+        expect(url.searchParams.get("limit")).toBe("5000");
+        expect(url.searchParams.has("token")).toBe(false);
         expect(upstream.mock.calls[0]?.[1]).toMatchObject({
             headers: {
                 Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,

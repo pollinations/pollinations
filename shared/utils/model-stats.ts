@@ -57,7 +57,10 @@ export async function getModelStats(
 }
 
 async function fetchModelStats(token: string): Promise<TinybirdModelStats> {
-    const response = await fetchStatsPipe(token, "public_model_stats");
+    const response = await fetchStatsPipe(token, "public_model_stats", {
+        // Balance estimates need models beyond the pipe's default top 50.
+        params: new URLSearchParams({ limit: "5000" }),
+    });
     if (!response.ok) {
         throw new Error(`Tinybird API error: ${response.status}`);
     }

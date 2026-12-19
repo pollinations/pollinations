@@ -3,35 +3,51 @@ TOKEN infra_watch_read READ
 DESCRIPTION >
     One UTC day's final request outcomes and distinct affected accounts per public model.
     The daily failure rate uses final 5xx divided by final 2xx plus final 5xx.
-    Final 4xx split by provider attempt, with 499 disconnects separate. Only the fallback capacity counter reads
-    non-final attempts. No account IDs or error text leave this endpoint.
+    Final 4xx split by provider attempt, with 499 disconnects separate. A rescue is a final 2xx from a
+    fallback after an earlier upstream attempt failed. A GPU worker's full queue handed to the next backend
+    (`queue_full`) is capacity, and a model skipped before any call (payment or rate limit in a caller's
+    model list) is no failure. No account IDs or error text leave this endpoint.
 
 NODE infra_watch_daily_models_node
 SQL >
     %
-    WITH
-        is_final AND response_status BETWEEN 400 AND 498 AS final_client_error,
-        model_provider_used = 'pollinations' AS before_provider,
-        is_final AND response_status = 499 AS disconnected,
-        user_id NOT IN ('', 'undefined') AS known_account
     SELECT
-        resolved_model_requested AS model,
-        countIf(is_final) AS final_requests,
-        countIf(is_final AND response_status BETWEEN 200 AND 299) AS final_2xx,
-        countIf(final_client_error AND NOT before_provider) AS after_4xx,
-        countIf(final_client_error AND before_provider) AS before_4xx,
-        countIf(disconnected) AS final_499,
-        countIf(is_final AND response_status BETWEEN 500 AND 599) AS final_5xx,
-        uniqIf(user_id, final_client_error AND NOT before_provider AND known_account) AS accounts_after_4xx,
-        uniqIf(user_id, final_client_error AND before_provider AND known_account) AS accounts_before_4xx,
-        uniqIf(user_id, disconnected AND known_account) AS accounts_499,
-        uniqIf(user_id, is_final AND response_status BETWEEN 500 AND 599 AND known_account) AS accounts_5xx,
-        countIf(is_final AND fallback_used AND response_status BETWEEN 200 AND 299) AS fallback_rescues,
-        countIf(NOT is_final AND NOT fallback_used AND response_status = 503) AS primary_spills
-    FROM generation_event_v2
-    WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
-      AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY
-      AND NOT private_model
+        model,
+        count(*) AS final_requests,
+        countIf(status BETWEEN 200 AND 299) AS final_2xx,
+        countIf(status BETWEEN 400 AND 498 AND NOT before_provider) AS after_4xx,
+        countIf(status BETWEEN 400 AND 498 AND before_provider) AS before_4xx,
+        countIf(status = 499) AS final_499,
+        countIf(status BETWEEN 500 AND 599) AS final_5xx,
+        uniqIf(account, status BETWEEN 400 AND 498 AND NOT before_provider AND known_account) AS accounts_after_4xx,
+        uniqIf(account, status BETWEEN 400 AND 498 AND before_provider AND known_account) AS accounts_before_4xx,
+        uniqIf(account, status = 499 AND known_account) AS accounts_499,
+        uniqIf(account, status BETWEEN 500 AND 599 AND known_account) AS accounts_5xx,
+        countIf(status BETWEEN 200 AND 299 AND served_by_fallback AND failed_attempts > 0) AS fallback_rescues
+    FROM (
+        -- One row per request. Its attempts start at or after its final row,
+        -- which dates the request, so read an hour past each edge of the day.
+        SELECT
+            request_id,
+            anyIf(resolved_model_requested, is_final) AS model,
+            anyIf(response_status, is_final) AS status,
+            anyIf(model_provider_used = 'pollinations', is_final) AS before_provider,
+            anyIf(user_id, is_final) AS account,
+            anyIf(user_id NOT IN ('', 'undefined'), is_final) AS known_account,
+            anyIf(fallback_used, is_final) AS served_by_fallback,
+            countIf(
+                is_final
+                AND start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
+                AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY
+            ) AS finals_in_day,
+            countIf(NOT is_final AND error_message != 'queue_full') AS failed_attempts
+        FROM generation_event_v2
+        WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC') - INTERVAL 1 HOUR
+          AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 25 HOUR
+          AND NOT private_model
+        GROUP BY request_id
+        HAVING finals_in_day > 0
+    )
     GROUP BY model
 
 TYPE endpoint

@@ -742,16 +742,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "stepfun/step-5-preview",
-        config: portkeyConfig["stepfun/step-5-preview"],
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "stepfun/step-5-preview:vercel",
-        config: portkeyConfig["stepfun/step-5-preview:vercel"],
-        transform: mandatoryReasoning,
-    },
-    {
         name: "mistralai/mistral-small-3.2",
         config: portkeyConfig["mistral-small-2503"],
         // Mistral rejects reasoning_effort with 400; strip it.
@@ -1242,11 +1232,6 @@ const models: ModelDefinition[] = [
             }),
             createGeminiThinkingTransform("v2.5", "gateway"),
         ),
-    },
-    {
-        name: "vllm-sr/d3",
-        config: portkeyConfig["vllm-sr/d3"],
-        useSystemOneApi: true,
     },
     {
         name: "respan/span-01-lite",
@@ -1794,6 +1779,14 @@ const models: ModelDefinition[] = [
     {
         name: "meta/muse-ember:openrouter",
         config: portkeyConfig["meta/muse-ember:openrouter"],
+    },
+    {
+        name: "meta/muse-ember-1.1",
+        config: portkeyConfig["meta/muse-ember-1.1"],
+    },
+    {
+        name: "meta/muse-ember-1.1:openrouter",
+        config: portkeyConfig["meta/muse-ember-1.1:openrouter"],
     },
     {
         name: "meta/muse-spark-1.2",

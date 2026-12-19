@@ -192,6 +192,18 @@ describe("quoteMediaRequest", () => {
         expect(quote("alibaba/wan-3.0")).toBeGreaterThan(0);
     });
 
+    it("gives no price when an edit or extend follows the source length", () => {
+        for (const task_type of ["edit", "extend"]) {
+            expect(
+                quote("alibaba/happywan", {
+                    task_type,
+                    reference_videos: referenceVideo,
+                }),
+                task_type,
+            ).toBeUndefined();
+        }
+    });
+
     it.each([
         "heygen/heygen-avatar-6",
         "heygen/heygen-avatar-6-turbo",

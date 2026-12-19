@@ -70,6 +70,7 @@ import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
+    isRetryableFallbackError,
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
@@ -223,6 +224,11 @@ async function withAudioFallback(
         attempt,
         c.var.track?.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
+        // Only the attempt that ends the request is billed, so an attempt the
+        // provider already charged for (a paid music reference upload) ends it.
+        (error) =>
+            !(error instanceof UpstreamError && error.billedUsage) &&
+            isRetryableFallbackError(error),
     );
 }
 type AudioRefChunk = {
@@ -1701,6 +1707,20 @@ function createConditionedCompositionPlan(opts: {
     };
 }
 
+// ElevenLabs composition plans nest a handful of levels.
+const MAX_MUSIC_JSON_DEPTH = 32;
+
+function isNestedTooDeeply(value: unknown, depth = 0): boolean {
+    return (
+        depth > MAX_MUSIC_JSON_DEPTH ||
+        (typeof value === "object" &&
+            value !== null &&
+            Object.values(value).some((child) =>
+                isNestedTooDeeply(child, depth + 1),
+            ))
+    );
+}
+
 async function uploadMusicReference(opts: {
     file: File;
     modelId: (typeof ELEVENLABS_MUSIC_MODEL_IDS)[ElevenLabsMusicModelName];
@@ -1793,19 +1813,31 @@ export async function generateMusic(
     let conditioningRef = opts.conditioningRef;
 
     if (referenceAudio) {
+        // The compose body embeds these caller fields after the paid upload,
+        // and a value nested deep enough overflows JSON.stringify there, so a
+        // fixed depth limit, far below that, rejects it before the upload.
+        if (isNestedTooDeeply([compositionPlan, conditioningRef])) {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message:
+                    "composition_plan or conditioning_ref is nested too deeply",
+            });
+        }
         const upload = await uploadMusicReference({
             file: referenceAudio,
             modelId,
             apiKey,
             log,
         });
+        // The upload is paid once ElevenLabs answers: read its seconds first,
+        // so a response without a song_id still bills them.
+        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         uploadedSongId = upload.song_id;
         if (!uploadedSongId) {
             throw new UpstreamError(502 as ContentfulStatusCode, {
                 message: "ElevenLabs music upload response missing song_id",
+                billedUsage: createAudioSecondsUsage(uploadedReferenceDuration),
             });
         }
-        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         if (conditioningRef === undefined) {
             conditioningRef = {
                 song_id: uploadedSongId,
@@ -1872,7 +1904,15 @@ export async function generateMusic(
         },
         body: JSON.stringify(elevenLabsBody),
     });
-    const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
+    // The reference upload is already paid, so a failed compose still bills
+    // the reference seconds ElevenLabs reported.
+    const response = await ensureUpstreamOk(
+        rawResponse,
+        elevenLabsUrl,
+        uploadedReferenceDuration === undefined
+            ? undefined
+            : createAudioSecondsUsage(uploadedReferenceDuration),
+    );
 
     const contentType = response.headers.get("content-type") || "audio/mpeg";
 

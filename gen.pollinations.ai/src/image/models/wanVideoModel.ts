@@ -15,6 +15,12 @@ import { MEDIA_INPUTS } from "@shared/registry/media-inputs.ts";
  * T2V, I2V, and R2V through one public model ID. Billing selects the matching
  * rate from the request resolution and whether an input frame routed to I2V.
  * R2V (reference_images / reference_videos) is $0.10/s, same as T2V.
+ *
+ * wan-pro also serves task_type=edit (wan-2.7-videoedit, $0.10/s at both
+ * resolutions, keeps the source length) and task_type=extend (wan-2.7-i2v
+ * with first_clip at the I2V rate; `duration` is the total length including
+ * the source clip, which the output also contains). For an edit, Replicate's
+ * billed seconds include the source: a 3 s edit reported 6 (2026-12-18).
  */
 
 import debug from "debug";
@@ -36,6 +42,10 @@ interface WanVariantConfig {
     t2vModel: string;
     i2vModel: string;
     r2vModel?: string;
+    /** task_type=edit: restyle reference_videos[0] at its own length. */
+    editModel?: string;
+    /** task_type=extend: continue reference_videos[0] (I2V `first_clip`). */
+    extendModel?: string;
     trackingName: string;
     displayName: string;
     predictionDeadlineMinutes?: number;
@@ -148,6 +158,8 @@ function makeWan27Config(
         t2vModel: "wan-video/wan-2.7-t2v",
         i2vModel: "wan-video/wan-2.7-i2v",
         r2vModel: "wan-video/wan-2.7-r2v",
+        editModel: "wan-video/wan-2.7-videoedit",
+        extendModel: "wan-video/wan-2.7-i2v",
         trackingName,
         displayName: `Wan 2.7${resolution === "1080p" ? " 1080p" : ""}`,
         predictionDeadlineMinutes: WAN_PRO_PREDICTION_DEADLINE_MINUTES,
@@ -203,8 +215,53 @@ async function generateWanVideo(
     let input: Record<string, unknown>;
     const requestedDuration = safeParams.duration ?? 5;
     let mode: string;
+    const task = safeParams.task_type;
+    const sourceTask = task === "edit" || task === "extend" ? task : undefined;
 
-    if (hasReference) {
+    if (sourceTask) {
+        const sourceModel =
+            sourceTask === "edit" ? config.editModel : config.extendModel;
+        if (!sourceModel) {
+            throw UpstreamError.fromProvider(400, {
+                message: `${config.displayName} on this route does not support task_type=${sourceTask}.`,
+            });
+        }
+        const [source, ...otherVideos] = safeParams.reference_videos ?? [];
+        const images = safeParams.reference_images ?? [];
+        // Edit takes one source video and at most one reference image;
+        // extend takes the source video only.
+        if (
+            !source ||
+            otherVideos.length > 0 ||
+            images.length > (sourceTask === "edit" ? 1 : 0)
+        ) {
+            throw UpstreamError.fromProvider(400, {
+                message:
+                    sourceTask === "edit"
+                        ? `${config.displayName} edit takes one reference_videos source and at most one reference image.`
+                        : `${config.displayName} extend takes only one reference_videos source.`,
+            });
+        }
+        model = sourceModel;
+        mode = sourceTask;
+        const resolution = safeParams.resolution ?? "720p";
+        input = withSeed(
+            sourceTask === "edit"
+                ? {
+                      prompt,
+                      video: source,
+                      resolution,
+                      ...(images[0] ? { reference_image: images[0] } : {}),
+                  }
+                : {
+                      prompt,
+                      first_clip: source,
+                      resolution,
+                      duration: requestedDuration,
+                  },
+            safeParams,
+        );
+    } else if (hasReference) {
         if (!config.r2vModel) {
             throw UpstreamError.fromProvider(400, {
                 message: `${config.displayName} does not support reference-to-video.`,
@@ -273,16 +330,32 @@ async function generateWanVideo(
     // Bill on Replicate's reported output length when available, else the
     // requested duration. Audio is bundled into the per-second video rate (or
     // absent on wan-fast), so there is no separate audio line.
+    // Edit and extend lengths follow the source, so only the receipt knows.
+    if (
+        sourceTask &&
+        !(
+            typeof actualDurationSeconds === "number" &&
+            actualDurationSeconds > 0
+        )
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: `${config.displayName} ${sourceTask} returned no output length to bill`,
+        });
+    }
     const billedDuration = actualDurationSeconds ?? requestedDuration;
 
     return {
         ...videoBody(videoResponse),
-        durationSeconds: requestedDuration,
+        durationSeconds: billedDuration,
         trackingData: {
             actualModel: safeParams.model,
             usage: {
                 completionVideoSeconds: billedDuration,
             },
+            // Extend runs on the I2V route, which costs more at 1080p.
+            ...(sourceTask === "extend"
+                ? { pricingInput: { hasImage: true } }
+                : {}),
         },
     };
 }

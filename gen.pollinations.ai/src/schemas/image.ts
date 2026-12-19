@@ -55,7 +55,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
         .default(0)
         .meta({
             description:
-                "Seed for reproducible results. -1 maps to the stable compatibility seed. Supported by: black-forest-labs/flux.1-schnell, black-forest-labs/flux.1.1-pro, tongyi-mai/z-image-turbo, openmoss/moss-image, bytedance/seedream-4.0, black-forest-labs/flux.2-klein-4b, bytedance/seedance-2.0, google/veo-3.1-fast, google/gemini-omni-1.2-flash. Other models ignore this parameter.",
+                "Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result. Supported by: black-forest-labs/flux.1-schnell, black-forest-labs/flux.1.1-pro, tongyi-mai/z-image-turbo, openmoss/moss-image, black-forest-labs/flux.2-klein-4b, bytedance/seedance-2.0, google/veo-3.1-fast, google/gemini-omni-1.2-flash. Other models ignore this parameter.",
         }),
     safe: SafeSchema,
     quality: z
@@ -177,7 +177,7 @@ export const GenerateImageRequestQueryParamsSchema = z.object({
     }),
     task_type: z.enum(VIDEO_TASK_TYPES).optional().meta({
         description:
-            "How to use the reference media. Each model lists the values it accepts in `video_tasks` on `/video/models`; other values and models are rejected. `auto` (default) lets the model decide. `reference` uses the media as references for a new clip and needs at least one `reference_images`, `reference_videos` or `reference_audios` URL. `edit` restyles the first reference video at its own length and shape and follows its motion; `duration` and `aspectRatio` are ignored. `extend` continues the first reference video and accepts no reference images or audio; `duration` sets the length of the new segment, and the output contains only that segment in the source shape. Input video seconds are billed in all modes.",
+            "How to use the reference media. Each model lists the values it accepts in `video_tasks` on `/video/models`; other values and models are rejected. `auto` (default) lets the model decide. `reference` makes a new clip guided by the media and needs at least one `reference_images`, `reference_videos` or `reference_audios` URL. `edit` changes the first reference video and follows its motion; the model description says how long the output is. `extend` continues the first reference video. Some models read `duration` as the length of the new part, others as the total length; the model description says which, and whether extend returns the whole clip or only the new part. Input video seconds are billed where the provider bills them.",
     }),
     audio: BooleanQueryParamSchema.optional().meta({
         description:

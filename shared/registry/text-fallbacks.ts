@@ -244,18 +244,6 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "stepfun/step-5-preview": {
-        // Same StepFun model through Vercel's AI Gateway pinned to DeepInfra
-        // (2026-10-24), without OpenRouter's credit fee.
-        "stepfun/step-5-preview:vercel": {
-            provider: "vercel",
-            cost: {
-                promptTextTokens: perMillion(1),
-                promptCachedTokens: perMillion(0.1),
-                completionTextTokens: perMillion(2.7),
-            },
-        },
-    },
     "anthropic/claude-sonnet-4.6": {
         // Anthropic's global rates equal the Bedrock global sheet (2026-10-24).
         "anthropic/claude-sonnet-4.6:aws": {
@@ -1255,6 +1243,20 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.004) * 1.055,
                 promptCacheWriteTokens: perMillion(0.125) * 1.055,
                 completionTextTokens: perMillion(0.5) * 1.055,
+            },
+        },
+    },
+    "meta/muse-ember-1.1": {
+        "meta/muse-ember-1.1:openrouter": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-18").getTime(),
+            // OpenRouter list rates (2026-12-18) with the 5.5% credit fee
+            // applied; callers keep the Vercel quote. Cache writes are free.
+            cost: {
+                promptTextTokens: perMillion(0.07) * 1.055,
+                promptCachedTokens: perMillion(0.002) * 1.055,
+                promptCacheWriteTokens: 0,
+                completionTextTokens: perMillion(0.35) * 1.055,
             },
         },
     },

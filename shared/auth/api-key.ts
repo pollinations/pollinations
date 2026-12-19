@@ -14,6 +14,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { clientBucket } from "../client-ip.ts";
 import { asD1Retry, isD1Queued } from "../d1-calls.ts";
 import * as schema from "../db/better-auth.ts";
 import {
@@ -301,8 +302,10 @@ export async function authenticateApiKeyRequest(opts: {
         if (result) return result;
     }
 
-    // Internal calls between Workers carry no client address and are not counted.
-    const ip = opts.request.headers.get("cf-connecting-ip");
+    // Internal calls between Workers carry no client address and are not
+    // counted. Other people's Workers share one Cloudflare address, so each
+    // is counted by its own domain.
+    const ip = clientBucket(opts.request.headers);
     const guessingKey = new Request(
         new URL(
             `/__key-guessing/${encodeURIComponent(ip ?? "")}`,

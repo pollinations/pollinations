@@ -257,9 +257,11 @@ export function responsesToChatCompletion(
             serviceError(
                 data.error?.message ?? "Responses provider failed the request",
                 requestUrl,
-                data.error ?? data,
+                data.error
+                    ? { error: data.error, error_type: data.error_type }
+                    : data,
             ),
-            textProviderRejection(data.error),
+            textProviderRejection(data),
         );
     }
     if (

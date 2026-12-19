@@ -682,7 +682,7 @@ function isGpuQueueFull(body: string | undefined): boolean {
 
 /** Provider text for a max_tokens below the route minimum or too small to finish the answer. */
 export const OUTPUT_LIMIT_TOO_LOW =
-    /max_output_tokens'?: integer below minimum|max_tokens must be at least \d+(?![\d,\s]*(?:and\s+)?at most)|output token limit of at least|max_tokens or model output limit was reached/i;
+    /max_output_tokens'?: integer below minimum|max_tokens must be at least \d+(?!.*at most)|output token limit of at least|max_tokens or model output limit was reached/i;
 
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.

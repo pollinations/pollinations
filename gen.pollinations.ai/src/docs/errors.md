@@ -27,7 +27,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 | `502` / `503` | `BAD_GATEWAY` / `SERVICE_UNAVAILABLE` | Upstream provider failed or is unavailable; safe to retry |
 
 Some failures replace the generic code with a more specific one, such as the
-budget codes below, `unsupported_parameter` on `400`,
+budget codes below, `unsupported_parameter` and `content_blocked` (a safety check blocked the prompt) on `400`,
 `community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`,
 `content_policy_violation` on `422`, and `empty_response` on `502`.
 
@@ -39,7 +39,7 @@ If a provider reports that the input exceeds the model’s context window, the r
 
 ### Budget and balance errors
 
-Requests refused before generation incur no charge. Read `error.message` for the reason and open `error.fixUrl` to resolve it. A key can see its own remaining budget. Account amounts in HTTP errors require `account:usage` on the key.
+Requests refused before generation incur no generation charge. If safety checks already ran, their safety fee still applies. Read `error.message` for the reason and open `error.fixUrl` to resolve it. A key can see its own remaining budget. Account amounts in HTTP errors require `account:usage` on the key.
 
 | `error.code` | What to do |
 |---|---|
@@ -68,7 +68,7 @@ For non-streaming Gemini 3.8 Flash requests with an image in the last user messa
 
 If your client or proxy times out, send the exact same request again. Keep the endpoint, body, query parameters, and seed unchanged.
 
-The generation continues after the connection closes. The retry waits for the generation already in progress or receives the completed cached result, instead of starting another generation. Only the generation is billed; retries and cache hits are not.
+The generation continues after the connection closes. The retry waits for the generation already in progress or receives the completed cached result, instead of starting another generation. The generation is billed once; retries and cache hits don't pay for it again. They can pay their safety fee again; a fully reused check costs nothing.
 
 This applies to cache-backed, non-streaming text, embedding, image, video, 3D, audio, and transcription requests, including the OpenAI-compatible endpoints. Streaming text and uncached endpoints run independently.
 

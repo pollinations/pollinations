@@ -1,5 +1,11 @@
 import { createHmac } from "node:crypto";
+import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { UpstreamError } from "@shared/error.ts";
+import {
+    priceSafetyScan,
+    publisherSafetyFeatures,
+    SAFETY_MAX_TEXT_CHARS,
+} from "@shared/registry/safety-pricing.ts";
 import type {
     CreateChatCompletionRequest,
     MessageContentPart,
@@ -27,17 +33,23 @@ import {
 } from "@/utils/bedrock-guardrail.ts";
 import { classifyTriggers } from "@/utils/safety-features.ts";
 import { scanSensitiveMessages } from "../utils/bedrock-sensitive-cache.ts";
+import {
+    finishSafetyScan,
+    reserveSafetyScan,
+} from "../utils/safety-scan-billing.ts";
+import type { WalletHold } from "../utils/wallet-hold.ts";
 import { getRequiredSafetyFeatures } from "./model.ts";
 
 type SafetyContext = Context<Env>;
 type ChatBody = CreateChatCompletionRequest & Record<string, unknown>;
 type ChatMessage = ChatBody["messages"][number];
 const SAFETY_HEADERS_KEY = "safetyHeaders";
-const SAFETY_MAX_TEXT_CHARS = 50_000;
 const SAFETY_MAX_TEXT_PARTS = 25;
 
 export type SafetyVariables = {
     safetyHeaders?: Record<string, string>;
+    /** Internal replay can repeat enforcement for input scanned at admission. */
+    safetyScanSettled?: boolean;
 };
 
 type SafetyInput = string | string[] | ChatBody;
@@ -144,6 +156,24 @@ async function checkSafetyTexts(
             0,
         );
     }
+    // Caller and publisher checks share one scan, billed per policy once.
+    // Checks the platform requires on its own models carry no fee.
+    const publisherFeatures = publisherSafetyFeatures(c.var.model);
+    const billedFeatures = [...features].filter(
+        (feature) =>
+            publisherFeatures.includes(feature) ||
+            !requiredFeatures.includes(feature),
+    );
+    // The legacy APIs bill our own account and may overdraw: no scan hold.
+    const maximum =
+        c.var.safetyScanSettled ||
+        mayOverdraw(userId, c.var.auth?.apiKey?.id, c.var.model?.resolved ?? "")
+            ? 0
+            : priceSafetyScan(billedFeatures, scannedCharacters).price;
+    let hold: WalletHold | undefined;
+    async function beforePaidScan() {
+        if (maximum) hold ??= await reserveSafetyScan(c, maximum);
+    }
     function scanBedrock(input: string[], config: BedrockGuardrailEnv) {
         recordBedrockInput(input);
         return applyGuardrail(input, "INPUT", config);
@@ -166,12 +196,16 @@ async function checkSafetyTexts(
                 account: userId,
                 model: c.var.model?.resolved,
                 requestUrl: c.req.url,
-                scan: (input) => scanBedrock(input, guardrailEnv),
+                scan: async (input) => {
+                    await beforePaidScan();
+                    return scanBedrock(input, guardrailEnv);
+                },
                 cacheWrite: (write) => c.executionCtx.waitUntil(write),
             });
             response = result.response;
             cacheReusedParts = result.reusedParts;
         } else {
+            await beforePaidScan();
             if (shieldCredentials) recordBedrockInput(scannedTexts);
             [response, redaction, shield] = await Promise.all([
                 guardrailEnv
@@ -186,6 +220,7 @@ async function checkSafetyTexts(
             ]);
         }
     } catch (error) {
+        if (hold) await finishSafetyScan(c, hold);
         if (error instanceof HTTPException) throw error;
         c.get("log").error("Bedrock guardrail failed: {error}", {
             error: String(error),
@@ -234,6 +269,10 @@ async function checkSafetyTexts(
                   )
                   .digest("hex")
             : undefined;
+    const sensitiveInformationPolicyUnits = redaction
+        ? (response?.usage?.sensitiveInformationPolicyUnits ?? 0) +
+          (redaction.usage?.sensitiveInformationPolicyUnits ?? 0)
+        : response?.usage?.sensitiveInformationPolicyUnits;
 
     // The request logger's context can contain prompts from the request URL.
     console.info({
@@ -258,15 +297,33 @@ async function checkSafetyTexts(
                 : (response?.action ?? "NONE"),
         blockedFeatures: [...blockedFeatures],
         contentPolicyUnits: response?.usage?.contentPolicyUnits,
-        sensitiveInformationPolicyUnits: redaction
-            ? (response?.usage?.sensitiveInformationPolicyUnits ?? 0) +
-              (redaction.usage?.sensitiveInformationPolicyUnits ?? 0)
-            : response?.usage?.sensitiveInformationPolicyUnits,
+        sensitiveInformationPolicyUnits,
         ...(shield && {
             promptAttackPolicyUnits: shield.promptAttackPolicyUnits,
             inlineContentPolicyUnits: shield.inlineContentPolicyUnits,
         }),
     });
+
+    if (hold) {
+        const content = response?.usage?.contentPolicyUnits;
+        // In legacy mode Shield shares the content filter. Bill this policy once.
+        const legacyShieldUnits =
+            !inlineShield &&
+            !billedFeatures.some(
+                (feature) => feature === "sexual" || feature === "violence",
+            )
+                ? content
+                : 0;
+        const receipt = priceSafetyScan(billedFeatures, scannedCharacters, {
+            sensitive: sensitiveInformationPolicyUnits,
+            content,
+            attack: shield?.promptAttackPolicyUnits ?? legacyShieldUnits,
+            misconduct: shield?.inlineContentPolicyUnits ?? legacyShieldUnits,
+        });
+        await finishSafetyScan(c, hold, receipt, blockedFeatures.size > 0);
+    }
+    // A replay still enforces every check. The original request paid the scan.
+    if (maximum) c.set("safetyScanSettled", true);
 
     if (!shield && !redaction && response?.action !== "GUARDRAIL_INTERVENED")
         return texts;

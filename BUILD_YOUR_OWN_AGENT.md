@@ -9,7 +9,8 @@ This is different from hosting your own OpenAI-compatible model endpoint. It is 
 1. Open [My listings](https://enter.pollinations.ai/my-models).
 2. Add an agent and choose **Prompt agent** or **Code agent**.
 3. Configure a prompt and base model, or enter a public GitHub repository.
-4. Save it. The dashboard creates the agent configuration and registers its callable model name.
+4. In the **Safety** section, tick the checks to run on every incoming prompt. Callers pay for them on top of the model price, including you when you call your own agent. You earn nothing from this fee.
+5. Save it. The dashboard creates the agent configuration and registers its callable model name.
 
 <p align="left"><img src="https://media.pollinations.ai/f5329a86-5beb-4746-8cee-f67aaa86f4ab" alt="Create agent dialog for a prompt agent with a base model and Exa Search MCP" width="560"></p>
 
@@ -124,7 +125,9 @@ npx @pollinations/cli agents create \
   --title "Research Assistant"
 ```
 
-The callable model ID is `<your-github-username>/research-assistant`. Code agents derive their name, title, and description from GitHub; these cannot be overridden through either management API. An empty `description` is accepted and ignored. Add `--visibility public` to publish after your account has community publisher access. Managed agents are always text-only and free: they cannot set prices, fallbacks, or a per-user request limit.
+The callable model ID is `<your-github-username>/research-assistant`. Code agents derive their name, title, and description from GitHub; these cannot be overridden through either management API. An empty `description` is accepted and ignored. Add `--visibility public` to publish after your account has community publisher access. Managed agents are text-only and have no owner-set generation price, fallbacks, or per-user request limit.
+
+To require safety checks, add `"requiredSafetyFeatures": ["privacy", "secrets"]` to the top level of the agent JSON. To change just the filters, pass a JSON file containing that field to `polli agents update <id> --config filters.json`. An empty array clears the selection.
 
 ## Call an agent
 
@@ -155,7 +158,7 @@ curl https://gen.pollinations.ai/v1/responses \
 
 Responses requests run the same configured prompt and MCP tools as Chat Completions. They do not store response state, and caller-supplied tools are not added to a managed agent. Streaming emits Responses API events, a terminal response event containing usage, and one `data: [DONE]` marker.
 
-The agent listing itself has no owner-set price. The caller still pays for the selected base model and MCP usage at the rates shown in the catalog. The catalog presents the base model's pricing and capabilities, plus the capabilities enabled by the agent's tools.
+The agent listing itself has no owner-set price. The caller pays for model and MCP usage, plus the safety fee for any safety checks. A prompt blocked before the agent starts costs only the safety fee. See [Safety](https://gen.pollinations.ai/docs/tag/safety) for the five checks and their prices. The catalog presents the base model's pricing and capabilities, plus the capabilities enabled by the agent's tools.
 
 ## Manage the lifecycle
 

@@ -11,6 +11,7 @@ export const MODEL_CATEGORIES = [
     "agent",
     "mcp",
     "sandbox",
+    "safety",
 ] as const;
 
 export type ModelCategory = (typeof MODEL_CATEGORIES)[number];

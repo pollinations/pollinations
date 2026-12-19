@@ -228,11 +228,12 @@ polli quests --claimable # only rewards ready to claim
 ```bash
 polli my-models list
 polli my-models models --base-url https://api.example.com/v1 --bearer-token "$UPSTREAM_KEY"
-polli my-models create --name my-model --title "My Model" --api chat_completions --url https://api.example.com/v1/chat/completions --bearer-token "$UPSTREAM_KEY" --upstream-model gpt-4.1-mini --required-safety privacy,secrets,sexual,violence,shield
+polli my-models create --name my-model --title "My Model" --api chat_completions --url https://api.example.com/v1/chat/completions --bearer-token "$UPSTREAM_KEY" --upstream-model gpt-4.1-mini
 polli my-models create --name my-image --title "My Image" --modality image --image-pricing request --completion-image-price 0.01 --base-url https://api.example.com/v1 --bearer-token "$UPSTREAM_KEY" --upstream-model flux
 polli my-models update <id> --description "Updated description"
 polli my-models update <id> --paid-only            # only accept the paid balance; --no-paid-only reverts
-polli my-models update <id> --required-safety privacy,secrets,sexual,violence,shield
+polli my-models update <id> --required-safety privacy,secrets
+polli my-models update <id> --required-safety none
 polli my-models delete <id>
 polli my-models health <id>                        # success rate, listed/hidden, 7 days, failures
 ```
@@ -247,7 +248,7 @@ Test before creating. The probe reports the pricing mode it detected and the inp
 
 Two billing modes: `--image-pricing request` charges `--completion-image-price` per generated image, while `--image-pricing tokens` bills returned token usage per 1M through `--prompt-text-price`, `--prompt-image-price`, and `--completion-image-price`.
 
-Prices only apply to `--visibility public` models. A private model is owner-only and always free, so every price flag above is stored as `0` until you publish — and making a published model private clears its prices again.
+Owner-set generation prices apply to public models. Private models are owner-only with $0 generation. Callers pay for publisher-selected safety checks on private and public listings, on top of the model price, at the rates on the Safety tab of the model list, including blocked prompts. Fully reused checks cost $0.
 
 `--modality` is fixed at creation — `update` cannot change it.
 
@@ -264,7 +265,7 @@ polli agents delete <id>
 ```
 Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
 
-Creating an agent also creates its callable model listing. Managed agents are text-only and free, with no fallbacks or per-user RPM. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
+Creating an agent also creates its callable model listing. Managed agents are text-only, with no owner-set generation price, fallbacks, or per-user RPM. Set `requiredSafetyFeatures` in the agent config JSON to select paid safety checks, or pass `[]` for that field to clear the selection. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
 
 ### Publish a static site
 ```bash

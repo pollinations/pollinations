@@ -1141,6 +1141,46 @@ describe("Chat Completions over Responses", () => {
         expect(options.seed).toBe(42);
     });
 
+    it("sends Chat input_audio as a Responses audio data URL", () => {
+        expect(
+            chatToResponsesRequest(
+                [
+                    {
+                        role: "user",
+                        content: [
+                            {
+                                type: "input_audio",
+                                input_audio: { data: "AA==", format: "mp3" },
+                            },
+                            {
+                                type: "input_audio",
+                                input_audio: {
+                                    data: "data:audio/wav;base64,AA==",
+                                    format: "wav",
+                                },
+                            },
+                        ],
+                    },
+                ],
+                { model: "provider-model" },
+            ).input,
+        ).toEqual([
+            {
+                role: "user",
+                content: [
+                    {
+                        type: "input_audio",
+                        audio_url: "data:audio/mpeg;base64,AA==",
+                    },
+                    {
+                        type: "input_audio",
+                        audio_url: "data:audio/wav;base64,AA==",
+                    },
+                ],
+            },
+        ]);
+    });
+
     it("accepts named messages and drops the unsupported name field", () => {
         expect(
             chatToResponsesRequest(

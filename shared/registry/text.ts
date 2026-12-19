@@ -679,6 +679,7 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         cost: {
             promptTextTokens: perMillion(8),
+            promptAudioTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
             promptCacheWriteTokens: perMillion(10),
             completionTextTokens: perMillion(40),
@@ -687,6 +688,7 @@ const TEXT_BASE_SERVICES = {
             {
                 long_context: {
                     promptTextTokens: perMillion(16),
+                    promptAudioTokens: perMillion(16),
                     promptCachedTokens: perMillion(0.8),
                     promptCacheWriteTokens: perMillion(20),
                     completionTextTokens: perMillion(60),
@@ -715,8 +717,8 @@ const TEXT_BASE_SERVICES = {
         ),
         title: "GPT-6.3 Astra",
         description:
-            "Solve long-running reasoning tasks with image inputs and tool calls.",
-        inputModalities: ["text", "image"],
+            "Solve long-running reasoning tasks with image and audio inputs and tool calls.",
+        inputModalities: ["text", "image", "audio"],
         outputModalities: ["text"],
         maxReferenceImages: 10,
         tools: true,

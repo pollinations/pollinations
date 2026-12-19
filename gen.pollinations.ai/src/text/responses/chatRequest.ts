@@ -145,6 +145,31 @@ function messageContent(
                 ),
             ];
         }
+        const audio = part.input_audio as JsonObject | undefined;
+        if (!output && allowImages && part.type === "input_audio") {
+            // Responses takes audio only as a data URL; the provider rejects
+            // formats it cannot read.
+            const data = requiredText(
+                audio?.data,
+                "messages.content.input_audio.data",
+            );
+            const format = requiredText(
+                audio?.format,
+                "messages.content.input_audio.format",
+            );
+            const mediaType = { mp3: "mpeg", opus: "ogg" }[format] ?? format;
+            return [
+                withPromptCacheBreakpoint(
+                    {
+                        type: "input_audio",
+                        audio_url: data.startsWith("data:")
+                            ? data
+                            : `data:audio/${mediaType};base64,${data}`,
+                    },
+                    part,
+                ),
+            ];
+        }
         const file = part.file as JsonObject | undefined;
         if (!output && part.type === "file" && file?.filename) {
             // pdfFileParts already gave OpenAI PDFs a data URL and filename.

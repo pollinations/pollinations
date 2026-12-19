@@ -526,6 +526,7 @@ export const track = (eventType: EventType) =>
                 let communityModelReward: CommunityModelRewardResolution | null =
                     null;
                 let billedPrice = 0;
+                let packBalanceBeforeCharge: number | null = null;
                 let shouldRunAutoTopUp = false;
                 billingStarted = true;
                 try {
@@ -576,6 +577,8 @@ export const track = (eventType: EventType) =>
                     billedPrice = deduction.billedPrice;
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
+                    if (payerBucket === "pack" && packBalance != null)
+                        packBalanceBeforeCharge = packBalance + billedPrice;
                     const lowBalanceThreshold =
                         deduction.lastPackPollen == null
                             ? null
@@ -600,12 +603,22 @@ export const track = (eventType: EventType) =>
                         "Billing deduction failed after response; continuing tracking",
                     );
                 }
+                const admission = balanceTracking();
                 const committedBalanceTracking = payerBucket
                     ? {
-                          ...balanceTracking(),
+                          ...admission,
                           ...payerBucketToMeter(payerBucket),
+                          // Paid credit just before this charge, from the debit
+                          // itself: concurrent requests each see their own, so
+                          // quest sums can count only the spend it covered.
+                          ...(packBalanceBeforeCharge != null && {
+                              balances: {
+                                  ...admission.balances,
+                                  "v1:meter:pack": packBalanceBeforeCharge,
+                              },
+                          }),
                       }
-                    : balanceTracking();
+                    : admission;
 
                 const finalEvent = await emitRow({
                     startTime,

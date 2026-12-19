@@ -41,7 +41,7 @@ import {
 import { admin, openAPI } from "better-auth/plugins";
 import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
 import { github } from "better-auth/social-providers";
-import { and, DrizzleQueryError, eq, isNotNull, ne, sql } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
@@ -787,7 +787,6 @@ function releaseGithubUsername(
         .set({ githubUsername: null })
         .where(
             and(
-                isNotNull(userTable.githubUsername),
                 sql`lower(${userTable.githubUsername}) = lower(${githubUsername})`,
                 ne(userTable.id, userId),
             ),

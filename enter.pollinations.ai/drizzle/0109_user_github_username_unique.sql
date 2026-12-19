@@ -1,18 +1,14 @@
--- A GitHub handle names one account: community model ids use it. Before the
--- unique index, clear the handle on all but the most recently updated
--- account holding it; the next GitHub sign-in sets the current handle again.
+-- A GitHub handle names one account: community model ids use it. Nothing in
+-- the table proves which holder of a duplicated handle owns it on GitHub, so
+-- clear it on all of them. The scheduled GitHub username sync and the next
+-- GitHub sign-in set it again from the immutable GitHub id.
 UPDATE user SET github_username = NULL
-WHERE id IN (
-    SELECT id FROM (
-        SELECT id, row_number() OVER (
-            PARTITION BY lower(github_username)
-            ORDER BY updated_at DESC, id DESC
-        ) AS position
-        FROM user
-        WHERE github_username IS NOT NULL
-    )
-    WHERE position > 1
+WHERE lower(github_username) IN (
+    SELECT lower(github_username) FROM user
+    WHERE github_username IS NOT NULL
+    GROUP BY lower(github_username)
+    HAVING count(*) > 1
 );
+-- NULLs stay distinct in a unique index, so accounts without GitHub coexist.
 CREATE UNIQUE INDEX IF NOT EXISTS user_github_username_unique
-    ON user (lower(github_username))
-    WHERE github_username IS NOT NULL;
+    ON user (lower(github_username));

@@ -20,7 +20,7 @@ SQL >
         maxState(toUInt8(event_type = 'generate.text')) AS used_text,
         maxState(toUInt8(event_type = 'generate.image' AND token_count_completion_video_seconds = 0 AND token_count_completion_video_tokens = 0)) AS used_image,
         maxState(toUInt8(event_type = 'generate.audio')) AS used_audio,
-        maxState(toUInt8(event_type = 'generate.image' AND (token_count_completion_video_seconds > 0 OR token_count_completion_video_tokens > 0) AND selected_meter_slug IN ('v1:meter:pack', 'local:pack'))) AS used_video
+        maxState(toUInt8(event_type = 'generate.image' AND (token_count_completion_video_seconds > 0 OR token_count_completion_video_tokens > 0) AND selected_meter_slug IN ('v1:meter:pack', 'local:pack') AND balances['v1:meter:pack'] > 0)) AS used_video
     FROM generation_event_v2
     WHERE user_id != ''
       AND user_id != 'undefined'

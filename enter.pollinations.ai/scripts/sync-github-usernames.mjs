@@ -244,6 +244,19 @@ export function updateSql({ id, githubId, previousUsername, githubUsername }) {
               AND github_username IS ${sqlText(previousUsername)};`;
 }
 
+// GitHub gave this login to this account, so no other account may keep it.
+// Runs only when updateSql will apply, so a stale snapshot releases nothing.
+export function releaseSql({ id, githubId, previousUsername, githubUsername }) {
+    if (!id || !Number.isSafeInteger(githubId) || githubId <= 0)
+        throw new Error("Invalid account identity");
+    return `UPDATE user SET github_username = NULL
+            WHERE lower(github_username) = lower(${sqlText(githubUsername)})
+              AND id != ${sqlText(id)}
+              AND EXISTS (SELECT 1 FROM user WHERE id = ${sqlText(id)}
+                  AND github_id = ${githubId}
+                  AND github_username IS ${sqlText(previousUsername)});`;
+}
+
 // Wrangler may include the command, SQL values and credentials in its error.
 export function usernameUpdateError({ stdout, stderr }) {
     const output = `${stderr} ${stdout}`;
@@ -278,7 +291,12 @@ async function applyUpdates(updates) {
                 "--env",
                 "production",
                 "--command",
-                batch.map(updateSql).join("\n"),
+                batch
+                    .flatMap((update) => [
+                        releaseSql(update),
+                        updateSql(update),
+                    ])
+                    .join("\n"),
                 "--json",
             ],
             { cwd: enterWorkdir },
@@ -293,9 +311,11 @@ async function applyUpdates(updates) {
         }
         if (!Array.isArray(results) || results.some((row) => !row?.success))
             throw usernameUpdateError({ stdout });
-        if (results.length !== batch.length)
+        if (results.length !== batch.length * 2)
             throw new Error("Incomplete D1 username update");
-        for (const row of results) changed += row.meta.changes;
+        // Odd statements are the updates; even ones release the login.
+        for (const [index, row] of results.entries())
+            if (index % 2) changed += row.meta.changes;
     }
     console.log(
         `Updated ${changed} usernames; skipped ${updates.length - changed} stale matches`,

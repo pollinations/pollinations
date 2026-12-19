@@ -7,6 +7,7 @@ import {
     chunk,
     enterWorkdir,
     legacyGithubNodeId,
+    releaseSql,
     selectUsernameChanges,
     snapshotSql,
     snapshotUsers,
@@ -91,6 +92,31 @@ test("a snapshot can update only a still-matching account and username", () => {
             .map((row) => row.github_username),
         ["new-name", "first-login"],
     );
+    db.close();
+});
+
+test("a rename takes its login from a stale holder only when it applies", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(`CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);
+        CREATE UNIQUE INDEX user_github_username_unique ON user (lower(github_username));
+        INSERT INTO user VALUES ('owner', 2, 'old-name'), ('stale', 3, 'New-Name');`);
+    const rename = {
+        id: "owner",
+        githubId: 2,
+        previousUsername: "old-name",
+        githubUsername: "new-name",
+    };
+    const apply = (change) => db.exec(releaseSql(change) + updateSql(change));
+    const usernames = () =>
+        db
+            .prepare("SELECT github_username FROM user ORDER BY github_id")
+            .all()
+            .map((row) => row.github_username);
+
+    apply({ ...rename, previousUsername: "outdated" });
+    assert.deepEqual(usernames(), ["old-name", "New-Name"]);
+    apply(rename);
+    assert.deepEqual(usernames(), ["new-name", null]);
     db.close();
 });
 

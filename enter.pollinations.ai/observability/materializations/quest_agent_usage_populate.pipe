@@ -4,7 +4,7 @@ DESCRIPTION >
     steps, MCP calls and failed calls do not qualify. The creator's own
     successful test counts for the agent flag. Community model rows set a flag
     for billed calls and sum charges to paid credit (the pack bucket), capped
-    at the paid credit the payer had when the call was admitted; Quest credit
+    at the paid credit the payer had just before the charge; Quest credit
     spend is excluded. Creator attribution uses the existing
     community/<github-username>/<name> model ID. GitHub renames before claiming
     can lose historical creator eligibility.

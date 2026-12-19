@@ -1277,7 +1277,10 @@ describe("model status", () => {
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
             expect(url.searchParams.has("token")).toBe(false);
-            expect(init.cf).toEqual({ cacheTtl: 60, cacheEverything: true });
+            expect(init.cf).toEqual({
+                cacheEverything: true,
+                cacheTtlByStatus: { "200-299": 60, "300-599": -1 },
+            });
         },
     );
 

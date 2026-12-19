@@ -9,12 +9,21 @@ import {
     getGenerationModelRegistry,
 } from "../model-registry.ts";
 
+// Authenticated Tinybird requests bypass the edge cache with cacheTtl.
+// Cache successful reads only, and retry errors on the next request.
+function statsCache(seconds: number) {
+    return {
+        cacheEverything: true,
+        cacheTtlByStatus: { "200-299": seconds, "300-599": -1 },
+    };
+}
+
 export async function fetchHealthRows(
     token: string,
     pipe: "model_catalog_health" | "model_health_24h",
 ): Promise<ModelHealthRow[]> {
     const upstream = await fetchStatsPipe(token, pipe, {
-        cf: { cacheTtl: 60, cacheEverything: true },
+        cf: statsCache(60),
         signal: AbortSignal.timeout(5_000),
     });
     if (!upstream.ok) {
@@ -111,7 +120,7 @@ export const modelStatusRoutes = new Hono<Env>().get(
             "model_route_health",
             {
                 params: query,
-                cf: { cacheTtl: 60, cacheEverything: true },
+                cf: statsCache(60),
             },
         );
         const headers = {
@@ -217,11 +226,7 @@ export const publicStatsRoutes = new Hono<Env>().get(
             pipe,
             {
                 params: query,
-                // Only successes are cached; a negative TTL skips the cache.
-                cf: {
-                    cacheEverything: true,
-                    cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
-                },
+                cf: statsCache(300),
             },
         );
         return new Response(upstream.body, {

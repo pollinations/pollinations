@@ -943,6 +943,11 @@ describe("error observability", () => {
             "400 Bad Request: azure-openai error: Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.",
             "output_limit_too_low",
         ],
+        // A limit above the maximum is not too low.
+        [
+            "max_tokens must be at least 1 and at most 4096, got 8192",
+            "upstream_error",
+        ],
         [
             "Unsupported parameter: 'stop' is not supported with this model.",
             "unsupported_parameter",
@@ -1173,7 +1178,8 @@ describe("error observability", () => {
             status: 400,
             code: "output_token_limit_exceeded",
             message:
-                "The output token limit is too low for this model to produce an answer. Increase max_tokens or reduce reasoning effort before retrying.",
+                "The output token limit is too low for this model. Increase the output token limit before retrying.",
+            maxTokens: 1,
             retryAfter: null,
         },
     ])(
@@ -1185,6 +1191,7 @@ describe("error observability", () => {
             status,
             code,
             message,
+            maxTokens,
             retryAfter,
         }) => {
             vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -1204,6 +1211,7 @@ describe("error observability", () => {
                     body: JSON.stringify({
                         model: "openai/gpt-5-nano",
                         messages: [{ role: "user", content: "test" }],
+                        ...(maxTokens && { max_tokens: maxTokens }),
                     }),
                 }),
                 {

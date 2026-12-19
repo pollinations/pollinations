@@ -16,7 +16,7 @@ import type { ServiceError } from "./types.js";
 import { isPlainObject } from "./utils/objectCleaners.js";
 
 /** Only inspect the provider's error fields. Other fields may echo caller input. */
-export function textProviderRejection(details: unknown) {
+export function textProviderRejection(details: unknown, status?: number) {
     const error =
         isPlainObject(details) && "error" in details ? details.error : details;
     const code = isPlainObject(error) ? error.code : undefined;
@@ -35,14 +35,16 @@ export function textProviderRejection(details: unknown) {
     ) {
         return { status: 400, errorCode: "context_length_exceeded" } as const;
     }
-    // Providers word a too-small max_tokens differently and may name a
-    // parameter the caller never sent, such as max_output_tokens.
-    if (OUTPUT_LIMIT_TOO_LOW.test(text))
+    // Only a provider 4xx: a failure without one keeps its fallback.
+    if (
+        status !== undefined &&
+        status >= 400 &&
+        status < 500 &&
+        OUTPUT_LIMIT_TOO_LOW.test(text)
+    )
         return {
             status: 400,
             errorCode: "output_token_limit_exceeded",
-            message:
-                "The output token limit is too low for this model to produce an answer. Increase max_tokens or reduce reasoning effort before retrying.",
         } as const;
     // A provider's exhausted balance or a single request larger than its TPM
     // allowance cannot be fixed by pacing the same request.
@@ -81,7 +83,7 @@ export function classifyTextApiError(details: unknown, status: number) {
     // A typed permission or guardrail 403 can quote a filter without being one.
     if (refusal === undefined && isContentPolicyViolation(serialized))
         return { status: CONTENT_POLICY_STATUS };
-    const rejection = textProviderRejection(details);
+    const rejection = textProviderRejection(details, status);
     if (rejection) return rejection;
     if (
         /no endpoints found that support (?:image|audio|video) input|multimodal processing failed|(?:image|audio) decode error|invalid or unsupported audio file|failed to load image|cannot identify image file|image URL must be a valid and downloadable URL or look like data:|Tool call id was [^\r\n]* but must be a-z, A-Z, 0-9, with a length of 9\./i.test(

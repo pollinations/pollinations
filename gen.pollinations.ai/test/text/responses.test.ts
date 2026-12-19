@@ -320,9 +320,10 @@ describe("direct Responses transport", () => {
                 message:
                     "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
             },
-            400,
-            "output_token_limit_exceeded",
-            false,
+            // A stream failure carries no provider status: keep its fallback.
+            502,
+            undefined,
+            true,
         ],
         [
             { message: "Too many tokens, please wait before trying again." },
@@ -340,7 +341,8 @@ describe("direct Responses transport", () => {
                 { ...authorizedTarget(input), streamUpstream: true },
                 async () => new Response(`data: ${event}\n\n`),
             ).catch((thrown) => thrown);
-            expect(error).toMatchObject({ status, errorCode: code });
+            expect(error.status).toBe(status);
+            expect(error.errorCode).toBe(code);
             expect(isRetryableFallbackError(error)).toBe(retryable);
         },
     );
@@ -361,6 +363,36 @@ describe("direct Responses transport", () => {
         });
         expect(fetcher).not.toHaveBeenCalled();
     });
+
+    it.each([
+        [400, 400, "output_token_limit_exceeded", false],
+        [500, 500, undefined, true],
+    ] as const)(
+        "types a provider %s output-limit rejection only as a 4xx",
+        async (providerStatus, status, code, retryable) => {
+            const input = request({ max_output_tokens: 1 });
+            const error = await callDirectResponses(
+                input,
+                authorizedTarget(input),
+                async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message:
+                                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+                            },
+                        },
+                        { status: providerStatus },
+                    ),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({
+                status,
+                upstreamStatus: providerStatus,
+            });
+            expect(error.errorCode).toBe(code);
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
 
     it("preserves the complete raw provider error envelope", async () => {
         const directRequest = request();

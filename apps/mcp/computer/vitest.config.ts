@@ -15,7 +15,12 @@ const mediaScript = buildSync({
     bundle: true,
     write: false,
     format: "esm",
-    external: ["cloudflare:workers"],
+    alias: { stream: "node:stream" },
+    external: ["cloudflare:workers", "node:*"],
+    // Busboy loads Node streams with require() in the ESM test worker.
+    banner: {
+        js: 'import { createRequire } from "node:module"; const require = createRequire("/");',
+    },
     tsconfig: path.join(
         __dirname,
         "../../../media.pollinations.ai/tsconfig.json",
@@ -34,6 +39,7 @@ export default defineConfig({
                         modules: true,
                         script: mediaScript,
                         compatibilityDate: "2025-11-12",
+                        compatibilityFlags: ["nodejs_compat"],
                         r2Buckets: ["MEDIA_BUCKET"],
                         bindings: { MAX_FILE_SIZE: "104857600" },
                     },

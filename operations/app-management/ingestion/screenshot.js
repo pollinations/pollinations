@@ -1,4 +1,5 @@
 const sharp = require("sharp");
+const { readResponseBytes } = require("../../../shared/response-bytes.ts");
 
 const MAX_BYTES = 5 * 1024 * 1024;
 const FORMATS = new Set(["png", "jpeg", "webp"]);
@@ -11,7 +12,12 @@ async function downloadScreenshot(url) {
     });
     if (!response.ok)
         throw new Error(`Screenshot download returned HTTP ${response.status}`);
-    return Buffer.from(await response.arrayBuffer());
+    const bytes = await readResponseBytes(
+        response,
+        MAX_BYTES,
+        () => new RangeError(`Screenshot is too large; it must be ${RULES}.`),
+    );
+    return Buffer.from(bytes.buffer);
 }
 
 async function screenshotErrors(buffer) {

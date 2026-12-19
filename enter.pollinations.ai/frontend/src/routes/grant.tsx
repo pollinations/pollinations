@@ -10,7 +10,7 @@ import {
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import {
     CONSENT_PERMISSIONS,
-    canGrantKeysByLink,
+    type ConsentPermission,
 } from "@shared/auth/authorize-config.ts";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -49,7 +49,7 @@ type GrantSearch = {
     /** The one model category, model ID or account permission the key was refused. */
     category?: ModelCategory;
     model?: string;
-    permission?: (typeof CONSENT_PERMISSIONS)[number];
+    permission?: ConsentPermission;
     /** The agent whose run was refused, with gen's signature over it. */
     agent?: string;
     sig?: string;
@@ -252,22 +252,6 @@ function GrantPage() {
         );
     }
 
-    // As on the consent screen, an app that got this key by redirecting to a
-    // website can't ask for account admin. The owner can still add it by hand.
-    if (
-        permission === "keys" &&
-        !canGrantKeysByLink(key.metadata?.redirectOrigin)
-    ) {
-        return (
-            <AuthFlowScreen
-                footnote="back"
-                title={title}
-                subject={subject}
-                error="Websites can’t ask to manage your keys. If you trust this app, you can still allow it in the key’s permissions."
-            />
-        );
-    }
-
     return (
         <AuthFlowScreen
             title={`${title}?`}
@@ -287,7 +271,7 @@ function GrantPage() {
                     <Button
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={isGranting}
+                        loading={isGranting}
                         onClick={async () => {
                             setIsGranting(true);
                             setError(null);

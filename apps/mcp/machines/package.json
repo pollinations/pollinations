@@ -6,8 +6,7 @@
   "scripts": {
     "test": "node --test worker.test.js",
     "check": "wrangler deploy --dry-run",
-    "deploy": "wrangler deploy",
-    "deploy:staging": "wrangler deploy --env staging"
+    "deploy": "wrangler deploy"
   },
   "dependencies": {
     "@modelcontextprotocol/server": "^2.0.0",
@@ -19,6 +18,7 @@
     "wrangler": "^4.125.0"
   },
   "overrides": {
-    "undici@7": "7.30.2"
+    "undici@7": "7.30.2",
+    "tar@7": "8.1.7"
   }
 }

@@ -8,7 +8,9 @@ const cache = new Map();
 const MAX_CACHE = 200;
 const TTL_MS = 10 * 60 * 1000;
 async function lookup(kind, target) {
-    const url = `https://rdap.org/${kind}/${encodeURIComponent(target)}`;
+    // Callers validate the target first. Encoding it would turn IPv6
+    // colons into %3A, which rdap.org answers with 400.
+    const url = `https://rdap.org/${kind}/${target}`;
     const hit = cache.get(url);
     if (hit && Date.now() - hit.at < TTL_MS) return hit.value;
     const response = await fetch(url, {
@@ -44,16 +46,26 @@ function events(data) {
     );
 }
 function entityName(data, role) {
-    return (
-        (data.entities ?? [])
-            .filter((e) => (e.roles ?? []).includes(role))
-            .map((e) =>
-                (e.vcardArray?.[1] ?? [])
+    const named = (data.entities ?? [])
+        .filter((e) => (e.roles ?? []).includes(role))
+        .map((e) => {
+            const vcard = e.vcardArray?.[1] ?? [];
+            return {
+                name: vcard
                     .filter((v) => v[0] === "fn")
                     .map((v) => v[3])
                     .join(" "),
-            )
-            .find(Boolean) ?? null
+                kind: vcard.find((v) => v[0] === "kind")?.[3],
+            };
+        })
+        .filter((e) => e.name);
+    // Registries such as RIPE can list a maintainer handle as an individual
+    // registrant before the organization entry; prefer the vCard org.
+    return (
+        (
+            named.find((e) => String(e.kind ?? "").toLowerCase() === "org") ??
+            named[0]
+        )?.name ?? null
     );
 }
 export const rdapTools = [

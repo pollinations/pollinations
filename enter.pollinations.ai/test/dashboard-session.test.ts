@@ -104,10 +104,10 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
 }
 
 test("all three apps confirm the account and keep sign-out independent", async ({
-    sessionToken,
+    googleSessionToken: sessionToken,
     mocks,
 }) => {
-    // This is the isolated cloudflare:test database and its mocked GitHub user.
+    // This is the isolated cloudflare:test database and its mocked Google user.
     expect(env.ENVIRONMENT).toBe("test");
     const enterCookie = `better-auth.session_token=${sessionToken}`;
     const initial = await SELF.fetch(`${ENTER}/api/auth/get-session`, {
@@ -238,7 +238,10 @@ test("all three apps confirm the account and keep sign-out independent", async (
         expect(response.status).toBe(200);
         expect(vi.mocked(fetch)).toHaveBeenCalledWith(
             `http://localhost:7181/v0/pipes/${pipe === "economics_pollen_usage_api" ? "economics_pollen_usage_snapshot_api" : pipe}.json`,
-            { headers: { Authorization: "Bearer test_economics_read_token" } },
+            {
+                headers: { Authorization: "Bearer test_economics_read_token" },
+                signal: expect.any(AbortSignal),
+            },
         );
     }
     const unknown = await economics.app.request(
@@ -356,7 +359,7 @@ test("all three apps confirm the account and keep sign-out independent", async (
 }, 30000);
 
 test("non-admin identities cannot create any dashboard session", async ({
-    sessionToken,
+    googleSessionToken: sessionToken,
 }) => {
     for (const app of apps) {
         const response = await login(

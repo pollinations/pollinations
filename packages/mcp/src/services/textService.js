@@ -12,9 +12,12 @@ async function generateText(params, context) {
 
     const {
         messages,
+        system,
+        metadata,
         model = "openai",
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -34,6 +37,10 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
+        prompt_cache_key,
+        prompt_cache_options,
+        prompt_cache_retention,
     } = params;
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -50,9 +57,12 @@ async function generateText(params, context) {
 
     const requestBody = {
         messages,
+        system,
+        metadata,
         model,
         temperature,
         max_tokens,
+        max_completion_tokens,
         top_p,
         frequency_penalty,
         presence_penalty,
@@ -72,108 +82,122 @@ async function generateText(params, context) {
         top_logprobs,
         logit_bias,
         user,
+        safe,
+        prompt_cache_key,
+        prompt_cache_options,
+        prompt_cache_retention,
     };
 
-    try {
-        const result = await postChatCompletion(requestBody, context);
+    const result = await postChatCompletion(requestBody, context);
 
-        const choice = result.choices?.[0];
-        const assistantMessage = choice?.message;
+    if (result.error != null) {
+        throw new Error(
+            typeof result.error === "string"
+                ? result.error
+                : (result.error.message ?? "Chat completion failed"),
+        );
+    }
 
-        // The gateway returns 200 with finish_reason "error" when generation
-        // fails part way; don't hand the partial text back as a success.
-        if (result.choices?.some((c) => c?.finish_reason === "error")) {
-            throw new Error("Chat completion failed");
-        }
+    const choice = result.choices?.[0];
+    const assistantMessage = choice?.message;
 
-        const responseContent = [];
+    // The gateway returns 200 with finish_reason "error" when generation
+    // fails part way; don't hand the partial text back as a success.
+    if (result.choices?.some((c) => c?.finish_reason === "error")) {
+        throw new Error("Chat completion failed");
+    }
 
-        if (assistantMessage?.content) {
-            responseContent.push(createTextContent(assistantMessage.content));
-        } else if (assistantMessage?.refusal) {
-            responseContent.push(createTextContent(assistantMessage.refusal));
-        }
+    const responseContent = [];
 
-        if (assistantMessage?.reasoning_content) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        reasoning: assistantMessage.reasoning_content,
-                    },
-                    true,
-                ),
-            );
-        }
+    if (assistantMessage?.content) {
+        responseContent.push(createTextContent(assistantMessage.content));
+    } else if (assistantMessage?.refusal) {
+        responseContent.push(createTextContent(assistantMessage.refusal));
+    }
 
-        if (assistantMessage?.tool_calls?.length > 0) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        tool_calls: assistantMessage.tool_calls,
-                    },
-                    true,
-                ),
-            );
-        }
-
-        if (assistantMessage?.function_call) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        function_call: assistantMessage.function_call,
-                    },
-                    true,
-                ),
-            );
-        }
-
-        if (assistantMessage?.audio) {
-            const format = audio?.format || "mp3";
-            responseContent.push({
-                type: "audio",
-                data: assistantMessage.audio.data,
-                mimeType: format === "mp3" ? "audio/mpeg" : `audio/${format}`,
-            });
-            if (assistantMessage.audio.transcript) {
-                responseContent.push(
-                    createTextContent(
-                        {
-                            audio_transcript: assistantMessage.audio.transcript,
-                        },
-                        true,
-                    ),
-                );
-            }
-        }
-
-        if (result.citations?.length > 0) {
-            responseContent.push(
-                createTextContent(
-                    {
-                        citations: result.citations,
-                    },
-                    true,
-                ),
-            );
-        }
-
+    if (assistantMessage?.reasoning_content) {
         responseContent.push(
             createTextContent(
                 {
-                    model: result.model,
-                    finish_reason: choice?.finish_reason,
-                    usage: result.usage,
-                    logprobs: choice?.logprobs,
+                    reasoning: assistantMessage.reasoning_content,
                 },
                 true,
             ),
         );
-
-        return createMCPResponse(responseContent);
-    } catch (error) {
-        console.error("Error in chat completion:", error);
-        throw error;
     }
+
+    if (assistantMessage?.tool_calls?.length > 0) {
+        responseContent.push(
+            createTextContent(
+                {
+                    tool_calls: assistantMessage.tool_calls,
+                },
+                true,
+            ),
+        );
+    }
+
+    if (assistantMessage?.function_call) {
+        responseContent.push(
+            createTextContent(
+                {
+                    function_call: assistantMessage.function_call,
+                },
+                true,
+            ),
+        );
+    }
+
+    if (assistantMessage?.audio) {
+        const format = audio?.format || "mp3";
+        responseContent.push({
+            type: "audio",
+            data: assistantMessage.audio.data,
+            // pcm16 is raw PCM, which the API labels audio/pcm; audio/pcm16
+            // is not the media type clients expect.
+            mimeType:
+                format === "mp3"
+                    ? "audio/mpeg"
+                    : format === "pcm16"
+                      ? "audio/pcm"
+                      : `audio/${format}`,
+        });
+        if (assistantMessage.audio.transcript) {
+            responseContent.push(
+                createTextContent(
+                    {
+                        audio_transcript: assistantMessage.audio.transcript,
+                    },
+                    true,
+                ),
+            );
+        }
+    }
+
+    if (result.citations?.length > 0) {
+        responseContent.push(
+            createTextContent(
+                {
+                    citations: result.citations,
+                },
+                true,
+            ),
+        );
+    }
+
+    responseContent.push(
+        createTextContent(
+            {
+                model: result.model,
+                finish_reason: choice?.finish_reason,
+                usage: result.usage,
+                logprobs: choice?.logprobs,
+            },
+            true,
+        ),
+    );
+
+    return createMCPResponse(responseContent);
 }
 
 const messageSchema = z.object({
@@ -188,6 +212,14 @@ const messageSchema = z.object({
         .describe(
             "Message content. String for text, or array for multimodal (images, audio, video). May be null or omitted for assistant tool calls",
         ),
+    refusal: z
+        .string()
+        .nullish()
+        .describe("Refusal text from an earlier assistant response"),
+    reasoning_content: z
+        .string()
+        .nullish()
+        .describe("Reasoning context returned by a previous assistant turn"),
     name: z
         .string()
         .optional()
@@ -281,6 +313,10 @@ const chatParamsSchema = {
         .describe(
             "Canonical text model or agent name returned by listModels with type=text",
         ),
+    metadata: z
+        .record(z.string(), z.string())
+        .optional()
+        .describe("Caller metadata for endpoint agents, using documented keys"),
     temperature: z
         .number()
         .min(0)
@@ -292,9 +328,15 @@ const chatParamsSchema = {
     max_tokens: z
         .number()
         .int()
-        .min(1)
+        .min(0)
         .optional()
         .describe("Maximum tokens to generate"),
+    max_completion_tokens: z
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .describe("Maximum completion tokens, including reasoning"),
     top_p: z
         .number()
         .min(0)
@@ -322,9 +364,11 @@ const chatParamsSchema = {
     seed: z
         .number()
         .int()
-        .min(0)
+        .min(-1)
         .optional()
-        .describe("Random seed for reproducibility"),
+        .describe(
+            "Random seed for reproducibility. -1 requests a fresh random seed and generation for each request.",
+        ),
     stop: z
         .union([z.string(), z.array(z.string()).max(4)])
         .optional()
@@ -336,8 +380,14 @@ const chatParamsSchema = {
         .describe(
             "Response format. Use 'json_object' for JSON output, 'json_schema' for structured data",
         ),
+    safe: z
+        .union([z.string(), z.boolean()])
+        .optional()
+        .describe(
+            "Enable safety filters: true, or a comma-separated list of features",
+        ),
     reasoning_effort: z
-        .enum(["none", "minimal", "low", "medium", "high", "xhigh"])
+        .enum(["none", "minimal", "low", "medium", "high", "xhigh", "max"])
         .optional()
         .describe(
             "Reasoning effort level. Use 'none' to request no reasoning on supported models",
@@ -414,6 +464,26 @@ const chatParamsSchema = {
         .string()
         .optional()
         .describe("Unique user identifier for tracking/abuse prevention"),
+    system: z
+        .string()
+        .optional()
+        .describe("System prompt prepended before messages"),
+    prompt_cache_key: z
+        .string()
+        .optional()
+        .describe("Key that groups requests sharing a cached prompt prefix"),
+    prompt_cache_options: z
+        .object({
+            mode: z.enum(["implicit", "explicit"]).optional(),
+            ttl: z.literal("30m").optional(),
+        })
+        .strict()
+        .optional()
+        .describe("Prompt caching mode and lifetime"),
+    prompt_cache_retention: z
+        .enum(["in_memory", "24h"])
+        .optional()
+        .describe("How long the provider keeps the cached prompt"),
 };
 
 export const textTools = [

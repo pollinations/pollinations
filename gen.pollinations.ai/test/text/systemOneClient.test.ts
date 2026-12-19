@@ -138,7 +138,11 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it.each(["typesafe/jev-1.14", "typesafe/jev-1.14:openrouter:typesafe"])(
+    it.each([
+        "typesafe/jev-1.14",
+        "typesafe/jev-1.14:openrouter:typesafe",
+        "typesafe/jev-1.16",
+    ])(
         "forwards Jev route pins without changing native question shapes: %s",
         async (model) => {
             const config: Record<string, unknown> = {
@@ -204,199 +208,20 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("rejects D3 question counts above its local limit before calling upstream", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
-        await expect(
-            callSystemOne(
-                [
-                    {
-                        role: "user",
-                        content: JSON.stringify({
-                            state: "Invoice overdue",
-                            questions: Object.fromEntries(
-                                Array.from({ length: 65 }, (_, index) => [
-                                    `question_${index}`,
-                                    {
-                                        type: "noul",
-                                        instructions: "Is it overdue?",
-                                    },
-                                ]),
-                            ),
-                        }),
-                    },
-                ],
-                {
-                    modelConfig: {
-                        authKey: "d3-test-key",
-                        model: "vllm-sr/d3",
-                        directEndpoint:
-                            "https://decision.vllm-sr.ai/v1/systemone",
-                        decisionsProtocol: "vllm-sr",
-                    },
-                },
-            ),
-        ).rejects.toMatchObject({ status: 400 });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-    it("rejects D3 questions without instructions before calling upstream", async () => {
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
-        await expect(
-            callSystemOne(
-                [
-                    {
-                        role: "user",
-                        content: JSON.stringify({
-                            state: "Invoice overdue",
-                            questions: { overdue: { type: "noul" } },
-                        }),
-                    },
-                ],
-                {
-                    modelConfig: {
-                        authKey: "d3-test-key",
-                        model: "vllm-sr/d3",
-                        directEndpoint:
-                            "https://decision.vllm-sr.ai/v1/systemone",
-                        decisionsProtocol: "vllm-sr",
-                    },
-                },
-            ),
-        ).rejects.toMatchObject({ status: 400 });
-        expect(fetchSpy).not.toHaveBeenCalled();
-    });
-    it.each([false, true])(
-        "normalizes structured D3 input and restores the score legend (stream=%s)",
-        async (stream) => {
-            const questions = {
-                ...nativeQuestions,
-                department: {
-                    ...nativeQuestions.department,
-                    criteria: {
-                        billing: { issue: "Payment" },
-                        technical: null,
-                    },
-                },
-                is_urgent: {
-                    ...nativeQuestions.is_urgent,
-                    criteria: {
-                        true: ["Time-sensitive"],
-                        false: { urgent: false },
-                    },
-                },
-            };
-            const fetchSpy = vi
-                .spyOn(globalThis, "fetch")
-                .mockImplementationOnce(async (input, init) => {
-                    expect(String(input)).toBe(
-                        "https://decision.vllm-sr.ai/v1/systemone",
-                    );
-                    expect(
-                        new Headers(init?.headers).get("authorization"),
-                    ).toBe("Bearer d3-test-key");
-                    expect(JSON.parse(String(init?.body))).toEqual({
-                        model: "vllm-sr/d3",
-                        state: JSON.stringify(nativeState),
-                        questions: {
-                            department: {
-                                ...questions.department,
-                                criteria: {
-                                    billing: '{"issue":"Payment"}',
-                                    technical: null,
-                                },
-                            },
-                            frustration: {
-                                ...questions.frustration,
-                                instructions: JSON.stringify(
-                                    questions.frustration.instructions,
-                                ),
-                                criteria: [
-                                    "Calm",
-                                    JSON.stringify(
-                                        questions.frustration.criteria[1],
-                                    ),
-                                    "Very angry",
-                                ],
-                            },
-                            is_urgent: {
-                                ...questions.is_urgent,
-                                criteria: {
-                                    true: '["Time-sensitive"]',
-                                    false: '{"urgent":false}',
-                                },
-                            },
-                        },
-                    });
-                    return Response.json({
-                        answers,
-                        usage: { input_tokens: 312, output_tokens: 0 },
-                    });
-                });
-            const result = await generateTextPortkey(
-                [
-                    {
-                        role: "user",
-                        content: JSON.stringify({
-                            state: nativeState,
-                            questions,
-                        }),
-                    },
-                ],
-                {
-                    model: "vllm-sr/d3",
-                    stream,
-                    modelConfig: {
-                        authKey: "d3-test-key",
-                        model: "vllm-sr/d3",
-                        directEndpoint:
-                            "https://decision.vllm-sr.ai/v1/systemone",
-                        decisionsProtocol: "vllm-sr",
-                    },
-                },
-                vi.fn(),
-            );
-            const expected = {
-                ...answers,
-                frustration: {
-                    ...answers.frustration,
-                    legend: Object.fromEntries(
-                        questions.frustration.criteria.map(
-                            (criterion, index) => [index, criterion],
-                        ),
-                    ),
-                },
-            };
-            expect(
-                JSON.parse(String(result.choices?.[0]?.message?.content)),
-            ).toEqual(expected);
-            expect(fetchSpy).toHaveBeenCalledTimes(1);
-            if (stream) {
-                if (!result.responseStream) throw new Error("Missing stream");
-                const events = (
-                    await new Response(
-                        requireChatStreamUsage(result.responseStream),
-                    ).text()
-                )
-                    .split("\n\n")
-                    .filter(Boolean)
-                    .map((event) => event.replace(/^data: /, ""));
-                expect(
-                    JSON.parse(JSON.parse(events[0]).choices[0].delta.content),
-                ).toEqual(expected);
-                expect(JSON.parse(events.at(-2) as string).usage).toEqual({
-                    prompt_tokens: 312,
-                    completion_tokens: 0,
-                    total_tokens: 312,
-                });
-                expect(events.at(-1)).toBe("[DONE]");
-            }
-        },
-    );
     it.each(["typesafe/jev-1.14", "typesafe/jev-1.13", "typesafe/jev", "jev"])(
         "resolves %s to the versioned canonical model",
         (name) => {
             expect(findModelByName(name)?.name).toBe("typesafe/jev-1.14");
         },
     );
+
+    it("serves Jev 1.16 as its own model and leaves the jev alias on 1.14", () => {
+        expect(findModelByName("typesafe/jev-1.16")?.name).toBe(
+            "typesafe/jev-1.16",
+        );
+        expect(findModelByName("jev-1.16")).toBeNull();
+        expect(findModelByName("jev")?.name).toBe("typesafe/jev-1.14");
+    });
 
     it("resolves Kev 4B only by its OpenRouter id", () => {
         expect(findModelByName("jaredpalmer/kev-4b")?.name).toBe(
@@ -429,69 +254,48 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it("routes Liquid d1.2 through Vercel SystemOne", async () => {
-        const config = findModelByName("liquid/d1.2")?.config();
-        expect(config).toMatchObject({
-            provider: "openai",
-            directEndpoint:
-                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-            model: "liquid/d1.2",
-        });
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementationOnce(async (url, init) => {
-                expect(String(url)).toBe(
+    it.each(["liquid/d1.2", "liquid/d1", "d1.2"])(
+        "routes %s to Liquid d1.2 through Vercel SystemOne",
+        async (model) => {
+            const config = findModelByName(model)?.config();
+            expect(config).toMatchObject({
+                provider: "openai",
+                directEndpoint:
                     "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-                );
-                expect(new Headers(init?.headers).get("authorization")).toBe(
-                    "Bearer test-key",
-                );
-                expect(JSON.parse(String(init?.body))).toEqual({
-                    model: "liquid/d1.2",
-                    providerOptions: { gateway: { only: ["liquid"] } },
-                    state: nativeState,
-                    questions: nativeQuestions,
-                });
-                return Response.json({
-                    model: "liquid/d1.2",
-                    answers,
-                    usage: { input_tokens: 95, output_tokens: 0 },
-                });
+                model: "liquid/d1.2",
             });
-        const result = await callSystemOne(
-            [{ role: "user", content: nativeContent }],
-            { modelConfig: { ...config, authKey: "test-key" } },
-        );
-        expect(result.usage).toMatchObject({
-            prompt_tokens: 95,
-            completion_tokens: 0,
-        });
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-    });
-
-    it("routes liquid/d1 to the decisions endpoint with its own id", async () => {
-        const fetchSpy = vi
-            .spyOn(globalThis, "fetch")
-            .mockImplementationOnce(async (_input, init) => {
-                expect(JSON.parse(String(init?.body))).toMatchObject({
-                    model: "liquid/d1",
+            const fetchSpy = vi
+                .spyOn(globalThis, "fetch")
+                .mockImplementationOnce(async (url, init) => {
+                    expect(String(url)).toBe(
+                        "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+                    );
+                    expect(
+                        new Headers(init?.headers).get("authorization"),
+                    ).toBe("Bearer test-key");
+                    expect(JSON.parse(String(init?.body))).toEqual({
+                        model: "liquid/d1.2",
+                        providerOptions: { gateway: { only: ["liquid"] } },
+                        state: nativeState,
+                        questions: nativeQuestions,
+                    });
+                    return Response.json({
+                        model: "liquid/d1.2",
+                        answers,
+                        usage: { input_tokens: 95, output_tokens: 0 },
+                    });
                 });
-                return Response.json({
-                    model: "liquid/d1-20260930",
-                    answers,
-                    usage: { input_tokens: 38, output_tokens: 0 },
-                });
+            const result = await callSystemOne(
+                [{ role: "user", content: nativeContent }],
+                { modelConfig: { ...config, authKey: "test-key" } },
+            );
+            expect(result.usage).toMatchObject({
+                prompt_tokens: 95,
+                completion_tokens: 0,
             });
-        await generateTextPortkey(
-            [{ role: "user", content: nativeContent }],
-            {
-                model: "liquid/d1",
-                modelConfig: { ...modelConfig, model: "liquid/d1" },
-            },
-            vi.fn(),
-        );
-        expect(fetchSpy).toHaveBeenCalledTimes(1);
-    });
+            expect(fetchSpy).toHaveBeenCalledTimes(1);
+        },
+    );
 
     it.each([false, true])(
         "preserves native decisions through the Vercel D1 route (stream=%s)",
@@ -502,12 +306,12 @@ describe("System One adapter", () => {
                         "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
                     );
                     expect(JSON.parse(String(init?.body))).toEqual({
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         state: nativeState,
                         questions: nativeQuestions,
                     });
                     return Response.json({
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         answers,
                         usage: { input_tokens: 312, output_tokens: 0 },
                     });
@@ -516,11 +320,11 @@ describe("System One adapter", () => {
             const result = await generateTextPortkey(
                 [{ role: "user", content: nativeContent }],
                 {
-                    model: "liquid/d1",
+                    model: "liquid/d1.2",
                     stream,
                     modelConfig: {
                         ...modelConfig,
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         directEndpoint:
                             "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
                     },
@@ -584,16 +388,16 @@ describe("System One adapter", () => {
     });
 
     it.each([false, true])(
-        "translates direct OpenAI decisions without losing confidence or legends (stream=%s)",
+        "translates Foundry decisions without losing confidence or legends (stream=%s)",
         async (stream) => {
             vi.spyOn(globalThis, "fetch").mockImplementationOnce(
                 async (input, init) => {
                     expect(String(input)).toBe(
-                        "https://api.openai.com/v1/decisions",
+                        "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/decisions",
                     );
-                    expect(
-                        new Headers(init?.headers).get("authorization"),
-                    ).toBe("Bearer test-key");
+                    expect(new Headers(init?.headers).get("api-key")).toBe(
+                        "test-key",
+                    );
                     const request = JSON.parse(String(init?.body));
                     expect(request.model).toBe("gpt-6-luna");
                     expect(request.input).toBe(JSON.stringify(nativeState));
@@ -874,7 +678,7 @@ describe("System One adapter", () => {
         expect(fetchSpy).toHaveBeenCalledTimes(1);
     });
 
-    it.each(["liquid/d1", "liquid/d1:openrouter"])(
+    it.each(["liquid/d1.2", "liquid/d1.2:openrouter"])(
         "forwards Liquid D1's configured native pin for %s",
         async (model) => {
             const config = findModelByName(model)?.config();
@@ -886,10 +690,10 @@ describe("System One adapter", () => {
                         ...(config?.defaultOptions as Record<string, unknown>),
                         state: nativeState,
                         questions: nativeQuestions,
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                     });
                     return Response.json({
-                        model: "liquid/d1",
+                        model: "liquid/d1.2",
                         answers,
                         usage: { input_tokens: 95, output_tokens: 3 },
                     });

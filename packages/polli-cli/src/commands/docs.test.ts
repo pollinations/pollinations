@@ -1,6 +1,9 @@
+import open from "open";
 import { afterEach, expect, it, vi } from "vitest";
 import { setOutputMode } from "../lib/output.js";
 import { docsCommand } from "./docs.js";
+
+vi.mock("open", () => ({ default: vi.fn() }));
 
 const originalTTY = Object.getOwnPropertyDescriptor(process.stdout, "isTTY");
 
@@ -149,4 +152,25 @@ it.each([
     await docsCommand.parseAsync([endpoint], { from: "user" });
 
     expect(JSON.parse(String(write.mock.calls[0][0])).content).toBe(section);
+});
+
+it.each([
+    ["/v1/chat/completions", "#tag/text/POST/v1/chat/completions"],
+    ["/image", "#tag/image/GET/image/%7Bprompt%7D"],
+    ["/nope", ""],
+])("opens the operation of %s in the docs", async (endpoint, hash) => {
+    const paths = {
+        "/v1/chat/completions": { post: { tags: ["Text"] } },
+        "/image/models": { get: { tags: ["Models"] } },
+        "/image/{prompt}": { get: { tags: ["Image"] } },
+    };
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({ paths })));
+    vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+    vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+
+    await docsCommand.parseAsync([endpoint, "--open"], { from: "user" });
+
+    expect(open).toHaveBeenLastCalledWith(
+        `https://gen.pollinations.ai/docs${hash}`,
+    );
 });

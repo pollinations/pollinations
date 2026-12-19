@@ -5,12 +5,12 @@ import {
     readdirSync,
     readFileSync,
     rmSync,
-    statSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { expectOwnerOnly } from "../testing/file-mode.js";
 import { configurePi, disablePi, pi, piAgentDir } from "./pi.js";
 import type { HarnessContext } from "./types.js";
 
@@ -46,6 +46,14 @@ const snapshotFiles = () => {
 };
 
 describe("pi harness", () => {
+    it("does not echo a broken auth file in its parse error", () => {
+        mkdirSync(agentDir(), { recursive: true });
+        writeFileSync(authFile(), '{"other": sk_secret_value}');
+        expect(() => configurePi(ctx, settings)).toThrow("Cannot parse");
+        expect(() => configurePi(ctx, settings)).not.toThrow("sk_secret");
+        expect(() => disablePi(ctx)).toThrow("Cannot parse");
+    });
+
     it("writes provider, auth key, default model, and skill from scratch", () => {
         const result = configurePi(ctx, settings);
         expect(result).toMatchObject({
@@ -77,10 +85,10 @@ describe("pi harness", () => {
 
         expect(read(skillFile())).toContain("name: polli");
 
-        expect(statSync(modelsFile()).mode & 0o777).toBe(0o600);
-        expect(statSync(authFile()).mode & 0o777).toBe(0o600);
-        expect(statSync(settingsFile()).mode & 0o777).toBe(0o600);
-        expect(statSync(skillFile()).mode & 0o777).toBe(0o600);
+        expectOwnerOnly(modelsFile());
+        expectOwnerOnly(authFile());
+        expectOwnerOnly(settingsFile());
+        expectOwnerOnly(skillFile());
 
         expect(pi.status(ctx)).toMatchObject({
             configured: true,

@@ -48,17 +48,27 @@ type UpstreamState = {
     requests: Record<string, unknown>[];
     response?: Response;
     failModel?: string;
+    failAzure?: boolean;
     vercelResponse?: Response;
 };
 
 function createDecisionsMock() {
     const state: UpstreamState = { requests: [] };
+    const luna = async (request: Request) => {
+        const host = new URL(request.url).hostname;
+        state.requests.push({ host, body: await request.json() });
+        if (state.failAzure && host === "myceli-prod-eastus-b.openai.azure.com")
+            return new Response(null, { status: 503 });
+        if (!state.response) throw new Error("Missing Luna Decisions fixture");
+        return state.response.clone();
+    };
     return {
         state,
         reset: () => {
             state.requests = [];
             state.response = undefined;
             state.failModel = undefined;
+            state.failAzure = undefined;
             state.vercelResponse = undefined;
         },
         handlerMap: {
@@ -79,25 +89,8 @@ function createDecisionsMock() {
                     },
                 });
             },
-            "api.openai.com": async (request: Request) => {
-                state.requests.push({ body: await request.json() });
-                if (!state.response)
-                    throw new Error("Missing OpenAI decisions fixture");
-                return state.response.clone();
-            },
-            "decision.vllm-sr.ai": async (request: Request) => {
-                state.requests.push({
-                    pathname: new URL(request.url).pathname,
-                    authorization: request.headers.get("authorization"),
-                    body: await request.json(),
-                });
-                if (state.response) return state.response.clone();
-                return Response.json({
-                    model: "vllm-sr/d3",
-                    answers,
-                    usage: { input_tokens: 452, output_tokens: 0 },
-                });
-            },
+            "myceli-prod-eastus-b.openai.azure.com": luna,
+            "api.openai.com": luna,
             "ai-gateway.vercel.sh": async (request: Request) => {
                 const body = (await request.json()) as { model: string };
                 state.requests.push({
@@ -158,9 +151,9 @@ const test = baseTest.extend<{
     mocks: async ({}, use) => {
         env.OPENROUTER_API_KEY = "openrouter-test-key";
         env.OPENAI_API_KEY = "openai-test-key";
+        env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
         env.AI_GATEWAY_API_KEY = "vercel-test-key";
         env.GEMINI_API_KEY = "gemini-test-key";
-        env.D3_KEY = "d3-test-key";
         const tinybird = createMockTinybird();
         const decisions = createDecisionsMock();
         const fetchMock = createFetchMock({ tinybird, decisions });
@@ -206,61 +199,62 @@ function post(path: string, key: string, body: unknown) {
     });
 }
 
-test("forwards Bison image state as a Vercel Decisions image", async ({
-    paidApiKey,
-    mocks,
-}) => {
-    const imageUrl = "data:image/png;base64,aW1hZ2U=";
-    const model = "baseten/bison-1";
-    mocks.decisions.state.vercelResponse = Response.json({
-        model,
-        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
-        usage: { input_tokens: 452, output_tokens: 1 },
-    });
-    const { response, wait } = await post("/alpha/decisions", paidApiKey, {
-        model,
-        state: [
-            "Use the attached image.",
-            { type: "image_url", image_url: { url: imageUrl } },
-        ],
-        questions: { overdue: questions.overdue },
-    });
+test.for(["baseten/bison-1", "baseten/groundhog-1"])(
+    "forwards %s image state as a Vercel Decisions image",
+    async (model, { paidApiKey, mocks }) => {
+        const imageUrl = "data:image/png;base64,aW1hZ2U=";
+        mocks.decisions.state.vercelResponse = Response.json({
+            model,
+            answers: [
+                { name: "overdue", type: "predicate", probability: 0.96 },
+            ],
+            usage: { input_tokens: 452, output_tokens: 1 },
+        });
+        const { response, wait } = await post("/alpha/decisions", paidApiKey, {
+            model,
+            state: [
+                "Use the attached image.",
+                { type: "image_url", image_url: { url: imageUrl } },
+            ],
+            questions: { overdue: questions.overdue },
+        });
 
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-        model,
-        answers: { overdue: answers.overdue },
-    });
-    await wait();
-    expect(mocks.decisions.state.requests).toMatchObject([
-        {
-            pathname: "/v1/decisions",
-            body: {
-                model,
-                providerOptions: { gateway: { only: ["baseten"] } },
-                input: [
-                    {
-                        role: "user",
-                        content: [
-                            {
-                                type: "input_text",
-                                text: "Use the attached image.",
-                            },
-                            { type: "input_image", image_url: imageUrl },
-                        ],
-                    },
-                ],
-                questions: [
-                    {
-                        name: "overdue",
-                        type: "predicate",
-                        instructions: questions.overdue.instructions,
-                    },
-                ],
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            model,
+            answers: { overdue: answers.overdue },
+        });
+        await wait();
+        expect(mocks.decisions.state.requests).toMatchObject([
+            {
+                pathname: "/v1/decisions",
+                body: {
+                    model,
+                    providerOptions: { gateway: { only: ["baseten"] } },
+                    input: [
+                        {
+                            role: "user",
+                            content: [
+                                {
+                                    type: "input_text",
+                                    text: "Use the attached image.",
+                                },
+                                { type: "input_image", image_url: imageUrl },
+                            ],
+                        },
+                    ],
+                    questions: [
+                        {
+                            name: "overdue",
+                            type: "predicate",
+                            instructions: questions.overdue.instructions,
+                        },
+                    ],
+                },
             },
-        },
-    ]);
-});
+        ]);
+    },
+);
 
 const heyGenListCost = (480 * 0.1477) / 1_000_000;
 
@@ -559,67 +553,17 @@ test("routes Span-01 Lite under its own id and bills nothing", async ({
     });
 });
 
-for (const path of ["/alpha/decisions", "/v1/systemone"]) {
-    test(`D3 accepts Quest Pollen without charging on ${path}`, async ({
-        mocks,
-    }) => {
-        const { key, userId } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
-        const state = { invoice: { daysOverdue: 3 } };
-        const { response, wait } = await post(path, key, {
-            model: "vllm-sr/d3",
-            state,
-            questions,
-        });
-        expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toMatchObject({
-            model: "vllm-sr/d3",
-            provider: "vLLM Semantic Router",
-            answers,
-            usage: { input_tokens: 452, output_tokens: 0 },
-        });
-        expect(mocks.decisions.state.requests).toEqual([
-            {
-                pathname: "/v1/systemone",
-                authorization: "Bearer d3-test-key",
-                body: {
-                    model: "vllm-sr/d3",
-                    state: JSON.stringify(state),
-                    questions,
-                },
-            },
-        ]);
-        await wait();
-        expect(mocks.tinybird.state.events).toHaveLength(1);
-        expect(mocks.tinybird.state.events[0]).toMatchObject({
-            eventType: "generate.text",
-            responseStatus: 200,
-            modelRequested: "vllm-sr/d3",
-            modelProviderUsed: "vllm-sr",
-            tokenCountPromptText: 452,
-            tokenCountCompletionText: 0,
-            totalCost: 0,
-            totalPrice: 0,
-        });
-        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-            tierBalance: 1,
-            packBalance: 0,
-        });
-    });
-}
-
 for (const path of ["/v1/responses", "/v1/messages"]) {
-    test(`D3 uses the shared Chat adapter on ${path}`, async ({
+    test(`Span-01 Lite uses the shared Chat adapter on ${path}`, async ({
         apiKey,
         mocks,
     }) => {
         const content = JSON.stringify({ state: "Disk at 93%.", questions });
         const request =
             path === "/v1/responses"
-                ? { model: "vllm-sr/d3", input: content }
+                ? { model: "respan/span-01-lite", input: content }
                 : {
-                      model: "vllm-sr/d3",
+                      model: "respan/span-01-lite",
                       max_tokens: 64,
                       messages: [{ role: "user", content }],
                   };
@@ -635,35 +579,22 @@ for (const path of ["/v1/responses", "/v1/messages"]) {
         expect(JSON.parse(text)).toEqual(answers);
         expect(body.usage).toMatchObject({
             input_tokens: 452,
-            output_tokens: 0,
+            output_tokens: 73,
         });
         await wait();
         expect(mocks.decisions.state.requests).toHaveLength(1);
         expect(mocks.decisions.state.requests[0]).toMatchObject({
-            pathname: "/v1/systemone",
-            body: { model: "vllm-sr/d3", state: "Disk at 93%.", questions },
+            pathname: "/api/alpha/decisions",
+            body: {
+                model: "respan/span-01-lite",
+                state: "Disk at 93%.",
+                questions,
+            },
         });
     });
 }
 
-test("D3 rejects malformed questions before calling upstream", async ({
-    mocks,
-}) => {
-    const { key } = await createTestApiKey({
-        user: { tierBalance: 1, packBalance: 0 },
-    });
-    const { response, wait } = await post("/alpha/decisions", key, {
-        model: "vllm-sr/d3",
-        state: "Invoice overdue",
-        questions: { action: { type: "unknown" } },
-    });
-    expect(response.status).toBe(400);
-    expect(await response.text()).toContain("questions");
-    await wait();
-    expect(mocks.decisions.state.requests).toHaveLength(0);
-});
-
-test("routes Liquid D1 under its own id and bills input tokens", async ({
+test("resolves the Liquid d1 alias to d1.2 and bills input tokens", async ({
     mocks,
 }) => {
     const { key, userId } = await createTestApiKey({
@@ -676,12 +607,12 @@ test("routes Liquid D1 under its own id and bills input tokens", async ({
     });
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toMatchObject({
-        model: "liquid/d1",
+        model: "liquid/d1.2",
         provider: "Liquid AI",
     });
     expect(mocks.decisions.state.requests[0]).toMatchObject({
         pathname: "/typesafe/v1/systemone",
-        body: { model: "liquid/d1" },
+        body: { model: "liquid/d1.2" },
     });
     await wait();
     expect(mocks.tinybird.state.events).toHaveLength(1);
@@ -690,6 +621,7 @@ test("routes Liquid D1 under its own id and bills input tokens", async ({
         eventType: "generate.text",
         responseStatus: 200,
         modelRequested: "liquid/d1",
+        resolvedModelRequested: "liquid/d1.2",
         modelProviderUsed: "vercel",
         tokenCountPromptText: 452,
         tokenCountCompletionText: 0,
@@ -721,10 +653,10 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
         questions,
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("liquid/d1:openrouter");
+    expect(response.headers.get("x-model-used")).toBe("liquid/d1.2:openrouter");
     expect(response.headers.get("x-fallback-target")).toBe("config.targets[1]");
     await expect(response.json()).resolves.toMatchObject({
-        model: "liquid/d1",
+        model: "liquid/d1.2",
         provider: "Liquid AI",
         answers,
         usage: { input_tokens: 452, output_tokens: 73 },
@@ -734,14 +666,15 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(mocks.decisions.state.requests[1]).toMatchObject({
         pathname: "/api/alpha/decisions",
         authorization: "Bearer openrouter-test-key",
-        body: { model: "liquid/d1" },
+        body: { model: "liquid/d1.2" },
     });
     const events = mocks.tinybird.state.events;
     expect(events.filter((event) => event.isBilledUsage)).toHaveLength(1);
     const billed = events.find((event) => event.isBilledUsage);
     expect(billed).toMatchObject({
         modelRequested: "liquid/d1",
-        modelUsed: "liquid/d1:openrouter",
+        resolvedModelRequested: "liquid/d1.2",
+        modelUsed: "liquid/d1.2:openrouter",
         modelProviderUsed: "openrouter",
         isFinal: true,
     });
@@ -749,7 +682,7 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(billed?.totalPrice).toBeCloseTo((452 * 0.02) / 1_000_000, 8);
     expect(events).toContainEqual(
         expect.objectContaining({
-            modelUsed: "liquid/d1",
+            modelUsed: "liquid/d1.2",
             modelProviderUsed: "vercel",
             isBilledUsage: false,
             isFinal: false,
@@ -760,8 +693,68 @@ test("falls back native D1 decisions and records OpenRouter cost with the public
     expect(balance.packBalance).toBeCloseTo(1 - (billed?.totalPrice ?? 0), 8);
 });
 
+test("Gemini Decision 2 settles the pinned Vertex receipt at the Google quote", async ({
+    mocks,
+}) => {
+    const model = "google/gemini-decision-2";
+    const fallback = `${model}:openrouter:vertex-global`;
+    const { key, userId } = await createTestApiKey({
+        user: { tierBalance: 0, packBalance: 1 },
+        allowedModels: [model],
+    });
+    const inputTokens = 452;
+    const providerCost = 0.000046;
+    mocks.decisions.state.failModel = "gemini-decision-2";
+    mocks.decisions.state.response = Response.json({
+        model: "google/gemini-decision-2-20261215",
+        answers,
+        usage: {
+            input_tokens: inputTokens,
+            output_tokens: 0,
+            cost: providerCost,
+        },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model,
+        state: "The invoice is overdue.",
+        questions,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(fallback);
+    await expect(response.json()).resolves.toMatchObject({ model, answers });
+    await wait();
+
+    expect(mocks.decisions.state.requests).toHaveLength(2);
+    expect(mocks.decisions.state.requests[0]).toMatchObject({
+        body: { model: "gemini-decision-2" },
+    });
+    expect(mocks.decisions.state.requests[1]).toMatchObject({
+        pathname: "/api/v1/decisions",
+        body: {
+            model,
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
+        },
+    });
+    const billed = mocks.tinybird.state.events.filter(
+        (row) => row.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelUsed: fallback,
+        modelProviderUsed: "openrouter",
+    });
+    expect(billed[0].totalCost).toBeCloseTo(providerCost * 1.055, 12);
+    const quotedPrice = (inputTokens * 0.1) / 1_000_000;
+    expect(billed[0].totalPrice).toBeCloseTo(quotedPrice, 8);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.packBalance).toBeCloseTo(1 - quotedPrice, 8);
+});
+
 for (const packBalance of [0, 1]) {
-    test(`caller decision fallback checks paid Pollen with pack balance ${packBalance}`, async ({
+    test(`caller decision fallback checks paid credit with pack balance ${packBalance}`, async ({
         mocks,
     }) => {
         const { key, userId } = await createTestApiKey({
@@ -775,7 +768,7 @@ for (const packBalance of [0, 1]) {
             questions: { act: { type: "noul", instructions: "Act now?" } },
         });
 
-        // Without paid Pollen the paid-only choice is skipped, so the failure
+        // Without paid credit the paid-only choice is skipped, so the failure
         // of the model that ran answers.
         expect(response.status).toBe(packBalance ? 200 : 503);
         if (packBalance) {
@@ -968,7 +961,7 @@ test("a text key keeps authorized decision alternatives on chat", async ({
     });
     mocks.decisions.state.failModel = "respan/span-01-lite";
     const { response, wait } = await post("/v1/chat/completions", key, {
-        model: "respan/span-01-lite,vllm-sr/d3",
+        model: "respan/span-01-lite,liquid/d1.2",
         messages: [
             {
                 role: "user",
@@ -977,7 +970,7 @@ test("a text key keeps authorized decision alternatives on chat", async ({
         ],
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("vllm-sr/d3");
+    expect(response.headers.get("x-model-used")).toBe("liquid/d1.2");
     expect(response.headers.get("x-fallback-target")).toBe("config.targets[1]");
     await response.json();
     await wait();
@@ -1038,6 +1031,52 @@ test("rejects an empty questions map", async ({ apiKey }) => {
     });
     expect(response.status).toBe(400);
     await wait();
+});
+
+test("rejects choice criteria outside one to 255 options before upstream", async ({
+    apiKey,
+    mocks,
+}) => {
+    const tooMany = Object.fromEntries(
+        Array.from({ length: 256 }, (_, index) => [`option${index}`, "x"]),
+    );
+    for (const criteria of [{}, tooMany]) {
+        const { response, wait } = await post("/alpha/decisions", apiKey, {
+            state: "Anything",
+            questions: {
+                pick: {
+                    type: "choice",
+                    instructions: "Pick one.",
+                    criteria,
+                },
+            },
+        });
+        expect(response.status).toBe(400);
+        await wait();
+    }
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+});
+
+test("rejects more than ten score levels before upstream", async ({
+    apiKey,
+    mocks,
+}) => {
+    const { response, wait } = await post("/alpha/decisions", apiKey, {
+        state: "Anything",
+        questions: {
+            rate: {
+                type: "score",
+                instructions: "Rate it.",
+                criteria: Array.from(
+                    { length: 11 },
+                    (_, index) => `level ${index}`,
+                ),
+            },
+        },
+    });
+    expect(response.status).toBe(400);
+    await wait();
+    expect(mocks.decisions.state.requests).toHaveLength(0);
 });
 
 test("a chat model cannot be used on the decisions route", async ({
@@ -1140,6 +1179,35 @@ for (const stream of [false, true]) {
     });
 }
 
+test("rejects retired Snap 1.2 before calling upstream", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    const model = "subquadratic/subq-snap-1.2";
+    const state = "The invoice is overdue.";
+    const decisions = await post("/alpha/decisions", paidApiKey, {
+        model,
+        state,
+        questions,
+    });
+    const chat = await post("/v1/chat/completions", paidApiKey, {
+        model,
+        messages: [
+            { role: "user", content: JSON.stringify({ state, questions }) },
+        ],
+    });
+
+    for (const { response, wait } of [decisions, chat]) {
+        expect(response.status).toBe(400);
+        expect(await response.text()).toContain("Invalid model or alias");
+        await wait();
+    }
+    expect(mocks.decisions.state.requests).toHaveLength(0);
+    expect(
+        mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+    ).toBe(false);
+});
+
 test("jev is not offered on the plain text route", async ({
     apiKey,
     mocks,
@@ -1207,44 +1275,60 @@ test("returns an upstream HTTP 502 when Jev omits usage", async ({
     ).toBe(false);
 });
 
-test("bills native Luna Decisions cache reads and writes as subsets of input", async ({
-    paidApiKey,
-    mocks,
-}) => {
-    mocks.decisions.state.response = Response.json({
-        model: "gpt-6-luna",
-        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
-        usage: {
-            input_tokens: 100,
-            output_tokens: 0,
-            input_tokens_details: { cached_tokens: 20, cache_write_tokens: 30 },
-        },
+for (const failAzure of [false, true]) {
+    test(`bills native Luna Decisions cache reads and writes once (fallback=${failAzure})`, async ({
+        paidApiKey,
+        mocks,
+    }) => {
+        mocks.decisions.state.failAzure = failAzure;
+        mocks.decisions.state.response = Response.json({
+            model: "gpt-6-luna",
+            answers: [
+                { name: "overdue", type: "predicate", probability: 0.96 },
+            ],
+            usage: {
+                input_tokens: 100,
+                output_tokens: 0,
+                input_tokens_details: {
+                    cached_tokens: 20,
+                    cache_write_tokens: 30,
+                },
+            },
+        });
+        const { response, wait } = await fetchWorker("/alpha/decisions", {
+            method: "POST",
+            headers: {
+                authorization: `Bearer ${paidApiKey}`,
+                "content-type": "application/json",
+            },
+            body: JSON.stringify({
+                model: "openai/gpt-6-luna-decisions",
+                state: "Invoice overdue",
+                questions: { overdue: questions.overdue },
+            }),
+        });
+        expect(response.status).toBe(200);
+        expect(await response.json()).toMatchObject({
+            usage: { input_tokens: 100, output_tokens: 0 },
+            answers: { overdue: answers.overdue },
+        });
+        await wait();
+        expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual(
+            failAzure
+                ? ["myceli-prod-eastus-b.openai.azure.com", "api.openai.com"]
+                : ["myceli-prod-eastus-b.openai.azure.com"],
+        );
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            tokenCountPromptText: 50,
+            tokenCountPromptCached: 20,
+            tokenCountPromptCacheWrite: 30,
+            totalCost: 0.00000895,
+            totalPrice: 0.00000671,
+            isBilledUsage: true,
+        });
     });
-    const { response, wait } = await fetchWorker("/alpha/decisions", {
-        method: "POST",
-        headers: {
-            authorization: `Bearer ${paidApiKey}`,
-            "content-type": "application/json",
-        },
-        body: JSON.stringify({
-            model: "openai/gpt-6-luna-decisions",
-            state: "Invoice overdue",
-            questions: { overdue: questions.overdue },
-        }),
-    });
-    expect(response.status).toBe(200);
-    expect(await response.json()).toMatchObject({
-        usage: { input_tokens: 100, output_tokens: 0 },
-        answers: { overdue: answers.overdue },
-    });
-    await wait();
-    expect(mocks.tinybird.state.events).toHaveLength(1);
-    expect(mocks.tinybird.state.events[0]).toMatchObject({
-        tokenCountPromptText: 50,
-        tokenCountPromptCached: 20,
-        tokenCountPromptCacheWrite: 30,
-        totalCost: 0.00000895,
-        totalPrice: 0.00000895,
-        isBilledUsage: true,
-    });
-});
+}

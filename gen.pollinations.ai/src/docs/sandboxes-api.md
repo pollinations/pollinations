@@ -13,4 +13,4 @@ Sandboxes come back with `domain` set to `pollinations.app`, so the SDKs reach a
 
 Staging returns sandbox IDs ending in `--staging`, so their port hosts are `https://<port>-<id>--staging.pollinations.app`. Use the returned ID for subsequent API calls and SDK connections.
 
-Setup with polli, credits and runtime: [Sandboxes](https://gen.pollinations.ai/docs#tag/sandboxes).
+Setup with polli, credits and runtime: [Sandboxes](https://gen.pollinations.ai/docs/tag/sandboxes).

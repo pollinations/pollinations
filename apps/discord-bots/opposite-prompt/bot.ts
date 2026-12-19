@@ -10,6 +10,7 @@ import {
     Partials,
 } from "discord.js";
 import { serveInteractions } from "../family/azure/interactions.ts";
+import { hourlyLimit } from "../polli/context.js";
 
 const TOKEN = process.env.BOT_TOKEN_OPPOSITE_PROMPT;
 const API_KEY = process.env.TEXT_POLLINATIONS_TOKEN;
@@ -19,7 +20,7 @@ const TEXT_API = `${GEN_URL}/v1/chat/completions`;
 const TEXT_MODEL = "openai/gpt-6-luna";
 const IMAGE_API = `${GEN_URL}/image`;
 const INTERACTION_PORT = Number(process.env.DISCORD_INTERACTION_PORT);
-const IMAGE_MODEL = "openai/gpt-image-2.5-sunburst";
+const IMAGE_MODEL = "openmoss/moss-image";
 const IMAGE_FILENAME = "opposite-prompt.jpg";
 const MEDIA_API = "https://media.pollinations.ai/upload";
 const AUTH: Record<string, string> = API_KEY
@@ -85,7 +86,7 @@ async function generateOpposite(prompt: string): Promise<string> {
 }
 
 async function fetchImage(prompt: string): Promise<Buffer> {
-    const url = `${IMAGE_API}/${encodeURIComponent(prompt)}?model=${IMAGE_MODEL}&quality=medium&nologo=true`;
+    const url = `${IMAGE_API}/${encodeURIComponent(prompt)}?model=${IMAGE_MODEL}&nologo=true`;
     log(`Image API request: ${url}`);
     const res = await axios.get(url, {
         headers: AUTH,
@@ -97,7 +98,7 @@ async function fetchImage(prompt: string): Promise<Buffer> {
 }
 
 async function publishImage(image: Buffer): Promise<void> {
-    if (!API_KEY || GEN_URL === "https://staging.gen.pollinations.ai") return;
+    if (!API_KEY || GEN_URL !== "https://gen.pollinations.ai") return;
     try {
         const form = new FormData();
         form.append(
@@ -122,6 +123,11 @@ async function publishImage(image: Buffer): Promise<void> {
 
 const processing = new Set<string>();
 
+// Each answer costs a text call plus an image generation on the shared org
+// key; cap how many one person gets (polli's own control).
+const ANSWERS_PER_HOUR = 10;
+const allowed = hourlyLimit(ANSWERS_PER_HOUR);
+
 async function handleMessage(msg: Message, client: Client): Promise<void> {
     if (msg.author.bot) return;
     if (processing.has(msg.id)) return;
@@ -133,6 +139,15 @@ async function handleMessage(msg: Message, client: Client): Promise<void> {
 
     const prompt = msg.content.replace(/<@!?\d+>/g, "").trim();
     if (!prompt || prompt.startsWith("!")) return;
+
+    if (!allowed(msg.author.id)) {
+        try {
+            await msg.reply(
+                `You've reached the bot's limit of ${ANSWERS_PER_HOUR} answers an hour. Try again a bit later.`,
+            );
+        } catch {}
+        return;
+    }
 
     log(`Prompt from ${msg.author.username} in ${msg.channelId}: "${prompt}"`);
 
@@ -226,6 +241,7 @@ if (INTERACTION_PORT) {
         IMAGE_FILENAME,
         async (prompt) => fetchImage(await generateOpposite(prompt)),
         publishImage,
+        allowed,
     );
 } else {
     client.login(TOKEN).catch((err) => {

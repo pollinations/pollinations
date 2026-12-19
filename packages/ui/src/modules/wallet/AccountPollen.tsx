@@ -121,7 +121,7 @@ export function AccountPollen({
         return <PollenStatusBadge state="no-pollen" topUpHref={topUpHref} />;
     return (
         <span className="polli:inline-flex polli:items-center polli:gap-2 polli:tabular-nums">
-            {/* Quest Pollen is spent first, so it comes first. */}
+            {/* Quest credit is spent first, so it comes first. */}
             {(["quest", "paid"] as const).map((kind) => {
                 const amount = balances[kind];
                 return (

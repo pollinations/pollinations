@@ -1,16 +1,23 @@
-import { createMcpHandler, McpServer } from "@modelcontextprotocol/server";
+import {
+    createMcpHandler,
+    McpServer,
+    readRequestBody,
+} from "@modelcontextprotocol/server";
 import { CommandExitError, Sandbox } from "e2b";
 import { z } from "zod";
+import { readMcpRequestBody } from "../../../shared/mcp-request.ts";
 
 const DEFAULT_BASE_URL = "https://gen.pollinations.ai";
 const DEFAULT_TEMPLATE = "pollinations";
 const KEEP_SECONDS = 2 ** 31 - 1;
 const OUTPUT_LIMIT = 100_000;
 
-const cut = (text) =>
-    text.length > OUTPUT_LIMIT
-        ? `${text.slice(0, OUTPUT_LIMIT)}\n[cut at ${OUTPUT_LIMIT} characters]`
+export const cut = (text) => {
+    const characters = [...text];
+    return characters.length > OUTPUT_LIMIT
+        ? `${characters.slice(0, OUTPUT_LIMIT).join("")}\n[cut at ${OUTPUT_LIMIT} characters]`
         : text;
+};
 
 function resolveApiUrl(env) {
     const baseUrl = (
@@ -73,6 +80,7 @@ function buildServer(token, env) {
                     .number()
                     .int()
                     .min(0)
+                    .max(KEEP_SECONDS)
                     .optional()
                     .describe(
                         "Seconds to keep the sandbox running (0 keeps it running until paused or killed).",
@@ -155,6 +163,7 @@ function buildServer(token, env) {
                     .number()
                     .int()
                     .min(0)
+                    .max(KEEP_SECONDS)
                     .optional()
                     .describe(
                         "Seconds from now to keep the sandbox running (0 keeps it running until paused or killed).",
@@ -395,30 +404,18 @@ export default {
         const token = readBearerToken(request);
         if (!token) return unauthorizedResponse();
 
-        if (
-            request.method === "POST" &&
-            Array.isArray(
-                await request
-                    .clone()
-                    .json()
-                    .catch(() => null),
-            )
-        ) {
-            return Response.json(
-                {
-                    error: "invalid_request",
-                    message: "Batch requests are not supported.",
-                },
-                { status: 400 },
-            );
-        }
+        // Parse through the shared 4 MiB cap instead of cloning and parsing the
+        // whole body first; this also rejects JSON-RPC batches.
+        const body = await readMcpRequestBody(request, readRequestBody);
+        if (body instanceof Response) return body;
 
         const handler = createMcpHandler(() => buildServer(token, env), {
             legacy: "stateless",
-            onerror: (error) => console.error(error),
+            onerror: () => console.error("MCP transport failed"),
         });
 
         return handler.fetch(request, {
+            ...body,
             authInfo: {
                 token,
                 clientId: "pollinations-api-key",

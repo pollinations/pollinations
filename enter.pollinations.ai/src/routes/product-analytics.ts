@@ -13,7 +13,7 @@ import {
 } from "../utils/product-analytics.ts";
 
 // Enter's sibling website: enter.pollinations.ai → pollinations.ai,
-// staging.enter.pollinations.ai → staging.pollinations.ai.
+// enter.pollinations.dev → pollinations.dev.
 function websiteOrigin(c: Context<Env>): string {
     const url = new URL(getPublicOrigin(c));
     url.hostname = url.hostname.replace(/(^|\.)enter\./, "$1");

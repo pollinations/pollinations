@@ -1,0 +1,51 @@
+name: Repo / Remove published advisory collaborators
+
+# GitHub makes a reporter a collaborator on their advisory, and collaborators
+# can still edit its severity after it is published. The quest reward follows
+# the current severity, so remove collaborators once an advisory is published.
+# Credits are a separate field and stay. Actions has no advisory trigger, so
+# poll often: a reporter could still edit severity in the minutes before.
+on:
+  schedule:
+    - cron: "*/10 * * * *"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "List advisories with collaborators without removing them"
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: remove-advisory-collaborators
+  cancel-in-progress: false
+
+jobs:
+  remove:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Generate Pollinations AI token
+        id: token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
+          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+
+      - name: Remove collaborators from published advisories
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        shell: bash
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/security-advisories?state=published&per_page=100" \
+            --jq '.[] | select(((.collaborating_users // []) + (.collaborating_teams // [])) | length > 0) | .ghsa_id' |
+            while read -r ghsa; do
+              echo "$ghsa"
+              if [ "$DRY_RUN" != true ]; then
+                echo '{"collaborating_users":[],"collaborating_teams":[]}' |
+                  gh api -X PATCH "repos/$GITHUB_REPOSITORY/security-advisories/$ghsa" --input - --silent
+              fi
+            done

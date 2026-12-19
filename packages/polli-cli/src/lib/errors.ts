@@ -2,7 +2,7 @@ import { createInterface } from "node:readline/promises";
 import { ApiError, paymentHint, requireKey } from "./api.js";
 import { POLLI_CLIENT } from "./client.js";
 import { BASE_URL, resolveApiKey } from "./config.js";
-import { ExitSignal, getOutputMode, printError } from "./output.js";
+import { ExitSignal, getOutputMode, printError, printInfo } from "./output.js";
 
 async function generationKey(): Promise<string> {
     const key = resolveApiKey();
@@ -44,7 +44,15 @@ export async function fetchGen(
         ...init,
         headers,
     });
-    if (response.ok) return response;
+    if (response.ok) {
+        // Cached results are usually free, so they leave no usage row (#20612).
+        if (response.headers.get("x-cache") === "HIT") {
+            printInfo(
+                "Served from cache. Usage history and model-use quests count billed requests only.",
+            );
+        }
+        return response;
+    }
 
     const body = await response.text().catch(() => "");
     const message =

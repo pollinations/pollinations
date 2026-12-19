@@ -6,6 +6,7 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { typedContentRefusal } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -14,6 +15,7 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
+import { UserImageError } from "./userImage.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
 export function formatFallbackTarget(index: number): string {
@@ -42,8 +44,9 @@ export function attachFallbackTarget<T extends object>(
  * Non-5xx upstream statuses that make a request move on to the model's next
  * fallback target. Every upstream 5xx retries without needing to be listed.
  *
- * 400 and 422 are left out on purpose: those are caller errors and retrying
- * them elsewhere cannot succeed. 401/402/403/404 are included because they mean
+ * 400 and 422 normally stop the chain. Internal routes can differ in which
+ * parameters they accept, so the loop handles their 400s separately.
+ * 401/402/403/404 are included because they mean
  * the primary's credentials or upstream model are broken, which the fallback may
  * survive.
  */
@@ -223,7 +226,23 @@ export function isRetryableFallbackError(error: unknown): boolean {
     ) {
         return false;
     }
+    const refusal =
+        typedContentRefusal(failure.details) ??
+        typedContentRefusal(failure.responseBody);
+    if (refusal !== undefined) return !refusal;
     return !firstContentPolicyMessage(upstreamFailureText(failure));
+}
+
+/** Exclude local 400s (including billed token limits) and reclassified refusals. */
+function isRouteRejection(error: unknown): boolean {
+    if (!(error instanceof Error) || error instanceof UserImageError)
+        return false;
+    const failure = error as UpstreamFailure;
+    return (
+        failure.upstreamStatus === 400 &&
+        failure.status === 400 &&
+        !firstContentPolicyMessage(upstreamFailureText(failure))
+    );
 }
 
 /**
@@ -338,6 +357,20 @@ export function linkFallbackEntries(
     }
 }
 
+const skippedModels = new WeakMap<object, () => void>();
+
+/**
+ * Marks a local refusal that skips only its own model, like a payment refusal.
+ * `onAnswer` runs only if this refusal ends up answering the request.
+ */
+export function skipsModel<E extends object>(
+    error: E,
+    onAnswer: () => void = () => {},
+): E {
+    skippedModels.set(error, onAnswer);
+    return error;
+}
+
 /** One upstream call in the fallback loop, in order. */
 export type FallbackAttempt = {
     candidate: FallbackCandidate;
@@ -377,7 +410,7 @@ export async function withModelFallback<
         candidate: Candidate,
     ) => boolean = isRetryableFallbackError,
 ): Promise<{ result: T; candidate: Candidate; index: number }> {
-    let refusal: PaymentRequiredError | undefined;
+    let refusal: unknown;
     let failure: FallbackAttempt | undefined;
     for (const [index, candidate] of candidates.entries()) {
         const statuses = candidate.definition?.fallbackOnStatuses;
@@ -394,7 +427,11 @@ export async function withModelFallback<
         try {
             await beforeAttempt?.(candidate);
         } catch (error) {
-            if (!(error instanceof PaymentRequiredError)) throw error;
+            if (
+                !(error instanceof PaymentRequiredError) &&
+                !skippedModels.has(error as object)
+            )
+                throw error;
             refusal ??= error;
             continue;
         }
@@ -412,12 +449,17 @@ export async function withModelFallback<
             });
             return { result, candidate, index };
         } catch (error) {
+            const retry =
+                shouldFallback(error, candidate) ||
+                (failure !== undefined &&
+                    candidate.definition?.fallbackOnly === true &&
+                    isRouteRejection(error));
             failure = {
                 candidate,
                 error,
                 startedAt,
                 endedAt: new Date(),
-                settled: !shouldFallback(error, candidate),
+                settled: !retry,
             };
             attempts?.push(failure);
             if (failure.settled) throw error;
@@ -429,7 +471,10 @@ export async function withModelFallback<
         failure.settled = true;
         throw failure.error;
     }
-    if (refusal) throw refusal;
+    if (refusal) {
+        skippedModels.get(refusal as object)?.();
+        throw refusal;
+    }
     // Unreachable: the primary is always the first candidate.
     throw new Error("Model fallback needs at least one candidate");
 }
@@ -440,12 +485,14 @@ export async function withModelFallbackResponse(
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
     beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(
         fallbackCandidates(model),
         attempt,
         attempts,
         beforeAttempt,
+        shouldFallback,
     );
     if (index > 0) {
         result.headers.set(FALLBACK_TARGET_HEADER, formatFallbackTarget(index));

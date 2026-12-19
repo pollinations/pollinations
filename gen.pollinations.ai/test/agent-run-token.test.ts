@@ -6,7 +6,6 @@ import {
     verifyGrantAgent,
 } from "@shared/auth/agent-run-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import { atomicReserveApiKeyBalance } from "@shared/billing/deduction.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
@@ -54,7 +53,10 @@ function communityProbe(type: CommunityEndpointRuntime["type"] = "proxy") {
         });
 }
 
-async function runTokenFor(parentApiKeyId: string, managedAgentId?: string) {
+async function runTokenFor(
+    parentApiKeyId: string,
+    managedAgentId = "agent-listing-id",
+) {
     return signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId,
@@ -118,6 +120,23 @@ test("preserves the managed agent scope", async () => {
     });
 });
 
+test("a busy agent run reuses its parent key's row for a moment", async () => {
+    const parent = await createTestApiKey({ user: { tierBalance: 100 } });
+    const token = await runTokenFor(parent.id);
+    const url = `https://gen.pollinations.ai/?run=${crypto.randomUUID()}`;
+    expect((await probe(authProbe, url, token)).status).toBe(200);
+    // Let the remembered row land before the parent key changes.
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    await drizzle(env.DB)
+        .update(apiKeyTable)
+        .set({ enabled: false })
+        .where(eq(apiKeyTable.id, parent.id));
+
+    // Served from the 2 s memo without reading D1, like an API key.
+    const remembered = await probe(authProbe, url, token);
+    expect(await remembered.json()).toMatchObject({ apiKeyId: parent.id });
+});
+
 test("surfaces the parent request id", async () => {
     const parent = await createTestApiKey({ user: { tierBalance: 100 } });
 
@@ -125,6 +144,7 @@ test("surfaces the parent request id", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: "req-abc",
+        managedAgentId: "agent-listing-id",
     });
     const body = await (
         await probe(authProbe, "https://gen.pollinations.ai/", token)
@@ -142,6 +162,7 @@ test("a refusal during an agent run names the agent in a signed grant link", asy
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
         agentModelId: agent,
     });
 
@@ -255,11 +276,6 @@ test("spends the parent key's budget and the parent user's wallet", async () => 
     };
 
     const db = drizzle(env.DB);
-    const { reserved } = await atomicReserveApiKeyBalance(
-        db,
-        probed.apiKeyId,
-        1,
-    );
     await handleBalanceDeduction({
         db,
         isBilledUsage: true,
@@ -267,7 +283,6 @@ test("spends the parent key's budget and the parent user's wallet", async () => 
         userId: probed.userId,
         apiKeyId: probed.apiKeyId,
         apiKeyPollenBalance: probed.pollenBalance,
-        apiKeyReservedAmount: reserved,
     });
 
     expect((await getUserBalance(db, parent.userId)).tierBalance).toBeCloseTo(
@@ -287,6 +302,7 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: "parent-key-id",
         parentRequestId: "parent-request-id",
+        managedAgentId: "agent-listing-id",
         expiresIn: 30,
         now: 1_000,
     });
@@ -308,12 +324,17 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: "parent-key-id",
             parentRequestId: "parent-request-id",
+            managedAgentId: "agent-listing-id",
             expiresIn: AGENT_RUN_TOKEN_TTL_SECONDS + 1,
         }),
     ).rejects.toThrow("Invalid agent run token lifetime");
     // Correctly signed but missing the subject: the signature proves origin, it
     // does not prove the payload has the shape the auth layer reads.
-    const malformedJwt = await new SignJWT({ version: 1 })
+    const malformedJwt = await new SignJWT({
+        version: 1,
+        depth: 1,
+        parentRequestId: "parent-request-id",
+    })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer("gen.pollinations.ai")
         .setAudience("pollinations-api")
@@ -334,10 +355,19 @@ test("rejects tampered, expired and malformed agent run tokens", async () => {
     ).rejects.toThrow("Invalid agent run token claims");
 
     // The parent request id is what groups a run's generations, so a token
-    // that cannot be attributed is rejected rather than billed untagged.
+    // that cannot be attributed is rejected rather than billed untagged. The
+    // listing id keys the agent's own MCP state, so it is required too.
+    const managedAgentId = "agent-listing-id";
     for (const payload of [
-        { version: 1 },
-        { version: 1, parentRequestId: "" },
+        { version: 1, depth: 1, managedAgentId },
+        { version: 1, depth: 1, managedAgentId, parentRequestId: "" },
+        { version: 1, depth: 1, parentRequestId: "parent-request-id" },
+        {
+            version: 1,
+            depth: 1,
+            parentRequestId: "parent-request-id",
+            managedAgentId: "",
+        },
     ]) {
         const untagged = await new SignJWT(payload)
             .setProtectedHeader({ alg: "HS256", typ: "JWT" })

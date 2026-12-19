@@ -1,5 +1,6 @@
 import { BeakerIcon, Tooltip, WarningIcon } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
+import type { ConsentPermission } from "@shared/auth/authorize-config.ts";
 
 export const accountPermissions = [
     {
@@ -25,8 +26,8 @@ export const accountPermissions = [
 ] as const;
 
 /**
- * Shown wherever a key can get `keys`: keys it creates don't inherit its
- * budget, so it can spend the whole balance.
+ * Shown wherever a key can get `keys`. The keys it creates or changes stay
+ * within its own limits; its agents and models don't.
  */
 export function KeysPermissionWarning() {
     return (
@@ -35,7 +36,9 @@ export function KeysPermissionWarning() {
                 className="h-3.5 w-3.5 shrink-0 text-intent-warning-text"
                 aria-hidden="true"
             />
-            Be careful: only allow this for apps you trust.
+            Be careful: only allow this for apps you trust. It can see your keys
+            (not their secrets), create, change or revoke keys within its own
+            limits, and change your agents and models.
         </span>
     );
 }
@@ -48,8 +51,8 @@ export function AccountPermissionsInput({
     visiblePermissions,
     section,
 }: {
-    value: string[] | null;
-    onChange: (permissions: string[]) => void;
+    value: ConsentPermission[] | null;
+    onChange: (permissions: ConsentPermission[]) => void;
     disabled?: boolean;
     visiblePermissions?: ReadonlySet<string>;
     section: "account" | "tools";

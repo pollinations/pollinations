@@ -8,30 +8,57 @@ export const DISCORD_MESSAGE_LIMIT = 2000;
 export const identity = (author) =>
     `${author.displayName ?? author.username} (@${author.username})`;
 
-// Drops the bot's own mention so the agent sees only the question.
-const withoutMention = (text, botId) =>
-    text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "").trim();
+// Drops the bot's own user and role mentions so the agent sees only the
+// question. The role mention uses <@&id>, not <@id>.
+const withoutMention = (text, botId, botRoleId) => {
+    let cleaned = text.replaceAll(new RegExp(`<@!?${botId}>`, "g"), "");
+    if (botRoleId)
+        cleaned = cleaned.replaceAll(new RegExp(`<@&${botRoleId}>`, "g"), "");
+    return cleaned.trim();
+};
+
+// The question being answered goes last (history is oldest first). In a busy
+// thread the fetched history can be newer than it, so it is added even when
+// missing; a thread's starter is already sent on its own.
+export function withTrigger(history, trigger, starter) {
+    if (starter?.id === trigger.id) return history;
+    return [
+        ...history
+            .filter((message) => message.id !== trigger.id)
+            .slice(1 - HISTORY_LIMIT),
+        trigger,
+    ];
+}
 
 /**
- * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string }} thread
- * @typedef {{ author: { id: string, username: string, displayName?: string }, content: string }} Msg
+ * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string }} thread
+ * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string }} Msg
  */
-export function chatMessages({ threadName, starter, history, botId }) {
+export function chatMessages({
+    threadName,
+    starter,
+    history,
+    botId,
+    botRoleId,
+}) {
     const fromPerson = (message) => ({
         role: "user",
-        content: `${identity(message.author)}: ${withoutMention(message.content, botId) || "[no text]"}`,
+        content: `${identity(message.author)}: ${withoutMention(message.content, botId, botRoleId) || "[no text]"}`,
     });
+    const fromMessage = (message) =>
+        message.author.id === botId
+            ? { role: "assistant", content: message.content }
+            : fromPerson(message);
     return [
         // The title comes from a member's message, so it stays user content.
         { role: "user", content: `Discord thread title: ${threadName}` },
-        ...(starter ? [fromPerson(starter)] : []),
+        ...(starter ? [fromMessage(starter)] : []),
+        // fetchStarterMessage returns the parent message; a thread can also
+        // carry a starter copy, so keep it out of the history.
         ...history
+            .filter((message) => !starter?.id || message.id !== starter.id)
             .slice(-HISTORY_LIMIT)
-            .map((message) =>
-                message.author.id === botId
-                    ? { role: "assistant", content: message.content }
-                    : fromPerson(message),
-            ),
+            .map(fromMessage),
     ];
 }
 
@@ -60,7 +87,11 @@ export function splitImages(text) {
     // The model sometimes links an attached image itself ([see it](url)), and
     // Discord would preview that link too; the attachment stays the only copy.
     const rest = text
-        .replace(HOSTED_IMAGE, "")
+        // Only remove images that fit in the attachment batch. An 11th image
+        // stays as a link rather than disappearing from both places.
+        .replace(HOSTED_IMAGE, (image, url) =>
+            images.includes(url) ? "" : image,
+        )
         .replace(HOSTED_LINK, (link, labelled, bare) =>
             images.includes(labelled ?? bare) ? "" : link,
         );
@@ -79,6 +110,20 @@ export function hourlyLimit(limit, now = () => Date.now()) {
     };
 }
 
+// A slice boundary between a high and low surrogate would leave both halves
+// ill-formed; move the boundary before the pair instead.
+function safeEnd(text, end) {
+    if (end <= 0 || end >= text.length) return end;
+    const before = text.charCodeAt(end - 1);
+    const after = text.charCodeAt(end);
+    return before >= 0xd800 &&
+        before <= 0xdbff &&
+        after >= 0xdc00 &&
+        after <= 0xdfff
+        ? end - 1
+        : end;
+}
+
 // Splits a reply into Discord-sized messages, at paragraph or line breaks
 // where possible.
 export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
@@ -90,7 +135,7 @@ export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
             window.lastIndexOf("\n\n"),
             window.lastIndexOf("\n"),
         );
-        const end = cut > limit / 2 ? cut : limit;
+        const end = safeEnd(rest, cut > limit / 2 ? cut : limit);
         parts.push(rest.slice(0, end).trim());
         rest = rest.slice(end).trim();
     }
@@ -101,5 +146,6 @@ export function splitReply(text, limit = DISCORD_MESSAGE_LIMIT - 100) {
 // A thread title from the question: its first line, at most 80 characters.
 export function threadName(text) {
     const line = text.split("\n")[0].trim() || "Question for Polli";
-    return line.length > 80 ? `${line.slice(0, 77)}...` : line;
+    if (line.length <= 80) return line;
+    return `${line.slice(0, safeEnd(line, 77))}...`;
 }

@@ -19,35 +19,23 @@
  *
  * Returns false on any parse error or empty allowlist.
  *
- * Single source of truth for both /api/app-lookup (consent screen attribution)
- * and createApiKeyForUser (sk_ minting). Keep them aligned.
+ * Single source of truth for /api/app-lookup (consent screen attribution),
+ * createApiKeyForUser (sk_ minting) and the OAuth code flow. Pass
+ * `{ exactQuery: true }` for the authorization-code flow (RFC 6749 §3.1.2.3):
+ * the code rides the query string, so the fragment-era leniency of accepting
+ * extra query params must not apply. The query must equal the registered
+ * entry's exactly (normally: both absent). Loopback ports stay port-agnostic
+ * (RFC 8252 §7.3) and one trailing slash is still ignored.
  */
 export function redirectUriMatchesAllowlist(
     uri: string,
     allowlist: readonly string[] | null | undefined,
+    { exactQuery = false }: { exactQuery?: boolean } = {},
 ): boolean {
     if (!allowlist?.length) return false;
     const incoming = safeParse(uri);
     if (!incoming) return false;
-    return allowlist.some((entry) => matchesEntry(incoming, entry));
-}
-
-/**
- * Strict variant for the OAuth authorization-code flow (RFC 6749 §3.1.2.3):
- * the authorization code rides the redirect query string, so the fragment-era
- * leniency of accepting extra query params must not apply. The query must
- * equal the registered entry's exactly (normally: both absent). Loopback
- * ports stay port-agnostic (RFC 8252 §7.3) and one trailing slash is still
- * ignored. The legacy fragment flow keeps the lenient matcher above.
- */
-export function redirectUriMatchesAllowlistExact(
-    uri: string,
-    allowlist: readonly string[] | null | undefined,
-): boolean {
-    if (!allowlist?.length) return false;
-    const incoming = safeParse(uri);
-    if (!incoming) return false;
-    return allowlist.some((entry) => matchesEntry(incoming, entry, true));
+    return allowlist.some((entry) => matchesEntry(incoming, entry, exactQuery));
 }
 
 // Schemes the browser handles itself. Sending the consent page to one would

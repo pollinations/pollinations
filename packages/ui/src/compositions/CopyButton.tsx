@@ -1,13 +1,14 @@
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import {
-    type ButtonHTMLAttributes,
-    type MouseEvent,
-    type ReactNode,
-    useEffect,
-    useRef,
-    useState,
-} from "react";
+    type CopyValue,
+    useCopyToClipboard,
+} from "../hooks/use-copy-to-clipboard.ts";
 import { cn } from "../lib/cn.ts";
-import { Button, type ButtonProps } from "../primitives/Button.tsx";
+import {
+    Button,
+    type ButtonProps,
+    type NoRawBusyProps,
+} from "../primitives/Button.tsx";
 import { CheckIcon, ClipboardIcon } from "../primitives/icons/index.tsx";
 import type { IconProps } from "../primitives/icons/types.ts";
 import { Tooltip } from "../primitives/Tooltip.tsx";
@@ -30,31 +31,33 @@ export function CopyStateIcon({
     );
 }
 
-type CopyValue = string | (() => string | Promise<string>);
-
-/** How long the check shows, the same for every copy button. */
-const COPIED_MS = 1500;
-
 export type CopyButtonProps = Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
-    "children" | "className" | "onClick" | "type" | "value"
-> & {
-    value: CopyValue;
-    children: ReactNode | ((copied: boolean) => ReactNode);
-    /** Extra hover content, e.g. the full value behind a short label. Copy
-     * buttons don't need one to say "copy": the icon does. */
-    tooltip?: ReactNode;
-    tooltipAlign?: "start" | "center";
-    tooltipClampToViewport?: boolean;
-    tooltipMaxWidth?: number;
-    tooltipClassName?: string;
-    className?: string | ((copied: boolean) => string);
-    variant?: "plain" | "button";
-    /** Button intent, used with `variant="button"`. */
-    intent?: ButtonProps<"button">["intent"];
-    onCopied?: () => void;
-    onCopyError?: (error: unknown) => void;
-};
+    | "children"
+    | "className"
+    | "onClick"
+    | "type"
+    | "value"
+    | "aria-busy"
+    | "aria-disabled"
+> &
+    NoRawBusyProps & {
+        value: CopyValue;
+        children: ReactNode | ((copied: boolean) => ReactNode);
+        /** Extra hover content, e.g. the full value behind a short label. Copy
+         * buttons don't need one to say "copy": the icon does. */
+        tooltip?: ReactNode;
+        tooltipAlign?: "start" | "center";
+        tooltipClampToViewport?: boolean;
+        tooltipMaxWidth?: number;
+        tooltipClassName?: string;
+        className?: string | ((copied: boolean) => string);
+        variant?: "plain" | "button";
+        /** Button intent, used with `variant="button"`. */
+        intent?: ButtonProps<"button">["intent"];
+        onCopied?: () => void;
+        onCopyError?: (error: unknown) => void;
+    };
 
 export function CopyButton({
     value,
@@ -71,28 +74,14 @@ export function CopyButton({
     onCopyError,
     ...buttonProps
 }: CopyButtonProps) {
-    const [copied, setCopied] = useState(false);
-    const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const { copied, copy } = useCopyToClipboard({
+        onCopied,
+        onError: onCopyError,
+    });
 
-    useEffect(
-        () => () => {
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        },
-        [],
-    );
-
-    async function handleCopy(event: MouseEvent<HTMLButtonElement>) {
+    function handleCopy(event: MouseEvent<HTMLButtonElement>) {
         event.stopPropagation();
-        try {
-            const text = typeof value === "function" ? await value() : value;
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-            onCopied?.();
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-            timeoutRef.current = setTimeout(() => setCopied(false), COPIED_MS);
-        } catch (error) {
-            onCopyError?.(error);
-        }
+        void copy(value);
     }
 
     const Control = variant === "button" ? Button : "button";

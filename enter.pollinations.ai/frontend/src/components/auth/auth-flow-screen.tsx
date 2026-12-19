@@ -135,7 +135,7 @@ export function AuthFlowScreen({
             headerAction={
                 user ? (
                     <AuthAccountIdentity
-                        user={user}
+                        session={session}
                         balance={balance ?? fetchedBalance}
                         accountHref={accountHref}
                         topUpHref={

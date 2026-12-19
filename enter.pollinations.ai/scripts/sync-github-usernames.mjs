@@ -9,7 +9,7 @@
  *
  * Required environment variables:
  * - GITHUB_TOKEN              GitHub App installation token
- * - TINYBIRD_READ_TOKEN      Read the existing d1_user snapshot
+ * - TINYBIRD_USERNAMES_READ_TOKEN  Read the github_username_sync endpoint
  * - Wrangler credentials for production D1 writes (unless --dry-run)
  *
  * Usage:
@@ -75,15 +75,6 @@ export function selectUsernameChanges(users, githubUsers) {
     });
 }
 
-// This job writes to D1. Stop if a newer upload is incomplete or the
-// latest complete snapshot is older than Infra Watch's six-hour limit.
-export const snapshotSql = `SELECT id, github_id AS githubId, github_username AS githubUsername,
-        toUnixTimestamp(synced_at) AS syncedAt, count(*) OVER () AS expected
-    FROM current_d1_user
-    WHERE github_id IS NOT NULL
-        AND toUnixTimestamp(synced_at) >= toUnixTimestamp(now()) - 6 * 3600
-        AND synced_at = (SELECT max(synced_at) FROM d1_user)`;
-
 // The JSON row count describes the response, not the full set of eligible users.
 export function snapshotUsers({ data, error }) {
     if (error || !Array.isArray(data) || !data.length)
@@ -94,14 +85,13 @@ export function snapshotUsers({ data, error }) {
 }
 
 export async function loadUsers() {
-    const token = process.env.TINYBIRD_READ_TOKEN;
-    if (!token) throw new Error("TINYBIRD_READ_TOKEN is required");
+    const token = process.env.TINYBIRD_USERNAMES_READ_TOKEN;
+    if (!token) throw new Error("TINYBIRD_USERNAMES_READ_TOKEN is required");
     const response = await fetch(
-        "https://api.europe-west2.gcp.tinybird.co/v0/sql",
+        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/github_username_sync.json",
         {
-            method: "POST",
             headers: { Authorization: `Bearer ${token}` },
-            body: new URLSearchParams({ q: `${snapshotSql} FORMAT JSON` }),
+            redirect: "error",
             signal: AbortSignal.timeout(60000),
         },
     );

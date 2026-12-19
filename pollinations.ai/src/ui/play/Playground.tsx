@@ -2090,8 +2090,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                         seed: requestSeed,
                     }),
                 );
+                const result = model3dResult(response);
                 setModel3dSeed(randomGenerationSeed());
-                return model3dResult(response);
+                return result;
             }
 
             if (currentModel.category === "video") {
@@ -2124,8 +2125,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
+                const result = mediaResult("video", response);
                 advanceVisualSeed("video");
-                return mediaResult("video", response);
+                return result;
             }
 
             if (currentModel.category === "image") {
@@ -2143,11 +2145,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                advanceVisualSeed("image");
-                return imageResult(
+                const result = imageResult(
                     response,
                     formatInfo?.mode === "default" ? undefined : format,
                 );
+                advanceVisualSeed("image");
+                return result;
             }
 
             if (currentModel.category === "audio") {

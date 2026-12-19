@@ -92,6 +92,12 @@ describe("reconnect", () => {
         await failed;
         expect(send).toHaveBeenCalledTimes(2);
 
+        const once = vi.fn().mockRejectedValue(dropped());
+        await expect(reconnect(once, { attempts: 0 })).rejects.toThrow(
+            "Failed to fetch",
+        );
+        expect(once).toHaveBeenCalledTimes(1);
+
         const refused = vi.fn().mockRejectedValue(new Error("402"));
         await expect(reconnect(refused)).rejects.toThrow("402");
         expect(refused).toHaveBeenCalledTimes(1);

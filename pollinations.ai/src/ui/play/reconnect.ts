@@ -41,8 +41,7 @@ export async function reconnect<T>(
         try {
             return await send();
         } catch (error) {
-            if (!isConnectionDropped(error) || attempt === attempts)
-                throw error;
+            if (!isConnectionDropped(error) || attempt >= attempts) throw error;
             onRetry?.(attempt + 1, attempts);
             await new Promise((resolve) => setTimeout(resolve, attempt * 2000));
             await pageVisible();

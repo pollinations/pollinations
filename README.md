@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Chronika](https://agapovpavel387-code.github.io/chronika) | Survival RPG where a deterministic engine tracks your choices, while Pollinations narrates each turn in Russian and paints scene images. Play offline or sign in with your own Pollinations balance. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 | [📚 Sayback](https://rizalaslams.github.io/sayback) | Practise speaking English: hear a sentence, say it back, get word-level feedback on every word plus a score and one coach tip. Pollinations audio + transcription on your own balance. | [@rizalaslams](https://github.com/rizalaslams) |
 | [🛠️ Polli Pocket Museum](https://github.com/ismailbanouigu/polli-pocket-museum) | Agent Skill that turns any idea into a keyboard-friendly offline mini-museum, using Pollinations images and a zero-dependency HTML builder. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
 | [💬 Polli Chat](https://arpitgoswami.github.io/pollinations-app) | A clean, fast AI chat app. Sign in with Pollinations, pick a model, chat. Streaming replies, markdown, code highlighting, chat history, light/dark themes. Hosted on GitHub Pages. | [@arpitgoswami](https://github.com/arpitgoswami) |
@@ -31,7 +32,6 @@
 | [🖼️ Design Darbaar](https://izanastfu.github.io/design-darbaar) | Design Darbaar creates AI menu covers, restaurant posters, logos and social creatives with Pollinations image models. Sign in with Pollinations and generate on your own Pollen balance. | [@IzanaStfu](https://github.com/IzanaStfu) |
 | [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
 | [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
-| [🎬 Pollen Mixtape](https://github.com/rekty/pollen-mixtape) | Turn one line of mood into an EP: cover art, liner notes, a prompt per track and a playable card, free with the polli CLI; audio renders only when you opt into a paid music model. | [@rekty](https://github.com/rekty) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

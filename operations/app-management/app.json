@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Chronika",
+    "url": "https://agapovpavel387-code.github.io/chronika",
+    "description": "Survival RPG where a deterministic engine tracks your choices, while Pollinations narrates each turn in Russian and paints scene images. Play offline or sign in with your own Pollinations balance.",
+    "language": "ru",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "agapovpavel387-code",
+    "githubUserId": "268268460",
+    "repositoryUrl": "https://github.com/agapovpavel387-code/chronika",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-19",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23602",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/2a3b1167-65d3-452b-87ec-3c429b148357"
+  },
+  {
     "emoji": "📚",
     "name": "Sayback",
     "url": "https://rizalaslams.github.io/sayback",

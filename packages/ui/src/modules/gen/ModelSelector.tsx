@@ -1,4 +1,9 @@
-import type { ModelCategory, ModelInfo } from "@pollinations/sdk";
+import type { ModelInfo } from "@pollinations/sdk";
+import {
+    type ModelSelectorCategory,
+    modelId,
+    useModelOptions,
+} from "../../hooks/use-model-options.ts";
 import { Button } from "../../primitives/Button.tsx";
 import { ChevronIcon } from "../../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../../primitives/Dropdown.tsx";
@@ -6,7 +11,10 @@ import { ScrollArea } from "../../primitives/ScrollArea.tsx";
 import { TabButton } from "../../primitives/TabButton.tsx";
 import { ModelAccessIcon } from "./ModelAccessIcon.tsx";
 
-export type ModelSelectorCategory = ModelCategory;
+export {
+    categoryLabel,
+    type ModelSelectorCategory,
+} from "../../hooks/use-model-options.ts";
 
 type ModelSelectorProps = {
     models: readonly ModelInfo[];
@@ -16,26 +24,6 @@ type ModelSelectorProps = {
     onChange: (modelId: string) => void;
 };
 
-const CATEGORY_LABELS: Record<ModelSelectorCategory, string> = {
-    image: "Image",
-    video: "Video",
-    text: "Text",
-    decision: "Decision",
-    audio: "Audio",
-    "3d": "3D",
-    embedding: "Embeddings",
-    realtime: "Realtime",
-};
-
-/** Human-readable label for a model category, e.g. "embedding" -> "Embeddings". */
-export function categoryLabel(category: ModelSelectorCategory): string {
-    return CATEGORY_LABELS[category];
-}
-
-function modelId(model: ModelInfo): string {
-    return model.id ?? model.name;
-}
-
 export function ModelSelector({
     models,
     category,
@@ -43,16 +31,12 @@ export function ModelSelector({
     isLoading = false,
     onChange,
 }: ModelSelectorProps) {
-    const filteredModels = models
-        .filter((model) => model.category === category)
-        .sort((a, b) => modelId(a).localeCompare(modelId(b)));
-    const currentModel = models.find((model) => modelId(model) === value);
-    const modelLabel = currentModel
-        ? (currentModel.title ?? currentModel.name)
-        : "Select";
-    const accessibleLabel = currentModel
-        ? `${CATEGORY_LABELS[category]} model: ${modelLabel}`
-        : `Select ${CATEGORY_LABELS[category].toLowerCase()} model`;
+    const {
+        options,
+        current: currentModel,
+        label: modelLabel,
+        accessibleLabel,
+    } = useModelOptions(models, category, value);
 
     return (
         <Dropdown
@@ -84,7 +68,7 @@ export function ModelSelector({
                 ) : (
                     <ScrollArea className="polli:max-h-80 polli:pr-2">
                         <div className="polli:flex polli:flex-col polli:gap-1">
-                            {filteredModels.map((model) => {
+                            {options.map((model) => {
                                 const id = modelId(model);
                                 const isActive = value === id;
                                 return (

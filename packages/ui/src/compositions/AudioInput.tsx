@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
+import { useCallback, useRef, useState } from "react";
+import { useFileDrop } from "../hooks/use-file-drop.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { MediaFileIcon } from "../primitives/icons/index.tsx";
 import { Text } from "../primitives/Typography.tsx";
 import { AudioRecorder } from "./AudioRecorder.tsx";
@@ -54,28 +54,27 @@ export function AudioInput({
         },
         [onBusyChange],
     );
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
-    const canAdd = value.length < maxFiles;
+    const { addFiles, canAdd, dropProps } = useFileDrop({
+        value,
+        onChange,
+        onReject,
+        accept,
+        maxFiles,
+        maxSizeBytes,
+        disabled: disabled || busy,
+        guardDocument: true,
+    });
     function add(files: File[]) {
-        if (disabled || !files.length) return;
-        const { accepted, rejected } = partitionFiles(files, value, {
-            accept,
-            maxFiles,
-            maxSizeBytes,
-        });
-        if (accepted.length) onChange([...value, ...accepted]);
+        const rejected = addFiles(files);
         setError("");
-        if (rejected.length) {
-            if (onReject) onReject(rejected);
-            else
-                setError(
-                    {
-                        size: "File exceeds the size limit.",
-                        count: "Too many clips.",
-                        type: "Choose a supported file type.",
-                    }[rejected[0].reason],
-                );
-        }
+        if (rejected.length && !onReject)
+            setError(
+                {
+                    size: "File exceeds the size limit.",
+                    count: "Too many clips.",
+                    type: "Choose a supported file type.",
+                }[rejected[0].reason],
+            );
     }
     return (
         <fieldset
@@ -85,11 +84,7 @@ export function AudioInput({
                     ? "polli:contents"
                     : "polli:m-0 polli:w-full polli:min-w-0 polli:border-0 polli:p-0"
             }
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-                e.preventDefault();
-                if (!busy) add(Array.from(e.dataTransfer.files));
-            }}
+            {...dropProps}
         >
             <div
                 className={

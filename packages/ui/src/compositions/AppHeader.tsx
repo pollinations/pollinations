@@ -1,5 +1,5 @@
 import type { ReactNode, RefObject } from "react";
-import { useEffect, useState } from "react";
+import { useHideOnScroll } from "../hooks/use-hide-on-scroll.ts";
 import { cn } from "../lib/cn.ts";
 import { BrandMark } from "../primitives/BrandMark.tsx";
 import { AppBrand } from "./AppBrand.tsx";
@@ -20,12 +20,6 @@ export type AppHeaderProps = {
     navClassName?: string;
 };
 
-function scrollTopFor(target: HTMLElement | Window) {
-    return target === window
-        ? window.scrollY
-        : (target as HTMLElement).scrollTop;
-}
-
 export function AppHeader({
     children,
     navLabel,
@@ -38,45 +32,10 @@ export function AppHeader({
     innerClassName,
     navClassName,
 }: AppHeaderProps) {
-    const [hidden, setHidden] = useState(false);
-
-    useEffect(() => {
-        if (!autoHide || typeof window === "undefined") {
-            setHidden(false);
-            return;
-        }
-
-        const target = scrollTargetRef?.current ?? window;
-        let lastScrollTop = scrollTopFor(target);
-        let frameId = 0;
-
-        const handleScroll = () => {
-            if (frameId) return;
-
-            frameId = window.requestAnimationFrame(() => {
-                frameId = 0;
-                const nextScrollTop = scrollTopFor(target);
-                const delta = nextScrollTop - lastScrollTop;
-
-                if (nextScrollTop < 16) {
-                    setHidden(false);
-                } else if (delta > 8) {
-                    setHidden(true);
-                } else if (delta < -8) {
-                    setHidden(false);
-                }
-
-                lastScrollTop = nextScrollTop;
-            });
-        };
-
-        target.addEventListener("scroll", handleScroll, { passive: true });
-
-        return () => {
-            if (frameId) window.cancelAnimationFrame(frameId);
-            target.removeEventListener("scroll", handleScroll);
-        };
-    }, [autoHide, scrollTargetRef]);
+    const { hidden, reveal } = useHideOnScroll({
+        enabled: autoHide,
+        targetRef: scrollTargetRef,
+    });
 
     return (
         <header
@@ -87,7 +46,7 @@ export function AppHeader({
                 hidden ? "polli:-translate-y-full" : "polli:translate-y-0",
                 className,
             )}
-            onFocusCapture={() => setHidden(false)}
+            onFocusCapture={reveal}
         >
             <div
                 className={cn(

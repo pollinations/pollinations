@@ -1,4 +1,4 @@
-import { useAccountProfile, useAuthState } from "@pollinations/sdk/react";
+import { useUserProfile } from "../../hooks/sdk/use-user-profile.ts";
 import { cn } from "../../lib/cn.ts";
 
 export type UserAvatarProps = {
@@ -12,19 +12,9 @@ const sizeClass = {
     lg: "polli:w-12 polli:h-12 polli:text-base",
 } as const;
 
-function initials(name: string): string | null {
-    const parts = name.trim().split(/\s+/).filter(Boolean);
-    if (parts.length === 0) return null;
-    if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase() || null;
-    const first = parts[0][0] ?? "";
-    const last = parts[parts.length - 1][0] ?? "";
-    return (first + last).toUpperCase() || null;
-}
-
 /** Avatar from `profile.image`, or initials from `profile.name`. `null` otherwise. */
 export function UserAvatar({ size = "md", className }: UserAvatarProps) {
-    const { isLoggedIn } = useAuthState();
-    const { data: profile } = useAccountProfile({ enabled: isLoggedIn });
+    const { isLoggedIn, profile, initials } = useUserProfile();
     if (!isLoggedIn) return null;
 
     const base = cn(
@@ -43,8 +33,7 @@ export function UserAvatar({ size = "md", className }: UserAvatarProps) {
             />
         );
     }
-    const label = profile?.name ? initials(profile.name) : null;
-    if (!label) return null;
+    if (!initials) return null;
     return (
         <div
             data-polli="user-avatar"
@@ -52,7 +41,7 @@ export function UserAvatar({ size = "md", className }: UserAvatarProps) {
             aria-label={profile?.name ?? undefined}
             className={base}
         >
-            {label}
+            {initials}
         </div>
     );
 }

@@ -1,12 +1,12 @@
-import { type ChangeEvent, type ReactNode, useEffect, useId } from "react";
+import { type ChangeEvent, type ReactNode, useId } from "react";
+import { useFileDrop } from "../hooks/use-file-drop.ts";
 import { cn } from "../lib/cn.ts";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { ImageIcon, MediaFileIcon } from "../primitives/icons/index.tsx";
 import { UploadedFileTile } from "./UploadedMedia.tsx";
 
@@ -51,23 +51,19 @@ export function FileUpload({
 }: FileUploadProps) {
     // A near-miss file drop should not navigate the browser away from the app.
     // Mounted upload controls share one document-level guard.
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
-
     // Only `disabled` blocks drop handling. At the file limit the browse/add
-    // controls disappear, but over-limit drops still flow through partitionFiles
+    // controls disappear, but over-limit drops still flow through the rules
     // and are reported as `{ reason: "count" }` via onReject.
-    function addFiles(incoming: File[]) {
-        if (disabled || incoming.length === 0) return;
-        const { accepted, rejected } = partitionFiles(incoming, value, {
-            maxFiles,
-            maxSizeBytes,
-            accept,
-        });
-        if (accepted.length > 0) onChange([...value, ...accepted]);
-        if (rejected.length > 0) onReject?.(rejected);
-    }
-
-    const canAdd = !disabled && value.length < maxFiles;
+    const { addFiles, canAdd, dropProps } = useFileDrop({
+        value,
+        onChange,
+        onReject,
+        maxFiles,
+        maxSizeBytes,
+        accept,
+        disabled,
+        guardDocument: true,
+    });
     const inputId = useId();
 
     function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
@@ -84,11 +80,7 @@ export function FileUpload({
                 disabled && "polli:opacity-50",
                 className,
             )}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-                event.preventDefault();
-                addFiles(Array.from(event.dataTransfer.files));
-            }}
+            {...dropProps}
         >
             <ul className="polli:m-0 polli:flex polli:flex-wrap polli:gap-3 polli:p-0">
                 {!actionsOnly &&

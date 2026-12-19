@@ -1492,7 +1492,7 @@ describe("genericOpenAIClient", () => {
     it("streams the AI SDK content-filter finish as OpenAI's content_filter", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
             new Response(
-                `data: ${JSON.stringify({
+                `retry: 3000\n\n: keepalive\n\ndata: ${JSON.stringify({
                     choices: [
                         {
                             index: 0,
@@ -1521,6 +1521,8 @@ describe("genericOpenAIClient", () => {
         ).text();
         expect(text).toContain('"finish_reason":"content_filter"');
         expect(text).not.toContain("content-filter");
+        expect(text).toContain("retry: 3000\n\n");
+        expect(text).toContain(": keepalive\n\n");
     });
 
     it("appends a DONE event when an upstream SSE stream omits it", async () => {

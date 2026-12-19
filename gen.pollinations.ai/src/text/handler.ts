@@ -18,6 +18,10 @@ import {
     fallbackCandidates,
     withModelFallback,
 } from "../fallback.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "../image/utils/contentModeration.ts";
 import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
@@ -31,6 +35,7 @@ import {
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
+    CONTENT_FILTERED_MESSAGE,
     emptyChatError,
     hasChatOutput,
     requireChatCompletionUsage,
@@ -524,6 +529,19 @@ async function generateTextResponse(
         const trackingResponse = sendOpenAIResponse(completion, servedModelId);
         const publicCompletion = publicChatCompletion(completion);
         if (contentResponse) {
+            // Plain text cannot carry a finish reason, so a filtered answer
+            // with nothing in it would read as a successful empty reply.
+            const [choice] = publicCompletion.choices ?? [];
+            if (
+                choice?.finish_reason === "content_filter" &&
+                !hasChatOutput(choice.message)
+            ) {
+                throw new UpstreamError(CONTENT_POLICY_STATUS, {
+                    message: CONTENT_FILTERED_MESSAGE,
+                    errorCode: CONTENT_POLICY_ERROR_CODE,
+                    requestUrl: c.var.upstreamRequestUrl,
+                });
+            }
             c.var.track?.overrideResponseTracking(trackingResponse.clone());
             return sendTextContentResponse(
                 publicCompletion,

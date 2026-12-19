@@ -1912,27 +1912,51 @@ it("preserves content-filter refusals without treating them as retryable empty o
 
 it("returns Vercel's AI SDK content-filter finish as content_filter, not an empty response", async () => {
     const model = "google/gemini-2.5-flash-lite";
-    const { response, text, calls } = await chatThroughHandler(
+    const wire = JSON.stringify({
+        id: "blocked-completion",
+        object: "chat.completion",
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "" },
+                finish_reason: "content-filter",
+            },
+        ],
+        usage,
+    });
+    const chat = await chatThroughHandler(
         model,
         "ai-gateway.vercel.sh",
-        JSON.stringify({
-            id: "blocked-completion",
-            object: "chat.completion",
-            model,
-            choices: [
-                {
-                    index: 0,
-                    message: { role: "assistant", content: "" },
-                    finish_reason: "content-filter",
-                },
-            ],
-            usage,
-        }),
+        wire,
         false,
     );
-    expect(response.status, text).toBe(200);
-    expect(JSON.parse(text).choices[0].finish_reason).toBe("content_filter");
-    expect(calls).toBe(1);
+    expect(chat.response.status, chat.text).toBe(200);
+    expect(JSON.parse(chat.text).choices[0].finish_reason).toBe(
+        "content_filter",
+    );
+    expect(chat.calls).toBe(1);
+
+    // Plain text cannot show the finish reason, so it must not be a billed
+    // empty 200.
+    const plain = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        wire,
+        false,
+        undefined,
+        {
+            path: "/text",
+            body: {
+                model,
+                messages: [{ role: "user", content: "blocked prompt" }],
+            },
+        },
+    );
+    expect(plain.response.status, plain.text).toBe(422);
+    expect(JSON.parse(plain.text).error.code).toBe("content_policy_violation");
+    expect(plain.calls).toBe(1);
+    expect(plain.balance?.packBalance).toBe(100);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {

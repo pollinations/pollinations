@@ -175,6 +175,15 @@ function transformStreamCompletions(
         new TransformStream({
             start(controller) {
                 parser = createParser({
+                    // Keep keepalive comments and reconnect hints on the wire.
+                    onRetry(milliseconds) {
+                        controller.enqueue(
+                            encoder.encode(`retry: ${milliseconds}\n\n`),
+                        );
+                    },
+                    onComment(comment) {
+                        controller.enqueue(encoder.encode(`: ${comment}\n\n`));
+                    },
                     onEvent(event) {
                         let data = event.data;
                         if (data.trim() !== "[DONE]") {

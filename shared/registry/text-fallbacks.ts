@@ -94,14 +94,6 @@ export const TEXT_FALLBACKS = {
                 resolveTotalCost: vercelSonarCost,
             },
         },
-        "perplexity/sonar:openrouter:perplexity": {
-            provider: "openrouter",
-            cost: {
-                promptTextTokens: perMillion(1) * 1.055,
-                completionTextTokens: perMillion(1) * 1.055,
-            },
-            billing: { resolveTotalCost: reportedTextCost(1.055) },
-        },
     },
     "perplexity/pplx-decider-v1.2": {
         // Same Perplexity backend; covers gateway failures, not Perplexity outages.

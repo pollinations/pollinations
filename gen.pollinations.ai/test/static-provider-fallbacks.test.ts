@@ -3203,13 +3203,10 @@ it.each([272000, 272001])(
     },
 );
 
-it("charges Sonar's public search price when OpenRouter serves a throttled request", () => {
+it("charges Sonar's public search price when Vercel serves a throttled request", () => {
     const model = "perplexity/sonar";
-    const route = "perplexity/sonar:openrouter:perplexity";
-    expect(TEXT_SERVICES[model].fallbacks).toEqual([
-        "perplexity/sonar:vercel",
-        route,
-    ]);
+    const route = "perplexity/sonar:vercel";
+    expect(TEXT_SERVICES[model].fallbacks).toEqual([route]);
     const bill = calculateUsageBilling({
         model,
         usage: { promptTextTokens: 20, completionTextTokens: 10 },
@@ -3222,6 +3219,6 @@ it("charges Sonar's public search price when OpenRouter serves a throttled reque
             },
         },
     });
-    expect(bill.cost.totalCost).toBeCloseTo(0.00503 * 1.055, 10);
+    expect(bill.cost.totalCost).toBeCloseTo(0.00503, 10);
     expect(bill.price.totalPrice).toBeCloseTo(0.00253, 10);
 });

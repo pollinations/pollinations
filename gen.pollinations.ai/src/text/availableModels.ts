@@ -1445,12 +1445,8 @@ const models: ModelDefinition[] = [
     {
         name: "perplexity/sonar:vercel",
         config: portkeyConfig["perplexity/sonar:vercel"],
-        transform: perplexityWebSearch,
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
         useResponsesApi: true,
-    },
-    {
-        name: "perplexity/sonar:openrouter:perplexity",
-        config: portkeyConfig["perplexity/sonar:openrouter:perplexity"],
     },
     {
         name: "perplexity/sonar",

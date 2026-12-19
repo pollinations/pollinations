@@ -1661,14 +1661,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         createPerplexityAgentConfig("perplexity", options?.perplexityWebSearch),
     "perplexity/sonar:vercel": (options?: TransformOptions) =>
         createPerplexityAgentConfig("vercel", options?.perplexityWebSearch),
-    "perplexity/sonar:openrouter:perplexity": () =>
-        createOpenRouterModelConfig({
-            model: "perplexity/sonar",
-            responsesEndpoint: undefined, // Use Chat to preserve Sonar's source list.
-            defaultOptions: {
-                provider: { only: ["perplexity"], allow_fallbacks: false },
-            },
-        }),
 
     "accounts/fireworks/models/minimax-m3": () =>
         createFireworksModelConfig({

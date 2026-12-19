@@ -5693,16 +5693,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000025,
     },
   },
-  "perplexity/sonar:openrouter:perplexity": {
-    "cost": {
-      "completionTextTokens": 0.000001055,
-      "promptTextTokens": 0.000001055,
-    },
-    "price": {
-      "completionTextTokens": 0.000001055,
-      "promptTextTokens": 0.000001055,
-    },
-  },
   "perplexity/sonar:vercel": {
     "cost": {
       "completionTextTokens": 0.0000025,

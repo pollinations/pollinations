@@ -459,18 +459,6 @@ function outputCollector(send: Send = () => {}) {
                 ...(kind === "text" ? { logprobs: [] } : {}),
             });
         },
-        searchResults(value: unknown) {
-            if (!Array.isArray(value) || !value.length) return;
-            closeItem();
-            const results = value.map((result, index) => ({
-                ...result,
-                id: index + 1,
-            }));
-            const item = { type: "search_results", results };
-            const output_index = items.push(item) - 1;
-            send("response.output_item.added", { output_index, item });
-            send("response.output_item.done", { output_index, item });
-        },
         annotations(value: unknown) {
             if (Array.isArray(value)) {
                 for (const raw of value) {
@@ -696,7 +684,6 @@ export function chatCompletionToResponse(
             message.reasoning ??
             thinkingText(message.content_blocks, "thinking"),
     );
-    output.searchResults(completion.search_results);
     output.delta("text", messageText(message.content));
     output.annotations(message.annotations);
     output.delta("refusal", message.refusal);
@@ -739,7 +726,6 @@ export function chatCompletionToResponse(
 }
 
 type ChatChunk = {
-    search_results?: unknown;
     choices?: {
         delta?: JsonObject & {
             tool_calls?: {
@@ -870,7 +856,6 @@ export function chatStreamToResponsesStream(
         output.delta("text", messageText(delta.content));
         output.annotations(delta.annotations);
         output.delta("refusal", delta.refusal);
-        output.searchResults(chunk.search_results);
         for (const call of delta.tool_calls ?? []) {
             output.toolCall(call.index, { id: call.id, ...call.function });
         }

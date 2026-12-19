@@ -477,7 +477,7 @@ class ReadmeTest(unittest.TestCase):
             f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://pollinations.ai/0) <sub>Oct 6</sub><br>Try it.",
             f"- {badge('Feature-f59e0b', 'Feature')} **No link** <sub>Oct 16</sub><br>Plain.",
             f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://pollinations.ai/s) <sub>Oct 6</sub>"
-            "<br>Use &#91;the store](https://pollinations.ai/s) now.",
+            "<br>Use &#91;the store&#93;(https:&#47;&#47;pollinations.ai/s) now.",
             f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://pollinations.ai/5) <sub>Oct 6</sub><br>Try it."])
         self.assertTrue(text.startswith("intro\n") and text.endswith("outro\n") and "- old" not in text)
         # Bullets in an item's text stay inside its README list item.
@@ -491,11 +491,15 @@ class ReadmeTest(unittest.TestCase):
         badge = '<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top">'
         item = {"date": "2026-12-18", "kind": "product", "title": "Fee <b>now</b> [x](https://evil.example)",
                 "text": "A fee <!-- news:end --> ![p](https://evil.example/p.png) [[a](https://evil.example)](https://evil.example)."
-                        "\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
+                        " See https://evil.example or WWW.evil.example.\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
         self.assertEqual(readme.news_lines({"daily": [item]}), [
-            f"- {badge} **Fee &lt;b&gt;now&lt;/b&gt; &#91;x](https://evil.example)** <sub>Dec 18</sub>"
-            "<br>A fee &lt;!-- news:end --&gt; !&#91;p](https://evil.example/p.png) "
-            "&#91;&#91;a](https://evil.example)](https://evil.example).\n  \n  &#91;x]: https://evil.example"])
+            f"- {badge} **Fee &lt;b&gt;now&lt;/b&gt; &#91;x&#93;(https:&#47;&#47;evil.example)** <sub>Dec 18</sub>"
+            "<br>A fee &lt;!-- news:end --&gt; !&#91;p&#93;(https:&#47;&#47;evil.example/p.png) "
+            "&#91;&#91;a&#93;(https:&#47;&#47;evil.example)&#93;(https:&#47;&#47;evil.example). "
+            "See https:&#47;&#47;evil.example or WWW&#46;evil.example.\n  \n  &#91;x&#93;: https:&#47;&#47;evil.example"])
+        # Brackets in a title keep its link working.
+        self.assertEqual(readme.news_lines({"daily": [{**item, "title": "Models [beta]", "text": "[Try](https://pollinations.ai/m)."}]}),
+                         [f"- [{badge} **Models &#91;beta&#93;**](https://pollinations.ai/m) <sub>Dec 18</sub><br>"])
         # The title links only to pollinations.ai.
         for url, linked in (("https://enter.pollinations.ai/models", True), ("https://pollinations.ai", True),
                             ("https://pollinations.ai.evil.example/", False), ("https://evil.example/pollinations.ai/", False)):

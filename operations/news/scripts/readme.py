@@ -25,9 +25,15 @@ BADGE = '<img src="https://img.shields.io/badge/{0}-{1}?style=flat-square" alt="
 OUR_URL = re.compile(r"https://([\w-]+\.)*pollinations\.ai(/|$)")  # the title links only to our own sites
 
 
+ESCAPES = {"<": "&lt;", ">": "&gt;", "[": "&#91;", "]": "&#93;", "://": ":&#47;&#47;"}
+
+
 def plain(text: str) -> str:
-    """Model-written text shown as text: no HTML, comments, pictures or links of its own."""
-    return text.replace("<", "&lt;").replace(">", "&gt;").replace("[", "&#91;")
+    """Model-written text shown as text: no HTML, comments, pictures or links, including bare
+    URLs GitHub would link. Inside `code` the escapes show as written; news text rarely needs them there."""
+    for char, entity in ESCAPES.items():
+        text = text.replace(char, entity)
+    return re.sub(r"(?i)\b(www)\.", r"\1&#46;", text)
 
 
 def news_lines(index: dict) -> list[str]:

@@ -1,3 +1,4 @@
+import type { Buffer } from "node:buffer";
 import { base64ToBuffer } from "../../image/utils/imageDownload.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
 import { chargedError, requireImages, toUpstreamError } from "../modelUtils.ts";
@@ -20,15 +21,15 @@ export async function callAssetHarvester(
             result.cost !== undefined
                 ? { units: result.cost, unitCost: 1 }
                 : undefined;
-        // Base64 decoding skips invalid characters, so check what is left.
-        const buffer = base64ToBuffer(result.plyBase64 ?? "");
-        if (!buffer.length) {
-            throw chargedError(
-                new InferenceportError(
+        let buffer: Buffer;
+        try {
+            buffer = base64ToBuffer(result.plyBase64 ?? "");
+            if (!buffer.length)
+                throw new InferenceportError(
                     "nvidia/asset-harvester returned no PLY output",
-                ),
-                providerBilling,
-            );
+                );
+        } catch (error) {
+            throw chargedError(error, providerBilling);
         }
         return {
             buffer,

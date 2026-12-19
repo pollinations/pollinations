@@ -109,8 +109,8 @@ afterEach(() => {
 test("Sandflow bills its charge when the finished mesh is not a GLB", async () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
         String(input).endsWith("/generations")
-            ? Response.json({
-                  id: "g1",
+            ? // A job that finishes at once needs no id to bill its charge.
+              Response.json({
                   status: "succeeded",
                   cost: { charged: { usd_micro: 199040 } },
                   files: [

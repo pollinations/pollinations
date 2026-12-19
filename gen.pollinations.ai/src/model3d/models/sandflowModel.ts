@@ -224,12 +224,14 @@ export async function callSandflow(
             ...body,
             ...(images.length ? { images } : {}),
         });
-        if (!job.id) throw invalid();
-        const path = `/generations/${encodeURIComponent(job.id)}`;
         while (job.status === "queued" || job.status === "running") {
+            if (!job.id) throw invalid();
             await sleep(agent ? 20000 : 8000);
             await limits.request();
-            job = await api<Job>(path, "GET");
+            job = await api<Job>(
+                `/generations/${encodeURIComponent(job.id)}`,
+                "GET",
+            );
         }
         pending = false;
         if (job.status !== "succeeded")

@@ -101,7 +101,7 @@ function chatContent(content: unknown): string | JsonObject[] {
         : parts;
 }
 
-function chatMessages(request: CreateResponseRequest): ChatMessage[] {
+export function chatMessages(request: CreateResponseRequest): ChatMessage[] {
     const messages: ChatMessage[] = request.instructions
         ? [{ role: "system", content: request.instructions }]
         : [];
@@ -563,7 +563,7 @@ function isIncomplete(finishReason: string | null | undefined): boolean {
     return finishReason === "length" || finishReason === "content_filter";
 }
 
-function messageText(content: unknown): string | undefined {
+export function messageText(content: unknown): string | undefined {
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return undefined;
     return content

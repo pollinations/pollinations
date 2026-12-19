@@ -216,9 +216,27 @@ export function mapVertexGeminiImageUsage(
         PROMPT_USAGE_KEYS,
         usage,
     );
+    // Google can leave TEXT out of the details when an image comes with
+    // text; candidatesTokenCount still counts it.
+    const candidateDetails = usage.candidatesTokensDetails.some(
+        (detail) => detail.modality === "TEXT",
+    )
+        ? usage.candidatesTokensDetails
+        : [
+              ...usage.candidatesTokensDetails,
+              {
+                  modality: "TEXT" as const,
+                  tokenCount:
+                      usage.candidatesTokenCount -
+                      usage.candidatesTokensDetails.reduce(
+                          (sum, detail) => sum + (detail.tokenCount ?? NaN),
+                          0,
+                      ),
+              },
+          ];
     const candidateTokens = mapModalityDetails(
         mapped,
-        usage.candidatesTokensDetails,
+        candidateDetails,
         COMPLETION_USAGE_KEYS,
         usage,
     );

@@ -102,24 +102,9 @@ function usageFromMetadata(
     ) {
         invalidUsage();
     }
-    // The gateway's standard image_tokens is zero. Google's details carry
-    // image usage, but can omit text; candidatesTokenCount includes it.
-    const details = [...(google.candidatesTokensDetails ?? [])];
-    if (!details.some((detail) => detail.modality === "TEXT")) {
-        details.push({
-            modality: "TEXT",
-            tokenCount:
-                (google.candidatesTokenCount ?? NaN) -
-                details.reduce(
-                    (sum, detail) => sum + (detail.tokenCount ?? NaN),
-                    0,
-                ),
-        });
-    }
-    return mapVertexGeminiImageUsage(
-        { ...google, candidatesTokensDetails: details },
-        cachedInput,
-    );
+    // The gateway's standard image_tokens is zero; Google's details carry
+    // image usage.
+    return mapVertexGeminiImageUsage(google, cachedInput);
 }
 
 /**

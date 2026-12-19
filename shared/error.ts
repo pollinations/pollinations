@@ -694,6 +694,9 @@ export function errorCategory(error: Error): string {
         return "put: R2 error (10001)";
     if (/^put: .+\(10043\)$/.test(error.message))
         return "put: R2 error (10043)";
+    // R2 read errors end in a numeric code; keep only the operation and code.
+    const r2Read = /^(get|head): .+\((\d{5})\)$/.exec(error.message);
+    if (r2Read) return `${r2Read[1]}: R2 error (${r2Read[2]})`;
     // The runtime's text when a called Worker, such as Media, is killed as hung.
     if (/had hung and would never generate a response/.test(error.message))
         return "worker_hung";

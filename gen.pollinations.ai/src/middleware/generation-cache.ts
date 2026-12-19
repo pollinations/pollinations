@@ -1,5 +1,5 @@
 import { bytesToHex } from "@shared/client-ip.ts";
-import { UpstreamError } from "@shared/error.ts";
+import { errorCategory, UpstreamError } from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
@@ -41,6 +41,19 @@ export function callerListCacheScope(
 }
 
 export type GenerationCacheStorage = "media" | "text";
+
+/**
+ * Why a cache read failed, as a fixed category: the error's own text can hold
+ * keys or provider output, so it is never logged.
+ */
+export function cacheFailureFields(error: unknown): {
+    cause: string;
+    errorName: string;
+} {
+    return error instanceof Error
+        ? { cause: errorCategory(error), errorName: error.name }
+        : { cause: "non_error", errorName: typeof error };
+}
 
 /** Opaque identity shared by coordination and low-volume cache telemetry. */
 export async function hashGenerationCacheIdentity(
@@ -252,7 +265,10 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response");
+            log.error("Error retrieving cached response {cause}", {
+                stage: "lookup",
+                ...cacheFailureFields(error),
+            });
             if (coordinate) {
                 throw new HTTPException(503, {
                     message: "Generation cache is temporarily unavailable",
@@ -296,7 +312,10 @@ export function createGenerationExecutionCache(
             const cached = await lookup(c, adapter, cacheKey);
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response");
+            log.error("Error retrieving cached response {cause}", {
+                stage: "execution_lookup",
+                ...cacheFailureFields(error),
+            });
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
                 cause: error,

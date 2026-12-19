@@ -103,18 +103,11 @@ export function toolLabel(name: string): string {
     return words ? words[0].toUpperCase() + words.slice(1) : name;
 }
 
-const MARKDOWN_LINK = /(!?)\[[^[\]]*\]\(<?([^)\s>[]+)>?\)/g;
+const MARKDOWN_LINK = /(!?)\[[^\]]*\]\(<?([^)\s>]+)>?\)/g;
 // An agent's reply is untrusted text, so only files on our own media host
 // are fetched. Other links and images stay in the text, as links.
 const MEDIA_HOST = "https://media.pollinations.ai/";
 const HOSTED_MEDIA = /https:\/\/media\.pollinations\.ai\/[^\s()<>[\]"'`]+/g;
-
-/** A link without the punctuation that ends the sentence around it. */
-function trimPunctuation(url: string): string {
-    let end = url.length;
-    while (end > 0 && ".,;:!?*_".includes(url[end - 1])) end--;
-    return url.slice(0, end);
-}
 
 /**
  * The media links a reply carries, each once. A tool result names its files
@@ -130,7 +123,7 @@ export function replyMedia(
         if (item.type === "text") {
             if (!textComplete) continue;
             for (const [url] of item.text.matchAll(HOSTED_MEDIA))
-                urls.add(trimPunctuation(url));
+                urls.add(url.replace(/[.,;:!?*_]+$/, ""));
             continue;
         }
         for (const url of toolMedia(item)) urls.add(url);

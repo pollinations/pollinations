@@ -31,10 +31,7 @@ function render(options: Parameters<typeof useHideOnScroll>[0] = {}) {
     return api;
 }
 
-function scrollTo(
-    target: { scrollTop: number } & EventTarget,
-    offset: number,
-) {
+function scrollTo(target: { scrollTop: number } & EventTarget, offset: number) {
     target.scrollTop = offset;
     target.dispatchEvent(new Event("scroll"));
     while (frames.length) frames.shift()?.(0);

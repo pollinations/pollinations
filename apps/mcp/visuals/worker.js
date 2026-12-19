@@ -304,17 +304,7 @@ function buildServer(env, deps, reportUsage) {
             description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
                 spec: z
-                    .looseObject({
-                        data: z
-                            .looseObject({
-                                url: z
-                                    .never({
-                                        error: DATA_URL_ERROR,
-                                    })
-                                    .optional(),
-                            })
-                            .optional(),
-                    })
+                    .looseObject({})
                     .superRefine((spec, ctx) => {
                         const path = findDataUrl(spec);
                         if (path) {
@@ -398,25 +388,15 @@ function buildServer(env, deps, reportUsage) {
     return server;
 }
 
-/**
- * @param {{ launch: (env: any) => Promise<any>, libraries: Record<string, string> }} deps
- */
 const DATA_URL_ERROR =
     "data.url cannot load: the renderer has no network access. Put the rows in data.values.";
 
 const SPEC_ARRAY_KEYS = ["layer", "concat", "hconcat", "vconcat"];
 
+// Path to the first data.url in a spec, its layers, concats or facet/repeat spec.
 function findDataUrl(spec, path = []) {
-    if (!spec || typeof spec !== "object" || Array.isArray(spec)) return null;
-    if (
-        spec.data &&
-        typeof spec.data === "object" &&
-        !Array.isArray(spec.data) &&
-        "url" in spec.data &&
-        spec.data.url !== undefined
-    ) {
-        return [...path, "data", "url"];
-    }
+    if (!spec || typeof spec !== "object") return null;
+    if (spec.data?.url !== undefined) return [...path, "data", "url"];
     for (const key of SPEC_ARRAY_KEYS) {
         if (!Array.isArray(spec[key])) continue;
         for (const [index, child] of spec[key].entries()) {
@@ -424,12 +404,12 @@ function findDataUrl(spec, path = []) {
             if (found) return found;
         }
     }
-    if (spec.spec && typeof spec.spec === "object") {
-        return findDataUrl(spec.spec, [...path, "spec"]);
-    }
-    return null;
+    return findDataUrl(spec.spec, [...path, "spec"]);
 }
 
+/**
+ * @param {{ launch: (env: any) => Promise<any>, libraries: Record<string, string> }} deps
+ */
 export function createWorker(deps) {
     return {
         async fetch(request, env) {

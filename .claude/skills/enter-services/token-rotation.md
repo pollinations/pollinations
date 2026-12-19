@@ -27,8 +27,8 @@ callers switch. Check for authentication failures after the switch.
 
 | Consumer | Tinybird token | Where the consumer gets it |
 |---|---|---|
-| Cloudflare, GitHub and Search Console traffic | `tinybird_traffic_append` | Repository secret `TINYBIRD_TRAFFIC_APPEND_TOKEN` |
-| App catalog | `tinybird_catalog_append` | Repository secret `TINYBIRD_CATALOG_APPEND_TOKEN` |
+| Cloudflare, GitHub and Search Console traffic | `tinybird_traffic_append` | `tinybird-traffic` → `TINYBIRD_TRAFFIC_APPEND_TOKEN` |
+| App catalog | `tinybird_catalog_append` | `tinybird-catalog` → `TINYBIRD_CATALOG_APPEND_TOKEN` |
 | D1 snapshots | `tinybird_d1_append` | `production-d1-export` → `TINYBIRD_D1_APPEND_TOKEN` |
 | Community leaderboards | `tinybird_leaderboards_read` | `community-leaderboards` → `TINYBIRD_LEADERBOARDS_READ_TOKEN` |
 | App metrics | `tinybird_app_metrics_read` | `app-metrics` → `TINYBIRD_APP_METRICS_READ_TOKEN` |

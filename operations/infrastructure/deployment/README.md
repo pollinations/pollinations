@@ -81,6 +81,8 @@ credentials out of repository secrets.
 | `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` (D1 Read), `STRIPE_FRAUD_READ_KEY` |
 | `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` (D1 Edit), `TINYBIRD_USERNAMES_READ_TOKEN` |
 | `production-d1-export` | `main` | `D1_EXPORT_TOKEN`, `TINYBIRD_D1_APPEND_TOKEN` |
+| `tinybird-traffic` | `main` | `TINYBIRD_TRAFFIC_APPEND_TOKEN` |
+| `tinybird-catalog` | `main` | `TINYBIRD_CATALOG_APPEND_TOKEN` |
 | `app-metrics` | `main` | `TINYBIRD_APP_METRICS_READ_TOKEN` |
 | `repo-weaver` | `main` | `TINYBIRD_WEAVER_READ_TOKEN` |
 | `community-leaderboards` | `main` | `TINYBIRD_LEADERBOARDS_READ_TOKEN`, `COMMUNITY_WEBHOOK_URL` |

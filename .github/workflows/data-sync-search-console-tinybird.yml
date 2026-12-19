@@ -18,6 +18,8 @@ concurrency:
 
 jobs:
   sync:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: tinybird-traffic
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -26,6 +28,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       # Keyless: GitHub's OIDC token is exchanged for a one-hour Google token of
       # a service account that is a restricted user of the Search Console property.

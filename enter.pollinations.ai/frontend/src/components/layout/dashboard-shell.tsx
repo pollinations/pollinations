@@ -302,8 +302,9 @@ const DashboardRail: FC<DashboardRailProps> = ({
     const yours = rows("yours");
     return (
         <aside
+            data-theme="neutral"
             className={cn(
-                "flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68",
+                "flex min-h-0 flex-1 flex-col px-2 py-4 !bg-surface-opaque lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68",
                 config.isolatedStaging &&
                     "pb-[calc(2rem+env(safe-area-inset-bottom))]",
             )}

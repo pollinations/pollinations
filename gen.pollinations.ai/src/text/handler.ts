@@ -530,12 +530,16 @@ async function generateTextResponse(
         const publicCompletion = publicChatCompletion(completion);
         if (contentResponse) {
             // Plain text cannot carry a finish reason, so a filtered answer
-            // with nothing in it would read as a successful empty reply. It
-            // stays billed like any filtered completion with usage.
+            // with no text or audio (a refusal or tool call is not sent here)
+            // would read as a successful empty reply. It stays billed like
+            // any filtered completion with usage.
             const [choice] = publicCompletion.choices ?? [];
             if (
                 choice?.finish_reason === "content_filter" &&
-                !hasChatOutput(choice.message)
+                !hasChatOutput({
+                    content: choice.message?.content,
+                    audio: choice.message?.audio,
+                })
             ) {
                 throw new UpstreamError(CONTENT_POLICY_STATUS, {
                     message: CONTENT_FILTERED_MESSAGE,

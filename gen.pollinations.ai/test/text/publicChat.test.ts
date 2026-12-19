@@ -1961,6 +1961,23 @@ it("returns Vercel's AI SDK content-filter finish as content_filter, not an empt
         10,
     );
     expect(plain.balance?.packBalance).toBeLessThan(100);
+
+    // A refusal field is not part of the plain-text body either.
+    const refused = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        wire.replace('"content":""', '"content":"","refusal":"Declined"'),
+        false,
+        undefined,
+        {
+            path: "/text",
+            body: {
+                model,
+                messages: [{ role: "user", content: "blocked prompt" }],
+            },
+        },
+    );
+    expect(refused.response.status, refused.text).toBe(422);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {

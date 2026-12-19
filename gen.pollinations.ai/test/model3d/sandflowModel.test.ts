@@ -1,10 +1,14 @@
+import { env } from "cloudflare:test";
 import {
     calculatePrice,
     getRegistryModelDefinition,
     isFreeModel,
 } from "@shared/registry/registry.ts";
-import { expect, test } from "vitest";
+import type { Context } from "hono";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Env } from "@/env.ts";
 import {
+    callSandflow,
     sandflowBilling,
     sandflowFailure,
     sandflowInput,
@@ -96,6 +100,41 @@ test("a failure after the provider charged still bills that charge", () => {
     ).toBe(0.19904);
     for (const free of [sandflowBilling(0, false), undefined])
         expect(chargedError(new Error("x"), free).billedUsage).toBeUndefined();
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
+test("Sandflow bills its charge when the finished mesh is not a GLB", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+        String(input).endsWith("/generations")
+            ? Response.json({
+                  id: "g1",
+                  status: "succeeded",
+                  cost: { charged: { usd_micro: 199040 } },
+                  files: [
+                      { name: "model.glb", url: "https://cdn.example/m.glb" },
+                  ],
+              })
+            : new Response("not a mesh"),
+    );
+    const c = {
+        var: { auth: { user: { id: "charged-user" } } },
+        env,
+        header: () => {},
+    } as unknown as Context<Env>;
+    const error = await callSandflow(
+        c,
+        "lamp",
+        Model3dParamsSchema.parse({ model: agent }),
+    ).catch((error) => error);
+    expect(error).toMatchObject({
+        billedUsage: { completionImageTokens: 1 },
+        billedPricingInput: {
+            providerBilling: { units: 0.19904, unitCost: 1 },
+        },
+    });
 });
 
 test("retries lost responses and transient errors, but never repeats rejected submissions", () => {

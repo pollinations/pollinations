@@ -20,7 +20,9 @@ export async function callAssetHarvester(
             result.cost !== undefined
                 ? { units: result.cost, unitCost: 1 }
                 : undefined;
-        if (!result.plyBase64) {
+        // Base64 decoding skips invalid characters, so check what is left.
+        const buffer = base64ToBuffer(result.plyBase64 ?? "");
+        if (!buffer.length) {
             throw chargedError(
                 new InferenceportError(
                     "nvidia/asset-harvester returned no PLY output",
@@ -29,7 +31,7 @@ export async function callAssetHarvester(
             );
         }
         return {
-            buffer: base64ToBuffer(result.plyBase64),
+            buffer,
             contentType: "model/ply",
             trackingData: {
                 usage: { completionImageTokens: 1 },

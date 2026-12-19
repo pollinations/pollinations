@@ -118,8 +118,8 @@ export async function runInferenceport(
                     502,
                 );
             }
-            // Each adapter checks for the output it needs, so a charged job
-            // without it still bills.
+            // Each adapter checks for the output it needs, so an adapter that
+            // bills the provider's charge can still bill it without output.
             const output = job.data?.[0];
             return {
                 glbBase64: output?.model_glb_b64_bytes,

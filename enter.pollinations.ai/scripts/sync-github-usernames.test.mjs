@@ -7,10 +7,10 @@ import {
     chunk,
     enterWorkdir,
     legacyGithubNodeId,
-    releaseSql,
     selectUsernameChanges,
     snapshotSql,
     snapshotUsers,
+    syncSql,
     updateSql,
     usernameUpdateError,
 } from "./sync-github-usernames.mjs";
@@ -38,6 +38,7 @@ test("selects only changed usernames from resolved GitHub users", () => {
                 githubId: 2,
                 previousUsername: "old-name",
                 githubUsername: "new-name",
+                holderIds: [],
             },
         ],
     );
@@ -61,6 +62,7 @@ test("runs Wrangler from the Enter service directory", () => {
 test("a snapshot can update only a still-matching account and username", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(`CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);
+        CREATE UNIQUE INDEX user_github_username_unique ON user (lower(github_username));
         INSERT INTO user VALUES ('owner', 2, 'old-name'), ('other', 3, NULL);`);
     const rename = {
         id: "owner",
@@ -95,55 +97,95 @@ test("a snapshot can update only a still-matching account and username", () => {
     db.close();
 });
 
-test("a rename takes its login from a stale holder only when it applies", () => {
+// Runs the sync's statements for a snapshot and GitHub's current logins.
+function sync(db, snapshot, githubUsers) {
+    for (const change of selectUsernameChanges(snapshot, githubUsers))
+        db.exec(syncSql(change).join("\n"));
+    return db
+        .prepare("SELECT github_username FROM user ORDER BY github_id")
+        .all()
+        .map((row) => row.github_username);
+}
+
+function usersDb(rows) {
     const db = new DatabaseSync(":memory:");
     db.exec(`CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);
-        CREATE UNIQUE INDEX user_github_username_unique ON user (lower(github_username));
-        INSERT INTO user VALUES ('owner', 2, 'old-name'), ('stale', 3, 'New-Name');`);
-    const rename = {
-        id: "owner",
-        githubId: 2,
-        previousUsername: "old-name",
-        githubUsername: "new-name",
-    };
-    const apply = (change) => db.exec(releaseSql(change) + updateSql(change));
-    const usernames = () =>
-        db
-            .prepare("SELECT github_username FROM user ORDER BY github_id")
-            .all()
-            .map((row) => row.github_username);
+        CREATE UNIQUE INDEX user_github_username_unique ON user (lower(github_username));`);
+    for (const [id, githubId, githubUsername] of rows)
+        db.prepare("INSERT INTO user VALUES (?, ?, ?)").run(
+            id,
+            githubId,
+            githubUsername,
+        );
+    return db;
+}
 
-    apply({ ...rename, previousUsername: "outdated" });
-    assert.deepEqual(usernames(), ["old-name", "New-Name"]);
-    apply(rename);
-    assert.deepEqual(usernames(), ["new-name", null]);
+const snapshotOf = (rows) =>
+    rows.map(([id, githubId, githubUsername]) => ({
+        id,
+        githubId,
+        githubUsername,
+    }));
+
+test("a rename takes its login from a stale holder only when it applies", () => {
+    const rows = [
+        ["owner", 2, "old-name"],
+        ["stale", 3, "New-Name"],
+    ];
+    const db = usersDb(rows);
+    const outdated = snapshotOf(rows).map((user) =>
+        user.id === "owner" ? { ...user, githubUsername: "outdated" } : user,
+    );
+    assert.deepEqual(sync(db, outdated, [{ githubId: 2, login: "new-name" }]), [
+        "old-name",
+        "New-Name",
+    ]);
+    assert.deepEqual(
+        sync(db, snapshotOf(rows), [{ githubId: 2, login: "new-name" }]),
+        ["new-name", null],
+    );
     db.close();
 });
 
 test("rename chains and swaps in one run keep every login", () => {
-    const db = new DatabaseSync(":memory:");
-    db.exec(`CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);
-        CREATE UNIQUE INDEX user_github_username_unique ON user (lower(github_username));
-        INSERT INTO user VALUES ('a', 1, 'alpha'), ('b', 2, 'beta'), ('c', 3, 'x'), ('d', 4, 'y');`);
-    const apply = (id, githubId, previousUsername, githubUsername) => {
-        const change = { id, githubId, previousUsername, githubUsername };
-        db.exec(releaseSql(change) + updateSql(change));
-    };
-    apply("a", 1, "alpha", "beta");
-    apply("b", 2, "beta", "gamma");
-    apply("c", 3, "x", "y");
-    apply("d", 4, "y", "x");
+    const rows = [
+        ["a", 1, "alpha"],
+        ["b", 2, "beta"],
+        ["c", 3, "x"],
+        ["d", 4, "y"],
+    ];
+    const db = usersDb(rows);
     assert.deepEqual(
-        db
-            .prepare("SELECT github_username FROM user ORDER BY github_id")
-            .all()
-            .map((row) => row.github_username),
+        sync(db, snapshotOf(rows), [
+            { githubId: 1, login: "beta" },
+            { githubId: 2, login: "gamma" },
+            { githubId: 3, login: "y" },
+            { githubId: 4, login: "x" },
+        ]),
         ["beta", "gamma", "y", "x"],
     );
     db.close();
 });
 
-test("releasing a login needs the unique index instead of scanning", () => {
+test("a login a newer sign-in took after the export stays with it", () => {
+    // Exported: A had "old". Since then A signed in as "new", then B took
+    // "new" on GitHub and signed in, which cleared A.
+    const db = usersDb([
+        ["a", 1, null],
+        ["b", 2, "new"],
+    ]);
+    const snapshot = snapshotOf([
+        ["a", 1, "old"],
+        ["b", 2, "bee"],
+    ]);
+    assert.deepEqual(sync(db, snapshot, [{ githubId: 1, login: "new" }]), [
+        null,
+        "new",
+    ]);
+    db.close();
+});
+
+test("a username update needs the unique index instead of scanning", () => {
     const db = new DatabaseSync(":memory:");
     db.exec(
         "CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);",
@@ -154,7 +196,7 @@ test("releasing a login needs the unique index instead of scanning", () => {
         previousUsername: "alpha",
         githubUsername: "beta",
     };
-    assert.throws(() => db.exec(releaseSql(change)), /no such index/);
+    assert.throws(() => db.exec(updateSql(change)), /no such index/);
     db.close();
 });
 

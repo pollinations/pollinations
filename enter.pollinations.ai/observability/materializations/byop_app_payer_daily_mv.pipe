@@ -42,7 +42,7 @@ SQL >
                 AND is_billed_usage
                 AND selected_meter_slug IN ('v1:meter:pack', 'local:pack'),
                 -- Only the part the payer's paid credit covered.
-                -- Sandbox and MCP rows carry no balances and count in full.
+                -- Older sandbox and MCP rows carry no balances and count in full.
                 if(mapContains(balances, 'v1:meter:pack'), least(total_price, greatest(0, balances['v1:meter:pack'])), total_price),
                 0
             )

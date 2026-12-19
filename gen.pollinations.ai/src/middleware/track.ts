@@ -7,11 +7,11 @@ import {
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
-import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
     type MarkupResolution,
+    paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
 import {
@@ -578,10 +578,8 @@ export const track = (eventType: EventType) =>
                     billedPrice = deduction.billedPrice;
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
-                    if (payerBucket === "pack" && packBalance != null)
-                        packBalanceBeforeCharge = roundPollenLedgerAmount(
-                            packBalance + billedPrice,
-                        );
+                    packBalanceBeforeCharge =
+                        paidBalanceBeforeCharge(deduction);
                     const lowBalanceThreshold =
                         deduction.lastPackPollen == null
                             ? null
@@ -611,9 +609,6 @@ export const track = (eventType: EventType) =>
                     ? {
                           ...admission,
                           ...payerBucketToMeter(payerBucket),
-                          // Paid credit just before this charge, from the debit
-                          // itself: concurrent requests each see their own, so
-                          // quest sums can count only the spend it covered.
                           ...(packBalanceBeforeCharge != null && {
                               balances: {
                                   ...admission.balances,

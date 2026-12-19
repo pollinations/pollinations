@@ -53,21 +53,18 @@ const xmlBase = (element, fallback) => {
     }
 };
 const link = (value, base) => {
-    const selected = array(value).find(
-        (v) =>
-            typeof v === "string" || !v["@_rel"] || v["@_rel"] === "alternate",
-    );
-    // An RSS <link> with any attribute, even xmlns, is an object holding text.
-    const href = selected?.["@_href"] ?? text(selected);
-    if (!href) return undefined;
-    try {
-        const url = new URL(href, xmlBase(selected, base));
-        return ["http:", "https:"].includes(url.protocol)
-            ? url.href
-            : undefined;
-    } catch {
-        return undefined;
+    for (const candidate of array(value)) {
+        const rel = candidate?.["@_rel"];
+        if (rel && rel !== "alternate") continue;
+        // An RSS <link> with any attribute, even xmlns, is an object holding text.
+        const href = candidate?.["@_href"] ?? text(candidate);
+        if (!href) continue;
+        try {
+            const url = new URL(href, xmlBase(candidate, base));
+            if (["http:", "https:"].includes(url.protocol)) return url.href;
+        } catch {}
     }
+    return undefined;
 };
 
 const guidPermalink = (guid) => {

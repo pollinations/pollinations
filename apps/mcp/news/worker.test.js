@@ -1587,3 +1587,19 @@ test("RSS links fall back to a permalink GUID only", () => {
         ],
     );
 });
+
+test("feed links skip empty or non-http candidates", () => {
+    const atom = parseFeed(
+        "<feed xmlns='http://www.w3.org/2005/Atom'><title>Atom</title><link rel='alternate'/><link rel='alternate' href=''/><link rel='alternate' href='/ok'/><entry><title>First</title><link/><link href='/first'/></entry></feed>",
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(atom.link, "https://example.com/ok");
+    assert.equal(atom.entries[0].link, "https://example.com/first");
+    const rss = parseFeed(
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>RSS</title><link/><atom:link rel="alternate" href="/ok"/><item><title>One</title><link/></item></channel></rss>',
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(rss.link, "https://example.com/ok");
+});

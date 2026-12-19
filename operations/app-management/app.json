@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🖼️",
+    "name": "Pollen Texture Lab",
+    "url": null,
+    "description": "Prompt to PBR material in Blender: generates seamless textures with your own Pollinations balance and builds base color, normal and roughness maps on the selected mesh.",
+    "language": "en",
+    "category": "image",
+    "platform": "desktop",
+    "githubUsername": "rekty",
+    "githubUserId": "30191185",
+    "repositoryUrl": "https://github.com/rekty/pollen-texture-lab",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23536",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4a08b645-ec5b-4847-be7e-7f770c364a40"
+  },
+  {
     "emoji": "🎬",
     "name": "Video Director",
     "url": null,

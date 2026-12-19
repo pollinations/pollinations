@@ -269,7 +269,9 @@ async function parseEditInput(c: Context): Promise<{
     const parsed = CreateImageEditRequestSchema.safeParse(body);
     if (!parsed.success)
         throw new UpstreamError(400, {
-            message: parsed.error.issues.map((i) => i.message).join(", "),
+            message: parsed.error.issues
+                .map((i) => `${i.path.join(".") || "body"}: ${i.message}`)
+                .join(", "),
         });
 
     const imageUrls =

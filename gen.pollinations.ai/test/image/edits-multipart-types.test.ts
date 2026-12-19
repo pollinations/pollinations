@@ -63,3 +63,42 @@ test.for([
         await waitOnExecutionContext(ctx);
     },
 );
+
+test.for([
+    {
+        name: "missing image",
+        body: { prompt: "make it blue" },
+        expected: "image: Invalid input",
+    },
+    {
+        name: "empty prompt and invalid image",
+        body: { prompt: "", image: 123 },
+        expected:
+            "prompt: Too small: expected string to have >=1 characters, image: Invalid input",
+    },
+])(
+    "names the invalid JSON edit field: $name",
+    async ({ body, expected }, { apiKey }) => {
+        const mocks = createFetchMock({ tinybird: createMockTinybird() });
+        await mocks.enable("tinybird");
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/images/edits", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${apiKey}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+            }),
+            env,
+            ctx,
+        );
+
+        expect(response.status).toBe(400);
+        expect(await response.json()).toMatchObject({
+            error: { message: expected },
+        });
+        await waitOnExecutionContext(ctx);
+    },
+);

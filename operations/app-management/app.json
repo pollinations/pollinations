@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🎮",
+    "name": "Night Market",
+    "url": "https://night-market-haggle.pollinations.app",
+    "description": "Haggle by voice with three stall keepers (an owl, a badger, a frog) before your 40 coins run out. Prices come from code; the realtime voice model only acts them out.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-night-market",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-17",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23490",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/48f1e1f3-b283-4d04-8454-8257a074efdb"
+  },
+  {
+    "emoji": "🎮",
     "name": "Echo Vault",
     "url": "https://echo-vault.pollinations.app",
     "description": "A riddle game you play by speaking: the keeper reads riddles aloud over Pollinations realtime voice, you answer out loud to open five vault doors. Runs on quest credit.",

@@ -1,6 +1,27 @@
 [
   {
     "emoji": "🖼️",
+    "name": "Pollinations AI for Blender",
+    "url": null,
+    "description": "Blender extension that generates textures, reference images and world backgrounds from prompts with Pollinations models; each user signs in and pays from their own balance.",
+    "language": "en",
+    "category": "image",
+    "platform": "desktop",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/pollinations-blender",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-15",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23073",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/67aa3ec7-9b5b-46e5-861d-448f08561175"
+  },
+  {
+    "emoji": "🖼️",
     "name": "Pollen Texture Lab",
     "url": null,
     "description": "Prompt to PBR material in Blender: generates seamless textures with your own Pollinations balance and builds base color, normal and roughness maps on the selected mesh.",

@@ -2770,6 +2770,12 @@ export const accountRoutes = new Hono<Env>()
                                         .describe(
                                             "Server-attested app attribution for user-authorized keys. Null when the key has no associated App Key.",
                                         ),
+                                    signInApp: z
+                                        .string()
+                                        .nullable()
+                                        .describe(
+                                            "The app this key acts for: its App Key ID, or the web host of an app signed in without one. Also set on keys such a key created. Null for the account owner's own keys.",
+                                        ),
                                 }),
                             ),
                         },
@@ -2838,6 +2844,7 @@ export const accountRoutes = new Hono<Env>()
                     ? null
                     : (c.var.auth.user?.id ?? null),
                 byopApp,
+                signInApp: signInApp(apiKey) ?? null,
             });
         },
     )

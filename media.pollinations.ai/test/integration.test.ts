@@ -106,7 +106,7 @@ const KEY_IDENTITIES: Record<
         type?: string;
         name?: string | null;
         userId?: string | null;
-        byopApp?: { clientKeyId: string } | null;
+        signInApp?: string | null;
     }
 > = {
     // Uploading is secret-key only; publishable keys ship inside public
@@ -116,7 +116,7 @@ const KEY_IDENTITIES: Record<
         type: "publishable",
         name: "alice-public-key",
         userId: "user_alice",
-        byopApp: null,
+        signInApp: null,
     },
     sk_app_alice: {
         id: "key_alice",
@@ -124,14 +124,14 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-key",
         userId: "user_alice",
-        byopApp: { clientKeyId: "pk_app_1" },
+        signInApp: "pk_app_1",
     },
     sk_app_bob: {
         valid: true,
         type: "secret",
         name: "bob-key",
         userId: "user_bob",
-        byopApp: null,
+        signInApp: null,
     },
     // Enter reports no user for x402 prepaid keys, which share one account.
     sk_prepaid: {
@@ -139,7 +139,7 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "prepaid-key",
         userId: null,
-        byopApp: null,
+        signInApp: null,
     },
     // Deleting media is secret-key only, so delete tests use these.
     sk_alice: {
@@ -147,14 +147,14 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-secret",
         userId: "user_alice",
-        byopApp: null,
+        signInApp: null,
     },
     sk_bob: {
         valid: true,
         type: "secret",
         name: "bob-secret",
         userId: "user_bob",
-        byopApp: null,
+        signInApp: null,
     },
     // A secret key another app received through Alice's sign-in (BYOP).
     sk_alice_app2: {
@@ -162,7 +162,7 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-app2",
         userId: "user_alice",
-        byopApp: { clientKeyId: "pk_app_2" },
+        signInApp: "pk_app_2",
     },
     // An agent run token reports its parent key's identity, type included.
     ag_alice: {
@@ -170,7 +170,7 @@ const KEY_IDENTITIES: Record<
         type: "secret",
         name: "alice-secret",
         userId: "user_alice",
-        byopApp: null,
+        signInApp: null,
     },
 };
 

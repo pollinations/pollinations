@@ -588,6 +588,74 @@ test("GET /api/account/key - returns byopApp null for non-BYOP key", {
     expect(data.byopApp).toBeNull();
 });
 
+test("GET /api/account/key - one sign-in app for app, keyless and child keys", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const signInAppOf = async (key: string) => {
+        const response = await SELF.fetch(`http://localhost:3000${endpoint}`, {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { signInApp: string | null })
+            .signInApp;
+    };
+
+    const owner = await createApiKeyViaApi(accountToken, { name: "owner" });
+    expect(await signInAppOf(owner.key)).toBeNull();
+
+    // A sign-in without an App Key acts for its web host.
+    const keyless = await createApiKeyViaApi(accountToken, { name: "keyless" });
+    await updateKey(keyless.id, {
+        metadata: JSON.stringify({
+            createdVia: "redirect-auth",
+            redirectOrigin: "https://keyless.example",
+        }),
+    });
+    expect(await signInAppOf(keyless.key)).toBe("keyless.example");
+
+    // An app's sign-in key, and a key it creates, act for that app and are
+    // banned with the app's developer.
+    const app = await createApiKeyViaApi(accountToken, {
+        name: "app",
+        type: "publishable",
+    });
+    const signIn = await createApiKeyViaApi(accountToken, {
+        name: "app-sign-in",
+        accountPermissions: ["keys"],
+    });
+    await updateKey(signIn.id, { byopClientKeyId: app.id });
+    const childResponse = await SELF.fetch(
+        "http://localhost:3000/api/account/keys",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${signIn.key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ name: "app-child" }),
+        },
+    );
+    expect(childResponse.status).toBe(200);
+    const child = (await childResponse.json()) as { key: string };
+    expect(await signInAppOf(signIn.key)).toBe(app.id);
+    expect(await signInAppOf(child.key)).toBe(app.id);
+
+    const db = drizzle(env.DB);
+    await db.insert(schema.user).values({
+        id: "app-developer",
+        name: "Developer",
+        email: "developer@example.test",
+        banned: true,
+        banReason: "Test ban",
+    });
+    await updateKey(app.id, { referenceId: "app-developer" });
+    await expect(authenticateKey(child.key)).rejects.toMatchObject({
+        name: "BannedAccountError",
+    });
+    expect(await signInAppOf(owner.key)).toBeNull();
+});
+
 test("GET /api/account/key - works with query parameter", {
     timeout: 30000,
 }, async ({ apiKey, mocks }) => {

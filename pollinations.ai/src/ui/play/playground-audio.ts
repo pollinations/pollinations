@@ -216,9 +216,10 @@ export function audioConstraintError(
     files: File[],
     durations: ReadonlyMap<File, number | null>,
     hasVisual: boolean,
+    hasFirstFrame = false,
 ) {
     if (!rules || !files.length) return null;
-    if (rules.requires_reference_visual && !hasVisual)
+    if (rules.requires_reference_visual && !hasVisual && !hasFirstFrame)
         return "Add a reference image or video with the audio.";
     if (!rules.min_seconds && !rules.max_seconds && !rules.max_total_seconds)
         return null;

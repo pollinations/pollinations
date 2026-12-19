@@ -1,6 +1,9 @@
 import { Pollinations } from "@pollinations/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { getAudioModelsInfo } from "../../../../shared/registry/model-info";
+import {
+    getAudioModelsInfo,
+    getImageModelsInfo,
+} from "../../../../shared/registry/model-info";
 import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
@@ -590,6 +593,23 @@ describe("catalog audio input constraints", () => {
         expect(validate(9, 2)).toContain("at most 8");
         expect(validate(4, 7)).toContain("10 seconds of audio in total");
         expect(validate(2, 3, false)).toContain("reference image or video");
+    });
+    it("accepts the first frame as the visual for HeyGen speech", () => {
+        const model = getImageModelsInfo().find(
+            (entry) => entry.name === "heygen/heygen-avatar-6",
+        );
+        const constraints = model?.audio_input_constraints;
+        expect(constraints?.requires_reference_visual).toBe(true);
+        const durations = new Map([[file, 5]]);
+        expect(
+            audioConstraintError(constraints, [file], durations, false, true),
+        ).toBeNull();
+        expect(
+            audioConstraintError(constraints, [file], durations, true),
+        ).toBeNull();
+        expect(
+            audioConstraintError(constraints, [file], durations, false),
+        ).toContain("reference image or video");
     });
     it("waits for metadata and lets the API handle formats without a local preview", () => {
         expect(audioConstraintError(rules, files, new Map(), true)).toContain(

@@ -257,6 +257,15 @@ it("useMediaPlayback toggles and rewinds on stop", async () => {
     expect(player.current.duration).toBe(12);
     expect(onDuration).toHaveBeenCalledWith(12);
     expect(element.currentTime).toBe(0);
+
+    element.play.mockClear();
+    await unmount();
+    const disabled = await renderHook(() =>
+        useMediaPlayback({ src: "clip.wav", disabled: true }),
+    );
+    disabled.current.mediaProps.ref(element as never);
+    disabled.current.toggle();
+    expect(element.play).not.toHaveBeenCalled();
 });
 
 it("useVideoControls seeks the video and tracks it", async () => {
@@ -317,6 +326,21 @@ describe("useMediaRecorder", () => {
         expect(track.stop).toHaveBeenCalled();
         expect(recorder.current.status).toBe("idle");
         expect(onBusyChange.mock.calls).toEqual([[true], [false]]);
+    });
+
+    it("opens one stream when start is pressed twice", async () => {
+        const getUserMedia = vi.fn(async () => stream);
+        stubCapture(getUserMedia);
+        const recorder = await renderHook(() =>
+            useMediaRecorder({ video: true, maxBytes: 100, onRecord: vi.fn() }),
+        );
+        await act(async () => {
+            await Promise.all([
+                recorder.current.start(),
+                recorder.current.start(),
+            ]);
+        });
+        expect(getUserMedia).toHaveBeenCalledTimes(1);
     });
 
     it("explains a refused permission", async () => {

@@ -89,6 +89,16 @@ it("useAppUserAccount shows an app key's budget and links back", async () => {
     expect(budget.current.topUpUrl).toBe("https://enter.example/top-up");
 });
 
+it("useAppUserAccount shows nothing of the account once signed out", async () => {
+    account.isLoggedIn = false;
+    account.profile = { name: "Ada" };
+    account.key = { id: "key_1", pollenBudget: 2 };
+    const signedOut = await renderHook(() => useAppUserAccount());
+    expect(signedOut.current.name).toBe(null);
+    expect(signedOut.current.pollen).toBe(undefined);
+    expect(signedOut.current.editKeyUrl).toBe(undefined);
+});
+
 it("useAppUserAccount shows the wallet only when the key may read it", async () => {
     account.wallet = { paid: 1, tier: 3 };
     account.key = {

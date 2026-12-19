@@ -64,6 +64,8 @@ export function useMediaRecorder({
     }, [video]);
 
     async function start() {
+        // One capture at a time: a second stream would outlive stop().
+        if (busy.current) return;
         setError("");
         setState("requesting");
         busy.current = true;

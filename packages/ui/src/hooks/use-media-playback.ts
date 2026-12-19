@@ -55,6 +55,7 @@ export function useMediaPlayback({
         const element = media.current;
         if (!element) return;
         if (!element.paused) return element.pause();
+        if (disabled) return;
         void element.play().catch((cause: unknown) => {
             if (!(cause instanceof DOMException && cause.name === "AbortError"))
                 setError(true);

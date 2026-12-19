@@ -35,7 +35,9 @@ export function useAppUserAccount() {
 
     const wallet = balance.data?.accountBalance;
     let pollen: AccountPollenSource | undefined;
-    if (isOutageError(key.error) || isOutageError(balance.error)) {
+    if (!isLoggedIn) {
+        // The SDK clears the account a render after sign-out; show none of it.
+    } else if (isOutageError(key.error) || isOutageError(balance.error)) {
         pollen = { type: "unavailable" };
     } else if (key.data && key.data.pollenBudget !== null) {
         pollen = {
@@ -61,14 +63,15 @@ export function useAppUserAccount() {
         if (returnUrl) url.searchParams.set("redirect", returnUrl);
         return url.href;
     };
-    const keyId = key.data?.id;
+    const keyId = isLoggedIn ? key.data?.id : undefined;
+    const shown = isLoggedIn ? profile.data : undefined;
 
     return {
         isLoggedIn,
         login,
         logout,
-        name: profile.data?.name || profile.data?.githubUsername || null,
-        avatarUrl: profile.data?.image,
+        name: shown?.name || shown?.githubUsername || null,
+        avatarUrl: shown?.image,
         /** Undefined until there is something to show. */
         pollen,
         dashboardUrl: new URL("/pollen", enterUrl).href,

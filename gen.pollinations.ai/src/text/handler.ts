@@ -530,7 +530,8 @@ async function generateTextResponse(
         const publicCompletion = publicChatCompletion(completion);
         if (contentResponse) {
             // Plain text cannot carry a finish reason, so a filtered answer
-            // with nothing in it would read as a successful empty reply.
+            // with nothing in it would read as a successful empty reply. It
+            // stays billed like any filtered completion with usage.
             const [choice] = publicCompletion.choices ?? [];
             if (
                 choice?.finish_reason === "content_filter" &&
@@ -540,6 +541,12 @@ async function generateTextResponse(
                     message: CONTENT_FILTERED_MESSAGE,
                     errorCode: CONTENT_POLICY_ERROR_CODE,
                     requestUrl: c.var.upstreamRequestUrl,
+                    billedUsage: openaiUsageToUsage(
+                        completion.usage as Parameters<
+                            typeof openaiUsageToUsage
+                        >[0],
+                    ),
+                    billedOutput: completion,
                 });
             }
             c.var.track?.overrideResponseTracking(trackingResponse.clone());

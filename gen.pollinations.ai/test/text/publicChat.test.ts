@@ -1937,8 +1937,8 @@ it("returns Vercel's AI SDK content-filter finish as content_filter, not an empt
     );
     expect(chat.calls).toBe(1);
 
-    // Plain text cannot show the finish reason, so it must not be a billed
-    // empty 200.
+    // Plain text cannot show the finish reason, so it must not be an empty
+    // 200. The provider's charge stays billed, as for Chat.
     const plain = await chatThroughHandler(
         model,
         "ai-gateway.vercel.sh",
@@ -1956,7 +1956,11 @@ it("returns Vercel's AI SDK content-filter finish as content_filter, not an empt
     expect(plain.response.status, plain.text).toBe(422);
     expect(JSON.parse(plain.text).error.code).toBe("content_policy_violation");
     expect(plain.calls).toBe(1);
-    expect(plain.balance?.packBalance).toBe(100);
+    expect(plain.balance?.packBalance).toBeCloseTo(
+        chat.balance?.packBalance ?? 0,
+        10,
+    );
+    expect(plain.balance?.packBalance).toBeLessThan(100);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {

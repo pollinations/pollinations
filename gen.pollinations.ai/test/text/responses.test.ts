@@ -366,9 +366,10 @@ describe("direct Responses transport", () => {
 
     it.each([
         [400, 400, "output_token_limit_exceeded", false],
+        [429, 502, undefined, true],
         [500, 500, undefined, true],
     ] as const)(
-        "types a provider %s output-limit rejection only as a 4xx",
+        "types a provider %s output-limit rejection only as a 400",
         async (providerStatus, status, code, retryable) => {
             const input = request({ max_output_tokens: 1 });
             const error = await callDirectResponses(

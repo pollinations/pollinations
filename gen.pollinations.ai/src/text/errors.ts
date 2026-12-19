@@ -35,13 +35,8 @@ export function textProviderRejection(details: unknown, status?: number) {
     ) {
         return { status: 400, errorCode: "context_length_exceeded" } as const;
     }
-    // Only a provider 4xx: a failure without one keeps its fallback.
-    if (
-        status !== undefined &&
-        status >= 400 &&
-        status < 500 &&
-        OUTPUT_LIMIT_TOO_LOW.test(text)
-    )
+    // Only a provider 400: other statuses keep their fallback.
+    if (status === 400 && OUTPUT_LIMIT_TOO_LOW.test(text))
         return {
             status: 400,
             errorCode: "output_token_limit_exceeded",

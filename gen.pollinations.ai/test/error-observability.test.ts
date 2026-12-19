@@ -949,6 +949,10 @@ describe("error observability", () => {
             "upstream_error",
         ],
         [
+            "max_tokens must be at least 16, and at most 4096, got 8192",
+            "upstream_error",
+        ],
+        [
             "Unsupported parameter: 'stop' is not supported with this model.",
             "unsupported_parameter",
         ],

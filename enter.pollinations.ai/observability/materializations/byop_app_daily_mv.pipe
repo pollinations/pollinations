@@ -29,7 +29,9 @@ SQL >
             'quest',
             'unfunded'
         ) AS funding_source,
-        sumState(toUInt64(is_final)) AS all_calls,  -- attempts are not requests
+        -- Attempts are not requests; a looping 402 is one row standing for
+        -- 1 + suppressed_refusals requests.
+        sumState(toUInt64(is_final) * (1 + suppressed_refusals)) AS all_calls,
         sumState(toUInt64(response_status >= 200 AND response_status < 300)) AS successful_calls,
         sumState(
             toUInt64(response_status >= 200 AND response_status < 300 AND is_billed_usage)
@@ -70,3 +72,5 @@ SQL >
 
 TYPE MATERIALIZED
 DATASOURCE byop_app_daily
+
+DEPLOYMENT_METHOD alter

@@ -68,7 +68,8 @@ SQL >
         -- failure no user ever saw. This makes the rollup identical to
         -- `model_health`; the difference against its routes is the retried
         -- attempts, which `fallback_rescues` accounts for.
-        if(GROUPING(model_used) = 1, countIf(is_final), count()) as total_requests,
+        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
+        if(GROUPING(model_used) = 1, sumIf(1 + suppressed_refusals, is_final), sum(1 + suppressed_refusals)) as total_requests,
         if(
             GROUPING(model_used) = 1,
             countIf(is_final AND response_status >= 200 AND response_status < 300),
@@ -76,13 +77,13 @@ SQL >
         ) as status_2xx,
         if(
             GROUPING(model_used) = 1,
-            countIf(is_final AND response_status >= 400 AND response_status < 500),
-            countIf(response_status >= 400 AND response_status < 500)
+            sumIf(1 + suppressed_refusals, is_final AND response_status >= 400 AND response_status < 500),
+            sumIf(1 + suppressed_refusals, response_status >= 400 AND response_status < 500)
         ) as errors_4xx,
         if(
             GROUPING(model_used) = 1,
-            countIf(is_final AND response_status = 402),
-            countIf(response_status = 402)
+            sumIf(1 + suppressed_refusals, is_final AND response_status = 402),
+            sumIf(1 + suppressed_refusals, response_status = 402)
         ) as errors_402,
         if(
             GROUPING(model_used) = 1,

@@ -10,7 +10,7 @@ SQL >
     %
     SELECT
         user_id,
-        count() AS requests,
+        sum(1 + suppressed_refusals) AS requests,  -- a looping 402 stands for its skipped repeats
         uniq(resolved_model_requested) AS models,
         toUnixTimestamp(max(start_time)) AS last_request
     FROM generation_events_classified

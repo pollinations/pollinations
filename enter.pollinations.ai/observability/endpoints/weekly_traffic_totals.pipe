@@ -19,8 +19,9 @@ SQL >
         ) AS request_cost
     SELECT
         formatDateTime(toStartOfWeek(start_time, 1), '%Y-%m-%d') AS week,
-        count() AS total_requests,
-        countIf(traffic_group = 'legacy') AS legacy_requests,
+        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
+        sum(1 + suppressed_refusals) AS total_requests,
+        sumIf(1 + suppressed_refusals, traffic_group = 'legacy') AS legacy_requests,
         sum(request_cost) AS total_cost_usd,
         sumIf(request_cost, traffic_group = 'legacy') AS legacy_cost_usd
     FROM generation_events_classified

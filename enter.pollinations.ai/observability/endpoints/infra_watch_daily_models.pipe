@@ -16,10 +16,11 @@ SQL >
         user_id NOT IN ('', 'undefined') AS known_account
     SELECT
         resolved_model_requested AS model,
-        countIf(is_final) AS final_requests,
+        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
+        sumIf(1 + suppressed_refusals, is_final) AS final_requests,
         countIf(is_final AND response_status BETWEEN 200 AND 299) AS final_2xx,
         countIf(final_client_error AND NOT before_provider) AS after_4xx,
-        countIf(final_client_error AND before_provider) AS before_4xx,
+        sumIf(1 + suppressed_refusals, final_client_error AND before_provider) AS before_4xx,
         countIf(disconnected) AS final_499,
         countIf(is_final AND response_status BETWEEN 500 AND 599) AS final_5xx,
         uniqIf(user_id, final_client_error AND NOT before_provider AND known_account) AS accounts_after_4xx,

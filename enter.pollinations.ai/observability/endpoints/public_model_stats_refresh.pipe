@@ -24,7 +24,8 @@ SQL >
         calls.user_id as user_id,
         calls.total_price + ifNull(steps.run_price, 0) as price,
         calls.response_status as response_status,
-        calls.response_time as response_time
+        calls.response_time as response_time,
+        calls.suppressed_refusals as suppressed_refusals
     FROM generation_event_v2 as calls
     LEFT JOIN agent_run_steps as steps ON calls.request_id = steps.run_id
     WHERE calls.start_time >= now() - INTERVAL 7 DAY
@@ -38,13 +39,14 @@ NODE public_model_stats_node
 SQL >
     SELECT
         model,
-        count() as request_count,
+        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
+        sum(1 + suppressed_refusals) as request_count,
         countIf(response_status >= 200 AND response_status < 300) as success_count,
         countIf(response_status >= 200 AND response_status < 300 AND price > 0) as priced_success_count,
         uniqIf(user_id, response_status >= 200 AND response_status < 300 AND user_id != 'undefined') as user_count,
         round(if(priced_success_count >= 3, medianIf(price, response_status >= 200 AND response_status < 300 AND price > 0), 0), 6) as avg_cost_usd,
         round(avgIf(response_time, response_status >= 200 AND response_status < 300), 0) as avg_response_ms,
-        countIf(response_status >= 400) as error_count
+        sumIf(1 + suppressed_refusals, response_status >= 400) as error_count
     FROM priced_calls
     GROUP BY model
     -- Two callers, not just three calls: a private community model is owner-only callable

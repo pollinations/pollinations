@@ -8,7 +8,8 @@ NODE app_request_counts_node
 SQL >
     SELECT
         toString(users.github_id) AS github_user_id,
-        count() AS requests
+        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
+        sum(1 + events.suppressed_refusals) AS requests
     FROM generation_event_v2 events
     INNER JOIN current_d1_user users ON events.user_id = users.id
     WHERE events.start_time > now() - INTERVAL 1 DAY

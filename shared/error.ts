@@ -712,13 +712,6 @@ export function errorCategory(error: Error): string {
         )
     )
         return "provider_account_blocked";
-    // A GPU worker's full queue: capacity handed to the next backend, not an
-    // outage. Infra Watch excludes exactly this from fallback rescues.
-    if (
-        upstream?.upstreamStatus === 503 &&
-        /^queue full$/i.test(providerErrorText(responseBody) ?? "")
-    )
-        return "queue_full";
     const typedRefusal = typedContentRefusal(responseBody);
     if (typedRefusal) return "content_filtered";
     if (

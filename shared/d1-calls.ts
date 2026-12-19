@@ -69,6 +69,7 @@ type Scope = {
 };
 
 const scope = new AsyncLocalStorage<Scope>();
+const noRetry = new AsyncLocalStorage<true>();
 const timedDatabases = new WeakSet<D1Database>();
 const statements = new WeakMap<
     D1PreparedStatement,
@@ -173,16 +174,36 @@ function timedStatement(
     return timed;
 }
 
-// D1 refuses calls while another database on its machine stalls it
-// (Cloudflare case 02474206). It refuses before the query runs, so a retry
-// cannot repeat a write. In production the refusals come in bursts of 5–7 s
-// and a retry only gets through once its burst is over: the key lookup's
-// single retry 1–3 s later recovered 30%. Two retries, about 1 s and 3 s
-// apart with ±50% jitter so isolates do not retry in step, reach past most
-// bursts and cap the wait at 6 s, paid only by calls that would fail anyway.
-// Not "Too many resources consumed" (kind resource_limit), where a retry adds
-// load, nor network errors, where the query may have run.
+// D1 refuses calls from its queue while another database on its machine
+// stalls it (Cloudflare case 02474206), before the query runs, so a retry
+// cannot repeat a write. Only these two refusals are retried: any other
+// overload ("Too many resources consumed" adds load) or error, such as a lost
+// connection, may have run the query or would add load.
+const QUEUE_REFUSAL =
+    /^(D1_ERROR|D1 DB)\b.*\b(Requests queued for too long|Too many requests queued)\b/i;
+// In production the refusals come in bursts of 5–7 s and a retry only gets
+// through once its burst is over: the key lookup's single retry 1–3 s later
+// recovered 30%. Two retries, about 1 s and 3 s apart with ±50% jitter so
+// isolates do not retry in step, reach past most bursts. That is at most 6 s
+// per D1 call, not per request: a request whose calls are refused one after
+// another waits for each. Only calls that would fail anyway wait.
 const RETRY_DELAYS_MS = [1000, 3000];
+
+/**
+ * Runs `call` with its D1 refusals failing at once, for callers that must not
+ * wait, such as a realtime session that keeps spending while it is funded.
+ */
+export function withoutD1Retry<T>(call: () => T): T {
+    return noRetry.run(true, call);
+}
+
+function retryable(error: unknown): boolean {
+    return (
+        !noRetry.getStore() &&
+        error instanceof Error &&
+        QUEUE_REFUSAL.test(error.message)
+    );
+}
 
 async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
@@ -194,8 +215,7 @@ async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
         } catch (error) {
             record(sql, attempt > 0, startedAt, undefined, error);
             const delay = RETRY_DELAYS_MS[attempt];
-            if (delay === undefined || d1ErrorKind(error) !== "overloaded")
-                throw error;
+            if (delay === undefined || !retryable(error)) throw error;
             await new Promise((resolve) =>
                 setTimeout(resolve, delay * (0.5 + Math.random())),
             );

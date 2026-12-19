@@ -671,6 +671,14 @@ export function typedContentRefusal(body: unknown): boolean | undefined {
     return undefined;
 }
 
+function isGpuQueueFull(body: string | undefined): boolean {
+    try {
+        return JSON.parse(body ?? "")?.detail === "Queue full";
+    } catch {
+        return false;
+    }
+}
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -712,15 +720,13 @@ export function errorCategory(error: Error): string {
         )
     )
         return "provider_account_blocked";
-    // A GPU worker's full queue: capacity handed to the next backend, not an
-    // outage. Infra Watch excludes exactly this from fallback rescues.
-    if (
-        upstream?.upstreamStatus === 503 &&
-        /^queue full$/i.test(providerErrorText(responseBody) ?? "")
-    )
-        return "queue_full";
     const typedRefusal = typedContentRefusal(responseBody);
     if (typedRefusal) return "content_filtered";
+    // A GPU worker's full queue (FastAPI `{"detail": "Queue full"}`): capacity
+    // handed to the next backend, not an outage. Infra Watch excludes exactly
+    // this from fallback rescues.
+    if (upstream?.upstreamStatus === 503 && isGpuQueueFull(responseBody))
+        return "queue_full";
     if (
         ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)

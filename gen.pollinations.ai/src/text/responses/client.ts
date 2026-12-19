@@ -204,6 +204,7 @@ export async function callDirectResponses(
     ) {
         throw new UpstreamError(400, {
             message: `This route requires an output token limit of at least ${target.minOutputTokens}`,
+            errorCode: "output_token_limit_exceeded",
         });
     }
     if (target.streamUpstream && !request.stream) {
@@ -294,7 +295,10 @@ export async function callDirectResponses(
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
         if (!target.callerFacingStatus)
-            Object.assign(error, textProviderRejection(details));
+            Object.assign(
+                error,
+                textProviderRejection(details, response.status),
+            );
         throw error;
     }
     if (request.stream && !response.body) {

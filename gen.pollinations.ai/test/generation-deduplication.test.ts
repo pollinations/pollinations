@@ -3,7 +3,11 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import type { Logger } from "@logtape/logtape";
-import { type ErrorVariables, handleError } from "@shared/error.ts";
+import {
+    type ErrorVariables,
+    errorCategory,
+    handleError,
+} from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -12,12 +16,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
 import {
+    cacheFailureFields,
     createGenerationCache,
     type GenerationCacheAdapter,
     type GenerationCacheVariables,
     prepareGenerationRequest,
 } from "@/middleware/generation-cache.ts";
 import {
+    COMPLETED_READ_RETRY_DELAYS_MS,
     deduplicateGeneration,
     type GenerationJob,
 } from "@/middleware/generation-deduplication.ts";
@@ -651,9 +657,10 @@ describe("generation request deduplication", () => {
             const get = vi
                 .spyOn(adapter, "get")
                 .mockImplementation(async () => {
+                    // A failed completed read is retried; this one stays down.
                     if (
                         failure === "initial-cache" ||
-                        (get.mock.calls.length === 2 && failure !== "rpc")
+                        (get.mock.calls.length >= 2 && failure !== "rpc")
                     ) {
                         throw cacheError;
                     }
@@ -716,11 +723,91 @@ describe("generation request deduplication", () => {
                 failure === "initial-cache" ? 0 : 1,
             );
             expect(get).toHaveBeenCalledTimes(
-                failure === "initial-cache" ? 1 : 2,
+                failure === "initial-cache"
+                    ? 1
+                    : failure === "rpc"
+                      ? 2
+                      : 2 + COMPLETED_READ_RETRY_DELAYS_MS.length,
             );
             expect(generation.originHits).toBe(0);
         },
     );
+
+    it.each([
+        [
+            "get: We encountered an internal error. Please try again. (10001)",
+            "get: R2 error (10001)",
+            "other",
+        ],
+        [
+            "get: operation timed out (10001)",
+            "get: R2 error (10001)",
+            "timeout",
+        ],
+        [
+            "head: Too many requests (10058)",
+            "head: R2 error (10058)",
+            "rate_limited",
+        ],
+        ["R2 read failed", "other", "other"],
+    ])(
+        "logs the cache failure %j as a fixed category without changing Infra Watch labels",
+        (message, cause, infraWatchLabel) => {
+            expect(cacheFailureFields(new Error(message))).toEqual({
+                cause,
+                errorName: "Error",
+            });
+            expect(errorCategory(new Error(message))).toBe(infraWatchLabel);
+        },
+    );
+
+    it("never logs an unknown error name or a non-Error value", () => {
+        const custom = Object.assign(new Error("x"), {
+            name: "prompt text sk-secret",
+        });
+        expect(cacheFailureFields(custom).errorName).toBe("other");
+        expect(cacheFailureFields("sk-secret")).toEqual({
+            cause: "non_error",
+            errorName: "non_error",
+        });
+    });
+
+    it("retries a failed read of a finished generation instead of failing a billed request", async () => {
+        const cache = new Map<string, string>();
+        const adapter = createAdapter(cache);
+        const read = adapter.get.bind(adapter);
+        const get = vi
+            .spyOn(adapter, "get")
+            .mockImplementation(async (c, key) => {
+                // Initial lookup misses; the first read after the run fails.
+                if (get.mock.calls.length === 2) {
+                    throw new Error(
+                        "get: We encountered an internal error. Please try again. (10001)",
+                    );
+                }
+                return read(c, key);
+            });
+        const startAndWait = vi.fn(async () => {
+            cache.set("same-request", "generated-once");
+            return { status: "generated" };
+        });
+        const generation = createApp(adapter);
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            {
+                GENERATION_COORDINATOR: {
+                    getByName: () => ({ startAndWait, join: async () => null }),
+                },
+            } as unknown as CloudflareBindings,
+            executionContext(),
+        );
+        expect(response.status).toBe(200);
+        expect(await response.text()).toBe("generated-once");
+        expect(response.headers.get("X-Cache")).toBe("MISS");
+        expect(startAndWait).toHaveBeenCalledTimes(1);
+        expect(get).toHaveBeenCalledTimes(3);
+        expect(generation.originHits).toBe(0);
+    });
 
     it("reads a saved result once after an RPC failure without restarting generation", async () => {
         const cache = new Map<string, string>();

@@ -1,3 +1,4 @@
+import { errorCategory } from "@shared/error.ts";
 import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
@@ -5,6 +6,7 @@ import {
     withModelFallback,
 } from "../../src/fallback.ts";
 import { createChatStreamUsageValidator } from "../../src/text/chat/usage.js";
+import { throwTextError } from "../../src/text/errors.js";
 import { genericOpenAIClient } from "../../src/text/genericOpenAIClient.js";
 import { responsesToChatCompletion } from "../../src/text/responses/chatResponse.js";
 import { resolveModelConfig } from "../../src/text/utils/modelResolver.js";
@@ -1274,6 +1276,36 @@ describe("genericOpenAIClient", () => {
         },
     );
 
+    it("types an embedded output-limit 400 and keeps its Infra Watch label", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json({
+                error: {
+                    code: 400,
+                    message:
+                        "azure-openai error: max_tokens must be at least 2 for this deployment.",
+                },
+            }),
+        );
+        const error = await genericOpenAIClient(
+            [{ role: "user", content: "hello" }],
+            { model: "provider-model", max_tokens: 1 },
+            { endpoint: "https://portkey.test/chat" },
+        ).catch((thrown) => thrown);
+        expect(error).toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+        });
+        expect(isRetryableFallbackError(error)).toBe(false);
+        const tracked = (() => {
+            try {
+                throwTextError(error);
+            } catch (thrown) {
+                return thrown as Error;
+            }
+        })();
+        expect(errorCategory(tracked)).toBe("output_limit_too_low");
+    });
+
     it("maps an embedded completion 429 to a retryable upstream error", async () => {
         const details = {
             code: 429,
@@ -1487,6 +1519,42 @@ describe("genericOpenAIClient", () => {
             finish_reason: "content_filter",
         });
         expect(completion.usage?.completion_tokens).toBe(0);
+    });
+
+    it("streams the AI SDK content-filter finish as OpenAI's content_filter", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            new Response(
+                `retry: 3000\n\n: keepalive\n\ndata: ${JSON.stringify({
+                    choices: [
+                        {
+                            index: 0,
+                            delta: {},
+                            finish_reason: "content-filter",
+                        },
+                    ],
+                    usage: { prompt_tokens: 21, completion_tokens: 4 },
+                })}\n\ndata: [DONE]\n\n`,
+                { headers: { "content-type": "text/event-stream" } },
+            ),
+        );
+
+        const completion = await genericOpenAIClient(
+            [{ role: "user", content: "blocked prompt" }],
+            {
+                model: "google/gemini-2.5-flash-lite",
+                stream: true,
+                modelConfig: { aiSdkFinishReasons: true },
+            },
+            { endpoint: "https://ai-gateway.vercel.sh/v1/chat/completions" },
+        );
+
+        const text = await new Response(
+            completion.responseStream as ReadableStream,
+        ).text();
+        expect(text).toContain('"finish_reason":"content_filter"');
+        expect(text).not.toContain("content-filter");
+        expect(text).toContain("retry: 3000\n\n");
+        expect(text).toContain(": keepalive\n\n");
     });
 
     it("appends a DONE event when an upstream SSE stream omits it", async () => {

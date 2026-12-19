@@ -14,6 +14,10 @@ import {
     callPrunaVideoAPI,
 } from "../../src/image/models/prunaModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import {
+    prunaEditOverLimit,
+    prunaSource,
+} from "./fixtures/pruna-source-videos.ts";
 
 interface ProviderRequest {
     url: string;
@@ -41,6 +45,23 @@ function mockPrunaFetch(
                 hostname = new URL(href).hostname;
             } catch {
                 hostname = "";
+            }
+            if (
+                href === "https://example.com/in.mp4" ||
+                href === "https://example.com/over-limit.mp4"
+            ) {
+                const clip = href.endsWith("/over-limit.mp4")
+                    ? prunaEditOverLimit
+                    : prunaSource;
+                const bytes = Uint8Array.from(atob(clip), (c) =>
+                    c.charCodeAt(0),
+                );
+                return new Response(bytes, {
+                    headers: {
+                        "Content-Type": "video/mp4",
+                        "Content-Length": String(bytes.length),
+                    },
+                });
             }
             if (
                 hostname !== "api.deepinfra.com" &&
@@ -368,6 +389,21 @@ describe("prunaModel - p-video-edit", () => {
             ).toBe(rateSheet);
         },
     );
+
+    it("rejects a source video over 15 seconds before submitting", async () => {
+        const requests: ProviderRequest[] = [];
+        mockPrunaFetch(requests);
+        await expect(
+            callPrunaEditAPI("make it red", {
+                ...editParams,
+                reference_videos: ["https://example.com/over-limit.mp4"],
+            }),
+        ).rejects.toMatchObject({
+            status: 400,
+            message: "Source video must be 15 seconds or shorter.",
+        });
+        expect(requests).toHaveLength(0);
+    });
 
     it("rejects a duration before submitting, since the source sets it", async () => {
         const requests: ProviderRequest[] = [];

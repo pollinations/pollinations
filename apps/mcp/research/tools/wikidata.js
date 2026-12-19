@@ -161,7 +161,9 @@ export const wikidataTools = [
                     label: item.label ?? null,
                     description: item.description ?? null,
                     aliases: item.aliases ?? [],
-                    url: item.concepturi ?? `${API_ROOT}/wiki/${item.id}`,
+                    // concepturi is the http:// entity URI; link the page as
+                    // get_entity does.
+                    url: `${API_ROOT}/wiki/${item.id}`,
                 })),
             };
         },

@@ -45,6 +45,18 @@ function happyWanAspect(safeParams: ImageParams): string | undefined {
     return undefined;
 }
 
+/** HappyWan extend continues only videos; other media would be dropped. */
+function rejectExtendReferences(params: ImageParams) {
+    if (
+        params.task_type === "extend" &&
+        (params.reference_images?.length || params.reference_audios?.length)
+    ) {
+        throw UpstreamError.fromProvider(400, {
+            message: "HappyWan extend accepts only reference_videos.",
+        });
+    }
+}
+
 export async function callHappyWanAPI(
     prompt: string,
     safeParams: ImageParams,
@@ -65,6 +77,7 @@ export async function callHappyWanAPI(
 
     const frames =
         images.length > 0 ? await Promise.all(images.map(toDataUri)) : [];
+    rejectExtendReferences(safeParams);
     const requestedDuration = safeParams.duration ?? 5;
     const taskType = safeParams.task_type;
     // Edit and extend need "adaptive"; edit also needs -1 to keep the
@@ -164,6 +177,7 @@ export async function callHappyWanFalAPI(
     const sourceTask =
         taskType === "edit" || taskType === "extend" ? taskType : undefined;
     const [source, ...otherVideos] = params.reference_videos ?? [];
+    rejectExtendReferences(params);
     const mode = sourceTask
         ? `${sourceTask}-video`
         : hasReferences

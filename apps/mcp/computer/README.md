@@ -36,7 +36,7 @@ current facts in `memory/facts.md` and a dated append-only journal in
 `memory/log/`.
 
 `javascript` takes `code`, an ES module that default-exports a function, and
-optional `cwd`. `WorkerJavaScriptBackend` runs it in a fresh Dynamic Worker
+optional `cwd`. `CodemodeBackend` runs it in a fresh Dynamic Worker
 and prints stdout, stderr and the function's return value as JSON. Code outside
 the function runs in Worker global scope, so console output is lost there and
 I/O throws. `node:fs/promises` reads and writes the same filesystem by absolute

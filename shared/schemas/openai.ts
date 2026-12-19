@@ -1001,7 +1001,7 @@ const imageSeedField = z
     .optional()
     .meta({
         description:
-            "Seed for reproducible results. -1 maps to the stable compatibility seed.",
+            "Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result.",
     });
 const imageQualityField = z
     .enum(["standard", "hd", "low", "medium", "high", "auto"])

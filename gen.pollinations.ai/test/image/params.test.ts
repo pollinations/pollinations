@@ -424,13 +424,6 @@ describe("ImageParamsSchema", () => {
         ).toBe(true);
         expect(
             ok({
-                task_type: "extend",
-                reference_videos: video,
-                reference_images: "https://media.example/style.png",
-            }),
-        ).toBe(false);
-        expect(
-            ok({
                 model: "bytedance/seedance-2.0",
                 task_type: "edit",
                 reference_videos: video,
@@ -448,22 +441,27 @@ describe("ImageParamsSchema", () => {
     it("rejects reference media on unsupported models", () => {
         expect(
             ImageParamsSchema.safeParse({
-                model: "bytedance/seedance-2.0-mini",
+                model: "bytedance/seedance-1-pro-fast",
                 reference_images: "https://media.example/image.png",
             }).success,
         ).toBe(false);
     });
 
-    it("accepts reference media on minimax-h3-max and rejects on turbo", () => {
+    it("accepts reference media on minimax-h3-max and turbo, not on h3", () => {
+        for (const model of [
+            "minimax/minimax-h3-max",
+            "minimax/minimax-h3-max-turbo",
+        ]) {
+            expect(
+                ImageParamsSchema.safeParse({
+                    model,
+                    reference_videos: "https://media.example/video.mp4",
+                }).success,
+            ).toBe(true);
+        }
         expect(
             ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max",
-                reference_videos: "https://media.example/video.mp4",
-            }).success,
-        ).toBe(true);
-        expect(
-            ImageParamsSchema.safeParse({
-                model: "minimax/minimax-h3-max-turbo",
+                model: "minimax/minimax-h3",
                 reference_videos: "https://media.example/video.mp4",
             }).success,
         ).toBe(false);

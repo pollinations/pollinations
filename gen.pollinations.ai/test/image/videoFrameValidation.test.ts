@@ -12,6 +12,7 @@ import { ImageParamsSchema } from "../../src/image/params.ts";
 
 const VIDEO_FRAME_LIMITS = [
     ["google/gemini-omni-1.2-flash", 2],
+    ["google/gemini-omni-1.2-flash:openrouter", 2],
     ["google/veo-3.1-fast", 2],
     ["google/veo-3.1-fast:replicate", 2],
     ["bytedance/seedance-1-pro-fast", 1],
@@ -40,6 +41,8 @@ const VIDEO_FRAME_LIMITS = [
     ["bytedance/seedance-2.5", 2],
     ["bytedance/seedance-2.5-flash", 2],
     ["bytedance/seedance-2.5-flash:openrouter", 2],
+    ["bytedance/seedance-2.6", 2],
+    ["bytedance/seedance-2.6:openrouter", 2],
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],
@@ -127,6 +130,7 @@ describe("video frame capabilities", () => {
         "bytedance/seedance-2.0",
         "bytedance/seedance-2.5",
         "bytedance/seedance-2.5-flash",
+        "bytedance/seedance-2.6",
         "black-forest-labs/flux-3.1-video",
         "alibaba/wan-2.7",
         "alibaba/wan-3.0",
@@ -286,6 +290,7 @@ describe("video frame capabilities", () => {
         ["google/veo-3.1-fast", 2],
         ["bytedance/seedance-2.0", 2],
         ["bytedance/seedance-2.5", 2],
+        ["bytedance/seedance-2.6", 2],
     ] as const)(
         "accepts one image per supported frame on %s",
         (model, count) => {

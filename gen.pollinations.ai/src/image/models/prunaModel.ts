@@ -568,6 +568,15 @@ export async function callPrunaEditAPI(
     }
 
     const deadline = AbortSignal.timeout(300_000);
+    const maxDuration = IMAGE_SERVICES[model].maxDuration;
+    const sourceDuration = await readSourceVideoDuration(video);
+    // Allow sub-millisecond container timestamp rounding at the boundary.
+    if (sourceDuration > maxDuration + 0.001) {
+        throw new UpstreamError(400, {
+            message: `Source video must be ${maxDuration} seconds or shorter.`,
+        });
+    }
+
     const { output, videoBilling } = await runPrunaPrediction(
         model,
         {

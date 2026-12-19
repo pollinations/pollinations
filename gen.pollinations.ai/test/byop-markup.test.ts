@@ -893,6 +893,7 @@ describe("BYOP markup", () => {
         // (nothing cached and the fetch fails).
         const tinybirdDown = {
             ...fakeStatsEnv(0),
+            TINYBIRD_GEN_STATS_READ_TOKEN: env.TINYBIRD_GEN_STATS_READ_TOKEN,
             KV: { get: async () => null, put: async () => undefined },
         } as unknown as CloudflareBindings;
         const fetchSpy = vi

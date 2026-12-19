@@ -1910,6 +1910,31 @@ it("preserves content-filter refusals without treating them as retryable empty o
     expect(calls).toBe(1);
 });
 
+it("returns Vercel's AI SDK content-filter finish as content_filter, not an empty response", async () => {
+    const model = "google/gemini-2.5-flash-lite";
+    const { response, text, calls } = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        JSON.stringify({
+            id: "blocked-completion",
+            object: "chat.completion",
+            model,
+            choices: [
+                {
+                    index: 0,
+                    message: { role: "assistant", content: "" },
+                    finish_reason: "content-filter",
+                },
+            ],
+            usage,
+        }),
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(JSON.parse(text).choices[0].finish_reason).toBe("content_filter");
+    expect(calls).toBe(1);
+});
+
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {
     vi.stubEnv("INFERENCEPORT_API_KEY", "test-ip-key");
     const streamUsage = {

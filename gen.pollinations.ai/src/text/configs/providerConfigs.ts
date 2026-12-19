@@ -228,6 +228,7 @@ export function createVercelAIGatewayModelConfig(
         textEnvironmentValue("AI_GATEWAY_API_KEY"),
         {
             responsesEndpoint: "https://ai-gateway.vercel.sh/v1/responses",
+            aiSdkFinishReasons: true,
             ...overrides,
         },
     );

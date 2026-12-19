@@ -1489,6 +1489,40 @@ describe("genericOpenAIClient", () => {
         expect(completion.usage?.completion_tokens).toBe(0);
     });
 
+    it("streams the AI SDK content-filter finish as OpenAI's content_filter", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            new Response(
+                `data: ${JSON.stringify({
+                    choices: [
+                        {
+                            index: 0,
+                            delta: {},
+                            finish_reason: "content-filter",
+                        },
+                    ],
+                    usage: { prompt_tokens: 21, completion_tokens: 4 },
+                })}\n\ndata: [DONE]\n\n`,
+                { headers: { "content-type": "text/event-stream" } },
+            ),
+        );
+
+        const completion = await genericOpenAIClient(
+            [{ role: "user", content: "blocked prompt" }],
+            {
+                model: "google/gemini-2.5-flash-lite",
+                stream: true,
+                modelConfig: { aiSdkFinishReasons: true },
+            },
+            { endpoint: "https://ai-gateway.vercel.sh/v1/chat/completions" },
+        );
+
+        const text = await new Response(
+            completion.responseStream as ReadableStream,
+        ).text();
+        expect(text).toContain('"finish_reason":"content_filter"');
+        expect(text).not.toContain("content-filter");
+    });
+
     it("appends a DONE event when an upstream SSE stream omits it", async () => {
         vi.spyOn(globalThis, "fetch").mockImplementationOnce(async () => {
             const encoder = new TextEncoder();

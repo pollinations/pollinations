@@ -154,6 +154,16 @@ function removeReasoning(completion: Pick<ChatCompletion, "choices">): void {
     }
 }
 
+// Vercel AI Gateway passes the AI SDK's "content-filter" through, for example
+// when Gemini blocks a prompt or answer. Callers and Gen's own checks read
+// OpenAI's "content_filter".
+function openAIContentFilterReason(completion: ChatCompletion) {
+    for (const choice of completion.choices ?? []) {
+        if (choice.finish_reason === "content-filter")
+            choice.finish_reason = "content_filter";
+    }
+}
+
 function transformStreamCompletions(
     source: ReadableStream<Uint8Array>,
     transform: (completion: ChatCompletion) => void,
@@ -402,9 +412,11 @@ export async function genericOpenAIClient(
         (options.reasoning as { exclude?: boolean } | undefined)?.exclude ===
             true;
     const normalizeContent = options.modelConfig?.useMistralChatFormat === true;
+    const aiSdkFinishReasons = options.modelConfig?.aiSdkFinishReasons === true;
     const transformCompletion = (completion: ChatCompletion) => {
         if (normalizeContent) normalizeMistralContent(completion);
         if (hideReasoning) removeReasoning(completion);
+        if (aiSdkFinishReasons) openAIContentFilterReason(completion);
     };
     let requestUrl: URL | undefined;
 
@@ -546,7 +558,7 @@ export async function genericOpenAIClient(
                 requestUrl,
             );
             const streamToReturn = ensureOpenAISseDone(
-                hideReasoning || normalizeContent
+                hideReasoning || normalizeContent || aiSdkFinishReasons
                     ? transformStreamCompletions(
                           checkedBody,
                           transformCompletion,

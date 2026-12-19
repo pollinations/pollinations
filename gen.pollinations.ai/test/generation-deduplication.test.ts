@@ -737,19 +737,27 @@ describe("generation request deduplication", () => {
         [
             "get: We encountered an internal error. Please try again. (10001)",
             "get: R2 error (10001)",
+            "other",
         ],
-        ["get: operation timed out (10001)", "get: R2 error (10001)"],
-        ["head: Too many requests (10058)", "head: R2 error (10058)"],
-        ["R2 read failed", "other"],
+        [
+            "get: operation timed out (10001)",
+            "get: R2 error (10001)",
+            "timeout",
+        ],
+        [
+            "head: Too many requests (10058)",
+            "head: R2 error (10058)",
+            "rate_limited",
+        ],
+        ["R2 read failed", "other", "other"],
     ])(
         "logs the cache failure %j as a fixed category without changing Infra Watch labels",
-        (message, cause) => {
-            const before = errorCategory(new Error(message));
+        (message, cause, infraWatchLabel) => {
             expect(cacheFailureFields(new Error(message))).toEqual({
                 cause,
                 errorName: "Error",
             });
-            expect(errorCategory(new Error(message))).toBe(before);
+            expect(errorCategory(new Error(message))).toBe(infraWatchLabel);
         },
     );
 

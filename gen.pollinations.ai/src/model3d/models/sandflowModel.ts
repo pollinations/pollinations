@@ -4,7 +4,7 @@ import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { sleep } from "@/image/util.ts";
 import { fetchUserImage } from "@/userImage.ts";
-import { assertGlb, requirePrompt } from "../modelUtils.ts";
+import { assertGlb, chargedError, requirePrompt } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
 import { createSandflowLimits } from "../sandflowLimits.ts";
 
@@ -238,13 +238,20 @@ export async function callSandflow(
             job.cost?.charged?.usd_micro,
             paid,
         );
-        const mesh = job.files?.find((file) => file.name === "model.glb");
-        if (!mesh) throw invalid();
-        await limits.request();
-        const buffer = Buffer.from(
-            await request(mesh.url, {}, (response) => response.arrayBuffer()),
-        );
-        assertGlb(buffer);
+        let buffer: Buffer;
+        try {
+            const mesh = job.files?.find((file) => file.name === "model.glb");
+            if (!mesh) throw invalid();
+            await limits.request();
+            buffer = Buffer.from(
+                await request(mesh.url, {}, (response) =>
+                    response.arrayBuffer(),
+                ),
+            );
+            assertGlb(buffer);
+        } catch (error) {
+            throw chargedError(error, providerBilling);
+        }
         return {
             buffer,
             contentType: "model/gltf-binary",

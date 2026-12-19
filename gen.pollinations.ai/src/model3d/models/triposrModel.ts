@@ -1,6 +1,6 @@
 import { base64ToBuffer } from "../../image/utils/imageDownload.ts";
 import type { Model3dGenerationResult } from "../createAndReturnModel3d.ts";
-import { requireImages, toUpstreamError } from "../modelUtils.ts";
+import { chargedError, requireImages, toUpstreamError } from "../modelUtils.ts";
 import type { Model3dParams } from "../params.ts";
 import { InferenceportError, runInferenceport } from "./inferenceportClient.ts";
 
@@ -14,9 +14,16 @@ export async function callTripoSr(
             model: "tripoSR",
             imageUrls: [params.image[0]],
         });
+        const providerBilling =
+            result.cost !== undefined
+                ? { units: result.cost, unitCost: 1 }
+                : undefined;
         if (!result.glbBase64) {
-            throw new InferenceportError(
-                "stability-ai/triposr returned no GLB output",
+            throw chargedError(
+                new InferenceportError(
+                    "stability-ai/triposr returned no GLB output",
+                ),
+                providerBilling,
             );
         }
         return {
@@ -24,9 +31,7 @@ export async function callTripoSr(
             contentType: "model/gltf-binary",
             trackingData: {
                 usage: { completionImageTokens: 1 },
-                ...(result.cost !== undefined
-                    ? { providerBilling: { units: result.cost, unitCost: 1 } }
-                    : {}),
+                ...(providerBilling ? { providerBilling } : {}),
             },
         };
     } catch (err) {

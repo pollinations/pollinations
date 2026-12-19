@@ -10,6 +10,7 @@ import {
     sandflowInput,
     sandflowRetryDelay,
 } from "../../src/model3d/models/sandflowModel.ts";
+import { chargedError } from "../../src/model3d/modelUtils.ts";
 import { Model3dParamsSchema } from "../../src/model3d/params.ts";
 import {
     Generate3dRequestBodySchema,
@@ -77,6 +78,24 @@ test("actual microdollar charges survive registry pricing", () => {
     expect(() => sandflowBilling(1, false)).toThrow();
     for (const n of [undefined, null, -1, 0.2, "10", Number.NaN])
         expect(() => sandflowBilling(n, true)).toThrow();
+});
+
+test("a failure after the provider charged still bills that charge", () => {
+    const error = chargedError(
+        new Error("mesh download failed"),
+        sandflowBilling(199040, true),
+    );
+    expect(error.status).toBe(500);
+    expect(
+        calculatePrice(
+            agent,
+            error.billedUsage ?? {},
+            undefined,
+            error.billedPricingInput,
+        ).totalPrice,
+    ).toBe(0.19904);
+    for (const free of [sandflowBilling(0, false), undefined])
+        expect(chargedError(new Error("x"), free).billedUsage).toBeUndefined();
 });
 
 test("retries lost responses and transient errors, but never repeats rejected submissions", () => {

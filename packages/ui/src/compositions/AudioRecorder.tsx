@@ -1,78 +1,28 @@
-import { useEffect, useRef, useState } from "react";
+import {
+    type UseAudioRecorderResult,
+    useAudioRecorder,
+    useVideoRecorder,
+} from "../hooks/use-audio-recorder.ts";
 import { audioTime } from "../lib/audio-time.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
 } from "../lib/media-action-tile.ts";
-import {
-    maxRecordingSamples,
-    nextRecordingName,
-    RECORDING_SAMPLE_RATE,
-    recordedWav,
-} from "../lib/recorded-wav.ts";
 import { MicIcon, VideoIcon } from "../primitives/icons/index.tsx";
 import { Text } from "../primitives/Typography.tsx";
 
-type Capture = { stream: MediaStream; started: number };
-
 function RecordingIndicator({
-    stream,
-    started,
+    recorder,
     video,
-}: Capture & { video: boolean }) {
-    const preview = useRef<HTMLVideoElement>(null);
-    const meter = useRef<HTMLSpanElement>(null);
-    const [seconds, setSeconds] = useState(0);
-    useEffect(() => {
-        const camera = preview.current;
-        if (camera) camera.srcObject = stream;
-        let context: AudioContext | undefined;
-        let sample: (() => void) | undefined;
-        try {
-            if (
-                !video &&
-                !window.matchMedia("(prefers-reduced-motion: reduce)")
-                    .matches &&
-                typeof AudioContext !== "undefined"
-            ) {
-                context = new AudioContext();
-                const analyser = context.createAnalyser();
-                analyser.fftSize = 512;
-                context.createMediaStreamSource(stream).connect(analyser);
-                void context.resume().catch(() => {});
-                const samples = new Float32Array(analyser.fftSize);
-                sample = () => {
-                    analyser.getFloatTimeDomainData(samples);
-                    let sum = 0;
-                    for (const value of samples) sum += value * value;
-                    const rms = Math.sqrt(sum / samples.length);
-                    meter.current?.style.setProperty(
-                        "--mic-level",
-                        String(Math.min(1, rms * 8)),
-                    );
-                };
-            }
-        } catch {
-            // The clock and capture also work without a live meter.
-        }
-        const timer = window.setInterval(
-            () => {
-                sample?.();
-                setSeconds(Math.floor((performance.now() - started) / 1000));
-            },
-            sample ? 100 : 250,
-        );
-        return () => {
-            if (camera) camera.srcObject = null;
-            window.clearInterval(timer);
-            if (context) void context.close().catch(() => {});
-        };
-    }, [stream, started, video]);
+}: {
+    recorder: UseAudioRecorderResult;
+    video: boolean;
+}) {
     return (
         <>
             {video ? (
                 <video
-                    ref={preview}
+                    ref={recorder.previewRef}
                     autoPlay
                     muted
                     playsInline
@@ -81,7 +31,7 @@ function RecordingIndicator({
                 />
             ) : (
                 <span
-                    ref={meter}
+                    ref={recorder.meterRef}
                     className="polli-mic-meter"
                     aria-hidden="true"
                 >
@@ -107,7 +57,7 @@ function RecordingIndicator({
                 ) : (
                     "Stop "
                 )}
-                {audioTime(seconds)}
+                {audioTime(recorder.elapsedSeconds)}
             </span>
         </>
     );
@@ -121,200 +71,85 @@ type RecorderProps = {
     label?: string;
 };
 
-export function AudioRecorder(props: RecorderProps) {
-    return <CaptureTile {...props} video={false} />;
+export function AudioRecorder({
+    disabled = false,
+    label = "Record audio",
+    ...options
+}: RecorderProps) {
+    const recorder = useAudioRecorder(options);
+    return (
+        <CaptureTile
+            recorder={recorder}
+            video={false}
+            disabled={disabled}
+            label={label}
+        />
+    );
 }
 
-export function VideoRecorder(props: RecorderProps) {
-    return <CaptureTile {...props} video />;
+export function VideoRecorder({
+    disabled = false,
+    label = "Record video",
+    ...options
+}: RecorderProps) {
+    const recorder = useVideoRecorder(options);
+    return (
+        <CaptureTile
+            recorder={recorder}
+            video
+            disabled={disabled}
+            label={label}
+        />
+    );
 }
 
 function CaptureTile({
-    onRecord,
-    onBusyChange,
-    maxBytes,
-    disabled = false,
+    recorder,
     video,
-    label = video ? "Record video" : "Record audio",
-}: RecorderProps & { video: boolean }) {
+    disabled,
+    label,
+}: {
+    recorder: UseAudioRecorderResult;
+    video: boolean;
+    disabled: boolean;
+    label: string;
+}) {
     const Icon = video ? VideoIcon : MicIcon;
-    const recorder = useRef<MediaRecorder | null>(null);
-    const busy = useRef(false);
-    const mounted = useRef(false);
-    const busyCallback = useRef(onBusyChange);
-    useEffect(() => {
-        busyCallback.current = onBusyChange;
-    }, [onBusyChange]);
-    const [state, setState] = useState<
-        "idle" | "requesting" | Capture | "preparing"
-    >("idle");
-    const [available, setAvailable] = useState(false);
-    const [error, setError] = useState("");
-    useEffect(() => {
-        mounted.current = true;
-        setAvailable(
-            typeof MediaRecorder !== "undefined" &&
-                (video || typeof OfflineAudioContext !== "undefined") &&
-                !!navigator.mediaDevices?.getUserMedia,
-        );
-        return () => {
-            mounted.current = false;
-            for (const track of recorder.current?.stream.getTracks() ?? [])
-                track.stop();
-            if (busy.current) busyCallback.current?.(false);
-        };
-    }, [video]);
-
-    async function record() {
-        setError("");
-        setState("requesting");
-        busy.current = true;
-        busyCallback.current?.(true);
-        let stream: MediaStream | undefined;
-        try {
-            stream = await navigator.mediaDevices.getUserMedia({
-                audio: video || { channelCount: 1 },
-                video,
-            });
-            if (!mounted.current) {
-                for (const track of stream.getTracks()) track.stop();
-                return;
-            }
-            const mimeType =
-                video &&
-                [
-                    'video/mp4;codecs="avc1.42E01E,mp4a.40.2"',
-                    "video/mp4",
-                    "video/webm",
-                ].find((type) => MediaRecorder.isTypeSupported(type));
-            const active = new MediaRecorder(
-                stream,
-                mimeType ? { mimeType } : undefined,
-            );
-            recorder.current = active;
-            const chunks: Blob[] = [];
-            let size = 0;
-            let failed = false;
-            const started = performance.now();
-            const maxMilliseconds =
-                (maxRecordingSamples(maxBytes) * 1000) / RECORDING_SAMPLE_RATE;
-            active.ondataavailable = ({ data }) => {
-                size += data.size;
-                if (!video || size <= maxBytes) chunks.push(data);
-                if (
-                    (video
-                        ? size > maxBytes
-                        : performance.now() - started >= maxMilliseconds) &&
-                    active.state === "recording"
-                )
-                    active.stop();
-            };
-            active.onerror = () => {
-                failed = true;
-            };
-            active.onstop = async () => {
-                for (const track of active.stream.getTracks()) track.stop();
-                recorder.current = null;
-                if (!mounted.current) return;
-                setState("preparing");
-                try {
-                    if (failed || !size)
-                        throw new Error(
-                            "No usable media was recorded. Try recording again.",
-                        );
-                    if (video && size > maxBytes)
-                        throw new Error(
-                            "Recording exceeded the upload limit. Try a shorter recording.",
-                        );
-                    const blob = new Blob(chunks, {
-                        type: active.mimeType.split(";")[0],
-                    });
-                    const file = video
-                        ? new File(
-                              [blob],
-                              nextRecordingName(
-                                  blob.type === "video/mp4" ? "mp4" : "webm",
-                              ),
-                              { type: blob.type },
-                          )
-                        : await recordedWav(blob, maxBytes);
-                    if (mounted.current) onRecord(file);
-                } catch (cause) {
-                    if (mounted.current)
-                        setError(
-                            cause instanceof Error
-                                ? cause.message
-                                : "Could not read the recording.",
-                        );
-                } finally {
-                    if (mounted.current) {
-                        setState("idle");
-                        busy.current = false;
-                        busyCallback.current?.(false);
-                    }
-                }
-            };
-            active.start(1000);
-            setState({ stream, started });
-        } catch (cause) {
-            for (const track of stream?.getTracks() ?? []) track.stop();
-            recorder.current = null;
-            if (!mounted.current) return;
-            setState("idle");
-            busy.current = false;
-            busyCallback.current?.(false);
-            setError(
-                cause instanceof DOMException &&
-                    cause.name === "NotAllowedError"
-                    ? video
-                        ? "Camera or microphone access was denied. Allow access or import a video."
-                        : "Microphone access was denied. Allow it in your browser or upload a file."
-                    : cause instanceof Error
-                      ? cause.message
-                      : "Could not start recording.",
-            );
-        }
-    }
-    if (!available) return null;
-    const waiting = state === "requesting" || state === "preparing";
+    if (!recorder.available) return null;
+    const recording = recorder.status === "recording";
+    const waiting =
+        recorder.status === "requesting" || recorder.status === "preparing";
     return (
         <div className="polli:flex polli:flex-col polli:items-start polli:gap-2">
             <button
                 type="button"
-                className={mediaActionTileClass(
-                    disabled || waiting,
-                    typeof state === "object",
-                )}
+                className={mediaActionTileClass(disabled || waiting, recording)}
                 {...mediaTileTint(video ? "video" : "audio")}
-                aria-label={
-                    typeof state === "object" ? "Stop recording" : undefined
-                }
+                aria-label={recording ? "Stop recording" : undefined}
                 disabled={disabled || waiting}
                 onClick={() => {
-                    if (typeof state === "object") {
-                        if (recorder.current?.state === "recording")
-                            recorder.current.stop();
-                    } else void record();
+                    if (recording) recorder.stop();
+                    else void recorder.start();
                 }}
             >
-                {typeof state === "object" ? (
-                    <RecordingIndicator {...state} video={video} />
+                {recording ? (
+                    <RecordingIndicator recorder={recorder} video={video} />
                 ) : (
                     <>
                         <Icon />
                         <span>
-                            {state === "preparing"
+                            {recorder.status === "preparing"
                                 ? "Preparing…"
-                                : state === "requesting"
+                                : recorder.status === "requesting"
                                   ? "Waiting…"
                                   : label}
                         </span>
                     </>
                 )}
             </button>
-            {error && (
+            {recorder.error && (
                 <Text role="alert" size="sm">
-                    {error}
+                    {recorder.error}
                 </Text>
             )}
         </div>

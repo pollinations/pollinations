@@ -37,5 +37,3 @@ export function useMediaQueue<M extends string>(
         },
     };
 }
-
-export type UseMediaQueueResult = ReturnType<typeof useMediaQueue>;

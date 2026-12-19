@@ -4,10 +4,6 @@ import type {
     Pollinations,
     StemSeparationOptions,
 } from "@pollinations/sdk";
-import {
-    type ReferenceUploads,
-    uploadReference,
-} from "@pollinations/ui/hooks/sdk";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { audioEndpoint, audioRoute, audioTaskGroups } from "./audio-endpoint";
@@ -20,8 +16,6 @@ type AudioModel = {
 };
 
 type AudioListing = Pick<AudioModel, "id" | "supportedEndpoints">;
-
-export { type ReferenceUploads, uploadReference };
 
 export function audioTaskForModel(model: AudioListing) {
     const task = audioRoute(model)?.[1];
@@ -107,6 +101,32 @@ export function audioInputError(
     if (generatesAudio && file && !model.inputModalities.includes(kind))
         return `This model does not accept reference ${kind}.`;
     return null;
+}
+
+export type ReferenceUploads = WeakMap<
+    File,
+    { url: Promise<string>; expires: number }
+>;
+// Untagged media has a 30-day retention period from upload.
+const mediaLifetime = 30 * 24 * 60 * 60 * 1000;
+
+// Cache the pending upload too, so concurrent requests share it. Failed uploads can be retried.
+export function uploadReference(
+    client: Pollinations,
+    file: File,
+    urls?: ReferenceUploads,
+) {
+    const previous = urls?.get(file);
+    if (previous && previous.expires > Date.now()) return previous.url;
+    const upload = client.upload(file, { name: file.name }).then(
+        (result) => result.url,
+        (error: unknown) => {
+            urls?.delete(file);
+            throw error;
+        },
+    );
+    urls?.set(file, { url: upload, expires: Date.now() + mediaLifetime });
+    return upload;
 }
 
 /**

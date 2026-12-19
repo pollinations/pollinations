@@ -1,28 +1,22 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-    createRunStore,
-    reconnect,
     useAudioLevel,
-    useClipDurations,
     useCopyToClipboard,
-    useElapsedSeconds,
     useFileField,
     useHideOnScroll,
     useImageThumbnail,
-    useLinkedParams,
     useMediaPlayback,
-    useMediaQueue,
     useMediaRecorder,
     useModelOptions,
     useObjectUrl,
     useOnline,
-    useOnTabVisible,
-    useRun,
     useScrollLock,
-    useStreamPreview,
     useVideoControls,
 } from "./index.ts";
+import { useElapsedSeconds } from "./use-elapsed-seconds.ts";
+import { useOnTabVisible } from "./use-on-tab-visible.ts";
+import { useStreamPreview } from "./use-stream-preview.ts";
 
 let renderer: ReactTestRenderer | undefined;
 
@@ -141,41 +135,6 @@ it("useModelOptions keeps one category in id order", async () => {
     ]);
     // The selected model is found even outside the shown category.
     expect(result.current.selected?.name).toBe("z");
-});
-
-describe("reconnect", () => {
-    const dropped = () => new TypeError("Failed to fetch");
-
-    it("resends after a dropped connection and says which try is next", async () => {
-        vi.useFakeTimers();
-        stubDocument();
-        const send = vi
-            .fn()
-            .mockRejectedValueOnce(dropped())
-            .mockResolvedValue("done");
-        const onRetry = vi.fn();
-        const pending = reconnect(send, { onRetry });
-        await vi.advanceTimersByTimeAsync(2000);
-        await expect(pending).resolves.toBe("done");
-        expect(send).toHaveBeenCalledTimes(2);
-        expect(onRetry).toHaveBeenCalledWith(2, 3);
-    });
-
-    it("gives up after the last try and never resends an HTTP error", async () => {
-        vi.useFakeTimers();
-        stubDocument();
-        const send = vi.fn().mockRejectedValue(dropped());
-        const failed = expect(reconnect(send, { attempts: 2 })).rejects.toThrow(
-            "Failed to fetch",
-        );
-        await vi.advanceTimersByTimeAsync(2000);
-        await failed;
-        expect(send).toHaveBeenCalledTimes(2);
-
-        const refused = vi.fn().mockRejectedValue(new Error("402"));
-        await expect(reconnect(refused)).rejects.toThrow("402");
-        expect(refused).toHaveBeenCalledTimes(1);
-    });
 });
 
 describe("useCopyToClipboard", () => {
@@ -416,89 +375,4 @@ it("useImageThumbnail skips files it cannot draw", async () => {
     const svg = file("a.svg", "image/svg+xml");
     const thumbnail = await renderHook(() => useImageThumbnail(svg));
     expect(thumbnail.current.canPreview).toBe(false);
-});
-
-it("useRun shows the run, its retry note and its result", async () => {
-    vi.useFakeTimers();
-    stubDocument();
-    const store = createRunStore<{ type: string }>();
-    const send = vi
-        .fn()
-        .mockRejectedValueOnce(new TypeError("Failed to fetch"))
-        .mockResolvedValue({ type: "image" });
-    const run = await renderHook(() => useRun(store));
-    let pending: Promise<void> | undefined;
-    await act(async () => {
-        pending = run.current.run("image", (reconnect) => reconnect(send), {
-            retryNotice: (attempt, total) => `${attempt}/${total}`,
-        });
-    });
-    expect(run.current.isRunning).toBe(true);
-    expect(run.current.notice).toBe("2/3");
-    await act(async () => {
-        await vi.advanceTimersByTimeAsync(2000);
-        await pending;
-    });
-    expect(run.current.result).toEqual({ type: "image" });
-    expect(run.current.isRunning).toBe(false);
-    expect(run.current.notice).toBe(null);
-});
-
-it("useRun keeps the last result when a run fails", async () => {
-    const store = createRunStore<{ type: string }>();
-    store.set({ result: { type: "old" } });
-    const run = await renderHook(() => useRun(store));
-    await act(() =>
-        run.current.run("image", async () => {
-            throw new Error("Out of Pollen");
-        }),
-    );
-    expect(run.current.error).toBe("Out of Pollen");
-    expect(run.current.result).toEqual({ type: "old" });
-});
-
-it("useMediaQueue keeps order across kinds and removes one file", async () => {
-    const kinds = ["image", "audio"] as const;
-    const media = await renderHook(() => useMediaQueue(kinds));
-    const first = file("a.wav", "audio/wav");
-    const second = file("b.png", "image/png");
-    await act(async () => media.current.add("audio", [first]));
-    await act(async () => media.current.add("image", [second]));
-    expect(media.current.queue.map((item) => item.file)).toEqual([
-        first,
-        second,
-    ]);
-    expect(media.current.byMedia).toEqual({
-        image: [second],
-        audio: [first],
-    });
-    await act(async () => media.current.remove(media.current.queue[0]));
-    expect(media.current.byMedia.audio).toEqual([]);
-});
-
-it("useClipDurations forgets clips that are no longer selected", async () => {
-    const clip = file("a.wav", "audio/wav");
-    let selected = [clip];
-    const durations = await renderHook(() => useClipDurations(selected));
-    await act(async () => durations.current.remember(clip, 4));
-    expect(durations.current.durations.get(clip)).toBe(4);
-    selected = [];
-    await act(async () => durations.current.remember(file("b", ""), 1));
-    expect(durations.current.durations.has(clip)).toBe(false);
-});
-
-it("useLinkedParams prefers the link over remembered inputs", async () => {
-    type Params = { prompt?: string; model?: string };
-    const keys = ["prompt", "model"] as const;
-    const linked = await renderHook(() =>
-        useLinkedParams<Params>(keys, { model: "a" }, { prompt: "old" }),
-    );
-    expect(linked.current.params).toEqual({ model: "a", prompt: undefined });
-    await unmount();
-    const bare = await renderHook(() =>
-        useLinkedParams<Params>(keys, {}, { prompt: "old" }),
-    );
-    expect(bare.current.params).toEqual({ prompt: "old" });
-    await act(async () => bare.current.setParam("model", "b"));
-    expect(bare.current.params).toEqual({ prompt: "old", model: "b" });
 });

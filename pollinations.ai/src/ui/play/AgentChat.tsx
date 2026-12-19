@@ -15,7 +15,6 @@ import {
     type ToolCallStatus,
     TrashIcon,
 } from "@pollinations/ui";
-import { useAgentRuns } from "@pollinations/ui/hooks/sdk";
 import { Fragment, lazy, type ReactNode, Suspense, useState } from "react";
 import {
     type AgentItem,
@@ -37,19 +36,6 @@ const Markdown = lazy(() =>
 
 /** Draws one media link with the Playground's own result panel. */
 type RenderMedia = (url: string) => ReactNode;
-
-/** The Playground's agent conversations. */
-export function useAgentChat(
-    agent: string | undefined,
-    upload: (file: File) => Promise<string>,
-    linkImages = false,
-) {
-    return useAgentRuns(agent, {
-        upload,
-        linkImages,
-        storageKey: "play-agent",
-    });
-}
 
 /**
  * Running until a result arrives or the reply ends. Completed is only for a

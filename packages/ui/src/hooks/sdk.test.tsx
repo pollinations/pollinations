@@ -1,11 +1,6 @@
-import type { Pollinations } from "@pollinations/sdk";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import {
-    useAppUserAccount,
-    useReferenceUploads,
-    useUserProfile,
-} from "./sdk.ts";
+import { useAppUserAccount, useUserProfile } from "./sdk.ts";
 
 const account = vi.hoisted(() => ({
     isLoggedIn: true,
@@ -16,7 +11,6 @@ const account = vi.hoisted(() => ({
 
 vi.mock("@pollinations/sdk/react", () => ({
     isOutageError: () => false,
-    usePollinationsChatTransport: () => ({}),
     useAuthState: () => ({ isLoggedIn: account.isLoggedIn }),
     useAuthActions: () => ({
         login: () => {},
@@ -114,28 +108,4 @@ it("useAppUserAccount shows the wallet only when the key may read it", async () 
         type: "budget",
         remaining: null,
     });
-});
-
-it("useReferenceUploads uploads a file once and retries a failure", async () => {
-    const upload = vi
-        .fn()
-        .mockRejectedValueOnce(new Error("offline"))
-        .mockResolvedValue({ url: "https://media.example/a" });
-    const client = { upload } as unknown as Pollinations;
-    const uploads = await renderHook(() => useReferenceUploads(client));
-    const clip = new File(["a"], "a.wav");
-
-    await expect(uploads.current.upload(clip)).rejects.toThrow("offline");
-    await expect(uploads.current.upload(clip)).resolves.toBe(
-        "https://media.example/a",
-    );
-    await uploads.current.upload(clip);
-    expect(upload).toHaveBeenCalledTimes(2);
-});
-
-it("useReferenceUploads rejects while signed out", async () => {
-    const uploads = await renderHook(() => useReferenceUploads(null));
-    await expect(uploads.current.upload(new File([], "a"))).rejects.toThrow(
-        "Connect",
-    );
 });

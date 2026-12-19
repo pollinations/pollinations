@@ -56,15 +56,6 @@ import {
     modalityBgVar,
     modalityTextColor,
 } from "@pollinations/ui/gen";
-import {
-    isConnectionDropped,
-    type Reconnect,
-    useClipDurations,
-    useLinkedParams,
-    useMediaQueue,
-    useRun,
-} from "@pollinations/ui/hooks";
-import { useReferenceUploads } from "@pollinations/ui/hooks/sdk";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
@@ -88,7 +79,7 @@ import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
-import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
+import { AgentChat, NewChatButton } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { agentExampleInput } from "./agent-turn";
 import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
@@ -143,6 +134,7 @@ import {
 } from "./playground-audio";
 import { RunAnnouncement } from "./RunAnnouncement";
 import { RunStatBadge } from "./RunStatBadge";
+import { isConnectionDropped } from "./reconnect";
 import {
     fastModelsByTime,
     formatRunCost,
@@ -151,8 +143,14 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
+import { useAgentChat } from "./use-agent-chat";
+import { useClipDurations } from "./use-clip-durations";
+import { useLinkedParams } from "./use-linked-params";
 import { type LinkedMedia, useLinkedResult } from "./use-linked-result";
+import { useMediaQueue } from "./use-media-queue";
 import { useModelStats } from "./use-model-stats";
+import { useReferenceUploads } from "./use-reference-uploads";
+import { type Reconnect, useRun } from "./use-run";
 import {
     videoDurationMode,
     videoOptions,

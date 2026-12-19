@@ -9,7 +9,7 @@ import {
     type AgentTurn,
     replyText,
     userParts,
-} from "./agent-turn.ts";
+} from "./agent-turn";
 
 /** The conversation so far as chat messages; the last turn is the one to answer. */
 function chatMessages(turns: AgentTurn[], linkImages: boolean) {
@@ -29,6 +29,11 @@ function chatMessages(turns: AgentTurn[], linkImages: boolean) {
 
 type Threads = Record<string, AgentTurn[]>;
 
+// Conversations are kept for this browser tab, so a reload does not lose them.
+// Tab storage goes when the tab closes; disconnecting clears it sooner.
+const STORAGE_KEY = "play-agent-threads";
+const DRAFT_KEY = "play-agent-drafts";
+
 /** Names the account that owns the saved conversations without storing its key. */
 function ownerTag(apiKey: string) {
     let hash = 5381;
@@ -43,11 +48,10 @@ function tabStorage() {
 
 // Guest drafts survive Connect. A signed-in draft belongs to that account.
 function loadDrafts(
-    draftKey: string,
     apiKey: string | null | undefined,
 ): Record<string, string> | undefined {
     try {
-        const saved = JSON.parse(tabStorage()?.getItem(draftKey) ?? "null");
+        const saved = JSON.parse(tabStorage()?.getItem(DRAFT_KEY) ?? "null");
         // Before auth hydrates, leave an account's drafts untouched.
         if (saved?.owner && !apiKey) return;
         if (saved?.owner && apiKey && saved.owner !== ownerTag(apiKey))
@@ -60,13 +64,10 @@ function loadDrafts(
 
 /** This account's saved conversations. A reply that was still arriving when
  * the page went away comes back as interrupted, with Retry. */
-function loadThreads(
-    threadsKey: string,
-    apiKey: string | null | undefined,
-): Threads {
+function loadThreads(apiKey: string | null | undefined): Threads {
     try {
         const saved = JSON.parse(
-            (apiKey && tabStorage()?.getItem(threadsKey)) || "null",
+            (apiKey && tabStorage()?.getItem(STORAGE_KEY)) || "null",
         );
         if (!apiKey || saved?.owner !== ownerTag(apiKey)) return {};
         return Object.fromEntries(
@@ -88,10 +89,10 @@ function loadThreads(
     }
 }
 
-function saveThreads(threadsKey: string, apiKey: string, threads: Threads) {
+function saveThreads(apiKey: string, threads: Threads) {
     try {
         tabStorage()?.setItem(
-            threadsKey,
+            STORAGE_KEY,
             JSON.stringify({
                 owner: ownerTag(apiKey),
                 // A File cannot be saved; its uploaded link can. A turn whose
@@ -114,61 +115,46 @@ function saveThreads(threadsKey: string, apiKey: string, threads: Threads) {
     }
 }
 
-export type UseAgentRunsOptions = {
-    /** Turns an attached file into the link the agent receives. */
-    upload: (file: File) => Promise<string>;
-    /** The agent also gets each image's link, for its tools. */
-    linkImages?: boolean;
-    /** Prefix for the saved conversations, unique per chat surface. */
-    storageKey?: string;
-};
-
 /**
  * One conversation per agent, answered by a /v1/responses stream and kept for
- * the browser tab: tab storage goes when the tab closes, and disconnecting
- * clears it sooner.
+ * the browser tab.
+ * `upload` turns an attached file into the link the agent receives. With
+ * `linkImages` the agent also gets each image's link, for its tools.
  */
-export function useAgentRuns(
+export function useAgentChat(
     agent: string | undefined,
-    {
-        upload,
-        linkImages = false,
-        storageKey = "polli-agent",
-    }: UseAgentRunsOptions,
+    upload: (file: File) => Promise<string>,
+    linkImages = false,
 ) {
-    const threadsKey = `${storageKey}-threads`;
-    const draftKey = `${storageKey}-drafts`;
     const transport = usePollinationsChatTransport({ model: agent });
     const requests = useRef<Record<string, AbortController>>({});
     // Conversations belong to the signed-in account: they go when it changes.
     const { apiKey } = useAuthState();
-    const [threads, setThreads] = useState(() =>
-        loadThreads(threadsKey, apiKey),
-    );
-    const [drafts, setDrafts] = useState(() => loadDrafts(draftKey, apiKey));
+    const [threads, setThreads] = useState(() => loadThreads(apiKey));
+    const [drafts, setDrafts] = useState(() => loadDrafts(apiKey));
     const [owner, setOwner] = useState(apiKey);
     if (owner !== apiKey) {
         setOwner(apiKey);
-        setThreads(loadThreads(threadsKey, apiKey));
+        setThreads(loadThreads(apiKey));
         if (owner) setDrafts({});
-        else if (!drafts) setDrafts(loadDrafts(draftKey, apiKey));
+        else if (!drafts) setDrafts(loadDrafts(apiKey));
     }
     useEffect(() => {
         if (!drafts) return;
         try {
             if (Object.keys(drafts).length)
                 tabStorage()?.setItem(
-                    draftKey,
+                    DRAFT_KEY,
                     JSON.stringify({
                         owner: apiKey && ownerTag(apiKey),
                         drafts,
                     }),
                 );
-            else tabStorage()?.removeItem(draftKey);
+            else tabStorage()?.removeItem(DRAFT_KEY);
         } catch {
             // Keep the draft in memory when tab storage is unavailable.
         }
-    }, [apiKey, drafts, draftKey]);
+    }, [apiKey, drafts]);
     function setDraft(value: string) {
         if (!agent) return;
         setDrafts((previous) => {
@@ -180,16 +166,16 @@ export function useAgentRuns(
     }
     const signedIn = useRef(apiKey);
     useEffect(() => {
-        if (apiKey) saveThreads(threadsKey, apiKey, threads);
+        if (apiKey) saveThreads(apiKey, threads);
         // Disconnecting clears them; a page that has not read its key yet does not.
         else if (signedIn.current)
             try {
-                tabStorage()?.removeItem(threadsKey);
+                tabStorage()?.removeItem(STORAGE_KEY);
             } catch {
                 // Storage is blocked: there is nothing saved to clear.
             }
         signedIn.current = apiKey;
-    }, [apiKey, threads, threadsKey]);
+    }, [apiKey, threads]);
     useEffect(
         () => () => {
             for (const request of Object.values(requests.current))
@@ -375,5 +361,3 @@ export function useAgentRuns(
         },
     };
 }
-
-export type UseAgentRunsResult = ReturnType<typeof useAgentRuns>;

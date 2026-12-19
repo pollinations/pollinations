@@ -22,5 +22,3 @@ export function useLinkedParams<T extends Record<string, unknown>>(
     }
     return { params, setParams, setParam };
 }
-
-export type UseLinkedParamsResult = ReturnType<typeof useLinkedParams>;

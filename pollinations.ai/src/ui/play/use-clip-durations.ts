@@ -23,5 +23,3 @@ export function useClipDurations(files: File[]) {
     }, []);
     return { durations, remember };
 }
-
-export type UseClipDurationsResult = ReturnType<typeof useClipDurations>;

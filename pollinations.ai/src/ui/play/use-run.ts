@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
-import { reconnect } from "./reconnect.ts";
-import type { createRunStore } from "./run-store.ts";
+import { reconnect } from "./reconnect";
+import type { createRunStore } from "./run-store";
 
 export type RunStore<T extends { type: string; url?: string }> = ReturnType<
     typeof createRunStore<T>
@@ -56,5 +56,3 @@ export function useRun<T extends { type: string; url?: string }>(
 
     return { ...state, isRunning: state.running !== null, run };
 }
-
-export type UseRunResult = ReturnType<typeof useRun>;

@@ -41,7 +41,7 @@ import {
 import { admin, openAPI } from "better-auth/plugins";
 import { defaultRoles, userAc } from "better-auth/plugins/admin/access";
 import { github } from "better-auth/social-providers";
-import { and, DrizzleQueryError, eq } from "drizzle-orm";
+import { and, DrizzleQueryError, eq, isNotNull, ne, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { discordConfigFromEnv } from "./services/discord.ts";
 import { restrictQuestPollenAtSignup } from "./services/quest-restrictions.ts";
@@ -610,16 +610,26 @@ export function createAuth(
                         // These authorization fields stay read-only in Better
                         // Auth, so persist the verified provider profile here.
                         const githubId = Number(account.accountId);
-                        await db
+                        const githubUsername =
+                            githubProfile?.id === githubId
+                                ? githubProfile.username
+                                : undefined;
+                        const update = db
                             .update(userTable)
-                            .set({
-                                githubId,
-                                githubUsername:
-                                    githubProfile?.id === githubId
-                                        ? githubProfile.username
-                                        : undefined,
-                            })
+                            .set({ githubId, githubUsername })
                             .where(eq(userTable.id, account.userId));
+                        if (githubUsername) {
+                            await db.batch([
+                                releaseGithubUsername(
+                                    db,
+                                    account.userId,
+                                    githubUsername,
+                                ),
+                                update,
+                            ]);
+                        } else {
+                            await update;
+                        }
                     },
                 },
             },
@@ -760,6 +770,28 @@ export function createAuth(
         ],
         telemetry: { enabled: false },
     });
+}
+
+/**
+ * GitHub handles are reused after a rename, and community model ids are
+ * community/<handle>/<name>. Before a user takes a handle, clear it from any
+ * other account that still holds it; the unique index rejects duplicates.
+ */
+function releaseGithubUsername(
+    db: ReturnType<typeof drizzle>,
+    userId: string,
+    githubUsername: string,
+) {
+    return db
+        .update(userTable)
+        .set({ githubUsername: null })
+        .where(
+            and(
+                isNotNull(userTable.githubUsername),
+                sql`lower(${userTable.githubUsername}) = lower(${githubUsername})`,
+                ne(userTable.id, userId),
+            ),
+        );
 }
 
 export type Auth = ReturnType<typeof createAuth>;
@@ -934,13 +966,20 @@ export function onAfterSessionCreate(
                         (profile.login !== user?.githubUsername ||
                             githubName !== user?.name)
                     ) {
-                        await db
-                            .update(userTable)
-                            .set({
-                                githubUsername: profile.login,
-                                name: githubName,
-                            })
-                            .where(eq(userTable.id, session.userId));
+                        await db.batch([
+                            releaseGithubUsername(
+                                db,
+                                session.userId,
+                                profile.login,
+                            ),
+                            db
+                                .update(userTable)
+                                .set({
+                                    githubUsername: profile.login,
+                                    name: githubName,
+                                })
+                                .where(eq(userTable.id, session.userId)),
+                        ]);
                     }
                 } catch {
                     console.error(

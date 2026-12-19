@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Video Director",
+    "url": null,
+    "description": "A hosted Pollinations agent that turns a prompt into a narrated MP4 by writing code: it plans shots, edits with FFmpeg, checks its own frames with a vision model and fixes what fails.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "api",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/video-director",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23561",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8b07a2ed-e1a6-41bb-8698-a3fed6e3e934"
+  },
+  {
     "emoji": "🎮",
     "name": "Night Market",
     "url": "https://night-market-haggle.pollinations.app",

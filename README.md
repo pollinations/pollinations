@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Video Director](https://github.com/patbing/video-director) | A hosted Pollinations agent that turns a prompt into a narrated MP4 by writing code: it plans shots, edits with FFmpeg, checks its own frames with a vision model and fixes what fails. | [@patbing](https://github.com/patbing) |
 | [🎮 Night Market](https://night-market-haggle.pollinations.app) | Haggle by voice with three stall keepers (an owl, a badger, a frog) before your 40 coins run out. Prices come from code; the realtime voice model only acts them out. | [@tomdacatto](https://github.com/tomdacatto) |
 | [🎮 Echo Vault](https://echo-vault.pollinations.app) | A riddle game you play by speaking: the keeper reads riddles aloud over Pollinations realtime voice, you answer out loud to open five vault doors. Runs on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
 | [🎮 Readback](https://readback.pollinations.app) | Run an airport tower by voice. Pilots repeat every instruction and some get it wrong: catch them. Built on Pollinations realtime voice; players sign in and use their own balance. | [@patbing](https://github.com/patbing) |
@@ -31,7 +32,6 @@
 | [💬 Polli Chat](https://arpitgoswami.github.io/pollinations-app) | A clean, fast AI chat app. Sign in with Pollinations, pick a model, chat. Streaming replies, markdown, code highlighting, chat history, light/dark themes. Hosted on GitHub Pages. | [@arpitgoswami](https://github.com/arpitgoswami) |
 | [📚 Two Frames](https://rekty.github.io/fieldglass) | Point your camera at a rock, leaf or building. A Pollinations vision model explains what it is and what to notice, then reads it aloud. Each call uses your own balance. | [@rekty](https://github.com/rekty) |
 | [🖼️ Asuragen](https://asuragen.netlify.app) | **Asuragen — AI Studio** gives you a black-and-white workspace for chatting with AI models and generating images side by side or one at a time. Made with Pollinations ai. | [@red444ytchess-jpg](https://github.com/red444ytchess-jpg) |
-| [✍️ Stretch — stretchtext for any web page](https://github.com/agapovpavel387-code/stretchtext-web) | Stretchtext for any web page: click a sentence and a Pollinations model grows it in place, click again to go deeper, click the minus chip to collapse. Readers pay with their own Pollen. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -68,13 +68,15 @@ Use only Stripe sandbox settings and a sandbox webhook for
 
 ### Protected GitHub environments
 
-Check the allowed branch before adding [deployment or job credentials](../../../.claude/skills/enter-services/token-rotation.md).
+This table lists GitHub environments with secrets. Check the branch and
+reviewer rules before adding [credentials](../../../.claude/skills/enter-services/token-rotation.md).
 Any eligible job targeting the environment can use its secrets. Keep these
 credentials out of repository secrets.
 
-| Environment | Allowed branch | Selected environment secrets |
+| Environment | Allowed branch | Environment secrets |
 | --- | --- | --- |
-| `production` | `production` | `SOPS_AGE_KEY` for Cloudflare and Applications, `SOPS_AGE_KEY_ECONOMICS` for Economics in Applications |
+| `staging` | Any branch with a required reviewer | `CLOUDFLARE_API_TOKEN_ISOLATED_STAGING`, `STAGING_SMOKE_API_KEY` |
+| `production` | `production` | `SOPS_AGE_KEY` for Cloudflare and Applications, `SOPS_AGE_KEY_ECONOMICS` for Economics in Applications, `E2B_API_KEY` for E2B templates |
 | `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` (D1 Edit) |
 | `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` (D1 Read), `STRIPE_FRAUD_READ_KEY` |
 | `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` (D1 Edit), `TINYBIRD_USERNAMES_READ_TOKEN` |

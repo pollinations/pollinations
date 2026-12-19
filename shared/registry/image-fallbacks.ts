@@ -42,6 +42,24 @@ export const IMAGE_FALLBACKS = {
             },
         },
     },
+    "bytedance/seedance-2.6": {
+        "bytedance/seedance-2.6:openrouter": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-18").getTime(),
+            // OpenRouter rates equal Vercel's (2026-12-18), plus its 5.5% fee.
+            // It takes no task_type, so edits and extensions have no backup.
+            cost: { completionVideoTokens: perMillion(11.7 * 1.055) },
+            costVariants: {
+                "1080p": { completionVideoTokens: perMillion(12.8 * 1.055) },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(7 * 1.055),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(7.7 * 1.055),
+                },
+            },
+        },
+    },
     "black-forest-labs/flux-3.1-video": {
         // OpenRouter high-tier launch rates plus its 5.5% fee (2026-12-09);
         // list is double.

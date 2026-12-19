@@ -1,7 +1,41 @@
 export const R2_LIFECYCLE_TTL_MS = 30 * 24 * 60 * 60 * 1000;
-const RETRYABLE_R2_WRITE_CODES = new Set(["10001", "10043", "10058"]);
+const RETRYABLE_R2_CODES = new Set(["10001", "10043", "10058"]);
 
 export const DEFAULT_R2_TTL_REFRESH_AGE_MS = R2_LIFECYCLE_TTL_MS / 2;
+
+function r2ErrorCode(error: unknown): string | undefined {
+    return error instanceof Error
+        ? /\((\d+)\)$/.exec(error.message)?.[1]
+        : undefined;
+}
+
+/** Retry an R2 call that failed with an internal, unavailable or rate-limit error. */
+export async function retryTransientR2<T>(
+    action: string,
+    details: Record<string, unknown>,
+    run: () => Promise<T>,
+): Promise<T> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            return await run();
+        } catch (error) {
+            const code = r2ErrorCode(error);
+            if (attempt === 3 || !RETRYABLE_R2_CODES.has(code ?? "")) {
+                throw error;
+            }
+            console.warn(`Retrying R2 ${action}`, {
+                ...details,
+                attempt,
+                code,
+            });
+            // R2 limits writes to the same key to one per second.
+            const minDelayMs =
+                code === "10058" ? 1000 : 250 * 2 ** (attempt - 1);
+            const delayMs = minDelayMs * (1 + Math.random());
+            await new Promise((resolve) => setTimeout(resolve, delayMs));
+        }
+    }
+}
 
 /** Retry only the R2 put: the provider response is already fully buffered. */
 export async function putGenerationResult(
@@ -12,27 +46,24 @@ export async function putGenerationResult(
     binding: "TEXT_BUCKET" | "MEDIA_BUCKET",
     requestId: string | undefined,
 ): Promise<void> {
-    for (let attempt = 1; ; attempt++) {
-        try {
-            await bucket.put(key, bytes, options);
-            return;
-        } catch (error) {
-            const code =
-                error instanceof Error
-                    ? /\((\d+)\)$/.exec(error.message)?.[1]
-                    : undefined;
-            const details = { requestId, binding, attempt, code };
-            if (attempt === 3 || !RETRYABLE_R2_WRITE_CODES.has(code ?? "")) {
-                console.error("Failed to save generation result", details);
-                throw error;
-            }
-            console.warn("Retrying R2 generation write", details);
-            // R2 limits writes to the same key to one per second.
-            const minDelayMs =
-                code === "10058" ? 1000 : 250 * 2 ** (attempt - 1);
-            const delayMs = minDelayMs * (1 + Math.random());
-            await new Promise((resolve) => setTimeout(resolve, delayMs));
-        }
+    let attempt = 0;
+    try {
+        await retryTransientR2(
+            "generation write",
+            { requestId, binding },
+            async () => {
+                attempt++;
+                await bucket.put(key, bytes, options);
+            },
+        );
+    } catch (error) {
+        console.error("Failed to save generation result", {
+            requestId,
+            binding,
+            attempt,
+            code: r2ErrorCode(error),
+        });
+        throw error;
     }
 }
 

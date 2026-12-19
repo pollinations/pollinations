@@ -7,7 +7,11 @@
 import type { Logger } from "@logtape/logtape";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
-import { putGenerationResult, refreshR2ObjectTtl } from "@shared/r2-storage.ts";
+import {
+    putGenerationResult,
+    refreshR2ObjectTtl,
+    retryTransientR2,
+} from "@shared/r2-storage.ts";
 import {
     parseSafeFeatures,
     SAFETY_HEADER_NAME,
@@ -220,7 +224,11 @@ export async function getCachedResponse<TEnv extends TextCacheEnv>(
     c: Context<TEnv>,
     key: string,
 ): Promise<Response | null> {
-    const cachedObject = await c.env.TEXT_BUCKET.get(key);
+    const cachedObject = await retryTransientR2(
+        "cache read",
+        { binding: "TEXT_BUCKET" },
+        () => c.env.TEXT_BUCKET.get(key),
+    );
 
     if (!cachedObject) {
         return null;

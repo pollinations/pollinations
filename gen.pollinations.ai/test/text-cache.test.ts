@@ -644,6 +644,29 @@ describe("text cache", () => {
         expect(cache.originHits).toBe(1);
     });
 
+    it("serves a cache hit after a transient R2 read failure", async () => {
+        const cache = createTextCacheApp();
+        const bucket = createTestR2Bucket();
+        const bindings = createTextCacheEnv(bucket);
+        const path = "/text/retry-read?model=openai-fast";
+        const body = await consumeAndWait(
+            await dispatch(cache.app, path, undefined, bindings),
+        );
+        const get = vi
+            .spyOn(bucket, "get")
+            .mockRejectedValueOnce(
+                new Error("get: We encountered an internal error. (10043)"),
+            );
+
+        const replay = await dispatch(cache.app, path, undefined, bindings);
+
+        expect(replay.response.status).toBe(200);
+        expect(replay.response.headers.get("x-cache")).toBe("HIT");
+        expect(await consumeAndWait(replay)).toBe(body);
+        expect(get).toHaveBeenCalledTimes(2);
+        expect(cache.originHits).toBe(1);
+    });
+
     it("refreshes cached text TTL on aged cache hits", async () => {
         const cache = createTextCacheApp();
         const { app } = cache;

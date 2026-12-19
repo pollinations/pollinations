@@ -9,6 +9,7 @@ import {
     DEFAULT_R2_TTL_REFRESH_AGE_MS,
     matchR2UploadTime,
     putGenerationResult,
+    retryTransientR2,
 } from "@shared/r2-storage.ts";
 import { storedInputId } from "@shared/stored-input.ts";
 import {
@@ -287,9 +288,13 @@ export async function readMedia(
         }
     }
 
-    const object = await (isHead
-        ? env.MEDIA_BUCKET.head(id)
-        : env.MEDIA_BUCKET.get(id));
+    // Gen's generation cache reads here first; a transient R2 error would
+    // otherwise fail the whole generation request with a 503.
+    const object = await retryTransientR2(
+        "media read",
+        { binding: "MEDIA_BUCKET" },
+        () => (isHead ? env.MEDIA_BUCKET.head(id) : env.MEDIA_BUCKET.get(id)),
+    );
     if (!object) return null;
 
     const headers = await mediaHeaders(env, object, id, download);

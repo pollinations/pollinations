@@ -345,6 +345,23 @@ describe("direct Responses transport", () => {
         },
     );
 
+    it("rejects a limit below the route minimum before calling the provider", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                { ...authorizedTarget(input), minOutputTokens: 16 },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
     it("preserves the complete raw provider error envelope", async () => {
         const directRequest = request();
         const body = JSON.stringify(

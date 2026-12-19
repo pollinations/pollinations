@@ -147,11 +147,6 @@
         "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
         "decisionQuestionTypes": ["noul", "choice", "score"]
     },
-    "prunaai/p-image-edit": {
-        "reason": "Editing requires a source image on the shared image route.",
-        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
-        "requiresImage": true
-    },
     "prunaai/p-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",

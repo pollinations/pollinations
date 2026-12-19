@@ -371,11 +371,8 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (
-            err instanceof PaymentRequiredError &&
-            err.errorCode === "CONCURRENCY_LIMIT"
-        ) {
-            c.header("Retry-After", "2");
+        if (err instanceof PaymentRequiredError && err.retryAfter) {
+            c.header("Retry-After", String(err.retryAfter));
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
@@ -671,6 +668,14 @@ export function typedContentRefusal(body: unknown): boolean | undefined {
     return undefined;
 }
 
+function isGpuQueueFull(body: string | undefined): boolean {
+    try {
+        return JSON.parse(body ?? "")?.detail === "Queue full";
+    } catch {
+        return false;
+    }
+}
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -714,6 +719,11 @@ export function errorCategory(error: Error): string {
         return "provider_account_blocked";
     const typedRefusal = typedContentRefusal(responseBody);
     if (typedRefusal) return "content_filtered";
+    // A GPU worker's full queue (FastAPI `{"detail": "Queue full"}`): capacity
+    // handed to the next backend, not an outage. Infra Watch excludes exactly
+    // this from fallback rescues.
+    if (upstream?.upstreamStatus === 503 && isGpuQueueFull(responseBody))
+        return "queue_full";
     if (
         ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)

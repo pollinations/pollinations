@@ -209,6 +209,18 @@ describe("quoteMediaRequest", () => {
                 inVideo,
             ),
         );
+        // Mini and Fast share its adapter and Replicate's 15 s maximum.
+        for (const model of [
+            "bytedance/seedance-2.0-mini",
+            "bytedance/seedance-2.0-fast",
+        ] as const) {
+            expect(quote(model, withVideo)).toBe(
+                billed(model, { completionVideoSeconds: 15 }, inVideo),
+            );
+            expect(quote(model, { ...withVideo, duration: 4 })).toBe(
+                billed(model, { completionVideoSeconds: 4 }, inVideo),
+            );
+        }
         // A fixed aspect ratio turns auto-length off: the default length is billed.
         expect(
             quote("bytedance/seedance-2.5", {

@@ -14,6 +14,8 @@ import { type MediaQuoteParams, pricingInputFromParams } from "./params.ts";
 // request fixes it. Other reference-video models follow the source media.
 const PICKS_LENGTH: Record<string, (params: MediaQuoteParams) => boolean> = {
     "bytedance/seedance-2.0": seedanceV2PicksLength,
+    "bytedance/seedance-2.0-mini": seedanceV2PicksLength,
+    "bytedance/seedance-2.0-fast": seedanceV2PicksLength,
     "bytedance/seedance-2.5": seedance25PicksLength,
 };
 

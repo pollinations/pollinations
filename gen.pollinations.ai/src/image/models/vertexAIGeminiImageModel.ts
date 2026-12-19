@@ -195,6 +195,7 @@ function mapModalityDetails(
 export function mapVertexGeminiImageUsage(
     usage: VertexGeminiImageUsage | undefined,
     cachedInput = false,
+    hasTextOutput = false,
 ): Usage {
     if (
         !usage ||
@@ -216,24 +217,27 @@ export function mapVertexGeminiImageUsage(
         PROMPT_USAGE_KEYS,
         usage,
     );
-    // Google can leave TEXT out of the details when an image comes with
-    // text; candidatesTokenCount still counts it.
-    const candidateDetails = usage.candidatesTokensDetails.some(
-        (detail) => detail.modality === "TEXT",
-    )
-        ? usage.candidatesTokensDetails
-        : [
-              ...usage.candidatesTokensDetails,
-              {
-                  modality: "TEXT" as const,
-                  tokenCount:
-                      usage.candidatesTokenCount -
-                      usage.candidatesTokensDetails.reduce(
-                          (sum, detail) => sum + (detail.tokenCount ?? NaN),
-                          0,
-                      ),
-              },
-          ];
+    // AI Studio can leave TEXT out of the details when the answer has text
+    // parts; candidatesTokenCount still counts it. Without text parts a gap
+    // stays invalid, since it could be an unlisted image.
+    const candidateDetails =
+        !hasTextOutput ||
+        usage.candidatesTokensDetails.some(
+            (detail) => detail.modality === "TEXT",
+        )
+            ? usage.candidatesTokensDetails
+            : [
+                  ...usage.candidatesTokensDetails,
+                  {
+                      modality: "TEXT" as const,
+                      tokenCount:
+                          usage.candidatesTokenCount -
+                          usage.candidatesTokensDetails.reduce(
+                              (sum, detail) => sum + (detail.tokenCount ?? NaN),
+                              0,
+                          ),
+                  },
+              ];
     const candidateTokens = mapModalityDetails(
         mapped,
         candidateDetails,
@@ -470,6 +474,7 @@ async function callGoogleGeminiImageAPI(
     const usage = mapVertexGeminiImageUsage(
         data.usageMetadata,
         config.cachedInput,
+        candidate?.content?.parts?.some((part) => !part.thought && part.text),
     );
     const imageBuffer = base64ToBuffer(imagePart.data);
     let finalImageBuffer = imageBuffer;

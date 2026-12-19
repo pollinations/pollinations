@@ -14,8 +14,7 @@ SQL >
         apps.app_url AS app_url,
         if(ge.api_key_client_id IN ('', 'undefined'), ge.api_key_name, '') AS hostname,
         apps.github_user_id AS github_user_id,
-        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
-        sum(1 + ge.suppressed_refusals) AS requests
+        count() AS requests
     FROM generation_event_v2 ge
     LEFT JOIN app_key_listings apps
         ON ge.api_key_client_id = apps.app_key_id

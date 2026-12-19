@@ -181,13 +181,7 @@ SCHEMA >
 
 -- The provider's own ID for the call (Azure: apim-request-id), so a request the
 -- provider names in a support or abuse notice maps to an account. Azure routes.
-`upstream_request_id` String            `json:$.upstreamRequestId` DEFAULT '',
-
--- Identical refusals (same API key, model and code) not recorded since the
--- last recorded one: a client looping on a 402 is recorded once a minute per
--- Cloudflare location. rows + sum(suppressed_refusals) estimates incoming
--- refusals and runs low: a stopped loop never reports its last batch.
-`suppressed_refusals` UInt32            `json:$.suppressedRefusals` DEFAULT 0
+`upstream_request_id` String            `json:$.upstreamRequestId` DEFAULT ''
 
 ENGINE "MergeTree"
 ENGINE_PARTITION_KEY "toYYYYMM(start_time)"

@@ -13,8 +13,7 @@ SQL >
         formatDateTime(toStartOfWeek(start_time, 1), '%Y-%m-%d') AS week,
         uniqExact(user_id) AS active_users,
         uniqExactIf(user_id, total_price > 0) AS paying_users,
-        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
-        sum(1 + suppressed_refusals) AS total_requests,
+        count() AS total_requests,
         -- 402 means the caller was out of credit: the request was rejected at
         -- the balance check, before any provider ran. It carries no price, no
         -- cost and no tokens, but it does carry a user_id, so counting it

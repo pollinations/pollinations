@@ -15,8 +15,7 @@ SQL >
         ((api_key_type = 'secret' AND position(api_key_name, '.') > 0) OR api_key_created_via = 'redirect-auth') AS is_byop,
         uniq(user_id) AS users,
         sum(total_price) AS pollen,
-        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
-        sum(1 + suppressed_refusals) AS requests,
+        count() AS requests,
         -- 402 = out of credit, rejected before a provider ran. See
         -- weekly_active_users.
         uniq(if(response_status != 402, user_id, null)) AS served_users,

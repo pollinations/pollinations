@@ -108,12 +108,6 @@ export type TinybirdEvent = {
      * Defaults to true, matching every row written before fallback existed.
      */
     isFinal?: boolean;
-    /**
-     * Identical refusals (same API key, model and code) skipped since the last
-     * recorded one, so a looping client is recorded once a minute. Approximate:
-     * rows + the sum of this runs low on incoming refusals.
-     */
-    suppressedRefusals?: number;
     isBilledUsage: boolean;
 
     // Pricing

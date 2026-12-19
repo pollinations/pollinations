@@ -288,15 +288,14 @@ describe("text balance notice", () => {
                     (object) => object.key,
                 ),
             ).toEqual(beforeCache);
-            // The identical retry within a minute is not recorded again.
-            expect(events).toHaveLength(1);
-            expect(events[0]).toMatchObject({
-                responseStatus: 402,
-                errorResponseCode: "INSUFFICIENT_BALANCE",
-                isBilledUsage: false,
-                totalPrice: 0,
-                suppressedRefusals: 0,
-            });
+            expect(events).toHaveLength(2);
+            for (const event of events)
+                expect(event).toMatchObject({
+                    responseStatus: 402,
+                    errorResponseCode: "INSUFFICIENT_BALANCE",
+                    isBilledUsage: false,
+                    totalPrice: 0,
+                });
             const db = drizzle(env.DB);
             expect(await getUserBalance(db, caller.userId)).toMatchObject({
                 tierBalance: 0.0003,

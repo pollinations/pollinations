@@ -68,8 +68,7 @@ SQL >
         -- failure no user ever saw. This makes the rollup identical to
         -- `model_health`; the difference against its routes is the retried
         -- attempts, which `fallback_rescues` accounts for.
-        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
-        if(GROUPING(model_used) = 1, sumIf(1 + suppressed_refusals, is_final), sum(1 + suppressed_refusals)) as total_requests,
+        if(GROUPING(model_used) = 1, countIf(is_final), count()) as total_requests,
         if(
             GROUPING(model_used) = 1,
             countIf(is_final AND response_status >= 200 AND response_status < 300),
@@ -77,13 +76,13 @@ SQL >
         ) as status_2xx,
         if(
             GROUPING(model_used) = 1,
-            sumIf(1 + suppressed_refusals, is_final AND response_status >= 400 AND response_status < 500),
-            sumIf(1 + suppressed_refusals, response_status >= 400 AND response_status < 500)
+            countIf(is_final AND response_status >= 400 AND response_status < 500),
+            countIf(response_status >= 400 AND response_status < 500)
         ) as errors_4xx,
         if(
             GROUPING(model_used) = 1,
-            sumIf(1 + suppressed_refusals, is_final AND response_status = 402),
-            sumIf(1 + suppressed_refusals, response_status = 402)
+            countIf(is_final AND response_status = 402),
+            countIf(response_status = 402)
         ) as errors_402,
         if(
             GROUPING(model_used) = 1,
@@ -93,7 +92,7 @@ SQL >
         -- How many of these calls were the one the caller actually received.
         -- Summed over a model's routes this equals its request count, which is
         -- what `model_health` reports.
-        sumIf(1 + suppressed_refusals, is_final) as served,
+        countIf(is_final) as served,
         countIf(
             -- Qualified: the SELECT aliases `fallback_used` to max(fallback_used)
             -- above, and an unqualified reference here would resolve to that

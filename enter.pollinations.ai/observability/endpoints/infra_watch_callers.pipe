@@ -25,7 +25,7 @@ SQL >
     FROM (
         SELECT
             user_id,
-            sum(1 + suppressed_refusals) AS account_requests,  -- a looping 402 stands for its skipped repeats
+            count() AS account_requests,
             countIf(response_status >= 500) AS account_failures,
             countIf(response_status >= 500 AND traffic_group = 'regular') AS account_failures_regular,
             countIf(response_status >= 500 AND traffic_group = 'legacy') AS account_failures_legacy,

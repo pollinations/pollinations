@@ -18,12 +18,11 @@ SQL >
         topKIf(1)(model_used, is_final)[1] as model_used,
         -- What a caller asking for this model experiences. A request that was
         -- rescued by a fallback succeeded, and says so here.
-        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
-        sumIf(1 + suppressed_refusals, is_final) as total_requests,
+        countIf(is_final) as total_requests,
         countIf(is_final AND response_status >= 200 AND response_status < 300) as status_2xx,
-        sumIf(1 + suppressed_refusals, is_final AND response_status >= 400 AND response_status < 500) as errors_4xx,
+        countIf(is_final AND response_status >= 400 AND response_status < 500) as errors_4xx,
         -- Refused for balance or key budget before the model ran; see model_route_health.
-        sumIf(1 + suppressed_refusals, is_final AND response_status = 402) as errors_402,
+        countIf(is_final AND response_status = 402) as errors_402,
         countIf(is_final AND response_status >= 500) as errors_5xx,
         -- Whether this model's OWN upstream works, which the columns above
         -- cannot show: a model rescued on every request reads 100% healthy up

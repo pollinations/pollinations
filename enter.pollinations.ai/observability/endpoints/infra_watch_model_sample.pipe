@@ -48,8 +48,7 @@ SQL >
         0 AS callers,
         0 AS failing_callers,
         0 AS overall_affected,
-        -- A looping 402 is one row standing for 1 + suppressed_refusals requests.
-        sumIf(1 + suppressed_refusals, response_status >= 400 AND response_status < 500) AS excluded,
+        countIf(response_status >= 400 AND response_status < 500) AS excluded,
         -- Keep status and diagnostic from the same attempt. Some messages contain
         -- stream JSON or user input, so only fixed values may leave this pipe.
         argMaxIf(

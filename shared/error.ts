@@ -371,11 +371,8 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (
-            err instanceof PaymentRequiredError &&
-            err.errorCode === "CONCURRENCY_LIMIT"
-        ) {
-            c.header("Retry-After", "2");
+        if (err instanceof PaymentRequiredError && err.retryAfter) {
+            c.header("Retry-After", String(err.retryAfter));
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {

@@ -244,6 +244,8 @@ describe("text balance notice", () => {
                     TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402,
                 );
                 expect(response.headers.get("x-cache")).not.toBe("HIT");
+                // Both balances still hold something, so this is no empty wallet.
+                expect(response.headers.get("retry-after")).toBeNull();
                 if (TEXT_BALANCE_NOTICE_ENABLED) {
                     expect(response.headers.get("cache-control")).toBe(
                         "private, no-store",
@@ -286,14 +288,15 @@ describe("text balance notice", () => {
                     (object) => object.key,
                 ),
             ).toEqual(beforeCache);
-            expect(events).toHaveLength(2);
-            for (const event of events)
-                expect(event).toMatchObject({
-                    responseStatus: 402,
-                    errorResponseCode: "INSUFFICIENT_BALANCE",
-                    isBilledUsage: false,
-                    totalPrice: 0,
-                });
+            // The identical retry within a minute is not recorded again.
+            expect(events).toHaveLength(1);
+            expect(events[0]).toMatchObject({
+                responseStatus: 402,
+                errorResponseCode: "INSUFFICIENT_BALANCE",
+                isBilledUsage: false,
+                totalPrice: 0,
+                suppressedRefusals: 0,
+            });
             const db = drizzle(env.DB);
             expect(await getUserBalance(db, caller.userId)).toMatchObject({
                 tierBalance: 0.0003,
@@ -397,6 +400,8 @@ describe("text balance notice", () => {
         const text = await response.text();
         expect(response.status, text).toBe(402);
         expect(text).toContain("INSUFFICIENT_BALANCE");
+        // Both balances are empty: tell a looping client to wait.
+        expect(response.headers.get("retry-after")).toBe("60");
         await waitOnExecutionContext(ctx);
     });
 });

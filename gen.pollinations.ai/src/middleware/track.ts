@@ -112,6 +112,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { recordRefusalRow } from "../utils/refusal-telemetry.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
@@ -283,6 +284,7 @@ export const track = (eventType: EventType) =>
             markup?: MarkupResolution | null;
             communityModelReward?: CommunityModelRewardResolution | null;
             billedPrice?: number;
+            suppressedRefusals?: number;
         }): Promise<InsertGenerationEvent> => {
             // Owner-only models stay out of public stats. A private model asked
             // for drops the row; a private fallback that served a public model
@@ -316,6 +318,7 @@ export const track = (eventType: EventType) =>
                 billedPrice: row.billedPrice ?? 0,
                 privateModel: isPrivate(requestTracking.resolvedModelRequested),
                 privateRoute: isPrivate(row.responseTracking.modelUsed),
+                suppressedRefusals: row.suppressedRefusals,
             });
             await sendToTinybird(
                 event,
@@ -507,6 +510,25 @@ export const track = (eventType: EventType) =>
                                   errorUpstreamRequestId(c.get("error")),
                           };
                 if (responseTracking.cacheHit) return;
+                // A refusal before any provider call bills nothing, so a
+                // client looping on it is recorded once a minute with a count.
+                let suppressedRefusals: number | undefined;
+                const refusal = c.get("error");
+                if (
+                    response.status === 402 &&
+                    refusal instanceof PaymentRequiredError &&
+                    attempts.length === 0
+                ) {
+                    suppressedRefusals = await recordRefusalRow(
+                        c.req.url,
+                        [
+                            c.var.auth?.apiKey?.id ?? userId,
+                            requestTracking.resolvedModelRequested,
+                            refusal.errorCode,
+                        ].join("/"),
+                    );
+                    if (suppressedRefusals === undefined) return;
+                }
                 // trackResponse consumes SSE text and the JSON bodies it reads
                 // (not timestamped TTS), so for those endTime marks actual
                 // response completion — not time-to-first-byte. Tracking never reads binary media;
@@ -621,6 +643,7 @@ export const track = (eventType: EventType) =>
                     errorTracking:
                         responseTracking.errorTracking ??
                         collectErrorData(response.status, c.get("error")),
+                    suppressedRefusals,
                 });
 
                 if (
@@ -1546,6 +1569,7 @@ type TrackingEventInput = {
     errorTracking?: ErrorData;
     privateModel: boolean;
     privateRoute: boolean;
+    suppressedRefusals?: number;
 };
 
 // Reduce the per-rule adjustment breakdown into the two Map columns the event
@@ -1591,6 +1615,7 @@ function createTrackingEvent({
     errorTracking,
     privateModel,
     privateRoute,
+    suppressedRefusals,
 }: TrackingEventInput): InsertGenerationEvent {
     return {
         id,
@@ -1628,6 +1653,7 @@ function createTrackingEvent({
         costVariant: responseTracking.costVariant,
         fallbackUsed: responseTracking.fallbackUsed,
         isFinal: responseTracking.isFinal ?? true,
+        suppressedRefusals,
 
         isBilledUsage: responseTracking.isBilledUsage,
 

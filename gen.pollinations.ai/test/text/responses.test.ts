@@ -316,6 +316,15 @@ describe("direct Responses transport", () => {
             false,
         ],
         [
+            {
+                message:
+                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            },
+            400,
+            "output_token_limit_exceeded",
+            false,
+        ],
+        [
             { message: "Too many tokens, please wait before trying again." },
             503,
             "provider_rate_limit",

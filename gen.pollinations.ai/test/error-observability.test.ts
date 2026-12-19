@@ -1164,6 +1164,18 @@ describe("error observability", () => {
             code: "context_length_exceeded",
             retryAfter: null,
         },
+        {
+            providerStatus: 400,
+            providerError: {
+                message:
+                    "azure-openai error: max_tokens must be at least 2 for this deployment.",
+            },
+            status: 400,
+            code: "output_token_limit_exceeded",
+            message:
+                "The output token limit is too low for this model to produce an answer. Increase max_tokens or reduce reasoning effort before retrying.",
+            retryAfter: null,
+        },
     ])(
         "returns $code and appropriate retry guidance through chat",
         async ({
@@ -1172,6 +1184,7 @@ describe("error observability", () => {
             providerHeaders,
             status,
             code,
+            message,
             retryAfter,
         }) => {
             vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -1204,7 +1217,11 @@ describe("error observability", () => {
             expect(response.status).toBe(status);
             expect(response.headers.get("retry-after")).toBe(retryAfter);
             await expect(response.json()).resolves.toMatchObject({
-                error: { code, details: { upstreamStatus: providerStatus } },
+                error: {
+                    code,
+                    ...(message && { message }),
+                    details: { upstreamStatus: providerStatus },
+                },
             });
         },
     );

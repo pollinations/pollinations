@@ -1,4 +1,5 @@
 import {
+    OUTPUT_LIMIT_TOO_LOW,
     remapUpstreamStatus,
     typedContentRefusal,
     UpstreamError,
@@ -34,6 +35,15 @@ export function textProviderRejection(details: unknown) {
     ) {
         return { status: 400, errorCode: "context_length_exceeded" } as const;
     }
+    // Providers word a too-small max_tokens differently and may name a
+    // parameter the caller never sent, such as max_output_tokens.
+    if (OUTPUT_LIMIT_TOO_LOW.test(text))
+        return {
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+            message:
+                "The output token limit is too low for this model to produce an answer. Increase max_tokens or reduce reasoning effort before retrying.",
+        } as const;
     // A provider's exhausted balance or a single request larger than its TPM
     // allowance cannot be fixed by pacing the same request.
     if (

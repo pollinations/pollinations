@@ -66,9 +66,7 @@ const link = (value, base) => {
         try {
             const url = new URL(href, xmlBase(candidate, base));
             if (["http:", "https:"].includes(url.protocol)) return url.href;
-        } catch {
-            continue;
-        }
+        } catch {}
     }
     return undefined;
 };

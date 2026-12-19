@@ -599,6 +599,16 @@ test("QR generates real SVG and rejects empty or oversized UTF-8 payloads", asyn
         ).isError,
         undefined,
     );
+    // Numeric mode holds more than byte mode: 3000 digits fit at medium.
+    assert.equal(
+        (
+            await client.callTool({
+                name: "create_qr",
+                arguments: { text: "1".repeat(3000) },
+            })
+        ).isError,
+        undefined,
+    );
 });
 
 test("time duration preserves nanoseconds", async (t) => {

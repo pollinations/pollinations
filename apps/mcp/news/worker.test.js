@@ -1006,6 +1006,15 @@ test("RSS 1.0 links resolve against the RDF root xml:base", () => {
     assert.equal(result.entries[0].link, "https://example.com/base/post");
 });
 
+test("empty pubDate does not hide dc:date in feed_read", () => {
+    const result = parseFeed(
+        `<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Example</title><item><title>Post</title><pubDate/><dc:date>2026-10-24</dc:date></item></channel></rss>`,
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(result.entries[0].published, "2026-10-24");
+});
+
 test("history_on_this_day reads each offered type under its own key", async (t) => {
     const paths = [];
     t.mock.method(globalThis, "fetch", async (url) => {

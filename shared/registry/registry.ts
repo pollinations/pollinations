@@ -125,6 +125,16 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the video `task_type` parameter can take; each model lists its own in `videoTasks`. */
+export const VIDEO_TASK_TYPES = [
+    "auto",
+    "reference",
+    "edit",
+    "extend",
+] as const;
+
+export type VideoTaskType = (typeof VIDEO_TASK_TYPES)[number];
+
 /** Values the media `aspectRatio` parameter accepts. */
 export const ASPECT_RATIOS = [
     "16:9",
@@ -272,6 +282,7 @@ export type ModelDefinition = {
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
+    videoTasks?: VideoTaskType[]; // Video-only: `task_type` values the model accepts
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param

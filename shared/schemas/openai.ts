@@ -1075,6 +1075,7 @@ export const CreateImageRequestSchema = z
         reference_images: z.never().optional(),
         reference_videos: z.never().optional(),
         reference_audios: z.never().optional(),
+        task_type: z.never().optional(),
         resolution: imageResolutionField,
         safe: SafeSchema,
     })

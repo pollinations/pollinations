@@ -49,6 +49,18 @@ export function actionRateLimit(action: string) {
     return edgeLimit(false, "ACTION_RATE_LIMITER", 60, action);
 }
 
+// Every Worker's fetch to another zone arrives from this one address
+// (developers.cloudflare.com/fundamentals/reference/http-headers). Cloudflare
+// sets CF-Worker to the calling Worker's domain and Workers cannot change it,
+// so each Worker owner gets its own IP bucket instead of sharing one.
+const WORKERS_EGRESS_IP = "2a06:98c0:3600::103";
+
+function ipBucket(c: Context) {
+    const ip = getRealClientIp(c);
+    const worker = c.req.header("cf-worker");
+    return ip === WORKERS_EGRESS_IP && worker ? `worker:${worker}` : ip;
+}
+
 function edgeLimit(
     byIp: boolean,
     binding: "EDGE_RATE_LIMITER" | "ACTION_RATE_LIMITER",
@@ -58,7 +70,7 @@ function edgeLimit(
     return createMiddleware<RateLimitEnv>(async (c, next) => {
         const prefix = action ? `${action}:` : "";
         const apiKey = extractApiKey(c.req.raw);
-        const ip = `${prefix}ip:${getRealClientIp(c)}`;
+        const ip = `${prefix}ip:${ipBucket(c)}`;
         if (apiKey) {
             const key = await rateLimitKey(apiKey, c.env.BETTER_AUTH_SECRET);
             await limit(c, binding, `${prefix}${key}`, period);

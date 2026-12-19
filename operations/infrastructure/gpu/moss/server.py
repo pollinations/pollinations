@@ -119,6 +119,10 @@ async def send_heartbeat() -> None:
 
 
 async def periodic_heartbeat() -> None:
+    if os.getenv("GPU_DIRECT_URL"):
+        from tunnel_heartbeat import report_tunnel
+
+        return await report_tunnel()
     while True:
         try:
             await send_heartbeat()
@@ -212,6 +216,13 @@ def reserve_generation_slot():
         yield
 
 
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None or generate_fn is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
+
+
 @app.post("/generate")
 def generate(
     request: ImageRequest,
@@ -283,4 +294,5 @@ if __name__ == "__main__":
     import uvicorn
 
     port = int(os.getenv("PORT", "10002"))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=port)

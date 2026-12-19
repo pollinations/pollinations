@@ -17,6 +17,17 @@ export async function callMuseVideoVercelAPI(
     prompt: string,
     params: ImageParams,
 ): Promise<VideoGenerationResult> {
+    if (
+        params.task_type ||
+        params.reference_images?.length ||
+        params.reference_videos?.length ||
+        params.reference_audios?.length
+    ) {
+        throw UpstreamError.fromProvider(400, {
+            message:
+                "Vercel Muse Video 2 takes only text and an opening image, not task_type or reference media.",
+        });
+    }
     const source = params.image[0];
     const frame = source ? await downloadUserImage(source) : undefined;
     const dimensions = frame

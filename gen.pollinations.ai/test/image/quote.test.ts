@@ -288,6 +288,14 @@ describe("quoteMediaRequest", () => {
                 { ...inVideo, resolution: "1080p" },
             ),
         );
+        // Without a duration it keeps the source length, up to 15 s.
+        expect(quote("alibaba/wan-3.0", withVideo)).toBe(
+            billed(
+                "alibaba/wan-3.0",
+                { completionVideoSeconds: 15, promptVideoSeconds: 15 },
+                inVideo,
+            ),
+        );
         // Without a reference video the options alone set the length.
         expect(quote("bytedance/seedance-2.5")).toBe(
             billed("bytedance/seedance-2.5", { completionVideoSeconds: 4 }),
@@ -301,6 +309,28 @@ describe("quoteMediaRequest", () => {
         expect(
             quote("black-forest-labs/flux.2-pro", { image: referenceImage }),
         ).toBeUndefined();
+        // These bill the source video's seconds as well as the output's.
+        for (const model of [
+            "alibaba/happywan",
+            "alibaba/happywan-prime",
+            "kwaivgi/kling-v4.0-flash",
+        ] as const) {
+            expect(
+                quote(model, { reference_videos: referenceVideo }),
+            ).toBeUndefined();
+        }
+    });
+
+    it("gives no price when an edit or extend follows the source length", () => {
+        for (const task_type of ["edit", "extend"]) {
+            expect(
+                quote("alibaba/happywan", {
+                    task_type,
+                    reference_videos: referenceVideo,
+                }),
+                task_type,
+            ).toBeUndefined();
+        }
     });
 
     it.each([

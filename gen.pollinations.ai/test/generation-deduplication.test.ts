@@ -531,6 +531,41 @@ describe("generation request deduplication", () => {
         },
     );
 
+    it("keeps Retry-After on a replayed balance refusal", async () => {
+        const generation = createApp(createAdapter(new Map()));
+        generation.app.onError(handleError);
+        const payload = {
+            error: {
+                code: "INSUFFICIENT_BALANCE",
+                message: "Your balance is empty",
+                fixUrl: "https://enter.pollinations.ai",
+            },
+        };
+        const startAndWait = vi.fn(async (job: GenerationJob) => ({
+            status: "failed",
+            ranFor: job.requestId,
+            error: {
+                httpStatus: 402,
+                headers: [
+                    ["content-type", "application/json"],
+                    ["retry-after", "60"],
+                ],
+                body: new TextEncoder().encode(JSON.stringify(payload)),
+            },
+        }));
+        const bindings = {
+            GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+        } as unknown as CloudflareBindings;
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            bindings,
+            executionContext(),
+        );
+        expect(response.status).toBe(402);
+        expect(response.headers.get("retry-after")).toBe("60");
+    });
+
     it("keeps connected callers waiting past 90 seconds", async () => {
         vi.useFakeTimers();
         let coordinatorName = "";

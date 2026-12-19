@@ -256,6 +256,28 @@ describe("callFlux31VideoAPI", () => {
         });
     });
 
+    // BFL documents reference-to-video as FLUX 3.1's edit path.
+    it("sends an edit (one reference video and a prompt) to reference-to-video", async () => {
+        const requests: ProviderRequest[] = [];
+        mockFluxFetch(requests);
+
+        await callFlux31VideoAPI("make video 1 look like a watercolor", {
+            ...baseParams,
+            model: "black-forest-labs/flux-3.1-video",
+            reference_videos: ["https://example.com/source.mp4"],
+        });
+
+        expect(requests[0]).toEqual({
+            url: "https://queue.fal.run/blackforestlabs/flux-3.1/reference-to-video",
+            body: {
+                prompt: "make video 1 look like a watercolor",
+                resolution: "720p",
+                duration: 5,
+                video_urls: ["https://example.com/source.mp4"],
+            },
+        });
+    });
+
     it("routes references to reference-to-video", async () => {
         const requests: ProviderRequest[] = [];
         mockFluxFetch(requests);

@@ -17,6 +17,13 @@ const PICKS_LENGTH: Record<string, (params: MediaQuoteParams) => boolean> = {
     "bytedance/seedance-2.5": seedance25PicksLength,
 };
 
+// These also bill the source video's seconds, which no registry limit bounds.
+const BILLS_SOURCE_SECONDS = new Set([
+    "alibaba/happywan",
+    "alibaba/happywan-prime",
+    "kwaivgi/kling-v4.0-flash",
+]);
+
 // An upscaler bills the resolution it returns, and a source larger than the
 // requested resolution raises it, so quote the largest it can return.
 const LARGEST_RESOLUTION: Record<string, string> = {
@@ -38,6 +45,14 @@ export function quoteMediaRequest(
 ): number | undefined {
     const input = pricingInputFromParams(params);
     input.resolution = LARGEST_RESOLUTION[model] ?? input.resolution;
+    // Edit and extend output length follows the source video.
+    if (params.task_type === "edit" || params.task_type === "extend") {
+        return undefined;
+    }
+    if (input.hasReferenceVideo && BILLS_SOURCE_SECONDS.has(model)) {
+        return undefined;
+    }
+
     const bill = (usage: Usage) =>
         calculateUsageBilling({ model, usage, servedBy: definition, input });
     // When the provider picks the billed length from a reference video,

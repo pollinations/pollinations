@@ -114,6 +114,12 @@ import {
     takesFileLinks,
 } from "./model-abilities";
 import {
+    buildMossCompareHref,
+    MOSS_MODEL_ID,
+    type MossCompareInput,
+    mossCompareLabel,
+} from "./moss-compare";
+import {
     model3dImageError,
     model3dInput,
     model3dPrompt,
@@ -1311,6 +1317,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         run: startRun,
     } = useRun(runStore, { attempts: RECONNECT_ATTEMPTS });
     const stats = useModelStats(API_BASE_URL);
+    const [lastImageRun, setLastImageRun] = useState<
+        (MossCompareInput & { resultUrl: string }) | null
+    >(null);
     const responseRef = useRef<HTMLDivElement>(null);
     const statusId = useId();
     const clipStatusId = useId();
@@ -2149,6 +2158,25 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     response,
                     formatInfo?.mode === "default" ? undefined : format,
                 );
+                setLastImageRun(
+                    result.type === "image"
+                        ? {
+                              resultUrl: result.url,
+                              modelId: currentModel.id,
+                              prompt: trimmedPrompt,
+                              seed: requestSeed,
+                              width:
+                                  "width" in imageSize
+                                      ? imageSize.width
+                                      : undefined,
+                              height:
+                                  "height" in imageSize
+                                      ? imageSize.height
+                                      : undefined,
+                              usedReferenceImage: referenceUrls.length > 0,
+                          }
+                        : null,
+                );
                 advanceVisualSeed("image");
                 return result;
             }
@@ -2190,6 +2218,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const editsImage =
         currentModel?.category === "image" &&
         (requiresImage || (acceptsImageParam && referenceImages.length > 0));
+    const mossAvailable =
+        visibleModels.some((model) => model.id === MOSS_MODEL_ID) &&
+        (!isLoggedIn || catalog.allowedModelIds.has(MOSS_MODEL_ID));
+    const mossPrice = catalog.models.find(
+        (model) => model.name === MOSS_MODEL_ID,
+    )?.pricing?.completionImageTokens;
+    const mossCompareHref =
+        result?.type === "image" && lastImageRun?.resultUrl === result.url
+            ? buildMossCompareHref(lastImageRun, { mossAvailable })
+            : undefined;
     const generateLabel = isAgent
         ? "Send"
         : isDecide
@@ -3349,6 +3387,22 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                         key={activeCategory}
                                         result={result}
                                     />
+                                    {result.type === "image" &&
+                                        mossCompareHref && (
+                                            <Text size="xs" tone="muted">
+                                                <InlineLink
+                                                    href={mossCompareHref}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    tone="quiet"
+                                                >
+                                                    {mossCompareLabel(
+                                                        mossPrice,
+                                                    )}
+                                                </InlineLink>{" "}
+                                                with the same prompt and seed
+                                            </Text>
+                                        )}
                                 </>
                             )}
                         </div>

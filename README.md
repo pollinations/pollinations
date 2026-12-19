@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 Table Read for Blender](https://github.com/tomdacatto/pollinations-table-read/releases/tag/v1.0.0) | Write dialogue as NAME: line and get AI voices laid on the Video Sequencer, one track per speaker, timed from the script. Cached lines, markers, subtitles. | [@tomdacatto](https://github.com/tomdacatto) |
 | [🖼️ Pollinations AI for Blender](https://github.com/Dolfijn004/pollinations-blender) | Blender extension that generates textures, reference images and world backgrounds from prompts with Pollinations models; each user signs in and pays from their own balance. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🖼️ Pollen Texture Lab](https://github.com/rekty/pollen-texture-lab) | Prompt to PBR material in Blender: generates seamless textures with your own Pollinations balance and builds base color, normal and roughness maps on the selected mesh. | [@rekty](https://github.com/rekty) |
 | [🎬 Video Director](https://github.com/patbing/video-director) | A hosted Pollinations agent that turns a prompt into a narrated MP4 by writing code: it plans shots, edits with FFmpeg, checks its own frames with a vision model and fixes what fails. | [@patbing](https://github.com/patbing) |
@@ -31,7 +32,6 @@
 | [🎮 Chronika](https://agapovpavel387-code.github.io/chronika) | Survival RPG where a deterministic engine tracks your choices, while Pollinations narrates each turn in Russian and paints scene images. Play offline or sign in with your own Pollinations balance. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 | [📚 Sayback](https://rizalaslams.github.io/sayback) | Practise speaking English: hear a sentence, say it back, get word-level feedback on every word plus a score and one coach tip. Pollinations audio + transcription on your own balance. | [@rizalaslams](https://github.com/rizalaslams) |
 | [🛠️ Polli Pocket Museum](https://github.com/ismailbanouigu/polli-pocket-museum) | Agent Skill that turns any idea into a keyboard-friendly offline mini-museum, using Pollinations images and a zero-dependency HTML builder. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
-| [💬 Polli Chat](https://arpitgoswami.github.io/pollinations-app) | A clean, fast AI chat app. Sign in with Pollinations, pick a model, chat. Streaming replies, markdown, code highlighting, chat history, light/dark themes. Hosted on GitHub Pages. | [@arpitgoswami](https://github.com/arpitgoswami) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

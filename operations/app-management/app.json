@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Table Read for Blender",
+    "url": "https://github.com/tomdacatto/pollinations-table-read/releases/tag/v1.0.0",
+    "description": "Write dialogue as NAME: line and get AI voices laid on the Video Sequencer, one track per speaker, timed from the script. Cached lines, markers, subtitles.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "desktop",
+    "githubUsername": "tomdacatto",
+    "githubUserId": "204561696",
+    "repositoryUrl": "https://github.com/tomdacatto/pollinations-table-read",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23557",
+    "approvedDate": "2026-12-19",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/5e8f213d-3c8c-488c-b00f-c15827833c9d"
+  },
+  {
     "emoji": "🖼️",
     "name": "Pollinations AI for Blender",
     "url": null,

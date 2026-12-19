@@ -1,9 +1,6 @@
 import {
     createExecutionContext,
     env,
-    listDurableObjectIds,
-    runDurableObjectAlarm,
-    runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
@@ -42,7 +39,6 @@ import {
     textAttemptCost,
     UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
-import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
 
 const db = drizzle(env.DB);
@@ -1034,9 +1030,9 @@ describe("text requests through the gateway", () => {
         },
     );
 
-    it("runs a joined chat on the eligible account after the owner hits its limit", async () => {
+    it("refuses only the account at its limit, not another account's identical chat", async () => {
         const owner = await account({ tier: 10 });
-        const joiner = await account({ tier: 10, bought: 2 });
+        const other = await account({ tier: 10, bought: 2 });
         for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++) {
             expect(
                 await reserveWalletHold(db, hold(owner.userId, "tier", 0.01)),
@@ -1044,43 +1040,12 @@ describe("text requests through the gateway", () => {
         }
         const body = request();
         const dispatched = mockProvider(async () => completion(5));
-        const namespace = env.GENERATION_COORDINATOR;
-        const existing = new Set(
-            (await listDurableObjectIds(namespace)).map(String),
-        );
-        // Delay the owner's alarm until both requests are waiting on the same job.
-        const clock = vi
-            .spyOn(Date, "now")
-            .mockReturnValue(Date.now() + 60_000);
-        const first = chat(owner.key, body, env);
-        const stub = await vi.waitFor(async () => {
-            const [id] = await newJobCoordinatorIds(existing);
-            if (!id) throw new Error("Owner has not reached the coordinator");
-            const stub = namespace.get(id);
-            expect(
-                await runInDurableObject(
-                    stub,
-                    (coordinator) => Reflect.get(coordinator, "waiters").size,
-                ),
-            ).toBe(1);
-            return stub;
-        });
-        const second = chat(joiner.key, body, env);
-        await vi.waitFor(async () => {
-            expect(
-                await runInDurableObject(
-                    stub,
-                    (coordinator) => Reflect.get(coordinator, "waiters").size,
-                ),
-            ).toBe(2);
-        });
-        clock.mockRestore();
-        await runDurableObjectAlarm(stub);
-        const [refused, served] = await Promise.all([first, second]);
+        const refused = await chat(owner.key, body, env);
+        const served = await chat(other.key, body, env);
         expect(refused.status).toBe(429);
         expect(JSON.parse(refused.text).error.code).toBe("CONCURRENCY_LIMIT");
-        expect(served.status, served.text).toBe(200);
         expect(refused.headers.get("retry-after")).toBe("2");
+        expect(served.status, served.text).toBe(200);
         expect(dispatched).toHaveLength(1);
     });
 

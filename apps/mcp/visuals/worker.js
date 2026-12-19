@@ -304,7 +304,7 @@ function buildServer(env, deps, reportUsage) {
             description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
                 spec: z
-                    .looseObject({})
+                    .looseObject({ data: z.looseObject({}).optional() })
                     .superRefine((spec, ctx) => {
                         const path = findDataUrl(spec);
                         if (path) {

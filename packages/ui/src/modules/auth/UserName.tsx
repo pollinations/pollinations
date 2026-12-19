@@ -1,4 +1,4 @@
-import { useAccountProfile, useAuthState } from "@pollinations/sdk/react";
+import { useUserProfile } from "../../hooks/sdk/use-user-profile.ts";
 
 export type UserNameProps = { className?: string };
 
@@ -8,14 +8,11 @@ export type UserNameProps = { className?: string };
  * out, or when neither name nor GitHub username is available.
  */
 export function UserName({ className }: UserNameProps) {
-    const { isLoggedIn } = useAuthState();
-    const { data: profile } = useAccountProfile({ enabled: isLoggedIn });
-    if (!isLoggedIn || !profile) return null;
-    const display = profile.name || profile.githubUsername;
-    if (!display) return null;
+    const { displayName } = useUserProfile();
+    if (!displayName) return null;
     return (
         <span data-polli="user-name" className={className}>
-            {display}
+            {displayName}
         </span>
     );
 }

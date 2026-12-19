@@ -1,10 +1,6 @@
-import {
-    type ReactNode,
-    useCallback,
-    useEffect,
-    useRef,
-    useState,
-} from "react";
+import { type ReactNode, useCallback } from "react";
+import { useImageThumbnail } from "../hooks/use-image-thumbnail.ts";
+import { useObjectUrl } from "../hooks/use-object-url.ts";
 import { mediaTileTint, type TileModality } from "../lib/media-action-tile.ts";
 import {
     type PartitionOptions,
@@ -61,12 +57,7 @@ function UploadedClipPlayer({
     video: boolean;
     onDuration?: (seconds: number | null) => void;
 }) {
-    const [url, setUrl] = useState("");
-    useEffect(() => {
-        const src = URL.createObjectURL(file);
-        setUrl(src);
-        return () => URL.revokeObjectURL(src);
-    }, [file]);
+    const url = useObjectUrl(file);
     return (
         <MediaPlayer
             src={url}
@@ -77,18 +68,6 @@ function UploadedClipPlayer({
             onDuration={onDuration}
         />
     );
-}
-
-const PREVIEWABLE_IMAGE_TYPES = new Set([
-    "image/gif",
-    "image/jpeg",
-    "image/png",
-    "image/webp",
-]);
-const PREVIEW_SIZE = 80;
-
-function isPreviewableImage(file: File): boolean {
-    return PREVIEWABLE_IMAGE_TYPES.has(file.type);
 }
 
 function PreviewPlaceholder({ icon }: { icon: ReactNode }) {
@@ -106,62 +85,7 @@ function FilePreview({
     file: File;
     placeholderIcon: ReactNode;
 }) {
-    const canvasRef = useRef<HTMLCanvasElement>(null);
-    const [canPreview, setCanPreview] = useState(() =>
-        isPreviewableImage(file),
-    );
-
-    useEffect(() => {
-        if (!isPreviewableImage(file)) {
-            setCanPreview(false);
-            return;
-        }
-
-        let cancelled = false;
-        setCanPreview(true);
-
-        async function drawPreview() {
-            try {
-                const bitmap = await createImageBitmap(file);
-                if (cancelled) {
-                    bitmap.close();
-                    return;
-                }
-
-                const canvas = canvasRef.current;
-                const context = canvas?.getContext("2d");
-                if (!canvas || !context) {
-                    bitmap.close();
-                    setCanPreview(false);
-                    return;
-                }
-
-                canvas.width = PREVIEW_SIZE;
-                canvas.height = PREVIEW_SIZE;
-
-                const scale = Math.max(
-                    PREVIEW_SIZE / bitmap.width,
-                    PREVIEW_SIZE / bitmap.height,
-                );
-                const width = bitmap.width * scale;
-                const height = bitmap.height * scale;
-                const x = (PREVIEW_SIZE - width) / 2;
-                const y = (PREVIEW_SIZE - height) / 2;
-
-                context.clearRect(0, 0, PREVIEW_SIZE, PREVIEW_SIZE);
-                context.drawImage(bitmap, x, y, width, height);
-                bitmap.close();
-            } catch {
-                if (!cancelled) setCanPreview(false);
-            }
-        }
-
-        void drawPreview();
-
-        return () => {
-            cancelled = true;
-        };
-    }, [file]);
+    const { canvasRef, canPreview, size } = useImageThumbnail(file);
 
     if (!canPreview) {
         return <PreviewPlaceholder icon={placeholderIcon} />;
@@ -173,8 +97,8 @@ function FilePreview({
             role="img"
             aria-label={file.name}
             className="polli:block polli:size-full"
-            width={PREVIEW_SIZE}
-            height={PREVIEW_SIZE}
+            width={size}
+            height={size}
         />
     );
 }

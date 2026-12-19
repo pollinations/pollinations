@@ -1,10 +1,5 @@
-import {
-    type ReactNode,
-    type SyntheticEvent,
-    useEffect,
-    useRef,
-    useState,
-} from "react";
+import type { ReactNode } from "react";
+import { useMediaPlayback } from "../hooks/use-media-playback.ts";
 import { audioTime } from "../lib/audio-time.ts";
 import { cn } from "../lib/cn.ts";
 import {
@@ -33,34 +28,14 @@ export function MediaPlayer({
     children,
     video = false,
 }: MediaPlayerProps) {
-    const media = useRef<HTMLMediaElement | null>(null);
+    const { mediaRef, playing, position, duration, error, toggle, handlers } =
+        useMediaPlayback({ src, disabled, onDuration });
     const Element = video ? "video" : "audio";
-    const [playing, setPlaying] = useState(false);
-    const [position, setPosition] = useState(0);
-    const [duration, setDuration] = useState(0);
-    const [error, setError] = useState(false);
-    useEffect(() => {
-        if (disabled) media.current?.pause();
-    }, [disabled]);
-    useEffect(() => {
-        if (!src || !onDuration) return;
-        // Some mobile browsers defer metadata until the first user gesture.
-        const timer = window.setTimeout(() => {
-            if (media.current && media.current.readyState < 1) onDuration(null);
-        }, 5000);
-        return () => window.clearTimeout(timer);
-    }, [src, onDuration]);
-    function updateDuration(event: SyntheticEvent<HTMLMediaElement>) {
-        const seconds = event.currentTarget.duration;
-        const known = Number.isFinite(seconds) ? seconds : null;
-        setDuration(known ?? 0);
-        onDuration?.(known);
-    }
     return (
         <div className="polli:relative polli:size-20">
             <Element
                 ref={(el) => {
-                    media.current = el;
+                    mediaRef.current = el;
                 }}
                 src={src ? (video ? `${src}#t=0.001` : src) : undefined}
                 playsInline={video || undefined}
@@ -71,36 +46,14 @@ export function MediaPlayer({
                 }
                 preload="metadata"
                 aria-label={label}
-                onLoadStart={() => {
-                    setPlaying(false);
-                    setPosition(0);
-                    setDuration(0);
-                    setError(false);
-                }}
-                onLoadedMetadata={updateDuration}
-                onDurationChange={updateDuration}
-                onTimeUpdate={(e) => setPosition(e.currentTarget.currentTime)}
-                onPlay={(event) => {
-                    setPlaying(true);
-                    const current = event.currentTarget;
-                    if (current.closest(".polli-upload-tile")) {
-                        for (const other of current.ownerDocument.querySelectorAll<HTMLMediaElement>(
-                            ".polli-upload-tile :is(audio, video)",
-                        )) {
-                            if (other !== current && !other.paused)
-                                other.pause();
-                        }
-                    }
-                }}
-                onPause={(e) => {
-                    setPlaying(false);
-                    if (!e.currentTarget.ended) e.currentTarget.currentTime = 0;
-                }}
-                onEnded={() => setPlaying(false)}
-                onError={() => {
-                    setError(true);
-                    onDuration?.(null);
-                }}
+                onLoadStart={handlers.onLoadStart}
+                onLoadedMetadata={handlers.onLoadedMetadata}
+                onDurationChange={handlers.onDurationChange}
+                onTimeUpdate={handlers.onTimeUpdate}
+                onPlay={handlers.onPlay}
+                onPause={handlers.onPause}
+                onEnded={handlers.onEnded}
+                onError={handlers.onError}
             />
             <button
                 type="button"
@@ -117,23 +70,7 @@ export function MediaPlayer({
                         : `${playing ? "Stop" : "Play"} ${label}`
                 }
                 disabled={disabled || error}
-                onClick={() => {
-                    const element = media.current;
-                    if (!element) return;
-                    if (element.paused) {
-                        void element.play().catch((cause: unknown) => {
-                            if (
-                                !(
-                                    cause instanceof DOMException &&
-                                    cause.name === "AbortError"
-                                )
-                            )
-                                setError(true);
-                        });
-                    } else {
-                        element.pause();
-                    }
-                }}
+                onClick={toggle}
             >
                 {children && (
                     <span

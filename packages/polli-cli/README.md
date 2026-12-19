@@ -159,7 +159,7 @@ polli agents delete <id>
 
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 
-`polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys, agents, and my-models. Quest claiming remains in the dashboard.
+`polli auth login` creates a key with the account permissions Polli needs: `profile`, `usage`, and `machines`. It does not request `account:keys`; use a key with `account:keys` (for example via `polli auth login --with-token`) or the dashboard to manage keys, agents, and my-models. Use `account:usage` for narrow read-only account state like usage and quests. Quest claiming remains in the dashboard.
 
 ## Coding harnesses
 

@@ -119,7 +119,7 @@ describe("keys list permissions output", () => {
         expect(output).not.toContain("[object Object]");
     });
 
-    it("says which consent box to tick when the login lacks account:keys", async () => {
+    it("explains how to get account:keys when the login lacks it", async () => {
         const { fetch } = prepare(null);
         let stderr = "";
         vi.spyOn(process.stderr, "write").mockImplementation((value) => {
@@ -146,7 +146,7 @@ describe("keys list permissions output", () => {
         ).rejects.toMatchObject({ code: 1 });
 
         expect(stderr).toContain(
-            'Run `polli auth login` again and tick "Manage keys, agents and models".',
+            "Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
         );
         expect(stderr).not.toContain("403");
     });

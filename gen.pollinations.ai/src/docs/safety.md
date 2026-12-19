@@ -1,26 +1,24 @@
 ## Safety
 
-**Coming 18 December: safety checks get a small fee**, whether you turn them on with `safe` or a community model requires them. Nothing changes before then.
+Safety checks read a request's text before it reaches the model. Turn them on per request with `safe`, or require them on your model or agent. Callers can't turn off required checks. The model catalog lists them in `required_safety`, including those of configured fallbacks. For community models, checks run before text is sent to the provider or a fallback.
 
-| Checks | What they do | Price per million characters checked |
+Checks read input text only. Generated images, video and audio are not inspected: `X-Safety-Applied` lists the checks requested for the input, not a review of the output. Checks can miss harmful content or flag harmless text. A prompt can pass `sexual` and still produce nudity, for example when it asks for an artistic framing. If your app must exclude all nudity, moderate the output too.
+
+| Check | What it does | Price per million characters |
 | --- | --- | --- |
-| `privacy`, `secrets` | Hide personal data, keys and passwords | $0.10 (one charge for either or both) |
-| `sexual`, `violence` | Block sexual, violent or hateful prompts | $0.15 (one charge for either or both) |
-| `shield` | Blocks jailbreaks and prompt injection | $0.15 |
+| `privacy` | Replaces detected names, emails, phone numbers, addresses, IP addresses, ages, URLs and usernames with placeholders such as `{EMAIL}`. The request continues unless another check blocks it. | $0.10, shared with `secrets` |
+| `secrets` | Blocks detected passwords, AWS and Pollinations keys, payment card details, PINs, and US bank account and routing numbers. | $0.10, shared with `privacy` |
+| `sexual` | Blocks sexual content, including some non-explicit talk about sex. | $0.15, shared with `violence` |
+| `violence` | Blocks threats, glorified harm, hate and insults. Can also catch fictional violence. | $0.15, shared with `sexual` |
+| `shield` | Blocks jailbreaks, prompt injection and requests for help with crime, harm or fraud. | $0.15 |
 
-The fee applies even when a check blocks the request. The Safety tab of the [model list](https://enter.pollinations.ai/models) will show these prices.
+Checks that share a price cost one charge for either or both.
 
-Optional safety checking runs on text input before generation. Omitted, `false`, or `0` means off.
+**Who pays.** The caller pays the safety fee, on top of the model price, whether they turn the checks on or the publisher requires them, including a publisher calling their own model or agent. Publishers earn nothing from the fee. The fee applies even when a check blocks the prompt or the generation then fails. A fully reused check costs $0. Retries and cached generations may still pay a new safety fee. Checks required only by Pollinations.ai carry no fee. Activity lists the fee as `pollinations/prompt-safety`.
 
-Checks read the request's text only. Generated images, video, and audio are not inspected: `X-Safety-Applied` means the checks ran on the input, not that the output was reviewed. A prompt can pass `sexual` and still produce nudity, for example when nudity is asked for in an artistic framing. If your app must exclude all nudity, moderate the generated output before showing it.
+**How it's counted.** Per started 1,000 characters, over the latest 50,000 characters of text (up to 25 text parts) per request, so all five checks together cost at most $0.02 per request. You're never charged more than the listed rate. A check selected by both the caller and the publisher is charged once. When a request names several models, one scan covers the required checks of those your key may use. For agents, model calls made during the run have their own charges.
 
-For community models, enabled checks run before text is sent to the provider or a configured fallback.
-
-Models may require specific checks. Required checks are listed as `required_safety` in the model catalog and cannot be disabled by callers.
-
-Use `safe` as a query parameter or JSON body field, or send the same value in the `Pollinations-Safe` header.
-
-Values: `privacy` redacts personal information like names, email, phone, address, IP, URLs, and usernames. `secrets` redacts keys and passwords. `sexual`, `violence`, and `shield` block matching requests. Aliases: `true` = `privacy,secrets`, `nsfw` = `sexual,violence`.
+Use `safe` as a query parameter or JSON body field, or send the same value in the `Pollinations-Safe` header. Aliases: `true` = `privacy,secrets`, `nsfw` = `sexual,violence`. `false` or `0` adds no checks; required checks still run.
 
 ```bash
 curl "https://gen.pollinations.ai/text/email%20me%20at%20a%40example.com?safe=privacy" \
@@ -33,6 +31,4 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"email me at a@example.com"}]}'
 ```
 
-Large requests check the latest 50,000 text characters, across up to 25 text parts, in one safety call.
-
-Blocked requests return `400` with `error.code: "content_blocked"`; the message names the triggered categories. Safety service failures return `503`. Check `X-Safety-Applied`, `X-Safety-Redacted`, and `X-Safety-Status` headers.
+Blocked requests return `400` with `error.code: "content_blocked"` and a message naming the triggered checks, such as `Request blocked by safety filter: secrets`; generation never started. The Messages API returns the same message as `400 invalid_request_error`. A model refusal is different: the model declines after generation starts, and it may be billed. Safety service failures return `503`; no check ran and no safety fee applies. Check the `X-Safety-Applied`, `X-Safety-Redacted`, and `X-Safety-Status` headers.

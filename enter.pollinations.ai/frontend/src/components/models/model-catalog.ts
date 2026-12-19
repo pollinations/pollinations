@@ -1,6 +1,9 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
-import { hasFreePricing } from "@shared/registry/public-pricing.ts";
+import {
+    hasFreeGeneration,
+    hasFreePricing,
+} from "@shared/registry/public-pricing.ts";
 import { trackedFetch } from "../../lib/outage.ts";
 import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
 import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";
@@ -197,12 +200,14 @@ function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
         capabilities: model.capabilities ?? [],
         paidOnly: model.paid_only,
         free: hasFreePricing(model),
+        freeGeneration: hasFreeGeneration(model),
         alpha: model.alpha,
         addedDate: model.added_date,
         inputSortPrice,
         outputSortPrice,
         prices: [],
         priceAdjustments: model.pricing_adjustments,
+        requiredSafety: model.required_safety,
         contextLength: model.context_length,
         minDuration: model.min_duration,
         maxDuration: model.max_duration,

@@ -20,6 +20,23 @@ const video = (duration?: number, audio = false, references = 0) => ({
 });
 
 describe("estimateMediaCost", () => {
+    it("leaves the total open when the model runs safety checks", () => {
+        const model: MediaModel = {
+            name: "community/checked",
+            flat_rate: true,
+            pricing: { currency: "pollen", completionImageTokens: "0.002" },
+            required_safety: ["sexual"],
+        };
+        const estimate = estimateMediaCost(model, image());
+        expect(estimate.total).toBeNull();
+        expect(estimate.unpriced).toEqual(["safety checks"]);
+        const { required_safety: _, ...unchecked } = model;
+        expect(estimateMediaCost(unchecked, image()).total).toBe(0.002);
+        expect(
+            estimateMediaCost(unchecked, { ...image(), safe: true }).total,
+        ).toBeNull();
+    });
+
     it("prices a flat-rate image per image", () => {
         const model: MediaModel = {
             name: "flux",

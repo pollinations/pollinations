@@ -157,6 +157,8 @@ polli agents delete <id>
 }
 ```
 
+For a community model, use `polli my-models update <id> --required-safety privacy,secrets` to select safety checks or `--required-safety none` to clear them. For an agent, set `requiredSafetyFeatures` in the JSON passed to `--config`. Callers pay for these checks on top of the model price, at the rates on the Safety tab of the model list.
+
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 
 `polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys, agents, and my-models. Quest claiming remains in the dashboard.

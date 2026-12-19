@@ -4,18 +4,31 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import {
+    createBalanceCheckResult,
+    getUserBalance,
+} from "@shared/billing/balance.ts";
+import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import {
     communityEndpointPrices,
     communityModelDefinition,
     type ProxyCommunityEndpointRuntime,
 } from "@shared/community-endpoints.ts";
 import { handleError } from "@shared/error.ts";
+import { priceSafetyScan } from "@shared/registry/safety-pricing.ts";
 import type { CreateChatCompletionRequest } from "@shared/schemas/openai.ts";
 import {
     parseSafeFeatures,
+    SAFETY_FEATURES,
     SAFETY_HEADER_NAME,
     SafeSchema,
+    type SafetyFeature,
 } from "@shared/schemas/safety.ts";
 import { encryptSecret } from "@shared/secret-encryption.ts";
+import {
+    createTestApiKey,
+    createTestUser,
+} from "@shared/test/fixtures/index.ts";
+import { drizzle } from "drizzle-orm/d1";
 import { Hono, type MiddlewareHandler } from "hono";
 import {
     afterEach,
@@ -27,6 +40,10 @@ import {
     vi,
 } from "vitest";
 import type { Env } from "@/env.ts";
+import {
+    authFromSnapshot,
+    type GenerationAuthSnapshot,
+} from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import { imageCache, imageExecutionCache } from "@/middleware/media-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
@@ -39,11 +56,18 @@ import {
     generateCacheKey as generateTextCacheKey,
     prepareMetadata as prepareTextCacheMetadata,
 } from "@/utils/text-cache.ts";
+import { fallbackCandidates } from "../src/fallback.ts";
+import { balance as balanceMiddleware } from "../src/middleware/balance.ts";
 import { generateChatCompletion } from "../src/routes/generation-handlers.ts";
 import {
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
 } from "../src/routes/images.ts";
+import {
+    checkBalance,
+    requireModelAttemptAccess,
+} from "../src/utils/generation-access.ts";
+import { reserveFunds } from "../src/utils/wallet-hold.ts";
 
 const testLog = {
     getChild: () => testLog,
@@ -83,6 +107,8 @@ function safetyApp(
         .use("*", async (c, next) => {
             c.set("log", testLog);
             c.set("requestId", "test-request");
+            // These tests cover scanning; the scan fee tests use a funded payer.
+            c.set("safetyScanSettled", true);
             if (userId) {
                 c.set("auth", {
                     user: { id: userId },
@@ -183,6 +209,353 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
 
     afterEach(() => {
         vi.unstubAllGlobals();
+    });
+
+    // A community model whose publisher requires `features`, or an official
+    // model when `official` is set, called by a payer with `balance`. `legacy`
+    // calls the Legacy Image API's model with its key. `questList` gives the
+    // balance as quest credit and lists a paid-only model before a free one.
+    // `keyBudget` calls through a key with that budget.
+    async function scanApp(
+        features: SafetyFeature[],
+        {
+            bindings = {},
+            official = false,
+            balance = 1,
+            legacy = false,
+            questList = false,
+            keyBudget,
+            nullQuest = false,
+        }: {
+            bindings?: Partial<CloudflareBindings>;
+            official?: boolean;
+            balance?: number;
+            legacy?: boolean;
+            questList?: boolean;
+            keyBudget?: number;
+            /** The auth snapshot carries the wallet, with a NULL quest
+             * balance, and the scan runs before admission reads it. */
+            nullQuest?: boolean;
+        } = {},
+    ) {
+        const wallet = questList
+            ? { tierBalance: balance, packBalance: 0 }
+            : { tierBalance: 0, packBalance: balance };
+        const payer = await createTestUser({
+            ...wallet,
+            ...(legacy && { id: INTERNAL_AUTOMATION_USER_ID }),
+        });
+        const owner = await createTestUser({ packBalance: 1 });
+        const key =
+            keyBudget === undefined
+                ? undefined
+                : await createTestApiKey({
+                      userId: payer,
+                      pollenBudget: keyBudget,
+                  });
+        const app = new Hono<Env>()
+            .use(
+                "*",
+                authFromSnapshot({
+                    user: {
+                        id: payer,
+                        tier: "seed",
+                        ...(nullQuest && {
+                            tierBalance: null,
+                            packBalance: balance,
+                            questPollenRestricted: false,
+                        }),
+                    },
+                    ...(legacy && {
+                        apiKey: {
+                            id: "lIa3Q9Wdq2jAw1mkdI38g5zpsaZr45qz",
+                        } as GenerationAuthSnapshot["apiKey"],
+                    }),
+                    ...(key && {
+                        apiKey: {
+                            id: key.id,
+                            pollenBalance: keyBudget,
+                        } as GenerationAuthSnapshot["apiKey"],
+                    }),
+                }),
+            )
+            .use("*", async (c, next) => {
+                c.set("requestId", crypto.randomUUID());
+                c.set("log", testLog);
+                await next();
+            })
+            .use("*", balanceMiddleware)
+            .use("*", async (c, next) => {
+                const model = legacy ? "lykon/dreamshaper-8-lcm" : "test/safe";
+                c.set("model", {
+                    resolved: model,
+                    requested: questList ? `${model},test/free` : model,
+                    definition: {
+                        requiredSafetyFeatures: features,
+                        paidOnly: questList,
+                        cost: { completionTextTokens: 0.00001 },
+                    },
+                    fallbackEntries: questList
+                        ? [{ id: "test/free", definition: {} }]
+                        : [],
+                    ...(!official && {
+                        communityEndpoint: {
+                            requiredSafetyFeatures: features,
+                            ownerUserId: owner,
+                        },
+                    }),
+                } as unknown as ModelVariables["model"]);
+                // Admission reads the wallet once; later checks reuse that read.
+                if (!nullQuest)
+                    c.var.balance.balanceCheckResult = createBalanceCheckResult(
+                        await c.var.balance.getBalance(payer),
+                    );
+                await next();
+            })
+            .post("/scan", async (c) => {
+                const texts = await c.req.json<string[]>();
+                return c.json(await applySafetyToInput(c, texts));
+            })
+            // Scans, checks the balance again as each model in a caller's list
+            // does, then sets aside an unsized generation.
+            .post("/generate", async (c) => {
+                await applySafetyToInput(c, await c.req.json<string[]>());
+                await checkBalance(c.var, c.env, c.var.model, true);
+                return c.json(await reserveFunds(c, false, { atLeast: 0 }));
+            })
+            // Scans, then admits the model's first attempt.
+            .post("/attempt", async (c) => {
+                await applySafetyToInput(c, await c.req.json<string[]>());
+                await requireModelAttemptAccess(
+                    c,
+                    fallbackCandidates(c.var.model)[0],
+                );
+                return c.json({ admitted: true });
+            })
+            .onError(handleError);
+        const scan = async (texts: string[], safe = "", path = "scan") => {
+            const ctx = createExecutionContext();
+            const r = await app.request(
+                `https://gen.pollinations.ai/${path}?safe=${safe}`,
+                {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify(texts),
+                },
+                {
+                    ...env,
+                    ...configuredEnv,
+                    BEDROCK_SENSITIVE_MESSAGE_CACHE: "on",
+                    ...bindings,
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            return r;
+        };
+        return { payer, owner, scan };
+    }
+
+    const scanReceipts = () =>
+        fetchMock.mock.calls.flatMap(([input, init]) => {
+            if (
+                input !== env.TINYBIRD_INGEST_URL ||
+                typeof init?.body !== "string"
+            )
+                return [];
+            const receipt = JSON.parse(init.body);
+            return receipt.eventType === "safety.scan" ? [receipt] : [];
+        });
+
+    it("charges the requesting wallet once for a blocked publisher scan and zero for fully reused checks", async () => {
+        const { payer, owner, scan } = await scanApp(["privacy", "secrets"]);
+        const db = drizzle(env.DB);
+        guardrailResponse = {
+            ...intervened({
+                sensitiveInformationPolicy: {
+                    regexes: [
+                        { name: "POLLINATIONS_SECRET_KEY", action: "BLOCKED" },
+                    ],
+                },
+            }),
+            usage: {
+                sensitiveInformationPolicyUnits: 1,
+                contentPolicyUnits: 3,
+            },
+        };
+        expect((await scan(["example credential"])).status).toBe(400);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9999);
+
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        const conversation = ["hello", "world"];
+        expect((await scan(conversation)).status).toBe(200);
+        expect((await scan(conversation)).status).toBe(200);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9998);
+        const receipts = scanReceipts();
+        expect(receipts).toHaveLength(2);
+        for (const receipt of receipts) {
+            expect(receipt.devPrice).toBe(receipt.totalPrice);
+        }
+        expect(receipts[0]).toMatchObject({
+            userId: payer,
+            responseStatus: 400,
+            totalPrice: 0.0001,
+            resolvedModelRequested: "pollinations/prompt-safety",
+            adjustmentUnits: { "safety.sensitive.v1": 1 },
+        });
+        fetchMock.mockImplementationOnce(
+            async () => new Response(null, { status: 403 }),
+        );
+        expect((await scan(["unavailable"])).status).toBe(503);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9998);
+        const holds = await env.DB.prepare(
+            "SELECT COUNT(*) AS n FROM wallet_hold WHERE user_id = ?",
+        )
+            .bind(payer)
+            .first<number>("n");
+        expect(holds).toBe(0);
+        expect((await getUserBalance(db, owner)).packBalance).toBe(1);
+    });
+
+    it("records sensitive units from both guardrail calls when redaction runs separately", async () => {
+        const { scan } = await scanApp(["privacy", "sexual"], {
+            bindings: { BEDROCK_SHIELD_INLINE: "on" },
+        });
+        guardrailResponse = {
+            action: "NONE",
+            usage: {
+                sensitiveInformationPolicyUnits: 1,
+                contentPolicyUnits: 1,
+            },
+        };
+        expect((await scan(["hello"])).status).toBe(200);
+        expect(scanReceipts()).toMatchObject([
+            {
+                adjustmentUnits: {
+                    "safety.sensitive.v1": 2,
+                    "safety.content.v1": 1,
+                },
+            },
+        ]);
+    });
+
+    it("charges caller-enabled checks once per scan to the caller", async () => {
+        const { payer, owner, scan } = await scanApp([]);
+        const db = drizzle(env.DB);
+        expect((await scan(["hello"])).status).toBe(200);
+        expect(fetchMock).not.toHaveBeenCalled();
+
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        expect((await scan(["hello"], "privacy")).status).toBe(200);
+        expect((await getUserBalance(db, payer)).packBalance).toBe(0.9999);
+        expect((await getUserBalance(db, owner)).packBalance).toBe(1);
+        expect(scanReceipts()).toMatchObject([
+            {
+                userId: payer,
+                totalPrice: 0.0001,
+                adjustmentUnits: { "safety.sensitive.v1": 1 },
+            },
+        ]);
+
+        // A balance under the unsized hold still covers the generation after.
+        const small = await scanApp([], { balance: 0.1 });
+        const generation = await small.scan(["hello"], "privacy", "generate");
+        expect(generation.status).toBe(200);
+        expect(await generation.json()).toMatchObject({ amount: 0.0999 });
+
+        // Also when the scan runs before admission and quest credit is NULL.
+        const unread = await scanApp([], { balance: 0.1, nullQuest: true });
+        const late = await unread.scan(["hello"], "privacy", "generate");
+        expect(late.status).toBe(200);
+        expect(await late.json()).toMatchObject({ amount: 0.0999 });
+    });
+
+    it("charges a policy the caller and publisher both select once", async () => {
+        const { payer, scan } = await scanApp(["privacy"]);
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        expect((await scan(["hello"], "privacy,secrets")).status).toBe(200);
+        expect((await getUserBalance(drizzle(env.DB), payer)).packBalance).toBe(
+            0.9999,
+        );
+        expect(scanReceipts()).toMatchObject([
+            { adjustmentUnits: { "safety.sensitive.v1": 1 } },
+        ]);
+    });
+
+    it("keeps platform-required and legacy API checks free and refuses a paid scan without balance", async () => {
+        const platform = await scanApp(["privacy"], { official: true });
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        expect((await platform.scan(["hello"])).status).toBe(200);
+        expect((await platform.scan(["hello"], "privacy")).status).toBe(200);
+        expect(
+            (await getUserBalance(drizzle(env.DB), platform.payer)).packBalance,
+        ).toBe(1);
+        expect(scanReceipts()).toEqual([]);
+
+        fetchMock.mockClear();
+        const broke = await scanApp([], { balance: 0 });
+        expect((await broke.scan(["hello"], "privacy")).status).toBe(402);
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect((await broke.scan(["hello"])).status).toBe(200);
+
+        const legacy = await scanApp([], { legacy: true, balance: 0 });
+        expect((await legacy.scan(["hello"], "privacy")).status).toBe(200);
+        expect(scanReceipts()).toEqual([]);
+    });
+
+    it("refuses generation once the scan spends the key's last budget", async () => {
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        const { scan } = await scanApp([], { keyBudget: 0.0001 });
+        const refused = await scan(["hello"], "privacy", "attempt");
+        expect(refused.status).toBe(402);
+        expect(JSON.stringify(await refused.json())).toContain(
+            "This key has no budget left.",
+        );
+    });
+
+    it("lets quest credit pay the scan when a listed model accepts it", async () => {
+        guardrailResponse = {
+            action: "NONE",
+            usage: { sensitiveInformationPolicyUnits: 1 },
+        };
+        const { payer, scan } = await scanApp([], { questList: true });
+        expect((await scan(["hello"], "privacy")).status).toBe(200);
+        expect((await getUserBalance(drizzle(env.DB), payer)).tierBalance).toBe(
+            0.9999,
+        );
+    });
+
+    it("caps each selected policy at the published price and omits unused policies", () => {
+        const all = SAFETY_FEATURES;
+        expect(priceSafetyScan(all, 1_001).price).toBe(0.0008);
+        expect(priceSafetyScan(all, 100_000).price).toBe(0.02);
+        expect(priceSafetyScan([], 1000, { content: 3 }).price).toBe(0);
+        expect(
+            priceSafetyScan(all, 1001, {
+                sensitive: 5,
+                content: 1,
+                attack: 1,
+                misconduct: 1,
+            }).price,
+        ).toBe(0.0005);
+        expect(priceSafetyScan(["secrets"], 1000, { content: 2 }).price).toBe(
+            0,
+        );
     });
 
     describe("sensitive message reuse", () => {
@@ -1408,6 +1781,8 @@ describe("applySafetyToInput", { timeout: 30000 }, () => {
             .use("*", async (c, next) => {
                 c.set("log", testLog);
                 c.set("requestId", "community-safety-request");
+                // This test covers redaction; the scan fee tests use a funded payer.
+                c.set("safetyScanSettled", true);
                 c.set("track", {
                     modelRequested: endpoint.modelId,
                     resolvedModelRequested: endpoint.modelId,

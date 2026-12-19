@@ -39,6 +39,7 @@ type TestEnv = {
         AuthVariables &
         BalanceVariables &
         GenerationCacheVariables & {
+            safetyScanSettled?: boolean;
             track: { streamRequested: boolean };
             formData?: FormData;
         };
@@ -98,7 +99,10 @@ function createApp(
                 },
             });
             c.set("track", { streamRequested: stream });
-            if (executorBody) c.set("generationRequestBody", executorBody);
+            if (executorBody) {
+                c.set("generationRequestBody", executorBody);
+                c.set("safetyScanSettled", true);
+            }
             c.set("auth", {
                 user: { id: "user-1", tier: "seed" } as never,
                 apiKey: { id: "key-1", rawKey: "pk-secret" },
@@ -229,6 +233,7 @@ describe("generation request deduplication", () => {
             "v1:meter:tier": 1,
             "v1:meter:pack": 2,
         });
+        expect(jobs[0].safetyScanSettled).toBe(true);
         expect(await new Response(jobs[0].body).text()).toBe(
             JSON.stringify({
                 model: "resolved-model",

@@ -140,6 +140,51 @@ export async function postChatCompletion(body, context) {
 }
 
 /**
+ * Parse an RFC 8288 Link header and return the URL of the link whose `rel`
+ * contains `enclosure`. Handles extra parameters, reordered parameters, and
+ * multiple comma-separated link-values.
+ *
+ * @param {string|null} header - Raw Link header value
+ * @returns {string|undefined} - Enclosure URL, if present
+ */
+function parseEnclosureLink(header) {
+    if (!header) return undefined;
+
+    // Split on commas that are not inside a quoted string, so each
+    // comma-separated link-value can be inspected independently.
+    const linkValues = [];
+    let current = "";
+    let inQuotes = false;
+    for (const char of header) {
+        if (char === '"') inQuotes = !inQuotes;
+        if (char === "," && !inQuotes) {
+            linkValues.push(current);
+            current = "";
+        } else {
+            current += char;
+        }
+    }
+    if (current.trim()) linkValues.push(current);
+
+    for (const linkValue of linkValues) {
+        const match = linkValue.match(/^\s*<([^>]+)>(.*)$/);
+        if (!match) continue;
+        const [, url, params] = match;
+        const relMatch = params.match(
+            /(?:^|;)\s*rel\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s;]+))/i,
+        );
+        const rel = (
+            relMatch?.[1] ??
+            relMatch?.[2] ??
+            relMatch?.[3] ??
+            ""
+        ).toLowerCase();
+        if (rel.split(/\s+/).includes("enclosure")) return url;
+    }
+    return undefined;
+}
+
+/**
  * @param {Response} response - Media response carrying the stored-file link
  * @returns {Promise<{contentType: string, mediaUrl: string}>} - Content type and existing public URL
  */
@@ -147,9 +192,7 @@ export async function readMediaLink(response) {
     const contentType =
         response.headers.get("content-type") || "application/octet-stream";
 
-    const mediaUrl = response.headers
-        .get("Link")
-        ?.match(/^<([^>]+)>; rel="enclosure"$/)?.[1];
+    const mediaUrl = parseEnclosureLink(response.headers.get("Link"));
     // The stored URL remains useful even if the unused response body fails.
     await response.body?.cancel().catch(() => undefined);
     if (!mediaUrl)

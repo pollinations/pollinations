@@ -207,6 +207,32 @@ test("readMediaLink preserves the stored URL when the body errors", async () => 
     });
 });
 
+test("readMediaLink accepts Link headers with extra parameters", async () => {
+    const response = new Response(null, {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: '<https://media.pollinations.ai/abc>; rel="enclosure"; type="video/mp4"',
+        },
+    });
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl: "https://media.pollinations.ai/abc",
+    });
+});
+
+test("readMediaLink accepts multiple Link values", async () => {
+    const response = new Response(null, {
+        headers: {
+            "Content-Type": "video/mp4",
+            Link: '<https://media.pollinations.ai/def>; type="video/mp4", <https://media.pollinations.ai/abc>; rel="enclosure"',
+        },
+    });
+    assert.deepEqual(await readMediaLink(response), {
+        contentType: "video/mp4",
+        mediaUrl: "https://media.pollinations.ai/abc",
+    });
+});
+
 test("readMediaLink preserves the missing-link error when cancellation fails", async () => {
     const response = new Response(
         new ReadableStream({

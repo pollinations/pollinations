@@ -12,6 +12,8 @@ import { getTinybirdDatasourceIngestUrl } from "./events.ts";
 // per request.
 // Only the SQL text (placeholders, never bound values), timings and the route
 // pattern are sent: no URLs, prompts or error messages.
+//
+// Every call also retries D1's overload refusals, telemetry or not.
 
 const FLUSH_MS = 10_000;
 // A long scope (the leaderboard cron) sends early instead of growing.
@@ -64,7 +66,6 @@ type Scope = {
     env: D1Env;
     waitUntil: (promise: Promise<unknown>) => void;
     caller: () => D1Caller;
-    retry?: boolean;
 };
 
 const scope = new AsyncLocalStorage<Scope>();
@@ -90,13 +91,13 @@ export function withD1Calls<T>(
     caller: () => D1Caller,
     run: () => T,
 ): T {
+    timeDatabase(env.DB);
     if (
         env.D1_CALL_TELEMETRY !== "on" ||
         !env.TINYBIRD_INGEST_URL ||
         !env.TINYBIRD_INGEST_TOKEN
     )
         return run();
-    timeDatabase(env.DB);
     const current: Scope = {
         service,
         env,
@@ -127,9 +128,10 @@ export const nameD1Caller = createMiddleware(async (c, next) => {
 
 // Patched in place, once per binding, so `env.DB` keeps its identity (the
 // model registry cache compares it) and every holder of the binding is
-// timed. Calls outside a scope are timed but not recorded.
+// timed and retried. Calls outside a scope are timed but not recorded.
 function timeDatabase(db: D1Database): void {
-    if (timedDatabases.has(db)) return;
+    // Test envs built by hand may have no binding.
+    if (!db || timedDatabases.has(db)) return;
     timedDatabases.add(db);
     const { prepare, batch } = db;
     db.prepare = (sql: string) => timedStatement(prepare.call(db, sql), sql);
@@ -171,15 +173,33 @@ function timedStatement(
     return timed;
 }
 
+// D1 refuses calls while another database on its machine stalls it
+// (Cloudflare case 02474206). It refuses before the query runs, so a retry
+// cannot repeat a write. In production the refusals come in bursts of 5–7 s
+// and a retry only gets through once its burst is over: the key lookup's
+// single retry 1–3 s later recovered 30%. Two retries, about 1 s and 3 s
+// apart with ±50% jitter so isolates do not retry in step, reach past most
+// bursts and cap the wait at 6 s, paid only by calls that would fail anyway.
+// Not "Too many resources consumed" (kind resource_limit), where a retry adds
+// load, nor network errors, where the query may have run.
+const RETRY_DELAYS_MS = [1000, 3000];
+
 async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
-    const startedAt = Date.now();
-    try {
-        const result = await call();
-        record(sql, startedAt, d1Meta(result));
-        return result;
-    } catch (error) {
-        record(sql, startedAt, undefined, error);
-        throw error;
+    for (let attempt = 0; ; attempt++) {
+        const startedAt = Date.now();
+        try {
+            const result = await call();
+            record(sql, attempt > 0, startedAt, d1Meta(result));
+            return result;
+        } catch (error) {
+            record(sql, attempt > 0, startedAt, undefined, error);
+            const delay = RETRY_DELAYS_MS[attempt];
+            if (delay === undefined || d1ErrorKind(error) !== "overloaded")
+                throw error;
+            await new Promise((resolve) =>
+                setTimeout(resolve, delay * (0.5 + Math.random())),
+            );
+        }
     }
 }
 
@@ -243,14 +263,6 @@ export function isD1Overloaded(error: unknown): boolean {
     return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i);
 }
 
-/**
- * The overloads that only mean waiting: the queue was full or a request sat
- * in it too long. Not "Too many resources consumed", where a retry adds load.
- */
-export function isD1Queued(error: unknown): boolean {
-    return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*queued/i);
-}
-
 function d1ErrorMatches(error: unknown, pattern: RegExp): boolean {
     // A few levels only: causes can be circular.
     let e = error;
@@ -259,16 +271,6 @@ function d1ErrorMatches(error: unknown, pattern: RegExp): boolean {
         e = e.cause;
     }
     return false;
-}
-
-/**
- * Runs `call` with its D1 calls recorded as retries: each under its SQL
- * marked "-- retry", so a retry's outcome is counted apart from first
- * attempts, and still once per real call.
- */
-export function asD1Retry<T>(call: () => Promise<T>): Promise<T> {
-    const current = scope.getStore();
-    return current ? scope.run({ ...current, retry: true }, call) : call();
 }
 
 // A short stable id for the statement, so its text is sent once per isolate
@@ -288,8 +290,11 @@ function queryId(service: string, sql: string): string {
     return id;
 }
 
+// A retry is recorded under its SQL marked "-- retry", so its outcome is
+// counted apart from first attempts, and still once per real call.
 function record(
     sql: string,
+    retry: boolean,
     startedAt: number,
     meta?: D1CallMeta,
     error?: unknown,
@@ -301,7 +306,7 @@ function record(
         // A prefix: query ids only hash the first 2000 characters.
         const query_id = queryId(
             current.service,
-            current.retry ? `-- retry\n${sql}` : sql,
+            retry ? `-- retry\n${sql}` : sql,
         );
         const error_code = error === undefined ? "" : errorCode(error);
         // The second the call started in, as Tinybird reads a DateTime.

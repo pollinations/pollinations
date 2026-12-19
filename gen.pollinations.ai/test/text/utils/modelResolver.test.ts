@@ -208,16 +208,16 @@ describe("resolveModelConfig", () => {
 
     it("pins PPLX Decider's Vercel route and resolves its direct backup", () => {
         const primary = resolveModelConfig(messages, {
-            model: "perplexity/pplx-decider-v1.2",
+            model: "perplexity/pplx-decider-v1.3",
         });
         expect(primary.options.modelConfig?.defaultOptions).toEqual({
             providerOptions: { gateway: { only: ["perplexity"] } },
         });
         const backup = resolveModelConfig(messages, {
-            model: "perplexity/pplx-decider-v1.2:perplexity",
+            model: "perplexity/pplx-decider-v1.3:perplexity",
         });
         expect(backup.options.modelConfig).toMatchObject({
-            model: "pplx-decider-v1.2",
+            model: "pplx-decider-v1.3",
             directEndpoint: "https://api.perplexity.ai/v1/decisions",
         });
         expect(backup.options.modelConfig?.defaultOptions).toBeUndefined();

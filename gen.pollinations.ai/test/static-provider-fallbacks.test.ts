@@ -1256,11 +1256,11 @@ describe("static provider fallbacks", () => {
     });
 
     it("charges Decider's Vercel price on its direct Perplexity fallback", () => {
-        const primary = TEXT_SERVICES["perplexity/pplx-decider-v1.2"];
+        const primary = TEXT_SERVICES["perplexity/pplx-decider-v1.3"];
         const fallback =
-            TEXT_SERVICES["perplexity/pplx-decider-v1.2:perplexity"];
+            TEXT_SERVICES["perplexity/pplx-decider-v1.3:perplexity"];
         expect(primary.fallbacks).toEqual([
-            "perplexity/pplx-decider-v1.2:perplexity",
+            "perplexity/pplx-decider-v1.3:perplexity",
         ]);
         expect(fallback).toMatchObject({
             provider: "perplexity",
@@ -1270,23 +1270,23 @@ describe("static provider fallbacks", () => {
             aliases: [],
         });
         expect(
-            findModelByName("perplexity/pplx-decider-v1.2")?.config(),
+            findModelByName("perplexity/pplx-decider-v1.3")?.config(),
         ).toMatchObject({
-            model: "perplexity/pplx-decider-v1.2",
+            model: "perplexity/pplx-decider-v1.3",
             directEndpoint:
                 "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
         });
         expect(
             findModelByName(
-                "perplexity/pplx-decider-v1.2:perplexity",
+                "perplexity/pplx-decider-v1.3:perplexity",
             )?.config(),
         ).toMatchObject({
-            model: "pplx-decider-v1.2",
+            model: "pplx-decider-v1.3",
             provider: "openai",
             directEndpoint: "https://api.perplexity.ai/v1/decisions",
         });
         const billing = calculateUsageBilling({
-            model: "perplexity/pplx-decider-v1.2",
+            model: "perplexity/pplx-decider-v1.3",
             usage: { promptTextTokens: 1000, completionTextTokens: 0 },
             servedBy: fallback,
             quotedBy: primary,

@@ -225,7 +225,7 @@ export async function getCachedResponse<TEnv extends TextCacheEnv>(
     key: string,
 ): Promise<Response | null> {
     const cachedObject = await retryTransientR2(
-        "cache read",
+        { retry: "Retrying R2 cache read", failed: "R2 cache read failed" },
         { binding: "TEXT_BUCKET" },
         () => c.env.TEXT_BUCKET.get(key),
     );

@@ -343,10 +343,7 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 cache.key,
             );
         } catch (error) {
-            c.get("log").error(
-                "Error reading completed generation from cache: {error}",
-                { error },
-            );
+            c.get("log").error("Error reading completed generation from cache");
             throw (
                 coordinationError ??
                 new HTTPException(503, {

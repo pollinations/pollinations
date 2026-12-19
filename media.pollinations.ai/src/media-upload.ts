@@ -291,7 +291,7 @@ export async function readMedia(
     // Gen's generation cache reads here first; a transient R2 error would
     // otherwise fail the whole generation request with a 503.
     const object = await retryTransientR2(
-        "media read",
+        { retry: "Retrying R2 media read", failed: "R2 media read failed" },
         { binding: "MEDIA_BUCKET" },
         () => (isHead ? env.MEDIA_BUCKET.head(id) : env.MEDIA_BUCKET.get(id)),
     );

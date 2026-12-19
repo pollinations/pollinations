@@ -9,9 +9,13 @@ function r2ErrorCode(error: unknown): string | undefined {
         : undefined;
 }
 
-/** Retry an R2 call that failed with an internal, unavailable or rate-limit error. */
+/**
+ * Retry an R2 call that failed with an internal, unavailable or rate-limit
+ * error. Logs only the binding, attempt and numeric R2 code: error messages
+ * stay out of logs.
+ */
 export async function retryTransientR2<T>(
-    action: string,
+    messages: { retry: string; failed: string },
     details: Record<string, unknown>,
     run: () => Promise<T>,
 ): Promise<T> {
@@ -20,14 +24,12 @@ export async function retryTransientR2<T>(
             return await run();
         } catch (error) {
             const code = r2ErrorCode(error);
+            const logged = { ...details, attempt, code };
             if (attempt === 3 || !RETRYABLE_R2_CODES.has(code ?? "")) {
+                console.error(messages.failed, logged);
                 throw error;
             }
-            console.warn(`Retrying R2 ${action}`, {
-                ...details,
-                attempt,
-                code,
-            });
+            console.warn(messages.retry, logged);
             // R2 limits writes to the same key to one per second.
             const minDelayMs =
                 code === "10058" ? 1000 : 250 * 2 ** (attempt - 1);
@@ -46,25 +48,14 @@ export async function putGenerationResult(
     binding: "TEXT_BUCKET" | "MEDIA_BUCKET",
     requestId: string | undefined,
 ): Promise<void> {
-    let attempt = 0;
-    try {
-        await retryTransientR2(
-            "generation write",
-            { requestId, binding },
-            async () => {
-                attempt++;
-                await bucket.put(key, bytes, options);
-            },
-        );
-    } catch (error) {
-        console.error("Failed to save generation result", {
-            requestId,
-            binding,
-            attempt,
-            code: r2ErrorCode(error),
-        });
-        throw error;
-    }
+    await retryTransientR2(
+        {
+            retry: "Retrying R2 generation write",
+            failed: "Failed to save generation result",
+        },
+        { requestId, binding },
+        () => bucket.put(key, bytes, options),
+    );
 }
 
 type RefreshR2ObjectTtlOptions = {

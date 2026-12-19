@@ -4,8 +4,9 @@
     python readme.py INDEX README
 
 INDEX is the news branch's data/index.json. The list is the 10 newest daily items, each with a
-category badge, its title linked where the item links, its date, and its text below without
-the closing link the title already carries. Apps are left out: the README's Recent Apps table,
+category badge, its title linked where the item links to pollinations.ai, its date, and its text
+below without the closing link the title already carries. Title and text are model-written, so
+they are shown as plain text: no HTML, comments, pictures or links of their own. Apps are left out: the README's Recent Apps table,
 built from the app catalog, already lists them.
 """
 
@@ -21,15 +22,22 @@ CLOSING_LINK = re.compile(r"\s*\[[^\]]+\]\([^)\s]+\)\.?$")
 START, END = "<!-- news:start -->", "<!-- news:end -->"
 BADGES = {"model": ("Model", "8b5cf6"), "api": ("API", "0ea5e9"), "product": ("Feature", "f59e0b")}
 BADGE = '<img src="https://img.shields.io/badge/{0}-{1}?style=flat-square" alt="{0}" align="top">'
+OUR_URL = re.compile(r"https://([\w-]+\.)*pollinations\.ai(/|$)")  # the title links only to our own sites
+
+
+def plain(text: str) -> str:
+    """Model-written text shown as text: no HTML, comments, pictures or links of its own."""
+    return text.replace("<", "&lt;").replace(">", "&gt;").replace("[", "&#91;")
 
 
 def news_lines(index: dict) -> list[str]:
     lines = []
     for item in [item for item in index["daily"] if item.get("kind") in BADGES][:ITEMS]:  # newest first
-        title = f"{BADGE.format(*BADGES[item['kind']])} **{item['title']}**"
+        title = f"{BADGE.format(*BADGES[item['kind']])} **{plain(item['title'])}**"
         link = LINK.search(item["text"])
+        link = link if link and OUR_URL.match(link[1]) else None
         day = date.fromisoformat(item["date"])
-        text = CLOSING_LINK.sub("", item["text"]).strip().replace("\n", "\n  ")  # bullets nest under the item
+        text = plain(CLOSING_LINK.sub("", item["text"]).strip()).replace("\n", "\n  ")  # bullets nest under the item
         lines.append(f"- {f'[{title}]({link[1]})' if link else title} <sub>{day:%b} {day.day}</sub><br>{text}")
     return lines
 

@@ -577,10 +577,13 @@ jobs:
         run: npm run apply-lifecycle:production --workspace pollinations-gen
 
   deploy-media:
-    needs: [changes, schema, migrate]
+    # Media requires signInApp from Enter's key check. Keep Media on its
+    # previous version if a required Enter rollout fails or is skipped.
+    needs: [changes, schema, migrate, deploy-enter]
     if: >-
       !cancelled() &&
       needs.changes.outputs.media == 'true' &&
+      (needs.changes.outputs.enter == 'false' || needs.deploy-enter.result == 'success') &&
       needs.schema.result == 'success' &&
       (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')
     runs-on: ubuntu-latest
@@ -636,13 +639,14 @@ jobs:
   # Deploy changed private MCP applications first. The automatic Applications
   # workflow excludes MCP Workers so it cannot race this dependency chain.
   deploy-mcp-apps:
-    needs: [changes, deploy-media]
+    needs: [changes, schema, migrate]
     if: >-
-      always() &&
+      !cancelled() && !failure() &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.mcp_apps != '[]' &&
-      (needs.deploy-media.result == 'success' ||
-       needs.deploy-media.result == 'skipped')
+      (needs.schema.result == 'skipped' ||
+       (needs.schema.result == 'success' &&
+        (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')))
     runs-on: ubuntu-latest
     environment: production
     strategy:

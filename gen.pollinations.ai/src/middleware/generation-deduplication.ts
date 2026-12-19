@@ -15,7 +15,10 @@ import type {
     GenerationCacheEnv,
     GenerationCacheStorage,
 } from "@/middleware/generation-cache.ts";
-import { hashGenerationCacheIdentity } from "@/middleware/generation-cache.ts";
+import {
+    cacheFailureFields,
+    hashGenerationCacheIdentity,
+} from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 
 export type GenerationErrorSnapshot = {
@@ -192,6 +195,9 @@ function paymentRefusal(
         (_link, isApiResponse) =>
             isApiResponse ? apiMessage : (error.chatMessage ?? apiMessage),
         body.fixUrl,
+        false,
+        402,
+        Number(new Headers(error.headers).get("retry-after")) || undefined,
     );
 }
 
@@ -207,6 +213,40 @@ function replayFailedResponse(error: GenerationErrorSnapshot): Response {
         error.body.byteOffset + error.body.byteLength,
     ) as ArrayBuffer;
     return new Response(body, { status, headers });
+}
+
+/**
+ * Waits before each extra read of a finished result. The run already happened
+ * and may be billed, so a brief storage error must not cost the caller it.
+ */
+export const COMPLETED_READ_RETRY_DELAYS_MS = [200, 600];
+
+async function readCompletedResult(
+    c: Context<DeduplicationEnv>,
+    adapter: GenerationCacheAdapter,
+    key: string,
+): Promise<Response | null> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await adapter.get(
+                c as unknown as Context<GenerationCacheEnv>,
+                key,
+            );
+        } catch (error) {
+            const retryIn = COMPLETED_READ_RETRY_DELAYS_MS[attempt];
+            c.get("log").error(
+                "Error reading completed generation from cache {cause}",
+                {
+                    stage: "completed_read",
+                    attempt: attempt + 1,
+                    willRetry: retryIn !== undefined,
+                    ...cacheFailureFields(error),
+                },
+            );
+            if (retryIn === undefined) throw error;
+            await new Promise((resolve) => setTimeout(resolve, retryIn));
+        }
+    }
 }
 
 /** Runs after generationAccess, so every caller is authorized before joining. */
@@ -343,16 +383,13 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             c.var.track.detachedExecutionTracked = true;
         }
 
-        // An RPC failure may happen after the result was saved. Read once;
-        // never restart the coordinator or execute another generation here.
+        // An RPC failure may happen after the result was saved. Only read it,
+        // retrying a failed read briefly; never restart the coordinator or
+        // execute another generation here.
         let response: Response | null;
         try {
-            response = await cache.adapter.get(
-                c as unknown as Context<GenerationCacheEnv>,
-                cache.key,
-            );
+            response = await readCompletedResult(c, cache.adapter, cache.key);
         } catch (error) {
-            c.get("log").error("Error reading completed generation from cache");
             throw (
                 coordinationError ??
                 new HTTPException(503, {

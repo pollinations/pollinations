@@ -26,6 +26,7 @@ interface CloudflareBindings {
     OVHCLOUD_API_KEY: string;
     PLN_ENTER_TOKEN: string;
     PLN_GPU_TOKEN: string;
+    GPU_BACKUP_ROUTES?: Record<string, string>;
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;
@@ -107,6 +108,7 @@ interface CloudflareBindings {
     AZURE_CONTENT_SAFETY_ENDPOINT: string;
     FIREWORKS_API_KEY: string;
     FIREWORKS_NEO_API_KEY: string;
+    FIREWORKS_API_KEY_2?: string;
     GEMINI_API_KEY?: string;
     GOOGLE_CLIENT_EMAIL: string;
     GOOGLE_PRIVATE_KEY: string;

@@ -190,11 +190,12 @@ const info = new Command("info")
                 expires: keyInfo.expiresAt ?? "never",
                 budget: keyInfo.pollenBudget ?? "unlimited",
                 quest_pollen_only: keyInfo.questPollenOnly ?? false,
-                model_restrictions:
-                    keyInfo.permissions?.models?.join(", ") ??
-                    "none (all models)",
+                // An empty model list blocks generation (as in `keys list`).
+                model_restrictions: !keyInfo.permissions?.models
+                    ? "none (all models)"
+                    : keyInfo.permissions.models.join(", ") || "no models",
                 account_permissions:
-                    keyInfo.permissions?.account?.join(", ") ?? "none",
+                    keyInfo.permissions?.account?.join(", ") || "none",
             });
         } catch (err) {
             fail("Failed to fetch key info", err);

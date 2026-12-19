@@ -21,6 +21,7 @@ jobs:
   sync:
     # Staging and production share the index, so only main may write it.
     if: github.ref == 'refs/heads/main'
+    environment: repo-mcp-search
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

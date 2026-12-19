@@ -10,6 +10,7 @@ import {
     dailyDigest,
     duration,
     earlyErrors,
+    gpuBackupAlerts,
     gpuPoolsMissing,
     heartbeat,
     jobsStale,
@@ -18,8 +19,11 @@ import {
     memoryKills,
     paymentsFailing,
     pings,
+    recordSignInProbes,
     STALE_MS,
     signInFailing,
+    signInProbeError,
+    signInProbeFailures,
     step,
     waiting,
 } from "./rules.js";
@@ -123,56 +127,99 @@ test("our own failures before any provider call do not weaken the primary", () =
     assert.deepEqual(found, {});
 });
 
-test("the daily lists models whose callers got errors, a failed fallback included, then real fallback rescues", () => {
-    const fallback = { fallback_used: true };
+test("the daily reports final server failures, final 4xx, and accounts separately", () => {
     const rows = [
-        // 12% of callers failed: no fallback.
-        row("a/model", 880, 1000),
-        route("a/model", "bfl", 880, 1000),
-        // Primary failed 300 of 1000; the fallback answered 300.
-        row("b/model", 1000, 1000, { fallback_rescues: 300 }),
-        route("b/model", "deepinfra", 700, 1000),
-        route("b/model", "groq", 300, 300, fallback),
-        // Primary failed every request and the fallback answered with 4xx:
-        // callers got errors, and nothing was saved.
-        row("c/model", 0, 500, { errors_4xx: 500 }),
-        route("c/model", "openrouter", 0, 500),
-        route("c/model", "deepinfra", 0, 500, { ...fallback, errors_4xx: 500 }),
-        // 200 rescues, all of them 503 spills off a full primary queue.
-        row("d/model", 1000, 1000, { fallback_rescues: 200 }),
-        route("d/model", "gpu", 800, 1000, { retried_503s: 200 }),
-        route("d/model", "fal", 200, 200, fallback),
-        // A long name loses its provider first.
-        row("black-forest-labs/flux.1.1-pro", 900, 1000),
-        // A community model is never listed.
-        row("x/model", 0, 1000),
+        {
+            model: "a/model",
+            final_requests: 1550,
+            final_2xx: 880,
+            final_5xx: 120,
+            accounts_5xx: 3,
+            after_4xx: 400,
+            accounts_after_4xx: 9,
+            before_4xx: 120,
+            accounts_before_4xx: 1,
+            final_499: 30,
+            accounts_499: 4,
+            fallback_rescues: 25,
+            primary_spills: 0,
+        },
+        {
+            model: "b/model",
+            final_requests: 1000,
+            final_2xx: 1000,
+            final_5xx: 0,
+            fallback_rescues: 300,
+            primary_spills: 0,
+        },
+        {
+            // One account's repeated 400s should never make a 5xx row.
+            model: "c/model",
+            final_requests: 43_490,
+            final_2xx: 0,
+            final_5xx: 0,
+            after_4xx: 43_490,
+            accounts_after_4xx: 1,
+            fallback_rescues: 0,
+            primary_spills: 0,
+        },
+        {
+            model: "d/model",
+            final_requests: 1000,
+            final_2xx: 1000,
+            final_5xx: 0,
+            fallback_rescues: 200,
+            primary_spills: 200,
+        },
+        {
+            model: "black-forest-labs/flux.1.1-pro",
+            final_requests: 1000,
+            final_2xx: 900,
+            final_5xx: 100,
+            accounts_5xx: 2,
+            fallback_rescues: 0,
+            primary_spills: 0,
+        },
+        {
+            model: "community/model",
+            final_requests: 1000,
+            final_2xx: 0,
+            final_5xx: 1000,
+            accounts_5xx: 4,
+            fallback_rescues: 0,
+            primary_spills: 0,
+        },
     ];
-    const official = new Set([
-        "a/model",
-        "b/model",
-        "c/model",
-        "d/model",
-        "black-forest-labs/flux.1.1-pro",
-    ]);
+    const official = new Set(rows.slice(0, -1).map((row) => row.model));
     const card = dailyDigest(rows, official, "2026-12-13");
     assert.deepEqual(
         plain(card.text)
             .split("\n")
             .slice(2, -2)
-            .map((line) => line.slice(2, -2).trimEnd()),
+            .map((line) => line.slice(2, -2).trim().replace(/ +/g, " ")),
         [
-            "USERS GOT ERRORS          failed",
-            "c/model                      500 100%",
-            "a/model                      120  12%",
-            "flux.1.1-pro                 100  10%",
+            "FINAL 5XX failed rate accounts",
+            "a/model 120 12% 3",
+            "flux.1.1-pro 100 10% 2",
             "",
-            "FALLBACK SAVED IT          saved",
-            "b/model                      300  30%",
+            "FINAL 4XX AFTER CALL count accounts",
+            "c/model 43,490 1",
+            "a/model 400 9",
+            "",
+            "FINAL 4XX BEFORE CALL count accounts",
+            "a/model 120 1",
+            "",
+            "499 DISCONNECTS count accounts",
+            "a/model 30 4",
+            "",
+            "FALLBACK SAVED IT saved rate",
+            "b/model 300 30%",
         ],
     );
-    assert.match(plain(card.text), /DAILY · 13 Dec/);
-    // A day without either posts nothing.
-    assert.equal(dailyDigest(rows.slice(8, 11), official, "2026-12-13"), null);
+    assert.match(plain(card.text), /DAILY · 13 Dec UTC/);
+    const clientOnly = dailyDigest([rows[2]], official, "2026-12-13");
+    assert.notEqual(clientOnly.color, card.color);
+    assert.equal(dailyDigest([rows[3], rows[5]], official, "2026-12-13"), null);
 });
 
 test("platform drop against the previous 50 minutes", () => {
@@ -492,21 +539,119 @@ test("confirmed R2 writes name the generation result failure and preserve mixed 
     assert.doesNotMatch(text, /API keys|sign-in|billing/);
 });
 
+const gh = (started, returned, completed, rejected = 0) => ({
+    provider: "github",
+    started,
+    returned,
+    rejected,
+    completed,
+});
+const google = (started, returned, completed) => ({
+    ...gh(started, returned, completed),
+    provider: "google",
+});
+
 test("sign-in fails under 60% sessions with 10+ returns, never at a week's worst", () => {
     assert.deepEqual(signInFailing([]), {});
-    assert.deepEqual(signInFailing([{ returned: 9, completed: 0 }]), {});
+    assert.deepEqual(signInFailing([gh(9, 9, 0)]), {});
     // 80%, the worst half hour of 1-7 Nov 2026.
-    assert.deepEqual(signInFailing([{ returned: 100, completed: 80 }]), {});
-    assert.deepEqual(signInFailing([{ returned: 10, completed: 6 }]), {});
-    assert.deepEqual(signInFailing([{ returned: 10, completed: 5 }]).signin, {
+    assert.deepEqual(signInFailing([gh(110, 100, 80)]), {});
+    assert.deepEqual(signInFailing([gh(12, 10, 6)]), {});
+    assert.deepEqual(signInFailing([gh(12, 10, 5)]).signin, {
         kind: "SIGN_IN_FAILING",
-        returned: 10,
-        completed: 5,
+        providers: [
+            {
+                provider: "github",
+                stage: "callback",
+                returned: 10,
+                rejected: 0,
+                completed: 5,
+            },
+        ],
     });
 });
 
+test("sign-in leaves out returns that failed on the user's side, but not most of them", () => {
+    // 18 Dec 2026 08:19: 13 returns, 7 of them stale links, 4 sessions.
+    assert.deepEqual(signInFailing([gh(8, 13, 4, 7)]), {});
+    // 6 of our own 10 returns failed.
+    assert.equal(
+        signInFailing([gh(20, 20, 4, 10)]).signin.providers[0].stage,
+        "callback",
+    );
+    // Broken state handling shows as user-side reasons: under 20% of all.
+    assert.equal(
+        signInFailing([gh(20, 20, 3, 17)]).signin.providers[0].stage,
+        "callback",
+    );
+});
+
+test("sign-in fails per provider when the provider sends under 5% back, never at a month's worst", () => {
+    // 11% and 16%, the worst half hours of 16 Nov-16 Dec 2026.
+    assert.deepEqual(signInFailing([gh(103, 11, 10), google(45, 7, 6)]), {});
+    assert.deepEqual(signInFailing([google(9, 0, 0)]), {});
+    // Google's deleted client, 17 Dec 2026, while GitHub works.
+    assert.deepEqual(
+        signInFailing([gh(30, 28, 27), google(652, 1, 0)]).signin.providers,
+        [{ provider: "google", stage: "provider", started: 652, returned: 1 }],
+    );
+});
+
+test("a failed probe pair names the provider's own error, and only two in a row count", () => {
+    const deleted =
+        "https://accounts.google.com/signin/oauth/error?authError=Cg5kZWxldGVkX2NsaWVudBIdVGhlIE9BdXRoIGNsaWVudCB3YXMgZGVsZXRlZC4gkQM&flowName=GeneralOAuthFlow";
+    assert.equal(signInProbeError("google", 302, deleted), "deleted_client");
+    assert.equal(
+        signInProbeError(
+            "google",
+            302,
+            "https://accounts.google.com/signin/oauth/error?authError=!!",
+        ),
+        "Google refused the sign-in",
+    );
+    assert.equal(
+        signInProbeError(
+            "google",
+            302,
+            "https://accounts.google.com/v3/signin",
+        ),
+        null,
+    );
+    // A signed-out visitor gets GitHub's login page whatever the client.
+    assert.equal(
+        signInProbeError("github", 302, "https://github.com/login"),
+        null,
+    );
+    assert.equal(signInProbeError("github", 404, null), "github HTTP 404");
+    assert.equal(signInProbeError("google", 429, null), undefined);
+    // A relative redirect resolves against the authorize URL.
+    assert.equal(
+        signInProbeError(
+            "google",
+            302,
+            "/signin/oauth/error?authError=Cg5kZWxldGVkX2NsaWVudA",
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+        ),
+        "deleted_client",
+    );
+
+    let probes = recordSignInProbes({}, { google: "deleted_client" });
+    assert.deepEqual(signInProbeFailures(probes), {});
+    // A probe that can't tell keeps the count.
+    probes = recordSignInProbes(probes, { google: undefined, github: null });
+    probes = recordSignInProbes(probes, { google: "deleted_client" });
+    assert.deepEqual(signInProbeFailures(probes), { google: "deleted_client" });
+    assert.deepEqual(
+        signInFailing([google(0, 0, 0)], signInProbeFailures(probes)).signin
+            .providers,
+        [{ provider: "google", stage: "probe", error: "deleted_client" }],
+    );
+    probes = recordSignInProbes(probes, { google: null });
+    assert.deepEqual(signInProbeFailures(probes), {});
+});
+
 test("sign-in opens after 3 failing checks, pings, and closes on a good one", () => {
-    const failing = signInFailing([{ returned: 40, completed: 12 }]);
+    const failing = signInFailing([gh(45, 40, 12), google(652, 1, 0)]);
     let r = step({}, failing, 1);
     r = step(r.state, failing, 2);
     assert.deepEqual(r.actions, []);
@@ -521,6 +666,8 @@ test("sign-in opens after 3 failing checks, pings, and closes on a good one", ()
     const text = plain(card.text);
     assert.ok(text.includes("FAILING: sign-in (GitHub, Google)"));
     assert.ok(text.includes("12 of 40 returns 30m (30%)"));
+    assert.ok(text.includes("1 of 652 back 30m (0%)"));
+    assert.ok(text.includes("Google may be refusing sign-ins"));
     r = step(r.state, {}, 4);
     assert.equal(r.actions[0].type, "close");
 });
@@ -1041,6 +1188,22 @@ test("a job is stale past its table's max age, after 3 checks, pinging as the ta
     assert.match(plain(card.text), /No update in the last day/);
 });
 
+test("stale backup checks keep existing failures open and warn about the probe feed", () => {
+    const key = "backup:route:ds.test";
+    const info = { kind: "GPU_BACKUP", host: "ds.test", status: 525 };
+    const open = { [key]: { info } };
+    const snapshot = {
+        at: 1,
+        routes: { "ds.test": { status: 204, confirmed: false } },
+    };
+    const now = 16 * 60_000;
+    const alerts = gpuBackupAlerts(snapshot, open, now);
+    assert.deepEqual(alerts[key], info);
+    assert.equal(alerts["backup:monitor"].kind, "SOURCE_DOWN");
+    assert.deepEqual(gpuBackupAlerts({ ...snapshot, at: now }, open, now), {});
+    assert.deepEqual(gpuBackupAlerts({ at: 1, routes: {} }, {}, now), {});
+});
+
 test("GPU pool counts flag capacity below the expected fleet and allow replacements", () => {
     const found = gpuPoolsMissing({ flux: [], zimage: [{}], sana: [{}] });
     assert.deepEqual(Object.keys(found), ["gpu:flux", "gpu:sana"]);
@@ -1157,6 +1320,22 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(red.color, 0xe24b4a);
     assert.match(red.text, /4 accounts affected.*20 holds.*160 refusals/s);
     assert.match(red.text, /5 concurrent paid requests per account/);
+    // The D1 checks take turns and reorder the accounts; the card stays put.
+    const card4 = (accounts) =>
+        compactCard(
+            "lockout",
+            {
+                kind: "LOCKOUT",
+                openedAt: 0,
+                info: { ...many.lockout, accounts },
+                start: many.lockout,
+            },
+            { now: 60_000 },
+        ).text;
+    assert.equal(
+        card4(many.lockout.accounts.toReversed()),
+        card4(many.lockout.accounts),
+    );
 });
 
 test("rolling memory counts keep the peak and last failure through recovery", () => {

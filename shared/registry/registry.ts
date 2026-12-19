@@ -125,6 +125,16 @@ export const VIDEO_CAPABILITIES = [
 
 export type VideoCapability = (typeof VIDEO_CAPABILITIES)[number];
 
+/** Values the video `task_type` parameter can take; each model lists its own in `videoTasks`. */
+export const VIDEO_TASK_TYPES = [
+    "auto",
+    "reference",
+    "edit",
+    "extend",
+] as const;
+
+export type VideoTaskType = (typeof VIDEO_TASK_TYPES)[number];
+
 /** Values the media `aspectRatio` parameter accepts. */
 export const ASPECT_RATIOS = [
     "16:9",
@@ -271,11 +281,14 @@ export type ModelDefinition = {
     /** Image only: the only width×height values accepted, as "WxH"; first entry is the default. */
     sizes?: string[];
     videoCapabilities?: VideoCapability[]; // Video-only: which frame controls the provider supports
+    videoTasks?: VideoTaskType[]; // Video-only: `task_type` values the model accepts
     minDuration?: number; // Video and audio: minimum accepted duration in seconds
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
-    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
+    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks, up to maxPickedSeconds, else the requested duration, else maxDuration
+    maxPickedSeconds?: number; // Video-only: longest output the provider picks from a reference video when it ignores the requested duration
+    maxReferenceVideoSeconds?: number; // Video-only: total reference video seconds the provider accepts and bills
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.

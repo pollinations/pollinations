@@ -9,6 +9,16 @@ import { perMillion } from "./price-helpers";
  * `FallbackDefinition`.
  */
 export const IMAGE_FALLBACKS = {
+    "meta/muse-image-2": {
+        "meta/muse-image-2:vercel": { provider: "vercel", paidOnly: true },
+    },
+    "meta/muse-video-2": {
+        "meta/muse-video-2:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+            cost: { completionVideoSeconds: 0.08 },
+        },
+    },
     "alibaba/happywan": {
         "alibaba/happywan:fal": { provider: "fal", paidOnly: true },
     },
@@ -30,6 +40,25 @@ export const IMAGE_FALLBACKS = {
                 },
                 video_in_720p: {
                     completionVideoTokens: perMillion(4.3 * 1.055),
+                },
+            },
+        },
+    },
+    "bytedance/seedance-2.6": {
+        "bytedance/seedance-2.6:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // OpenRouter rates equal Vercel's (2026-12-18), plus its 5.5% fee.
+            // Seedance 2.6 forwards edit and extend to the pinned Seed provider.
+            cost: { completionVideoTokens: perMillion(11.7 * 1.055) },
+            costVariants: {
+                "1080p": { completionVideoTokens: perMillion(12.8 * 1.055) },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(7 * 1.055),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(7.7 * 1.055),
                 },
             },
         },
@@ -134,6 +163,26 @@ export const IMAGE_FALLBACKS = {
             provider: "replicate",
             paidOnly: true,
             cost: { completionImageTokens: 0.09 },
+        },
+    },
+    "google/gemini-omni-1.2-flash": {
+        "google/gemini-omni-1.2-flash:openrouter": {
+            provider: "openrouter",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Google AI Studio at Vertex list rates, verified
+            // 2026-12-18. Vercel serves Omni only as a text model. AI Studio
+            // refuses uploaded video there, so edits, extensions and video
+            // references have no backup.
+        },
+    },
+    "google/gemini-nano-banana-3": {
+        "google/gemini-nano-banana-3:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Vertex, unlike the AI Studio primary, at Google list
+            // rates, verified 2026-12-18.
         },
     },
     "google/gemini-nano-banana-2.1": {
@@ -369,6 +418,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "google/gemini-2.5-flash-image": {
+        "google/gemini-2.5-flash-image:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Google AI Studio at Google list rates, verified 2026-12-18.
+        },
         "google/gemini-2.5-flash-image:openrouter:vertex-global": {
             provider: "openrouter",
             paidOnly: true,
@@ -385,6 +440,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "google/gemini-3.1-flash-image": {
+        "google/gemini-3.1-flash-image:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Google AI Studio at Google list rates, verified 2026-12-18.
+        },
         "google/gemini-3.1-flash-image:openrouter:vertex-global": {
             provider: "openrouter",
             paidOnly: true,
@@ -399,6 +460,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "google/gemini-3.1-flash-lite-image": {
+        "google/gemini-3.1-flash-lite-image:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Google AI Studio at Google list rates, verified 2026-12-18.
+        },
         "google/gemini-3.1-flash-lite-image:openrouter:vertex-global": {
             provider: "openrouter",
             paidOnly: true,
@@ -413,6 +480,12 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "google/gemini-3-pro-image": {
+        "google/gemini-3-pro-image:vercel": {
+            provider: "vercel",
+            paidOnly: true,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Pinned to Google AI Studio at Google list rates, verified 2026-12-18.
+        },
         "google/gemini-3-pro-image:openrouter:ai-studio-global": {
             provider: "openrouter",
             paidOnly: true,

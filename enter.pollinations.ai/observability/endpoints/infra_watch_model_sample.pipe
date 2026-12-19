@@ -61,8 +61,9 @@ SQL >
                 if(upstream_status BETWEEN 400 AND 599 AND upstream_status != response_status,
                     concat(' · upstream ', toString(upstream_status)), ''),
                 if(error_message IN (
-                    'rate_limited', 'quota_or_billing', 'content_filtered', 'authentication',
+                    'rate_limited', 'quota_or_billing', 'content_filtered', 'provider_account_blocked', 'authentication',
                     'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'output_limit_too_low', 'unsupported_parameter',
                     'D1_ERROR', 'D1_ERROR: reset', 'D1_ERROR: overloaded',
                     'D1_ERROR: resource_limit', 'D1_ERROR: network',
                     'put: R2 error (10001)', 'put: R2 error (10043)',

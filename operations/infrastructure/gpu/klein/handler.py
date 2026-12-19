@@ -103,6 +103,13 @@ async def health():
     return {"status": "ok", "model": MODEL_ID, "compile_transformer": COMPILE_TRANSFORMER}
 
 
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
+
+
 @app.post("/generate")
 async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
     prompt = request.prompts[0] if request.prompts else ""
@@ -191,4 +198,5 @@ async def generate(request: ImageRequest, _=Depends(verify_backend_token)):
 
 
 if __name__ == "__main__":
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
+    uvicorn.run(app, host=host, port=8000)

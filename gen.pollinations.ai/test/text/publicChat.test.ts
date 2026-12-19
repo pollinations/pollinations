@@ -250,6 +250,7 @@ async function chatThroughHandler(
         withInlineGenerationCoordinator({
             ...env,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+            AZURE_MYCELI_PROD_SWEDEN_API_KEY: "test_sweden_key",
             AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: "test_poland_key",
             DEEPINFRA_API_KEY: "test_deepinfra_key",
             TINYBIRD_INGEST_URL:
@@ -837,6 +838,47 @@ const chatProtocolCases = [
         limitField: "max_output_tokens",
     },
 ];
+
+it("keeps stream usage under gateway control and bills once", async () => {
+    const model = "openai/gpt-5.5";
+    let upstream: unknown;
+    const { response, text, calls, events, balance } = await chatThroughHandler(
+        model,
+        "myceli-prod-swedencentral.openai.azure.com",
+        async (request) => {
+            upstream = await request.json();
+            return new Response(
+                `data: {"choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":"stop"}]}\n\ndata: ${JSON.stringify({ choices: [], usage: clientUsage })}\n\ndata: [DONE]\n\n`,
+                { headers: { "content-type": "text/event-stream" } },
+            );
+        },
+        true,
+        undefined,
+        {
+            path: "/v1/chat/completions",
+            body: {
+                model,
+                stream: true,
+                stream_options: { include_usage: false },
+                messages: [{ role: "user", content: "Hi" }],
+            },
+        },
+    );
+    expect(upstream).toMatchObject({ stream_options: { include_usage: true } });
+    expect(response.status, text).toBe(200);
+    expect(calls).toBe(1);
+    expect(text).toContain("Hello");
+    expect(text).toContain("[DONE]");
+    const billed = events.filter((event) => event.isBilledUsage);
+    expect(billed).toHaveLength(1);
+    const { totalPrice } = calculatePrice(model, {
+        promptTextTokens: clientUsage.prompt_tokens,
+        completionTextTokens: clientUsage.completion_tokens,
+    });
+    expect(totalPrice).toBeGreaterThan(0);
+    expect(billed[0].totalPrice).toBeCloseTo(totalPrice, 8);
+    expect(100 - balance.packBalance).toBeCloseTo(totalPrice, 8);
+});
 
 it("keeps a stop-truncated empty answer as a 200 completion", async () => {
     const model = "openai/gpt-5-nano";
@@ -1690,6 +1732,49 @@ it.each([
     expect(JSON.parse(text).choices[0].message).toMatchObject(output);
 });
 
+it.each([true, false])(
+    "stops Luna on Azure refusal or before an incompatible fallback (refusal=%s)",
+    async (refusal) => {
+        const model = "openai/gpt-5.6-luna";
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
+                model,
+                [
+                    "myceli-prod-eastus-b.openai.azure.com",
+                    "bedrock-runtime.us-east-1.amazonaws.com",
+                    "api.openai.com",
+                ],
+                async () =>
+                    Response.json(
+                        {
+                            error: refusal
+                                ? { code: "content_filter" }
+                                : {
+                                      message:
+                                          "Your resource has been temporarily blocked for content policy reasons",
+                                  },
+                        },
+                        { status: refusal ? 400 : 403 },
+                    ),
+                false,
+                undefined,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        max_tokens: 15,
+                        messages: [{ role: "user", content: "Hello" }],
+                    },
+                },
+            );
+        expect(response.status, text).toBe(refusal ? 422 : 400);
+        if (!refusal) expect(text).toContain("at least 16");
+        expect(calls).toBe(1);
+        expect(balance.packBalance).toBe(100);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(0);
+    },
+);
+
 it.each([
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "" },
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "Recovered answer" },
@@ -1823,6 +1908,34 @@ it("preserves content-filter refusals without treating them as retryable empty o
     expect(response.status, text).toBe(200);
     expect(JSON.parse(text).choices[0].finish_reason).toBe("content_filter");
     expect(calls).toBe(1);
+});
+
+it("returns Vercel's AI SDK content-filter finish as content_filter, not an empty response", async () => {
+    const model = "google/gemini-2.5-flash-lite";
+    const wire = JSON.stringify({
+        id: "blocked-completion",
+        object: "chat.completion",
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "" },
+                finish_reason: "content-filter",
+            },
+        ],
+        usage,
+    });
+    const chat = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        wire,
+        false,
+    );
+    expect(chat.response.status, chat.text).toBe(200);
+    expect(JSON.parse(chat.text).choices[0].finish_reason).toBe(
+        "content_filter",
+    );
+    expect(chat.calls).toBe(1);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {

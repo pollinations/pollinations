@@ -83,7 +83,12 @@ import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { agentExampleInput } from "./agent-turn";
-import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
+import {
+    audioEndpoint,
+    audioTaskGroups,
+    audioTaskIds,
+    directUploadLimitMiB,
+} from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
@@ -655,7 +660,7 @@ const videoFilters = {
     "4k": "4K",
 };
 const image4KDimensions = { width: "3840", height: "2160" };
-const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
+const uploadLimitsMiB = { image: 5, video: 20, audio: 20 };
 
 const imageFilterOptions = ["All", ...Object.values(imageFilters)];
 const audioFilters = ["All", ...new Set(Object.values(audioTaskGroups))];
@@ -2471,7 +2476,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         ? uploadProps(
               uploadMedia,
               "Use one media file.",
-              isStemSeparation ? uploadLimitsMiB.stemSeparation : undefined,
+              directUploadLimitMiB(currentAudioEndpoint),
           )
         : undefined;
     const audioInput =

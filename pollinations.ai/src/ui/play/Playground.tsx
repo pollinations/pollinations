@@ -57,11 +57,9 @@ import {
     modalityTextColor,
 } from "@pollinations/ui/gen";
 import { WalletKindIcon } from "@pollinations/ui/wallet";
-import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     Fragment,
     type ReactNode,
-    useCallback,
     useEffect,
     useId,
     useMemo,
@@ -79,7 +77,7 @@ import { hasFreePricing } from "../../../../shared/registry/public-pricing";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
-import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
+import type { PlaySearch } from "../../routes/-play-search";
 import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { agentExampleInput } from "./agent-turn";
@@ -88,11 +86,20 @@ import {
     type ConnectDrafts,
     saveConnectDraft,
     selectTaskDraft,
-    type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
 import { decisionForm, questionTypeLabel, URGENCY_EXAMPLE } from "./decision";
+import { useClipDurations } from "./hooks/use-clip-durations";
+import { useModelRunStats } from "./hooks/use-model-run-stats";
+import { usePlayInputs } from "./hooks/use-play-inputs";
+import {
+    connectionDropped,
+    RECONNECT_ATTEMPTS,
+    useReconnect,
+} from "./hooks/use-reconnect";
+import { useRecordingState } from "./hooks/use-recording-state";
+import { useReferenceQueue } from "./hooks/use-reference-queue";
 import {
     imageActionLabel,
     imageFormatLabel,
@@ -151,28 +158,6 @@ import {
     videoOptions,
     videoReferenceOptions,
 } from "./video-options";
-
-const RECONNECT_ATTEMPTS = 3;
-
-// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
-// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
-// 4xx/5xx answers arrive as PollinationsError and are never resent.
-const connectionDropped = (error: unknown) =>
-    error instanceof TypeError &&
-    /failed to fetch|load failed|network ?error/i.test(error.message);
-
-// A phone that locks its screen suspends the page and drops the request, so
-// reconnect once the visitor is back rather than while the network is down.
-const pageVisible = () =>
-    new Promise<void>((resolve) => {
-        const check = () => {
-            if (document.visibilityState !== "visible") return;
-            document.removeEventListener("visibilitychange", check);
-            resolve();
-        };
-        document.addEventListener("visibilitychange", check);
-        check();
-    });
 
 function errorMessage(error: unknown, canReuseSeed: boolean): string {
     if (connectionDropped(error))
@@ -448,9 +433,7 @@ function AgentMedia({ url }: { url: string }) {
 }
 
 // Kept in memory so leaving /play and coming back restores the last inputs,
-// result and any run still in flight. Connect saves selected files for the redirect.
-let lastInputs: PlaySearch | undefined;
-
+// result and any run still in flight; see hooks/use-play-inputs.
 function randomGenerationSeed(): number {
     const value = new Uint32Array(1);
     crypto.getRandomValues(value);
@@ -1275,16 +1258,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         enabled: isHydrated,
     });
     const { isLoading, error: catalogError } = catalog;
-    const urlSearch = useSearch({ from: "/play" });
-    const navigate = useNavigate({ from: "/play" });
-    // A URL with Play keys wins; a bare /play restores the last inputs.
-    const [params, setParams] = useState<PlaySearch>(() =>
-        PLAY_SEARCH_KEYS.some((key) => urlSearch[key] !== undefined)
-            ? Object.fromEntries(
-                  PLAY_SEARCH_KEYS.map((key) => [key, urlSearch[key]]),
-              )
-            : (lastInputs ?? {}),
-    );
+    const { params, setParams, setParam, rememberInputs } = usePlayInputs();
     const legacyGif =
         params.task === "gif" || (!params.task && params.tab === "gif");
     const task =
@@ -1328,27 +1302,25 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             rotateVisualSeed(previous, category, next),
         );
     }
-    function setParam(key: keyof PlaySearch, value: string) {
-        setParams((previous) => ({ ...previous, [key]: value }));
-    }
-    const [referenceImages, setReferenceImages] = useState<File[]>(
-        restored?.referenceImages ?? [],
-    );
-    const [referenceQueue, setReferenceQueue] = useState<VideoReference[]>(
-        restored?.videoReferences ?? [],
-    );
-    const videoReferences = useMemo(() => {
-        const grouped: Record<UploadMedia, File[]> = {
-            image: [],
-            video: [],
-            audio: [],
-        };
-        for (const { media, file } of referenceQueue) grouped[media].push(file);
-        return grouped;
-    }, [referenceQueue]);
-    const [recordingAudio, setRecordingAudio] = useState(false);
-    const [recordingVideo, setRecordingVideo] = useState(false);
-    const recording = recordingAudio || recordingVideo;
+    const {
+        referenceImages,
+        setReferenceImages,
+        referenceQueue,
+        setReferenceQueue,
+        videoReferences,
+        setFrameImage,
+    } = useReferenceQueue({
+        media: UPLOAD_MEDIA_ORDER,
+        initialImages: restored?.referenceImages ?? [],
+        initialQueue: restored?.videoReferences ?? [],
+    });
+    const {
+        recordingAudio,
+        recordingVideo,
+        recording,
+        setRecordingAudio,
+        setRecordingVideo,
+    } = useRecordingState();
     const [audioFiles, setAudioFiles] = useState<File[]>(
         restored?.audioFiles ?? [],
     );
@@ -1359,7 +1331,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         runStore.get,
     );
     const isGenerating = running !== null;
-    const [stats, setStats] = useState<ModelRunStat[]>();
+    const stats = useModelRunStats(API_BASE_URL);
     const responseRef = useRef<HTMLDivElement>(null);
     const statusId = useId();
     const clipStatusId = useId();
@@ -1385,33 +1357,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         };
     };
     // Writes one tab's inputs and clears the other tab's from the URL.
-    const showInUrl = useCallback(
-        (values: PlaySearch) => {
-            void navigate({
-                replace: true,
-                // Typing must not scroll the page.
-                resetScroll: false,
-                search: (prev) => ({
-                    ...prev,
-                    ...Object.fromEntries(
-                        PLAY_SEARCH_KEYS.map((key) => [
-                            key,
-                            values.task === "decide" &&
-                            [
-                                "prompt",
-                                "question",
-                                "choices",
-                                "levels",
-                            ].includes(key)
-                                ? values[key]
-                                : values[key] || undefined,
-                        ]),
-                    ),
-                }),
-            });
-        },
-        [navigate],
-    );
+    // (usePlayInputs owns the URL and the in-memory restore.)
 
     // Community models stay off the playground menu: this page pitches the
     // official catalog, and owner/model entries would double the list. Every
@@ -1576,13 +1522,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             : (currentModel.voices[0] ?? "");
 
     useEffect(() => {
-        lastInputs =
+        rememberInputs(
             isAgent && currentModel
                 ? { tab: activeCategory, task: task.id, model: currentModel.id }
-                : { ...params, tab: activeCategory, voice: selectedVoice };
-        showInUrl(lastInputs);
+                : { ...params, tab: activeCategory, voice: selectedVoice },
+        );
     }, [
-        showInUrl,
+        rememberInputs,
         params,
         activeCategory,
         selectedVoice,
@@ -1590,15 +1536,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         currentModel,
         task.id,
     ]);
-
-    useEffect(() => {
-        fetch(`${API_BASE_URL}/models/stats`, {
-            signal: AbortSignal.timeout(5000),
-        })
-            .then((response) => response.json())
-            .then(({ data }) => setStats(data ?? []))
-            .catch(() => setStats([]));
-    }, []);
 
     // A new run brings its response area into view.
     useEffect(() => {
@@ -1632,6 +1569,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         currentModel?.category === "video" &&
         currentModel.videoCapabilities.includes("start_frame");
     const is3d = currentModel?.category === "3d";
+    const reconnect = useReconnect({
+        onRetry: (nextAttempt) => {
+            if (!currentModel) return;
+            runStore.set({
+                notice: `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${nextAttempt} of ${RECONNECT_ATTEMPTS})…`,
+            });
+        },
+    });
     const input3d = is3d
         ? model3dInput(currentModel, referenceImages.length)
         : undefined;
@@ -1780,29 +1725,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     });
     const selectedAudioClips =
         currentModel?.category === "video" ? videoReferences.audio : audioFiles;
-    const [clipDurations, setClipDurations] = useState(
-        () => new Map<File, number | null>(),
-    );
-    useEffect(() => {
-        setClipDurations(
-            (previous) =>
-                new Map(
-                    [...previous].filter(([file]) =>
-                        selectedAudioClips.includes(file),
-                    ),
-                ),
-        );
-    }, [selectedAudioClips]);
-    const rememberClipDuration = useCallback(
-        (file: File, seconds: number | null) => {
-            setClipDurations((previous) =>
-                previous.get(file) === seconds
-                    ? previous
-                    : new Map(previous).set(file, seconds),
-            );
-        },
-        [],
-    );
+    const { clipDurations, rememberClipDuration } =
+        useClipDurations(selectedAudioClips);
     const inputConstraints = currentModel?.audioInputConstraints;
     const onClipDuration =
         inputConstraints?.min_seconds ||
@@ -2122,15 +2046,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         };
     }
 
-    function setFrameImage(index: number, files: File[]) {
-        setReferenceImages((current) => {
-            const next: Array<File | undefined> = [current[0], current[1]];
-            next[index] = files[0];
-            if (index === 0 && !files[0]) next[1] = undefined;
-            return next.filter((file): file is File => !!file);
-        });
-    }
-
     async function generate() {
         const trimmedPrompt = routePrompt;
 
@@ -2139,26 +2054,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         runStore.start(activeCategory);
         // Resending the identical request joins the generation still running
         // or returns its cached file, so a reconnect is billed once.
-        const reconnecting = async <T,>(send: () => Promise<T>) => {
-            for (let attempt = 1; ; attempt++) {
-                try {
-                    return await send();
-                } catch (err) {
-                    if (
-                        !connectionDropped(err) ||
-                        attempt === RECONNECT_ATTEMPTS
-                    )
-                        throw err;
-                    runStore.set({
-                        notice: `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
-                    });
-                    await new Promise((resolve) =>
-                        setTimeout(resolve, attempt * 2000),
-                    );
-                    await pageVisible();
-                }
-            }
-        };
+        const reconnecting = reconnect;
 
         let canReuseSeed = false;
         try {

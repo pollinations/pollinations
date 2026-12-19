@@ -1,12 +1,13 @@
-import { type ChangeEvent, type ReactNode, useEffect, useId } from "react";
+import { type ChangeEvent, type ReactNode, useId } from "react";
+import { useFileDropGuard } from "../hooks/use-file-drop-guard.ts";
+import { useFileQueue } from "../hooks/use-file-queue.ts";
 import { cn } from "../lib/cn.ts";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { ImageIcon, MediaFileIcon } from "../primitives/icons/index.tsx";
 import { UploadedFileTile } from "./UploadedMedia.tsx";
 
@@ -50,28 +51,27 @@ export function FileUpload({
     actionsOnly = false,
 }: FileUploadProps) {
     // A near-miss file drop should not navigate the browser away from the app.
-    // Mounted upload controls share one document-level guard.
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
+    useFileDropGuard();
 
     // Only `disabled` blocks drop handling. At the file limit the browse/add
-    // controls disappear, but over-limit drops still flow through partitionFiles
+    // controls disappear, but over-limit drops still flow through the queue
     // and are reported as `{ reason: "count" }` via onReject.
-    function addFiles(incoming: File[]) {
-        if (disabled || incoming.length === 0) return;
-        const { accepted, rejected } = partitionFiles(incoming, value, {
-            maxFiles,
-            maxSizeBytes,
-            accept,
-        });
-        if (accepted.length > 0) onChange([...value, ...accepted]);
-        if (rejected.length > 0) onReject?.(rejected);
-    }
+    const queue = useFileQueue({
+        value,
+        onChange,
+        onReject,
+        disabled,
+        maxFiles,
+        maxSizeBytes,
+        accept,
+    });
+    const canAdd = !disabled && queue.canAdd;
+    const add = queue.add;
 
-    const canAdd = !disabled && value.length < maxFiles;
     const inputId = useId();
 
     function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
-        addFiles(Array.from(event.target.files ?? []));
+        add(Array.from(event.target.files ?? []));
         event.target.value = "";
     }
 
@@ -87,7 +87,7 @@ export function FileUpload({
             onDragOver={(event) => event.preventDefault()}
             onDrop={(event) => {
                 event.preventDefault();
-                addFiles(Array.from(event.dataTransfer.files));
+                add(Array.from(event.dataTransfer.files));
             }}
         >
             <ul className="polli:m-0 polli:flex polli:flex-wrap polli:gap-3 polli:p-0">

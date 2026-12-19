@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
+import { useCallback, useRef, useState } from "react";
+import { useFileDropGuard } from "../hooks/use-file-drop-guard.ts";
+import { useFileQueue } from "../hooks/use-file-queue.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { MediaFileIcon } from "../primitives/icons/index.tsx";
 import { Text } from "../primitives/Typography.tsx";
 import { AudioRecorder } from "./AudioRecorder.tsx";
@@ -54,18 +55,11 @@ export function AudioInput({
         },
         [onBusyChange],
     );
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
-    const canAdd = value.length < maxFiles;
-    function add(files: File[]) {
-        if (disabled || !files.length) return;
-        const { accepted, rejected } = partitionFiles(files, value, {
-            accept,
-            maxFiles,
-            maxSizeBytes,
-        });
-        if (accepted.length) onChange([...value, ...accepted]);
-        setError("");
-        if (rejected.length) {
+    useFileDropGuard();
+    const queue = useFileQueue({
+        value,
+        onChange,
+        onReject: (rejected) => {
             if (onReject) onReject(rejected);
             else
                 setError(
@@ -75,7 +69,17 @@ export function AudioInput({
                         type: "Choose a supported file type.",
                     }[rejected[0].reason],
                 );
-        }
+        },
+        disabled,
+        accept,
+        maxFiles,
+        maxSizeBytes,
+    });
+    const canAdd = queue.canAdd;
+    function add(files: File[]) {
+        if (disabled || !files.length) return;
+        setError("");
+        queue.add(files);
     }
     return (
         <fieldset

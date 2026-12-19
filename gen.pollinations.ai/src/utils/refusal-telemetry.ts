@@ -4,8 +4,9 @@
  * model and refusal code; the next recorded row counts the skipped ones in
  * `suppressedRefusals`.
  *
- * Counted per Cloudflare location without locking, so the count can run
- * slightly low.
+ * Approximate and low: a loop that stops never reports its last skipped
+ * repeats, and counting per Cloudflare location without locking can
+ * undercount concurrent ones.
  */
 const WINDOW_MS = 60_000;
 /** Keep the count after the window closes, for the next recorded row. */

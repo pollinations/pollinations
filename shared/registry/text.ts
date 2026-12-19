@@ -1186,7 +1186,7 @@ const TEXT_BASE_SERVICES = {
     "mistralai/mistral-5-nano": {
         supportedParameters: CHAT_PARAMETERS.mistralSmall4,
         aliases: [],
-        provider: "openrouter",
+        provider: "mistral",
         publisher: "Mistral",
         category: "text",
         addedDate: new Date("2026-12-17").getTime(),
@@ -1194,15 +1194,12 @@ const TEXT_BASE_SERVICES = {
         priceMultiplier: 1,
         perUserRpm: 60,
         cost: {
-            // OpenRouter's Mistral endpoint at its 50% launch discount
-            // through 2026-12-31, plus the 5.5% credit fee. The quoted rate
-            // is an estimate; use the OpenRouter receipt to settle the debit.
-            promptTextTokens: perMillion(0.0525) * 1.055,
-            promptCachedTokens: perMillion(0.00625) * 1.055,
-            promptImageTokens: perMillion(0.0525) * 1.055,
-            completionTextTokens: perMillion(0.15) * 1.055,
+            // Mistral direct preview rates published on 2026-12-17.
+            promptTextTokens: perMillion(0.105),
+            promptCachedTokens: perMillion(0.0125),
+            promptImageTokens: perMillion(0.105),
+            completionTextTokens: perMillion(0.3),
         },
-        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "Mistral 5 Nano",
         description:
             "Run low-cost reasoning, tool calls and image analysis over a million-token context.",

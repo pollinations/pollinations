@@ -66,22 +66,37 @@ Use only Stripe sandbox settings and a sandbox webhook for
 | `deploy-portkey-cloudflare.yml` | Portkey gateway | Relevant push to `production` |
 | `deploy-website-cloudflare.yml` | `pollinations.ai` | Relevant push to `production` |
 
+### Protected GitHub environments
+
+Check the allowed branch before adding [deployment or job credentials](../../../.claude/skills/enter-services/token-rotation.md).
+Any eligible job targeting the environment can use its secrets. Keep these
+credentials out of repository secrets.
+
+| Environment | Allowed branch | Selected environment secrets |
+| --- | --- | --- |
+| `production` | `production` | `SOPS_AGE_KEY` for Cloudflare and Applications, `SOPS_AGE_KEY_ECONOMICS` for Economics in Applications |
+| `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` (D1 Edit) |
+| `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` (D1 Read), `STRIPE_FRAUD_READ_KEY` |
+| `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` (D1 Edit), `TINYBIRD_USERNAMES_READ_TOKEN` |
+| `production-d1-export` | `main` | `D1_EXPORT_TOKEN`, `TINYBIRD_D1_APPEND_TOKEN` |
+| `app-metrics` | `main` | `TINYBIRD_APP_METRICS_READ_TOKEN` |
+| `repo-weaver` | `main` | `TINYBIRD_WEAVER_READ_TOKEN` |
+| `community-leaderboards` | `main` | `TINYBIRD_LEADERBOARDS_READ_TOKEN`, `COMMUNITY_WEBHOOK_URL` |
+| `infra-watch-heartbeat` | `main` | `DISCORD_WEBHOOK_URL` |
+| `weekly-evals` | `main` | `PLN_GITHUB_EVALS_KEY` |
+| `deploy-polli` | `main` | `POLLI_DISCORD_TOKEN`, `POLLI_POLLINATIONS_API_KEY` |
+
+Before rotating the webhooks, evals key or Polli credentials, check the
+matching SOPS entries in Infra Watch, model evals or Polli. Updating GitHub
+leaves those copies unchanged.
+
 ### Production D1 access
 
-Before merging, configure these GitHub environments with branch restrictions
-and separate account-owned Cloudflare tokens. Scheduled workflows run from
-`main` as soon as the change lands. Keep each token in its environment only.
-
-| Environment | Allowed branch | Environment secret | D1 permission |
-| --- | --- | --- | --- |
-| `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` | Edit |
-| `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` | Read |
-| `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` | Edit |
-
-Fraud review keeps automatic bans off. Username sync updates user records.
-Verify both scheduled runs and the next required migration in Cloudflare's
-audit logs before retiring D1 access on the shared deployment credential.
-Worker deployments still use that credential, including the Enter reload after Gen.
+Migrations, fraud review and username sync use separate account-owned
+Cloudflare tokens. Follow the [Infra Watch allowlist procedure](../../README.md#direct-production-d1-access)
+when rotating them. Fraud review keeps automatic bans off. Username sync
+updates user records. The [D1 export](../../../.claude/skills/enter-services/token-rotation.md#d1-export)
+reads through Enter's Worker binding and needs no Cloudflare API token.
 
 For a code-only hotfix, dispatch `Deploy / Cloudflare production` from the
 `production` branch and select `enter`, `gen`, or `media`. The workflow

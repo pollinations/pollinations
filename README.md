@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Readback](https://readback.pollinations.app) | Run an airport tower by voice. Pilots repeat every instruction and some get it wrong: catch them. Built on Pollinations realtime voice; players sign in and use their own balance. | [@patbing](https://github.com/patbing) |
 | [🎮 Chronika](https://agapovpavel387-code.github.io/chronika) | Survival RPG where a deterministic engine tracks your choices, while Pollinations narrates each turn in Russian and paints scene images. Play offline or sign in with your own Pollinations balance. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 | [📚 Sayback](https://rizalaslams.github.io/sayback) | Practise speaking English: hear a sentence, say it back, get word-level feedback on every word plus a score and one coach tip. Pollinations audio + transcription on your own balance. | [@rizalaslams](https://github.com/rizalaslams) |
 | [🛠️ Polli Pocket Museum](https://github.com/ismailbanouigu/polli-pocket-museum) | Agent Skill that turns any idea into a keyboard-friendly offline mini-museum, using Pollinations images and a zero-dependency HTML builder. | [@ismailbanouigu](https://github.com/ismailbanouigu) |
@@ -31,7 +32,6 @@
 | [✍️ Stretch — stretchtext for any web page](https://github.com/agapovpavel387-code/stretchtext-web) | Stretchtext for any web page: click a sentence and a Pollinations model grows it in place, click again to go deeper, click the minus chip to collapse. Readers pay with their own Pollen. | [@agapovpavel387-code](https://github.com/agapovpavel387-code) |
 | [🖼️ Design Darbaar](https://izanastfu.github.io/design-darbaar) | Design Darbaar creates AI menu covers, restaurant posters, logos and social creatives with Pollinations image models. Sign in with Pollinations and generate on your own Pollen balance. | [@IzanaStfu](https://github.com/IzanaStfu) |
 | [🖼️ Pollinations Creative](https://github.com/1715404020/pollinations-creative-skill) | An agent skill that turns one line of text into a finished comic page: storyboard, consistent character, typeset panels, voice-over, and an AI art director that critiques and fixes the page. | [@1715404020](https://github.com/1715404020) |
-| [🛠️ Pollinations Towers](https://1715404020.github.io/pollinations-towers) | A 3D tower where every floor is an AI-run company: ride the elevator, step into an office, run the daily shift and decide what the company does next. | [@1715404020](https://github.com/1715404020) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

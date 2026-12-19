@@ -24,7 +24,7 @@ The identity token is encrypted inside the HttpOnly session cookie.
 | D1       | Registrations, total accounts, D7 activations (via Tinybird) |
 | Stripe   | Pack purchases and revenue (via Tinybird)           |
 | GitHub   | Stars, app submissions                              |
-| Discord  | Members and online count, from the public invite (daily snapshot); estimated weekly members from Sep 2024 to Dec 2026 in `worker/discordHistory.json` |
+| Discord  | Members and online count, from the public invite (daily snapshot); estimated Monday totals from Sep 2024 to Dec 2026 were added once to the same file (`scripts/discord-members-estimated.json`, marked `"estimated": true`) |
 
 North star: weekly active paying customers.
 

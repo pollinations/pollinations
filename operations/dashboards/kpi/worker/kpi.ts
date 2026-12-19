@@ -1,5 +1,4 @@
 import { Hono } from "hono";
-import discordHistory from "./discordHistory.json";
 import type { Env } from "./env.ts";
 
 // Data start date - Oct 1, 2025
@@ -412,8 +411,7 @@ kpiRoutes.get("/app-submissions", async (c) => {
     return c.json({ data: await res.json() });
 });
 
-// Daily Actions snapshot of the public Discord invite counts, after the
-// estimated Monday totals from before the first snapshot (README, Data).
+// Daily Actions snapshot of the public Discord invite counts.
 kpiRoutes.get("/discord", async (c) => {
     const res = await fetchPublicGithub(
         "https://raw.githubusercontent.com/pollinations/pollinations/kpi-data/discord-members.json",
@@ -424,7 +422,7 @@ kpiRoutes.get("/discord", async (c) => {
             502,
         );
     }
-    return c.json({ data: [...discordHistory, ...(await res.json())] });
+    return c.json({ data: await res.json() });
 });
 
 // Daily authenticated Actions snapshots, not anonymous per-visit API reads.

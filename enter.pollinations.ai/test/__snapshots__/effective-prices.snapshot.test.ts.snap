@@ -5656,7 +5656,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.004,
     },
     "price": {
-      "completionImageTokens": 0.004,
+      "completionImageTokens": 0.002,
     },
   },
   "perplexity/pplx-decider-v1.2": {

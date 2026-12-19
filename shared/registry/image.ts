@@ -1289,7 +1289,7 @@ const IMAGE_BASE_SERVICES = {
         publisher: "OpenMOSS",
         category: "image",
         addedDate: new Date("2026-12-10").getTime(),
-        priceMultiplier: 1,
+        priceMultiplier: 0.5,
         paidOnly: false,
         perUserRpm: 60,
         cost: {

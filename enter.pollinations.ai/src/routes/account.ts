@@ -2774,7 +2774,7 @@ export const accountRoutes = new Hono<Env>()
                                         .string()
                                         .nullable()
                                         .describe(
-                                            "The app this key acts for: its App Key ID, or the web host of an app signed in without one. Also set on keys such a key created. Null for the account owner's own keys.",
+                                            'The app this key acts for: its App Key ID, the web host of an app signed in without one, or "@device" for a sign-in with neither. Keys a key creates inherit it. Null for the account owner\'s own keys.',
                                         ),
                                 }),
                             ),

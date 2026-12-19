@@ -644,7 +644,7 @@ async function queryApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     // The App Key signInApp() names, in its order, so a key is banned with
     // the app it acts for. json_valid skips unparsable metadata.
     const metadata = schema.apikey.metadata;
-    const appKeyId = sql`coalesce(iif(json_valid(${metadata}), coalesce(json_extract(${metadata}, '$.signInApp'), json_extract(${metadata}, '$.originAppKeyId'))), ${schema.apikey.byopClientKeyId})`;
+    const appKeyId = sql`coalesce(case when json_valid(${metadata}) then coalesce(json_extract(${metadata}, '$.signInApp'), json_extract(${metadata}, '$.originAppKeyId')) end, ${schema.apikey.byopClientKeyId})`;
     return db
         .select({
             apiKey: getTableColumns(schema.apikey),

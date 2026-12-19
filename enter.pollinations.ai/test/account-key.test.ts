@@ -650,9 +650,11 @@ test("GET /api/account/key - one sign-in app for app, keyless and child keys", {
         banReason: "Test ban",
     });
     await updateKey(app.id, { referenceId: "app-developer" });
-    await expect(authenticateKey(child.key)).rejects.toMatchObject({
-        name: "BannedAccountError",
-    });
+    const banned = { name: "BannedAccountError" };
+    await expect(authenticateKey(child.key)).rejects.toMatchObject(banned);
+    // Unparsable metadata still falls back to the key's App Key.
+    await updateKey(signIn.id, { metadata: "not json" });
+    await expect(authenticateKey(signIn.key)).rejects.toMatchObject(banned);
     expect(await signInAppOf(owner.key)).toBeNull();
 });
 

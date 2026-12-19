@@ -17,6 +17,12 @@ const PICKS_LENGTH: Record<string, (params: MediaQuoteParams) => boolean> = {
     "bytedance/seedance-2.5": seedance25PicksLength,
 };
 
+// An upscaler bills the resolution it returns, and a source larger than the
+// requested resolution raises it, so quote the largest it can return.
+const LARGEST_RESOLUTION: Record<string, string> = {
+    "prunaai/p-video-upscale": "4k",
+};
+
 /**
  * Listed price of one image or video request with these options, or undefined
  * when it is known only after generation (token-priced, provider-metered or
@@ -31,6 +37,7 @@ export function quoteMediaRequest(
     params: MediaQuoteParams,
 ): number | undefined {
     const input = pricingInputFromParams(params);
+    input.resolution = LARGEST_RESOLUTION[model] ?? input.resolution;
     const bill = (usage: Usage) =>
         calculateUsageBilling({ model, usage, servedBy: definition, input });
     // When the provider picks the billed length from a reference video,

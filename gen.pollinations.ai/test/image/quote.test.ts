@@ -253,14 +253,27 @@ describe("quoteMediaRequest", () => {
         expect(quote("mirelo/sfx-2.0", { ...withVideo, duration: 10 })).toBe(
             billed("mirelo/sfx-2.0", { completionVideoSeconds: 10 }, inVideo),
         );
-        // The source sets the length, up to the model's maximum.
-        expect(quote("prunaai/p-video-upscale", withVideo)).toBe(
+        // The source sets the length, up to the model's maximum, and can
+        // raise the billed resolution above the requested one, up to 4K.
+        const upscaleMax = billed(
+            "prunaai/p-video-upscale",
+            { completionVideoSeconds: 100 },
+            { ...inVideo, resolution: "4k" },
+        );
+        expect(upscaleMax).toBeGreaterThan(
             billed(
                 "prunaai/p-video-upscale",
                 { completionVideoSeconds: 100 },
                 inVideo,
             ),
         );
+        expect(quote("prunaai/p-video-upscale", withVideo)).toBe(upscaleMax);
+        expect(
+            quote("prunaai/p-video-upscale", {
+                ...withVideo,
+                resolution: "720p",
+            }),
+        ).toBe(upscaleMax);
         // Wan 3.0 also bills up to 15 s of reference video.
         expect(
             quote("alibaba/wan-3.0", {

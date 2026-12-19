@@ -235,13 +235,19 @@ function sqlText(value) {
     return value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`;
 }
 
+// Login only ever writes a handle; NULL here means an earlier release in this
+// run took it (rename chains and swaps), so it counts as unchanged.
+function unchangedSince(previousUsername) {
+    return `(github_username IS ${sqlText(previousUsername)} OR github_username IS NULL)`;
+}
+
 // Only rename the same linked account if login hasn't refreshed it since export.
 export function updateSql({ id, githubId, previousUsername, githubUsername }) {
     if (!id || !Number.isSafeInteger(githubId) || githubId <= 0)
         throw new Error("Invalid account identity");
     return `UPDATE user SET github_username = ${sqlText(githubUsername)}
             WHERE github_id = ${githubId} AND id = ${sqlText(id)}
-              AND github_username IS ${sqlText(previousUsername)};`;
+              AND ${unchangedSince(previousUsername)};`;
 }
 
 // GitHub gave this login to this account, so no other account may keep it.
@@ -249,12 +255,13 @@ export function updateSql({ id, githubId, previousUsername, githubUsername }) {
 export function releaseSql({ id, githubId, previousUsername, githubUsername }) {
     if (!id || !Number.isSafeInteger(githubId) || githubId <= 0)
         throw new Error("Invalid account identity");
-    return `UPDATE user SET github_username = NULL
+    // INDEXED BY fails instead of scanning while migration 0109 is pending.
+    return `UPDATE user INDEXED BY user_github_username_unique SET github_username = NULL
             WHERE lower(github_username) = lower(${sqlText(githubUsername)})
               AND id != ${sqlText(id)}
               AND EXISTS (SELECT 1 FROM user WHERE id = ${sqlText(id)}
                   AND github_id = ${githubId}
-                  AND github_username IS ${sqlText(previousUsername)});`;
+                  AND ${unchangedSince(previousUsername)});`;
 }
 
 // Wrangler may include the command, SQL values and credentials in its error.

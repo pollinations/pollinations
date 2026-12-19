@@ -120,6 +120,44 @@ test("a rename takes its login from a stale holder only when it applies", () => 
     db.close();
 });
 
+test("rename chains and swaps in one run keep every login", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(`CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);
+        CREATE UNIQUE INDEX user_github_username_unique ON user (lower(github_username));
+        INSERT INTO user VALUES ('a', 1, 'alpha'), ('b', 2, 'beta'), ('c', 3, 'x'), ('d', 4, 'y');`);
+    const apply = (id, githubId, previousUsername, githubUsername) => {
+        const change = { id, githubId, previousUsername, githubUsername };
+        db.exec(releaseSql(change) + updateSql(change));
+    };
+    apply("a", 1, "alpha", "beta");
+    apply("b", 2, "beta", "gamma");
+    apply("c", 3, "x", "y");
+    apply("d", 4, "y", "x");
+    assert.deepEqual(
+        db
+            .prepare("SELECT github_username FROM user ORDER BY github_id")
+            .all()
+            .map((row) => row.github_username),
+        ["beta", "gamma", "y", "x"],
+    );
+    db.close();
+});
+
+test("releasing a login needs the unique index instead of scanning", () => {
+    const db = new DatabaseSync(":memory:");
+    db.exec(
+        "CREATE TABLE user(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE, github_username TEXT);",
+    );
+    const change = {
+        id: "a",
+        githubId: 1,
+        previousUsername: "alpha",
+        githubUsername: "beta",
+    };
+    assert.throws(() => db.exec(releaseSql(change)), /no such index/);
+    db.close();
+});
+
 test("username writes require the newest snapshot to be complete and fresh", () => {
     const db = new DatabaseSync(":memory:");
     db.function("toUnixTimestamp", (value) => value);

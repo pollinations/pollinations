@@ -927,9 +927,12 @@ async function settleRealtimeSession(
 
     const balances = await getUserBalance(db, tracking.identity.userId);
     // Paid credit just before this charge, as on other generation events.
-    const { postDeductionPackBalance, billedPrice } = tracking.deduction;
-    if (postDeductionPackBalance != null)
-        balances.packBalance = postDeductionPackBalance + billedPrice;
+    const { payerBucket, postDeductionPackBalance, billedPrice } =
+        tracking.deduction;
+    if (payerBucket === "pack" && postDeductionPackBalance != null)
+        balances.packBalance = roundPollenLedgerAmount(
+            postDeductionPackBalance + billedPrice,
+        );
     await sendToTinybird(
         createRealtimeTrackingEvent({
             tracking,

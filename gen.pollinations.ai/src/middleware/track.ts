@@ -7,6 +7,7 @@ import {
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
+import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
@@ -578,7 +579,9 @@ export const track = (eventType: EventType) =>
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
                     if (payerBucket === "pack" && packBalance != null)
-                        packBalanceBeforeCharge = packBalance + billedPrice;
+                        packBalanceBeforeCharge = roundPollenLedgerAmount(
+                            packBalance + billedPrice,
+                        );
                     const lowBalanceThreshold =
                         deduction.lastPackPollen == null
                             ? null

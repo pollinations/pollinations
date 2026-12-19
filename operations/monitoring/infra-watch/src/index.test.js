@@ -404,7 +404,6 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
         before_4xx: 20,
         accounts_before_4xx: 1,
         fallback_rescues: 38,
-        primary_spills: 0,
     };
     // A new Watch only starts its day.
     await checks(stub, 3);

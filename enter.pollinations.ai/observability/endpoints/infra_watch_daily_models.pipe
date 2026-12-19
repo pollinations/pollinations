@@ -3,8 +3,9 @@ TOKEN infra_watch_read READ
 DESCRIPTION >
     One UTC day's final request outcomes and distinct affected accounts per public model.
     The daily failure rate uses final 5xx divided by final 2xx plus final 5xx.
-    Final 4xx split by provider attempt, with 499 disconnects separate. Only the fallback capacity counter reads
-    non-final attempts. No account IDs or error text leave this endpoint.
+    Final 4xx split by provider attempt, with 499 disconnects separate. A rescue counts only when an earlier
+    upstream attempt failed with something other than a 503 capacity spill; a model skipped before any call
+    (payment or rate limit in a caller's model list) is not a failure. No account IDs or error text leave this endpoint.
 
 NODE infra_watch_daily_models_node
 SQL >
@@ -26,8 +27,17 @@ SQL >
         uniqIf(user_id, final_client_error AND before_provider AND known_account) AS accounts_before_4xx,
         uniqIf(user_id, disconnected AND known_account) AS accounts_499,
         uniqIf(user_id, is_final AND response_status BETWEEN 500 AND 599 AND known_account) AS accounts_5xx,
-        countIf(is_final AND fallback_used AND response_status BETWEEN 200 AND 299) AS fallback_rescues,
-        countIf(NOT is_final AND NOT fallback_used AND response_status = 503) AS primary_spills
+        countIf(
+            is_final AND fallback_used AND response_status BETWEEN 200 AND 299
+            AND request_id IN (
+                SELECT request_id
+                FROM generation_event_v2
+                WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
+                  AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY
+                  AND NOT is_final
+                  AND response_status != 503
+            )
+        ) AS fallback_rescues
     FROM generation_event_v2
     WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
       AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY

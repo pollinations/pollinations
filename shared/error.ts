@@ -633,6 +633,44 @@ export function providerErrorText(
     return messages(parsed).join("; ") || undefined;
 }
 
+/**
+ * OpenRouter's typed error class: `error.metadata.error_type` on Chat, top-level
+ * `error_type` on Responses (`response.error_type` when streamed) and
+ * `error.error_type` on Messages.
+ */
+function providerErrorType(body: unknown): string | undefined {
+    if (typeof body === "string") {
+        try {
+            body = JSON.parse(body);
+        } catch {
+            return undefined;
+        }
+    }
+    const record = (value: unknown) =>
+        value && typeof value === "object" && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : undefined;
+    const top = record(body);
+    const error = record(top?.error) ?? top;
+    const type =
+        top?.error_type ??
+        error?.error_type ??
+        record(error?.metadata)?.error_type;
+    return typeof type === "string" ? type : undefined;
+}
+
+/**
+ * OpenRouter's typed verdict, which outranks provider wording: true for a
+ * declined request, false for an account or permission block. Other types say
+ * nothing about content (Gemini's PROHIBITED_CONTENT arrives as invalid_request).
+ */
+export function typedContentRefusal(body: unknown): boolean | undefined {
+    const type = providerErrorType(body);
+    if (type === "refusal" || type === "content_policy_violation") return true;
+    if (type === "authentication" || type === "permission_denied") return false;
+    return undefined;
+}
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -674,6 +712,8 @@ export function errorCategory(error: Error): string {
         )
     )
         return "provider_account_blocked";
+    const typedRefusal = typedContentRefusal(responseBody);
+    if (typedRefusal) return "content_filtered";
     if (
         ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
@@ -681,7 +721,10 @@ export function errorCategory(error: Error): string {
         return "rate_limited";
     if (/quota|insufficient|billing|credit/i.test(text))
         return "quota_or_billing";
-    if (/content.?filter|safety|moderation|policy/i.test(text))
+    if (
+        typedRefusal === undefined &&
+        /content.?filter|safety|moderation|policy/i.test(text)
+    )
         return "content_filtered";
     if (
         upstream?.upstreamStatus === 401 ||

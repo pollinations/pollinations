@@ -1256,15 +1256,21 @@ type StreamError = { status: number; code?: string };
 
 // Every text protocol carries its terminal error in one of three places:
 // Chat `{error}`, Responses `{type:"error", ...}` or
-// `{type:"response.failed", response:{error}}`.
+// `{type:"response.failed", response:{error}}`. OpenRouter's Responses skin
+// puts its typed `error_type` beside `error`, so carry it along.
 function streamErrorObject(event: object): object | undefined {
-    const { error, type, response } = event as {
+    const { error, type, response, error_type } = event as {
         error?: unknown;
         type?: unknown;
-        response?: { error?: unknown };
+        error_type?: unknown;
+        response?: { error?: unknown; error_type?: unknown };
     };
     const found = error ?? (type === "error" ? event : response?.error);
-    return found && typeof found === "object" ? found : undefined;
+    if (!found || typeof found !== "object") return undefined;
+    const errorType = error ? error_type : response?.error_type;
+    return errorType === undefined
+        ? found
+        : { ...found, error_type: errorType };
 }
 
 // Provider-supplied error codes and messages can echo the request. Keep

@@ -1,4 +1,5 @@
 import type { ModelCategory, ModelInfo } from "@pollinations/sdk";
+import { useModelOptions } from "../../hooks/use-model-options.ts";
 import { Button } from "../../primitives/Button.tsx";
 import { ChevronIcon } from "../../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../../primitives/Dropdown.tsx";
@@ -32,10 +33,6 @@ export function categoryLabel(category: ModelSelectorCategory): string {
     return CATEGORY_LABELS[category];
 }
 
-function modelId(model: ModelInfo): string {
-    return model.id ?? model.name;
-}
-
 export function ModelSelector({
     models,
     category,
@@ -43,14 +40,9 @@ export function ModelSelector({
     isLoading = false,
     onChange,
 }: ModelSelectorProps) {
-    const filteredModels = models
-        .filter((model) => model.category === category)
-        .sort((a, b) => modelId(a).localeCompare(modelId(b)));
-    const currentModel = models.find((model) => modelId(model) === value);
-    const modelLabel = currentModel
-        ? (currentModel.title ?? currentModel.name)
-        : "Select";
-    const accessibleLabel = currentModel
+    const { options, current } = useModelOptions({ models, category, value });
+    const modelLabel = current ? current.label : "Select";
+    const accessibleLabel = current
         ? `${CATEGORY_LABELS[category]} model: ${modelLabel}`
         : `Select ${CATEGORY_LABELS[category].toLowerCase()} model`;
 
@@ -66,10 +58,8 @@ export function ModelSelector({
                 >
                     <span className="polli:flex polli:min-w-0 polli:items-center polli:gap-2">
                         <span className="polli:truncate">{modelLabel}</span>
-                        {currentModel && (
-                            <ModelAccessIcon
-                                paidOnly={currentModel.paid_only}
-                            />
+                        {current && (
+                            <ModelAccessIcon paidOnly={current.paidOnly} />
                         )}
                     </span>
                     <ChevronIcon expanded={open} />
@@ -84,8 +74,8 @@ export function ModelSelector({
                 ) : (
                     <ScrollArea className="polli:max-h-80 polli:pr-2">
                         <div className="polli:flex polli:flex-col polli:gap-1">
-                            {filteredModels.map((model) => {
-                                const id = modelId(model);
+                            {options.map((option) => {
+                                const { id } = option;
                                 const isActive = value === id;
                                 return (
                                     <TabButton
@@ -102,15 +92,15 @@ export function ModelSelector({
                                         <span className="polli:flex polli:min-w-0 polli:flex-col polli:gap-0.5">
                                             <span className="polli:flex polli:min-w-0 polli:items-center polli:gap-2">
                                                 <span className="polli:truncate">
-                                                    {model.title ?? model.name}
+                                                    {option.label}
                                                 </span>
                                                 <ModelAccessIcon
-                                                    paidOnly={model.paid_only}
+                                                    paidOnly={option.paidOnly}
                                                 />
                                             </span>
-                                            {model.description && (
+                                            {option.description && (
                                                 <span className="polli:truncate polli:text-xs polli:font-normal polli:text-theme-text-muted">
-                                                    {model.description}
+                                                    {option.description}
                                                 </span>
                                             )}
                                         </span>

@@ -1,12 +1,12 @@
-import { type ChangeEvent, type ReactNode, useEffect, useId } from "react";
+import type { ReactNode } from "react";
+import { useFileUpload } from "../hooks/use-file-upload.ts";
 import { cn } from "../lib/cn.ts";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { ImageIcon, MediaFileIcon } from "../primitives/icons/index.tsx";
 import { UploadedFileTile } from "./UploadedMedia.tsx";
 
@@ -49,31 +49,19 @@ export function FileUpload({
     className,
     actionsOnly = false,
 }: FileUploadProps) {
-    // A near-miss file drop should not navigate the browser away from the app.
-    // Mounted upload controls share one document-level guard.
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
-
     // Only `disabled` blocks drop handling. At the file limit the browse/add
     // controls disappear, but over-limit drops still flow through partitionFiles
     // and are reported as `{ reason: "count" }` via onReject.
-    function addFiles(incoming: File[]) {
-        if (disabled || incoming.length === 0) return;
-        const { accepted, rejected } = partitionFiles(incoming, value, {
-            maxFiles,
-            maxSizeBytes,
-            accept,
-        });
-        if (accepted.length > 0) onChange([...value, ...accepted]);
-        if (rejected.length > 0) onReject?.(rejected);
-    }
-
-    const canAdd = !disabled && value.length < maxFiles;
-    const inputId = useId();
-
-    function handleInputChange(event: ChangeEvent<HTMLInputElement>) {
-        addFiles(Array.from(event.target.files ?? []));
-        event.target.value = "";
-    }
+    const upload = useFileUpload({
+        value,
+        onChange,
+        onReject,
+        maxFiles,
+        maxSizeBytes,
+        accept,
+        disabled,
+    });
+    const canAdd = !disabled && upload.hasRoom;
 
     if (actionsOnly && !canAdd && value.length) return null;
     return (
@@ -84,11 +72,7 @@ export function FileUpload({
                 disabled && "polli:opacity-50",
                 className,
             )}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => {
-                event.preventDefault();
-                addFiles(Array.from(event.dataTransfer.files));
-            }}
+            {...upload.dropProps}
         >
             <ul className="polli:m-0 polli:flex polli:flex-wrap polli:gap-3 polli:p-0">
                 {!actionsOnly &&
@@ -102,18 +86,14 @@ export function FileUpload({
                                 modality={tileModality}
                                 previewIcon={previewIcon}
                                 disabled={disabled}
-                                onRemove={() =>
-                                    onChange(
-                                        value.filter((_, n) => n !== index),
-                                    )
-                                }
+                                onRemove={() => upload.removeFile(index)}
                             />
                         </li>
                     ))}
                 {(canAdd || value.length === 0) && (
                     <li className="polli:list-none">
                         <label
-                            htmlFor={inputId}
+                            htmlFor={upload.inputId}
                             className={mediaActionTileClass(!canAdd)}
                             {...mediaTileTint(tileModality)}
                         >
@@ -125,14 +105,15 @@ export function FileUpload({
                                 ))}
                             <span>{label}</span>
                             <input
-                                id={inputId}
+                                id={upload.inputId}
+                                ref={upload.inputRef}
                                 aria-label={inputLabel}
                                 type="file"
                                 accept={accept}
                                 multiple={maxFiles > 1}
                                 disabled={!canAdd}
                                 className="polli:sr-only"
-                                onChange={handleInputChange}
+                                onChange={upload.onInputChange}
                             />
                         </label>
                     </li>

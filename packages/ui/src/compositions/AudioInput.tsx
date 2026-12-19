@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { acquireDocumentFileDropGuard } from "../lib/document-file-drop-guard.ts";
+import { useCallback, useState } from "react";
+import { useFileUpload } from "../hooks/use-file-upload.ts";
 import {
     mediaActionTileClass,
     mediaTileTint,
     type TileModality,
 } from "../lib/media-action-tile.ts";
-import { partitionFiles, type RejectedFile } from "../lib/partition-files.ts";
+import type { RejectedFile } from "../lib/partition-files.ts";
 import { MediaFileIcon } from "../primitives/icons/index.tsx";
 import { Text } from "../primitives/Typography.tsx";
 import { AudioRecorder } from "./AudioRecorder.tsx";
@@ -44,9 +44,7 @@ export function AudioInput({
     disabled = false,
     actionsOnly = false,
 }: AudioInputProps) {
-    const picker = useRef<HTMLInputElement>(null);
     const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
     const changeBusy = useCallback(
         (active: boolean) => {
             setBusy(active);
@@ -54,29 +52,22 @@ export function AudioInput({
         },
         [onBusyChange],
     );
-    useEffect(() => acquireDocumentFileDropGuard(document), []);
-    const canAdd = value.length < maxFiles;
-    function add(files: File[]) {
-        if (disabled || !files.length) return;
-        const { accepted, rejected } = partitionFiles(files, value, {
-            accept,
-            maxFiles,
-            maxSizeBytes,
-        });
-        if (accepted.length) onChange([...value, ...accepted]);
-        setError("");
-        if (rejected.length) {
-            if (onReject) onReject(rejected);
-            else
-                setError(
-                    {
-                        size: "File exceeds the size limit.",
-                        count: "Too many clips.",
-                        type: "Choose a supported file type.",
-                    }[rejected[0].reason],
-                );
-        }
-    }
+    const upload = useFileUpload({
+        value,
+        onChange,
+        onReject,
+        rejectMessages: {
+            size: "File exceeds the size limit.",
+            count: "Too many clips.",
+            type: "Choose a supported file type.",
+        },
+        accept,
+        maxFiles,
+        maxSizeBytes,
+        disabled,
+        dropDisabled: busy,
+    });
+    const canAdd = upload.hasRoom;
     return (
         <fieldset
             aria-label="Audio clips"
@@ -85,11 +76,7 @@ export function AudioInput({
                     ? "polli:contents"
                     : "polli:m-0 polli:w-full polli:min-w-0 polli:border-0 polli:p-0"
             }
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={(e) => {
-                e.preventDefault();
-                if (!busy) add(Array.from(e.dataTransfer.files));
-            }}
+            {...upload.dropProps}
         >
             <div
                 className={
@@ -106,25 +93,20 @@ export function AudioInput({
                             file={file}
                             onClipDuration={onClipDuration}
                             disabled={disabled || busy}
-                            onRemove={() =>
-                                onChange(value.filter((_, n) => n !== i))
-                            }
+                            onRemove={() => upload.removeFile(i)}
                         />
                     ))}
                 {canAdd && (
                     <>
                         <input
                             hidden
-                            ref={picker}
+                            ref={upload.inputRef}
                             type="file"
                             accept={accept}
                             multiple={maxFiles > 1}
                             disabled={busy || disabled}
                             aria-label={inputLabel}
-                            onChange={(e) => {
-                                add(Array.from(e.currentTarget.files ?? []));
-                                e.currentTarget.value = "";
-                            }}
+                            onChange={upload.onInputChange}
                         />
                         {!busy && (
                             <button
@@ -133,7 +115,7 @@ export function AudioInput({
                                 className={mediaActionTileClass(disabled)}
                                 {...mediaTileTint(tileModality)}
                                 disabled={disabled}
-                                onClick={() => picker.current?.click()}
+                                onClick={upload.openPicker}
                             >
                                 <MediaFileIcon modality={tileModality} />
                                 <span>{importLabel ?? "Audio"}</span>
@@ -143,14 +125,14 @@ export function AudioInput({
                             disabled={disabled}
                             maxBytes={maxSizeBytes}
                             onBusyChange={changeBusy}
-                            onRecord={(file) => add([file])}
+                            onRecord={(file) => upload.addFiles([file])}
                         />
                     </>
                 )}
             </div>
-            {error && (
+            {upload.error && (
                 <Text role="alert" size="sm">
-                    {error}
+                    {upload.error}
                 </Text>
             )}
         </fieldset>

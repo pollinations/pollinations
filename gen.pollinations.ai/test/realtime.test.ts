@@ -1591,6 +1591,65 @@ test("grows a realtime session's hold with its usage and ends the session when t
     expect(await getApiKeyBalance(id)).toBeNull();
 });
 
+test("ends a realtime session at once when D1 refuses its hold raise, without retrying", async () => {
+    const { key } = await createTestApiKey({
+        name: "realtime-refused-hold-key",
+        user: { tierBalance: 0, packBalance: 2 },
+    });
+    let raises = 0;
+    const refuse = async () => {
+        raises++;
+        throw new Error(
+            "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+        );
+    };
+    // Refuses only the hold raise, beneath the retry the Worker adds.
+    const refusingDb = {
+        prepare: (query: string) => {
+            if (!query.includes("UPDATE wallet_hold SET amount"))
+                return env.DB.prepare(query);
+            const stmt = {
+                bind: () => stmt,
+                first: refuse,
+                raw: refuse,
+                all: refuse,
+                run: refuse,
+            };
+            return stmt;
+        },
+        batch: (list: D1PreparedStatement[]) => env.DB.batch(list),
+    } as unknown as D1Database;
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1",
+        { headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" } },
+        { ...env, DB: refusingDb },
+    );
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    const closed = nextClose(client);
+
+    // Spending past the first hold needs a raise; the session keeps
+    // forwarding meanwhile, so a refusal must end it now.
+    upstream.server.send(
+        JSON.stringify({
+            type: "response.done",
+            response: {
+                usage: {
+                    output_tokens: 10_000,
+                    output_token_details: { audio_tokens: 10_000 },
+                },
+            },
+        }),
+    );
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(raises).toBe(1);
+    await waitOnExecutionContext(ctx);
+});
+
 // 10,000 output audio tokens: $0.48 price.
 const audioUsageEvent = JSON.stringify({
     type: "response.done",

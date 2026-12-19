@@ -262,6 +262,8 @@ export async function callSandflow(
         };
     } finally {
         // Keep the reservation until expiry if the upstream job may still be running.
-        if (!pending) await limits.finish();
+        // Releasing the slot early is best-effort: it must not replace the
+        // result or a charged error; the reservation expires on its own.
+        if (!pending) await limits.finish().catch(() => undefined);
     }
 }

@@ -2427,6 +2427,17 @@ test("inverse_planar_arm returns both reachable configurations and reports unrea
         ).singular,
         true,
     );
+    assert.equal(
+        (
+            await call(client, "inverse_planar_arm", {
+                x: 1e13,
+                y: 0,
+                link1: 1,
+                link2: 1,
+            })
+        ).reachable,
+        false,
+    );
     const nearFold = await call(client, "inverse_planar_arm", {
         x: 1e-8,
         y: 0,

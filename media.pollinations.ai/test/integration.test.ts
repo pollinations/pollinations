@@ -141,6 +141,13 @@ const KEY_IDENTITIES: Record<
         userId: null,
         signInApp: null,
     },
+    // A check without the key's app scope, as from an older Enter.
+    sk_unscoped: {
+        valid: true,
+        type: "secret",
+        name: "unscoped",
+        userId: "user_alice",
+    },
     // Deleting media is secret-key only, so delete tests use these.
     sk_alice: {
         valid: true,
@@ -1353,6 +1360,16 @@ describe("media.pollinations.ai", () => {
         const { status, body } = await uploadViaForm("sk_prepaid");
         expect(status).toBe(403);
         expect(body).toMatchObject({ error: PREPAID_KEY_REFUSAL });
+    });
+
+    it("refuses a key whose app scope Enter did not report", async () => {
+        const response = await SELF.fetch(
+            "https://media.pollinations.ai/media/mine",
+            {
+                headers: { Authorization: "Bearer sk_unscoped" },
+            },
+        );
+        expect(response.status).toBe(503);
     });
 
     it("allows an expired unlisted custom ID to be reused", async () => {

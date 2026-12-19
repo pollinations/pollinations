@@ -171,7 +171,12 @@ async function verifyApiKey(
     const data = res?.ok
         ? await res.json<KeyVerifyResponse>().catch(() => null)
         : null;
-    if (typeof data?.valid !== "boolean") {
+    // A valid key without its app scope is a malformed check too: reading it
+    // as the owner's would widen an app's access.
+    if (
+        typeof data?.valid !== "boolean" ||
+        (data.valid && data.signInApp === undefined)
+    ) {
         throw new HTTPException(503, {
             message: "API key check unavailable. Please retry.",
         });

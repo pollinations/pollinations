@@ -189,6 +189,9 @@ function paymentRefusal(
         (_link, isApiResponse) =>
             isApiResponse ? apiMessage : (error.chatMessage ?? apiMessage),
         body.fixUrl,
+        false,
+        402,
+        Number(new Headers(error.headers).get("retry-after")) || undefined,
     );
 }
 

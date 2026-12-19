@@ -471,6 +471,15 @@ it("waits until 01:00 UTC for the previous day's late attempts", async () => {
     await stub.check();
     expect(world.dailyReads).toEqual([Date.UTC(2026, 11, 10) / 1000]);
     expect(await stored(stub, "daily")).toEqual({ day: "2026-12-11" });
+    // A day already stored before the shift is not built early or twice.
+    time.mockReturnValue(Date.UTC(2026, 11, 12, 0, 30));
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", { day: "2026-12-12" }),
+    );
+    await stub.check();
+    time.mockReturnValue(Date.UTC(2026, 11, 12, 1));
+    await stub.check();
+    expect(world.dailyReads).toEqual([Date.UTC(2026, 11, 10) / 1000]);
 });
 
 // Keep simulated incidents within one UTC day so the daily digest is a separate test.

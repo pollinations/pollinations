@@ -114,6 +114,12 @@ test("a rescue needs a fallback answer after a real failed attempt", () => {
             fallback: true,
         },
         { model: "chain", request: "5", ...served },
+        // A rate-limited primary answered by a fallback is a rescue.
+        { model: "limited", request: "7", status: 429, error: "rate_limited" },
+        { model: "limited", request: "7", ...served },
+        // A fallback that failed too is no rescue.
+        { model: "failed", request: "8", status: 502, error: "upstream_error" },
+        { model: "failed", request: "8", ...served, status: 502 },
         // A failed attempt answered without a fallback is no rescue.
         {
             model: "retried",
@@ -136,6 +142,8 @@ test("a rescue needs a fallback answer after a real failed attempt", () => {
         twice: 1,
         chain: 1,
         retried: 0,
+        limited: 1,
+        failed: 0,
     });
 });
 

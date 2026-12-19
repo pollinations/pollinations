@@ -885,7 +885,8 @@ export class Watch extends DurableObject {
                 daily = { day: daily.day };
                 await this.ctx.storage.put("daily", daily);
             }
-            if (daily?.day === today || !official.size) return;
+            // `>=`: a day stored by a Watch without the 01:00 shift is not built twice.
+            if (daily?.day >= today || !official.size) return;
             const card =
                 daily &&
                 dailyDigest(

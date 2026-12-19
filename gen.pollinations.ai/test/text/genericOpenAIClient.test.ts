@@ -1015,6 +1015,37 @@ describe("genericOpenAIClient", () => {
         },
     );
 
+    it.each([
+        ["refusal", 422],
+        ["permission_denied", 502],
+    ])(
+        "classifies OpenRouter 403 by its typed error_type: %s",
+        async (errorType, status) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                Response.json(
+                    {
+                        error: {
+                            message: "Provider returned error",
+                            code: 403,
+                            metadata: {
+                                error_type: errorType,
+                                provider_name: "Alibaba",
+                            },
+                        },
+                    },
+                    { status: 403 },
+                ),
+            );
+            const error = await genericOpenAIClient(
+                [{ role: "user", content: "hello" }],
+                { model: "provider-model" },
+                { endpoint: "https://portkey.test/chat" },
+            ).catch((error) => error);
+            expect(error).toMatchObject({ status, upstreamStatus: 403 });
+            expect(isRetryableFallbackError(error)).toBe(status >= 500);
+        },
+    );
+
     it("maps unsupported multimodal input errors to a client error", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
             Response.json(

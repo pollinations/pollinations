@@ -19,6 +19,15 @@ export function textProviderRejection(details: unknown) {
     const text = typeof message === "string" ? message : "";
     if (code === "content_filter" && !isAccountLevelBlock(text))
         return { status: CONTENT_POLICY_STATUS } as const;
+    // OpenRouter types a provider's refusal of the request as a 403, whatever
+    // the provider's own status. Its permission and budget 403s use other types.
+    const metadata = isPlainObject(error) ? error.metadata : undefined;
+    if (
+        isPlainObject(metadata) &&
+        (metadata.error_type === "refusal" ||
+            metadata.error_type === "content_policy_violation")
+    )
+        return { status: CONTENT_POLICY_STATUS } as const;
     if (
         code === "context_length_exceeded" ||
         code === "context_window_exceeded" ||

@@ -242,6 +242,34 @@ describe("error observability", () => {
         },
     );
 
+    it.each([
+        ["refusal", "Provider returned error", 422],
+        ["permission_denied", "Request blocked by the content filter", 502],
+    ])(
+        "classifies an OpenRouter image 403 typed %s",
+        async (errorType, message, status) => {
+            const responseBody = JSON.stringify({
+                error: {
+                    code: 403,
+                    message,
+                    metadata: { error_type: errorType },
+                },
+            });
+            const error = await ensureUpstreamOk(
+                new Response(responseBody, { status: 403 }),
+                "https://openrouter.ai/api/v1/chat/completions",
+            ).catch((error) => error);
+            expect(isRetryableFallbackError(error)).toBe(status >= 500);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({ status, upstreamStatus: 403 });
+        },
+    );
+
     it("does not classify echoed prompt words as an image moderation failure", async () => {
         const responseBody = JSON.stringify({
             error: { code: "over_capacity" },

@@ -4299,6 +4299,50 @@ describe("trackResponse missing usage", () => {
         },
     );
 
+    // OpenRouter's Responses skin keeps its typed error class beside `error`.
+    it.each([
+        ["JSON", "refusal", 422],
+        ["SSE", "refusal", 422],
+        ["JSON", "permission_denied", 502],
+        ["SSE", "permission_denied", 502],
+    ])(
+        "records an OpenRouter Responses %s failure typed %s",
+        async (transport, errorType, status) => {
+            const failed = {
+                id: "resp_1",
+                object: "response",
+                status: "failed",
+                output: [],
+                error: {
+                    code: "server_error",
+                    // The type decides, whatever the wording says.
+                    message:
+                        errorType === "refusal"
+                            ? "Provider returned error"
+                            : "Request blocked by the content filter",
+                },
+                error_type: errorType,
+            };
+            const response =
+                transport === "JSON"
+                    ? Response.json(failed, {
+                          headers: { "x-model-used": "openai/gpt-5.4-nano" },
+                      })
+                    : new Response(
+                          `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                          { headers: { "content-type": "text/event-stream" } },
+                      );
+            const tracking = await trackResponse(
+                "generate.text",
+                requestTrackingFixture(transport === "SSE"),
+                response,
+                candidateFixture(),
+            );
+            expect(tracking.responseStatus).toBe(status);
+            expect(tracking.isBilledUsage).toBe(false);
+        },
+    );
+
     it("rejects a filtered JSON completion without usage as a content policy error", () => {
         let error: unknown;
         try {

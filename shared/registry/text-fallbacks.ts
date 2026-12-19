@@ -1404,6 +1404,41 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "google/gemini-helium": {
+        "google/gemini-helium:vercel": {
+            provider: "vercel",
+            addedDate: new Date("2026-12-18").getTime(),
+            // Vercel serves Helium from Google AI Studio at the Vertex list
+            // rates with no fee (2026-12-18). Its gateway has no Google Search
+            // tool, so search requests skip this route.
+            search: false,
+        },
+        "google/gemini-helium:openrouter:ai-studio": {
+            supportedParameters: CHAT_PARAMETERS.gemini35,
+            provider: "openrouter",
+            priceMultiplier: 1,
+            addedDate: new Date("2026-12-18").getTime(),
+            // OpenRouter lists Helium only on Google AI Studio (2026-12-18), at the
+            // standard rates, plus OpenRouter's 5.5% credit fee. Search runs
+            // through Exa; receipt totals also cover its tool loop.
+            cost: {
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.075) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
+            },
+            billing: {
+                ...openRouterGeminiBilling({
+                    searchCostPerThousandRequests: 7 * 1.055,
+                    storageCostPerMillionTokenHours: 1 * 1.055,
+                }),
+                resolveTotalCost: reportedTextCost(1.055),
+            },
+        },
+    },
     "google/gemini-4-neon": {
         "google/gemini-4-neon:openrouter:vertex-global": {
             supportedParameters: CHAT_PARAMETERS.gemini35,

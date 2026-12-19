@@ -30,7 +30,7 @@ export async function retryTransientR2<T>(
                 throw error;
             }
             console.warn(messages.retry, logged);
-            // R2 limits writes to the same key to one per second.
+            // 10058 is R2's rate limit (one write per key per second): wait 1 s.
             const minDelayMs =
                 code === "10058" ? 1000 : 250 * 2 ** (attempt - 1);
             const delayMs = minDelayMs * (1 + Math.random());

@@ -516,7 +516,11 @@ function createUpstreamErrorResponse(
                 ? "The input exceeds the model’s context window. Shorten it before retrying."
                 : error.errorCode === "provider_rate_limit"
                   ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
-                  : undefined,
+                  : // Provider wording varies and can name a parameter the caller never sent.
+                    error.errorCode === "output_token_limit_exceeded" &&
+                      error.upstreamStatus !== undefined
+                    ? "The output token limit is too low for this model. Increase the output token limit before retrying."
+                    : undefined,
     });
 }
 
@@ -676,6 +680,10 @@ function isGpuQueueFull(body: string | undefined): boolean {
     }
 }
 
+/** Provider text for a max_tokens below the route minimum or too small to finish the answer. */
+export const OUTPUT_LIMIT_TOO_LOW =
+    /max_output_tokens'?: integer below minimum|max_tokens must be at least \d+(?!.*at most)|output token limit of at least|max_tokens or model output limit was reached/i;
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -757,12 +765,7 @@ export function errorCategory(error: Error): string {
         const providerText = [error.message, cause, responseBody]
             .map(providerErrorText)
             .join(" ");
-        // A max_tokens below the route minimum or too small to finish the answer.
-        if (
-            /max_output_tokens'?: integer below minimum|max_tokens must be at least|output token limit of at least|max_tokens or model output limit was reached/i.test(
-                providerText,
-            )
-        )
+        if (OUTPUT_LIMIT_TOO_LOW.test(providerText))
             return "output_limit_too_low";
         if (/unsupported (parameter|value)/i.test(providerText))
             return "unsupported_parameter";

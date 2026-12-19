@@ -771,6 +771,14 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["mistral-small-2603-openrouter"],
     },
     {
+        name: "mistralai/mistral-5-flash",
+        config: portkeyConfig["mistralai/mistral-5-flash"],
+    },
+    {
+        name: "mistralai/mistral-5-nano",
+        config: portkeyConfig["mistralai/mistral-5-nano"],
+    },
+    {
         name: "deepseek/deepseek-v4.1-flash-1017",
         config: portkeyConfig["DeepSeek-V4.1-Flash-1017"],
         transform: azureDeepSeekEffort,
@@ -1236,11 +1244,6 @@ const models: ModelDefinition[] = [
         ),
     },
     {
-        name: "vllm-sr/d3",
-        config: portkeyConfig["vllm-sr/d3"],
-        useSystemOneApi: true,
-    },
-    {
         name: "respan/span-01-lite",
         config: portkeyConfig["span-01-lite"],
         useSystemOneApi: true,
@@ -1253,6 +1256,16 @@ const models: ModelDefinition[] = [
     {
         name: "typesafe/jev-1.14:openrouter:typesafe",
         config: portkeyConfig["typesafe/jev-1.14:openrouter:typesafe"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16",
+        config: portkeyConfig["jev-1.16"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16:openrouter:typesafe",
+        config: portkeyConfig["typesafe/jev-1.16:openrouter:typesafe"],
         useSystemOneApi: true,
     },
     {
@@ -1407,6 +1420,18 @@ const models: ModelDefinition[] = [
     {
         name: "google/gemini-decision-1:openrouter:ai-studio",
         config: portkeyConfig["google/gemini-decision-1:openrouter:ai-studio"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "google/gemini-decision-2",
+        config: portkeyConfig["google/gemini-decision-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "google/gemini-decision-2:openrouter:vertex-global",
+        config: portkeyConfig[
+            "google/gemini-decision-2:openrouter:vertex-global"
+        ],
         useSystemOneApi: true,
     },
     {
@@ -1764,6 +1789,14 @@ const models: ModelDefinition[] = [
     {
         name: "meta/muse-ember:openrouter",
         config: portkeyConfig["meta/muse-ember:openrouter"],
+    },
+    {
+        name: "meta/muse-ember-1.1",
+        config: portkeyConfig["meta/muse-ember-1.1"],
+    },
+    {
+        name: "meta/muse-ember-1.1:openrouter",
+        config: portkeyConfig["meta/muse-ember-1.1:openrouter"],
     },
     {
         name: "meta/muse-spark-1.2",

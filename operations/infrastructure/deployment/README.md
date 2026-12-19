@@ -2,18 +2,28 @@
 
 ## Isolated staging
 
-Use **Deploy / Isolated staging** on a trusted branch or run the same script
-from the repository root with the `myceli-staging-deploy` Wrangler profile.
-Protect the GitHub `staging` environment with a required reviewer before adding
-`CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account. Review
-the selected branch before approving a deployment. Neither path synchronizes secrets.
+Run **Deploy / Isolated staging** from `main`. Leave `pr` blank to reset
+`.dev` to main, or enter an open, trusted PR number targeting main in this
+repository. To test a workflow change before merging, run from that PR's
+own branch with its number. Forks must stay in a sandbox without secrets.
 
-- Run `npm run deploy:isolated-staging -- --service api --generation` to dry-run
-  Enter and Gen. Add `--publish` to apply changes and check the release.
-  Other targets are `enter`, `gen`, `mcp`, `media`, `website`, `composio` and `all`.
-- Publishing Enter, Gen or Media applies pending migrations once to isolated D1.
-  GitHub enables generation on Gen. Omit `--generation` locally to disable
-  generation and MCP calls. Test credits can incur real costs.
+Review the resolved commit before approving the protected `staging` job.
+The workflow pins main or GitHub's merge preview (`refs/pull/N/merge`) once.
+Start a new run to include changes made while waiting for approval. The website
+and Enter stripes show the source and the first eight characters of the
+deployed commit. Reload to see a new build.
+
+Every publish deploys all services. Pending migrations apply once to
+isolated D1. Resetting the code does not undo migrations or clear data.
+If a deploy fails partway through, rerun the full deployment before testing.
+The workflow enables generation. Test credits can incur real costs.
+
+- The `staging` environment requires reviewer approval and
+  `CLOUDFLARE_API_TOKEN_ISOLATED_STAGING` scoped to the isolated account.
+  Deployments do not synchronize secrets.
+- For a local full dry run, install dependencies in the root and `pollinations.ai`
+  and run `npm run deploy:isolated-staging -- --service all --generation`.
+  Local builds display `LOCAL`. Targeted dry runs still accept `--service`.
 - Gen deploys its nine private MCP Workers first, skipping unchanged versions.
   The isolated account needs the `pollinations-repo` AI Search index, Browser
   Rendering and Dynamic Workers. Composio has its own deployment target.
@@ -22,8 +32,8 @@ the selected branch before approving a deployment. Neither path synchronizes sec
   The Wrangler staging sections supply build inputs only.
 - Check the release with `npm run check:isolated-staging -- --login --generation --mcp`.
 
-GitHub also runs `check-invited-staging.mjs` after publishing Gen (`gen`, `api`
-or `all`). Only that step receives `STAGING_SMOKE_API_KEY` from the protected
+GitHub runs `check-invited-staging.mjs` after every publish.
+Only that step receives `STAGING_SMOKE_API_KEY` from the protected
 `staging` environment. It checks the invited key, model catalog and a short
 text reply. The key is limited to `openai/gpt-5.4-nano`, no account scopes,
 0.1 credits total and 30 days. An expired or missing key fails the check.

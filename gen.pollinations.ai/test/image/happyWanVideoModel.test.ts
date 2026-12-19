@@ -1,6 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
-import { callHappyWanAPI } from "../../src/image/models/happyWanVideoModel.ts";
+import {
+    callHappyWanAPI,
+    callHappyWanFalAPI,
+} from "../../src/image/models/happyWanVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const REPLICATE_PREDICTIONS =
@@ -8,6 +11,8 @@ const REPLICATE_PREDICTIONS =
 const VIDEO_URL = "https://video.example.com/happywan-output.mp4";
 const INPUT_IMAGE_URL = "https://img.example.com/first-frame.png";
 const LAST_IMAGE_URL = "https://img.example.com/last-frame.png";
+const SOURCE_VIDEO_URL = "https://media.pollinations.ai/source.mp4";
+const EXTRA_VIDEO_URL = "https://media.pollinations.ai/extra.mp4";
 // PNG magic bytes so the frame download resolves to image/png.
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
 
@@ -110,8 +115,9 @@ describe("happyWanVideoModel", () => {
             duration: 5,
             resolution: "480p",
             generate_audio: true,
-            aspect_ratio: "16:9",
         });
+        // Default dimensions are not a request for a shape.
+        expect(calls[0].input).not.toHaveProperty("aspect_ratio");
         expect(calls[0].input).not.toHaveProperty("first_frame_image");
         expect(calls[0].input).not.toHaveProperty("seed");
         expect(calls[0].cancelAfter).toBe("15m");
@@ -140,6 +146,18 @@ describe("happyWanVideoModel", () => {
 
         expect(calls[0].model).toBe("alibaba/happywan-prime");
         expect(calls[0].input.resolution).toBe("1080p");
+
+        await callHappyWanAPI(
+            "a calm ocean at sunrise",
+            {
+                ...baseParams,
+                width: 720,
+                height: 1280,
+                dimensionsExplicit: true,
+            },
+            "standard",
+        );
+        expect(calls[1].input.aspect_ratio).toBe("9:16");
     });
 
     it("sends start and end frames as data URIs and rejects them with references", async () => {
@@ -176,5 +194,147 @@ describe("happyWanVideoModel", () => {
                 "standard",
             ),
         ).rejects.toThrow(/cannot be combined/);
+    });
+
+    it("edits a reference video at its own length and shape", async () => {
+        setReplicateEnv();
+        const calls: ReplicateCall[] = [];
+        mockReplicateFetch(calls);
+
+        await callHappyWanAPI(
+            "restyle as clay animation",
+            {
+                ...baseParams,
+                model: "alibaba/happywan-prime",
+                aspectRatio: "1:1",
+                reference_videos: [SOURCE_VIDEO_URL],
+                task_type: "edit",
+            },
+            "prime",
+        );
+
+        expect(calls[0].input).toMatchObject({
+            task_type: "edit",
+            duration: -1,
+            aspect_ratio: "adaptive",
+            reference_videos: [SOURCE_VIDEO_URL],
+        });
+    });
+
+    it.each(["edit", "extend"] as const)(
+        "sends %s on the fal fallback to its own endpoint",
+        async (task) => {
+            syncImageEnv({ FAL_KEY: "fal-test-key" } as CloudflareBindings, [
+                "FAL_KEY",
+            ]);
+            const endpoint = `alibaba/happy-wan/prime/${task}-video`;
+            const submitted: { url: string; body: Record<string, unknown> }[] =
+                [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (url, init) => {
+                    const href = typeof url === "string" ? url : url.toString();
+                    if (
+                        href.startsWith("https://api.fal.ai/v1/models/pricing")
+                    ) {
+                        return Response.json({
+                            prices: [
+                                {
+                                    endpoint_id: endpoint,
+                                    unit_price: 0.05,
+                                    currency: "USD",
+                                },
+                            ],
+                        });
+                    }
+                    if (
+                        href.startsWith("https://queue.fal.run/") &&
+                        init?.method === "POST"
+                    ) {
+                        submitted.push({
+                            url: href,
+                            body: JSON.parse(init.body as string),
+                        });
+                        return Response.json({
+                            status_url: "https://queue.fal.run/status",
+                            response_url: "https://queue.fal.run/result",
+                        });
+                    }
+                    if (href === "https://queue.fal.run/status") {
+                        return Response.json({ status: "COMPLETED" });
+                    }
+                    if (href === "https://queue.fal.run/result") {
+                        return Response.json(
+                            { duration: 4.8, video: { url: VIDEO_URL } },
+                            { headers: { "x-fal-billable-units": "6.8" } },
+                        );
+                    }
+                    if (href === VIDEO_URL) {
+                        return new Response(new Uint8Array([0, 0, 0, 24]), {
+                            headers: { "Content-Type": "video/mp4" },
+                        });
+                    }
+                    return new Response("unexpected URL", { status: 404 });
+                },
+            );
+
+            await callHappyWanFalAPI(
+                "restyle as clay animation",
+                {
+                    ...baseParams,
+                    model: "alibaba/happywan-prime",
+                    duration: 8,
+                    reference_videos: [SOURCE_VIDEO_URL, EXTRA_VIDEO_URL],
+                    task_type: task,
+                },
+                "prime",
+            );
+
+            expect(submitted[0]?.url).toBe(`https://queue.fal.run/${endpoint}`);
+            expect(submitted[0]?.body).toMatchObject({
+                video_url: SOURCE_VIDEO_URL,
+                reference_video_urls: [EXTRA_VIDEO_URL],
+            });
+            expect(submitted[0]?.body.duration).toBe(
+                task === "extend" ? 8 : undefined,
+            );
+            expect(submitted[0]?.body).not.toHaveProperty("aspect_ratio");
+        },
+    );
+
+    it("rejects image references on a Replicate extend before calling it", async () => {
+        setReplicateEnv();
+        const calls: ReplicateCall[] = [];
+        mockReplicateFetch(calls);
+        await expect(
+            callHappyWanAPI(
+                "continue the scene",
+                {
+                    ...baseParams,
+                    reference_videos: [SOURCE_VIDEO_URL],
+                    reference_audios: ["https://media.pollinations.ai/a.mp3"],
+                    task_type: "extend",
+                },
+                "standard",
+            ),
+        ).rejects.toThrow(/only reference_videos/);
+        expect(calls).toHaveLength(0);
+    });
+
+    it("rejects image references on a fal extend, which would drop them", async () => {
+        syncImageEnv({ FAL_KEY: "fal-test-key" } as CloudflareBindings, [
+            "FAL_KEY",
+        ]);
+        await expect(
+            callHappyWanFalAPI(
+                "continue the scene",
+                {
+                    ...baseParams,
+                    reference_videos: [SOURCE_VIDEO_URL],
+                    reference_images: ["https://media.pollinations.ai/a.png"],
+                    task_type: "extend",
+                },
+                "standard",
+            ),
+        ).rejects.toThrow(/only reference_videos/);
     });
 });

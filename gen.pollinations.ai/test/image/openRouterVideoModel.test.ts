@@ -134,6 +134,48 @@ describe("OpenRouter Seedance 2.5 Flash", () => {
     });
 });
 
+describe("OpenRouter Seedance 2.5 Flash edits", () => {
+    const params: ImageParams = {
+        ...baseParams,
+        model: "bytedance/seedance-2.5-flash:openrouter",
+        dimensionsExplicit: false,
+        duration: undefined,
+        reference_videos: ["https://example.com/source.mp4"],
+    };
+
+    it("lets ByteDance keep the source shape when the caller sets none", async () => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 0.4);
+        const result = await callOpenRouterSeedance25FlashAPI(
+            "Edit @Video1: make the sky red",
+            params,
+        );
+        expect(requests[0]).toMatchObject({ duration: -1 });
+        expect(requests[0]).not.toHaveProperty("aspect_ratio");
+        expect(result.trackingData).toEqual({
+            actualModel: "bytedance/seedance-2.5-flash:openrouter",
+            usage: {},
+            providerBilling: { units: 0.4, unitCost: 1.055 },
+        });
+    });
+
+    it.each(["reference", "edit", "extend"] as const)(
+        "rejects task_type=%s, which OpenRouter cannot select",
+        async (task_type) => {
+            setOpenRouterEnv();
+            const fetch = vi.spyOn(globalThis, "fetch");
+            await expect(
+                callOpenRouterSeedance25FlashAPI("Edit @Video1", {
+                    ...params,
+                    task_type,
+                }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+});
+
 describe("OpenRouter FLUX 3.1 Video", () => {
     it("pins the high tier on Black Forest Labs and bills OpenRouter's cost", async () => {
         setOpenRouterEnv();

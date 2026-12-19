@@ -125,13 +125,6 @@ function createPinnedOpenRouterGeminiConfig(
 // =============================================================================
 
 export const portkeyConfig: PortkeyConfigMap = {
-    "vllm-sr/d3": () => ({
-        provider: "vllm-sr",
-        directEndpoint: "https://decision.vllm-sr.ai/v1/systemone",
-        authKey: textEnvironmentValue("D3_KEY"),
-        model: "vllm-sr/d3",
-        decisionsProtocol: "vllm-sr",
-    }),
     "span-01-lite": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -158,6 +151,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "jev-1.16": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            model: "typesafe-ai/jev-1.16.0",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["typesafe-ai"] } },
+            },
+        }),
     "typesafe/jev-1.14:openrouter:typesafe": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -166,6 +168,19 @@ export const portkeyConfig: PortkeyConfigMap = {
         defaultOptions: {
             provider: {
                 only: ["typesafe"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
+    "typesafe/jev-1.16:openrouter:typesafe": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "typesafe/jev-1.16",
+        defaultOptions: {
+            provider: {
+                only: ["typesafe/zdr"],
                 ignore: ["cloudflare"],
                 allow_fallbacks: false,
             },
@@ -364,6 +379,26 @@ export const portkeyConfig: PortkeyConfigMap = {
         model: "google/gemini-decision-1",
         defaultOptions: {
             provider: { only: ["google-ai-studio"], allow_fallbacks: false },
+        },
+    }),
+    "google/gemini-decision-2": () => ({
+        provider: "google",
+        directEndpoint:
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+        authKey: textEnvironmentValue("GEMINI_API_KEY"),
+        decisionsProtocol: "gemini",
+        model: "gemini-decision-2",
+    }),
+    "google/gemini-decision-2:openrouter:vertex-global": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/v1/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "google/gemini-decision-2",
+        defaultOptions: {
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
         },
     }),
     "microsoft-decision-1.1-azure": () => ({
@@ -571,8 +606,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     }),
     "gpt-5.6-luna": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6-astra-openai": createDirectOpenAIResponsesConfig("gpt-6-astra"),
@@ -580,8 +615,8 @@ export const portkeyConfig: PortkeyConfigMap = {
         createBedrockResponsesConfig("global.openai.gpt-6-astra"),
     "gpt-6-astra": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6-astra/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6-sol": () =>
@@ -1386,6 +1421,15 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         }),
 
+    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-flash",
+        "mistral/zdr",
+    ),
+    "mistralai/mistral-5-nano": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-nano",
+        "mistral/zdr",
+    ),
+
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>
         createAzureResponsesModelConfig(
@@ -1715,6 +1759,14 @@ export const portkeyConfig: PortkeyConfigMap = {
     "meta/muse-ember:openrouter": () =>
         createOpenRouterModelConfig({
             model: "meta/muse-ember",
+        }),
+    "meta/muse-ember-1.1": () =>
+        createVercelAIGatewayModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
+    "meta/muse-ember-1.1:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "meta/muse-ember-1.1",
         }),
     "meta/muse-spark-1.2": () =>
         createVercelAIGatewayModelConfig({

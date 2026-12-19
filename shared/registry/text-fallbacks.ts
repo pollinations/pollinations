@@ -10,7 +10,7 @@ import {
     VERCEL_EXA_SEARCH_BILLING,
 } from "./gemini-billing";
 import type { FallbackMap } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import { CHAT_PARAMETERS } from "./text-parameters";
 
 // Public chat-audio voices also accepted by direct OpenAI; amuch/dan are Azure-only.
@@ -185,6 +185,20 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.1) * 1.055,
                 completionTextTokens: perMillion(0),
             },
+        },
+    },
+    "google/gemini-decision-2": {
+        "google/gemini-decision-2:openrouter:vertex-global": {
+            provider: "openrouter",
+            // Includes OpenRouter's 5.5% credit fee. Callers keep the Google quote.
+            cost: {
+                promptAudioTokens: perMillion(0.1) * 1.055,
+                promptImageTokens: perMillion(0.1) * 1.055,
+                promptVideoTokens: perMillion(0.1) * 1.055,
+                promptTextTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: 0,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "openai/gpt-6-luna-decisions": {
@@ -386,6 +400,18 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.042) * 1.055,
                 completionTextTokens: perMillion(0),
             },
+        },
+    },
+    "typesafe/jev-1.16": {
+        "typesafe/jev-1.16:openrouter:typesafe": {
+            provider: "openrouter",
+            cost: {
+                get promptTextTokens() {
+                    return jev116InputTokenCost() * 1.055;
+                },
+                completionTextTokens: 0,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "openai/gpt-5.6-luna": {
@@ -1229,6 +1255,20 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.004) * 1.055,
                 promptCacheWriteTokens: perMillion(0.125) * 1.055,
                 completionTextTokens: perMillion(0.5) * 1.055,
+            },
+        },
+    },
+    "meta/muse-ember-1.1": {
+        "meta/muse-ember-1.1:openrouter": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-18").getTime(),
+            // OpenRouter list rates (2026-12-18) with the 5.5% credit fee
+            // applied; callers keep the Vercel quote. Cache writes are free.
+            cost: {
+                promptTextTokens: perMillion(0.07) * 1.055,
+                promptCachedTokens: perMillion(0.002) * 1.055,
+                promptCacheWriteTokens: 0,
+                completionTextTokens: perMillion(0.35) * 1.055,
             },
         },
     },

@@ -80,6 +80,7 @@ export function createAuth(
     const discordConfig = discordConfigFromEnv(env);
     // createAuth is request-scoped. Only the Google callback can set this.
     let verifiedGoogleEmail: string | undefined;
+    let signInName: string | undefined;
     let signInImage: string | undefined;
     let githubProfile: { id: number; username: string } | undefined;
 
@@ -222,11 +223,17 @@ export function createAuth(
     });
 
     function recordGithubProfile(
-        profile: { id: string | number; login: string; avatar_url?: string },
+        profile: {
+            id: string | number;
+            login: string;
+            name?: string | null;
+            avatar_url?: string;
+        },
         email?: string | null,
     ) {
         const id = Number(profile.id);
         assertStagingSignIn({ githubId: id, email }, isolatedStaging);
+        signInName = profile.name?.trim() || profile.login;
         signInImage = profile.avatar_url;
         githubProfile = { id, username: profile.login };
     }
@@ -328,24 +335,14 @@ export function createAuth(
                             }),
                         );
                 }
-                // The path is the route pattern, not the resolved URL, so the
-                // provider comes from params. Only with a code: a denial at
-                // GitHub comes back without one and is a loss on their side,
-                // not a failure of our callback.
-                if (
-                    authContext.path === "/callback/:id" &&
-                    ["github", "google"].includes(
-                        authContext.params?.id ?? "",
-                    ) &&
-                    authContext.query?.code
-                ) {
+                const returned = await countedReturn(authContext);
+                if (returned)
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_returned", "", {
                             ...visitorCountry(authContext.headers),
-                            provider: authContext.params?.id,
+                            provider: returned,
                         }),
                     );
-                }
                 const linkProvider = authContext.body?.provider;
                 if (
                     authContext.path === "/link-social" &&
@@ -441,19 +438,39 @@ export function createAuth(
                     return;
                 }
                 if (authContext.path !== "/callback/:id") return;
-                const link = (await getOAuthState())?.link;
                 const provider = authContext.params?.id ?? "";
-                if (link && (await hasAccount(link.userId, provider)))
+                // A failed callback redirects to the error page with Better
+                // Auth's reason (state_mismatch, invalid_code, BANNED_USER).
+                // Recorded for the returns sign_in_returned counts, so Infra
+                // Watch can tell a stale link from a failure of ours. Only
+                // without a session: a success can redirect to a page whose
+                // own URL carries ?error=.
+                const error = callbackErrorCode(authContext.context.returned);
+                if (
+                    error &&
+                    !authContext.context.newSession &&
+                    (await countedReturn(authContext))
+                )
                     ctx?.waitUntil(
-                        captureProductEvent(
-                            env,
-                            "link_completed",
-                            link.userId,
-                            {
-                                ...visitorCountry(authContext.headers),
-                                provider,
-                            },
-                        ),
+                        captureProductEvent(env, "sign_in_failed", "", {
+                            ...visitorCountry(authContext.headers),
+                            provider,
+                            reason: signInFailureReason(error),
+                        }),
+                    );
+                const link = (await getOAuthState())?.link;
+                if (!link) return;
+                const event = (await hasAccount(link.userId, provider))
+                    ? "link_completed"
+                    : error === "account_already_linked_to_different_user"
+                      ? "link_conflict"
+                      : undefined;
+                if (event)
+                    ctx?.waitUntil(
+                        captureProductEvent(env, event, link.userId, {
+                            ...visitorCountry(authContext.headers),
+                            provider,
+                        }),
                     );
             }),
         },
@@ -475,6 +492,7 @@ export function createAuth(
                         const data = {
                             ...session,
                             signInProvider,
+                            signInName,
                             signInImage,
                         };
                         if (signInProvider !== "google" || !verifiedGoogleEmail)
@@ -565,6 +583,24 @@ export function createAuth(
                                 account.providerId,
                             ))
                         ) {
+                            // A sign-in found this account by email: name the
+                            // GitHub that signs in to it.
+                            if (
+                                account.providerId === "github" &&
+                                !(await getOAuthState())?.link
+                            ) {
+                                const [user] = await db
+                                    .select({
+                                        username: userTable.githubUsername,
+                                    })
+                                    .from(userTable)
+                                    .where(eq(userTable.id, account.userId))
+                                    .limit(1);
+                                throw new APIError("BAD_REQUEST", {
+                                    code: "EMAIL_ACCOUNT_HAS_GITHUB",
+                                    message: user?.username ?? "",
+                                });
+                            }
                             throw accountAlreadyConnected(account.providerId);
                         }
                         return withoutStagingTokens(account);
@@ -681,6 +717,7 @@ export function createAuth(
                             message: "Verified email required",
                         });
                     }
+                    signInName = profile.name?.trim() || undefined;
                     signInImage = profile.picture;
                     verifiedGoogleEmail =
                         profile.email_verified === true
@@ -758,6 +795,71 @@ function githubProfileSyncPlugin(
  * Users who signed in with Google and never connected GitHub have no
  * github_id; they are skipped.
  */
+// The ?error= codes a GitHub or Google callback can fail with: Better Auth
+// 1.7.29's (oauth2/errors.mjs, state.mjs, the callback route's lowercased
+// result errors), the admin plugin's ban and our own hooks'. Anything else
+// is "other", since a provider's redirect can carry any string.
+const SIGN_IN_FAILURE_REASONS = new Set([
+    "state_not_found",
+    "state_mismatch",
+    "state_invalid",
+    "internal_server_error",
+    "no_code",
+    "oauth_provider_not_found",
+    "issuer_missing",
+    "issuer_mismatch",
+    "invalid_code",
+    "nonce_binding_missing",
+    "unable_to_get_user_info",
+    "no_callback_url",
+    "unable_to_link_account",
+    "email_does_not_match",
+    "account_already_linked_to_different_user",
+    "email_not_found",
+    "email_not_verified",
+    "signup_disabled",
+    "unable_to_create_user",
+    "unable_to_create_session",
+    "account_not_linked",
+    "access_denied",
+    "BANNED_USER",
+    "EMAIL_ACCOUNT_HAS_GITHUB",
+    "GITHUB_ACCOUNT_ALREADY_CONNECTED",
+    "GOOGLE_ACCOUNT_ALREADY_CONNECTED",
+]);
+export function signInFailureReason(error: string): string {
+    return SIGN_IN_FAILURE_REASONS.has(error) ? error : "other";
+}
+
+// The ?error= of the redirect a failed OAuth callback returns. The redirect
+// is better-call's APIError, a different class from better-auth/api's.
+function callbackErrorCode(returned: unknown): string | null {
+    const headers = (returned as { headers?: unknown } | undefined)?.headers;
+    const location =
+        headers instanceof Headers ? headers.get("location") : null;
+    return location
+        ? new URL(location, "http://localhost").searchParams.get("error")
+        : null;
+}
+
+// The provider of a GitHub or Google callback that counts as a sign-in
+// return, else "". The path is the route pattern, not the resolved URL, so
+// the provider comes from params. Only with a code: a denial at the provider
+// comes back without one and is a loss on their side, not a failure of our
+// callback. Nor is a callback from a start this browser already replaced:
+// Better Auth keeps one state cookie and rejects the older callback by
+// design. A missing cookie still counts.
+async function countedReturn(context: GenericEndpointContext) {
+    const provider = callbackProvider(context);
+    if (!["github", "google"].includes(provider) || !context.query?.code)
+        return "";
+    const latest = await context.getSignedCookie(
+        context.context.createAuthCookie("state").name,
+        context.context.secret,
+    );
+    return !latest || latest === context.query.state ? provider : "";
+}
+
 // The provider of an OAuth callback; "" for sessions from other flows, such
 // as the CLI device flow.
 function callbackProvider(context?: GenericEndpointContext | null): string {

@@ -6,6 +6,7 @@ import {
 } from "../../src/fallback.ts";
 import { createChatStreamUsageValidator } from "../../src/text/chat/usage.js";
 import { genericOpenAIClient } from "../../src/text/genericOpenAIClient.js";
+import { responsesToChatCompletion } from "../../src/text/responses/chatResponse.js";
 import { resolveModelConfig } from "../../src/text/utils/modelResolver.js";
 
 afterEach(() => {
@@ -1012,6 +1013,74 @@ describe("genericOpenAIClient", () => {
             ).catch((error) => error);
             expect(error).toMatchObject({ status, upstreamStatus: 403 });
             expect(isRetryableFallbackError(error)).toBe(status >= 500);
+        },
+    );
+
+    // OpenRouter 403s: the typed error_type decides, not the message wording.
+    const openRouter403s = [
+        ["refusal", "Provider returned error", 422],
+        ["content_policy_violation", "Provider returned error", 422],
+        ["authentication", "Invalid credentials", 502],
+        [
+            "permission_denied",
+            "Request blocked by the content filter guardrail",
+            502,
+        ],
+        [undefined, "Request blocked: prompt injection patterns detected", 502],
+        [
+            undefined,
+            "Budget limit exceeded (weekly limit). Contact your org admin.",
+            502,
+        ],
+    ] as const;
+
+    it.each(openRouter403s)(
+        "classifies an OpenRouter Chat 403 typed %s",
+        async (errorType, message, status) => {
+            vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+                Response.json(
+                    {
+                        error: {
+                            message,
+                            code: 403,
+                            metadata: { error_type: errorType },
+                        },
+                    },
+                    { status: 403 },
+                ),
+            );
+            const error = await genericOpenAIClient(
+                [{ role: "user", content: "hello" }],
+                { model: "provider-model" },
+                { endpoint: "https://portkey.test/chat" },
+            ).catch((error) => error);
+            expect(error).toMatchObject({ status, upstreamStatus: 403 });
+            expect(isRetryableFallbackError(error)).toBe(status >= 500);
+        },
+    );
+
+    it.each(openRouter403s)(
+        "classifies an OpenRouter Responses failure typed %s",
+        (errorType, message, status) => {
+            let error: unknown;
+            try {
+                responsesToChatCompletion(
+                    {
+                        status: "failed",
+                        error: { code: "server_error", message },
+                        error_type: errorType,
+                    },
+                    "provider-model",
+                    new URL("https://openrouter.test/responses"),
+                );
+            } catch (thrown) {
+                error = thrown;
+            }
+            const upstream = Object.assign(error as Error, {
+                upstreamStatus: 403,
+            });
+            expect(upstream).toMatchObject({ status });
+            expect(isRetryableFallbackError(upstream)).toBe(status >= 500);
         },
     );
 

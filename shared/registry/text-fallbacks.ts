@@ -714,7 +714,8 @@ export const TEXT_FALLBACKS = {
         "deepseek/deepseek-v4.1-flash-1017:fireworks": {
             supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
             provider: "fireworks",
-            paidOnly: true,
+            // Fireworks runs on prepaid credit, so Quest credit can use it.
+            paidOnly: false,
             addedDate: new Date("2026-11-16").getTime(),
             cost: {
                 promptTextTokens: perMillion(0.3),

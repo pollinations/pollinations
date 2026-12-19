@@ -935,6 +935,40 @@ describe("error observability", () => {
         expect(errorCategory(error)).toBe(label);
     });
 
+    it.each([
+        [
+            {
+                error: {
+                    message: "Provider returned error",
+                    metadata: { error_type: "refusal" },
+                },
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: { message: "Provider returned error" },
+                error_type: "content_policy_violation",
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: {
+                    message: "Request blocked by the content filter guardrail",
+                    metadata: { error_type: "permission_denied" },
+                },
+            },
+            "authentication",
+        ],
+    ])("labels an OpenRouter 403 by its typed error %j", (body, label) => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 403,
+            responseBody: JSON.stringify(body),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
     it("labels Gen's own output-limit check without an upstream status", () => {
         const error = new UpstreamError(400, {
             message: "This route requires an output token limit of at least 16",

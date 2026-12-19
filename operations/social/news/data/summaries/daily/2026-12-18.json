@@ -1,0 +1,213 @@
+{
+  "date": "2026-12-18",
+  "period_start": "2026-12-18",
+  "period_end": "2026-12-18",
+  "title": "More ways to make video, plus two new models",
+  "summary": "Video editing options spread across models, hosted agents gained the full MCP toolset, and backup routes multiplied.\n\nVideo models gained task-based reference, edit, and extend options, starting with HappyWan and expanding across other supported models. Veo 3.1 Fast and Gemini Omni 1.2 Flash now forward seeds, and Gemini Omni gained a fallback for supported video requests. Community contributors added Cohere Embed 5 Pro for text and image retrieval and Meta's Muse Ember 1.1 for text and image input. Embed 5 also gained backup routes and now rejects oversized Azure inputs instead of silently truncating them.\n\nHosted agents can use every built-in MCP server, including Connectors and Pollinations Code. Code Mode can call tools from all 14 other hosted MCP servers, with up to 20 calls and 240 seconds per run. Related fixes preserve sandbox keeps after a payer tops up, reduce reads on shared sandbox pages, and clean up CLI upload and config-error behavior.\n\nConnecting a login already attached to another account now leads to a recovery screen instead of a dead end. Key-management fixes keep App Keys distinct from credentials and treat a null publishable-key budget as zero. Music reference uploads are charged once when a later composition fails; top-up prices gained contrast in light mode. Site deletion also preserves blocked names.",
+  "pr_count": 36,
+  "prs": [
+    {
+      "number": 21447,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 21958,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 22093,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 22446,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 22447,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 22448,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 22452,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 22570,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23097,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23225,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23296,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23329,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23338,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23395,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23403,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23405,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23435,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23449,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23503,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23505,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23510,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23511,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23513,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23516,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23517,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23538,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23545,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23546,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23551,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23552,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23563,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23572,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23574,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23585,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23589,
+      "date": "2026-12-18"
+    },
+    {
+      "number": 23590,
+      "date": "2026-12-18"
+    }
+  ],
+  "generated_at": "2026-12-19T06:05:46.335892+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Edit and extend video",
+      "text": "Supported video models now accept `task_type` for reference-guided clips, edits, and extensions. Check each model's `video_tasks` for accepted options; source-media and duration rules vary by model. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23510,
+        23517
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Cohere Embed 5 Pro",
+      "text": "Use `cohere/embed-v5.0-pro` for multilingual text and image retrieval through `/v1/embeddings`. It supports a 128,000-token context and six output dimensions, with Quest or paid credit. [View the model](https://enter.pollinations.ai/models?q=cohere/embed-v5.0-pro).",
+      "prs": [
+        22446
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Muse Ember 1.1",
+      "text": "Meta's `meta/muse-ember-1.1` accepts text and images, with tool calls, reasoning, structured output, and streaming. It has a 1,048,576-token context window and requires paid balance. [View the model](https://enter.pollinations.ai/models?q=meta/muse-ember-1.1).",
+      "prs": [
+        23572
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "More tools for hosted agents",
+      "text": "Hosted agents can use every built-in MCP server, including Connectors and Pollinations Code. Connector accounts are linked separately for each agent, and tool calls charge the caller's key. [Read the MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22447
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "💡",
+      "title": "Code Mode reaches more tools",
+      "text": "Code Mode scripts can combine tools from all 14 other hosted MCP servers. Use `codemode.describe()` to inspect tools; runs allow up to 20 calls and 240 seconds, with each called server's billing and limits. [Read the MCP docs](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        22448
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Recover a linked login",
+      "text": "If a GitHub, Google, or Discord login belongs to another account, Connect now shows an “Already connected” recovery screen. GitHub and Google offer a sign-in path; Discord explains that it must be disconnected from the other account first.",
+      "prs": [
+        23538
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

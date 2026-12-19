@@ -240,50 +240,83 @@ export const Changelog: FC<{ index?: NewsIndex }> = ({ index }) => {
     );
 };
 
-/** The daily items as a grid of cards, newest first. */
+/** The daily items as a column of cards, newest first. */
 export const Updates: FC<{ items: DailyItem[] }> = ({ items }) => {
     const [visible, setVisible] = useState(PAGE_SIZE);
     const updates = items.slice(0, visible);
     if (updates.length === 0) return null;
     const today = new Date().toISOString().slice(0, 10);
+    // Announced changes lead, each on its own row, until they start.
+    const announced = updates.filter((item) => item.date > today);
+    const regular = updates.filter((item) => item.date <= today);
+    // Two independent columns keep cards at their natural height, in reading order.
+    const split = Math.ceil(regular.length / 2);
+    const columns = [regular.slice(0, split), regular.slice(split)];
     return (
         <>
-            <ul className="grid gap-3 sm:grid-cols-2">
-                {updates.map((item) => {
-                    const { text, link } = itemLink(item.text);
-                    // Announced changes lead, each on its own row, until they start.
-                    const upcoming = item.date > today;
-                    return (
-                        <Surface
-                            as="li"
+            {announced.length > 0 && (
+                <ul className="flex flex-col gap-3">
+                    {announced.map((item) => (
+                        <UpdateCard
                             key={`${item.date}-${item.title}`}
-                            variant={upcoming ? "card-themed" : "card"}
-                            className={`flex flex-col gap-2 ${upcoming ? "sm:col-span-2" : ""}`}
-                        >
-                            <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
-                            <strong className="text-sm text-theme-text-strong">
-                                {item.title}
-                            </strong>
-                            <Markdown className="text-xs leading-5 text-theme-text-base">
-                                {text}
-                            </Markdown>
-                            {link && (
-                                <InlineLink
-                                    href={link.href}
-                                    size="sm"
-                                    className="mt-auto self-start pt-1"
-                                >
-                                    {link.label}
-                                </InlineLink>
-                            )}
-                        </Surface>
-                    );
-                })}
-            </ul>
+                            item={item}
+                            today={today}
+                            wide
+                        />
+                    ))}
+                </ul>
+            )}
+            {regular.length > 0 && (
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 sm:items-start">
+                    {columns.map((column, index) => (
+                        <ul key={index} className="flex flex-col gap-3">
+                            {column.map((item) => (
+                                <UpdateCard
+                                    key={`${item.date}-${item.title}`}
+                                    item={item}
+                                    today={today}
+                                />
+                            ))}
+                        </ul>
+                    ))}
+                </div>
+            )}
             <ShowOlder
                 hidden={visible >= items.length}
                 onClick={() => setVisible((count) => count + PAGE_SIZE)}
             />
         </>
+    );
+};
+
+const UpdateCard: FC<{ item: DailyItem; today: string; wide?: boolean }> = ({
+    item,
+    today,
+    wide,
+}) => {
+    const { text, link } = itemLink(item.text);
+    return (
+        <Surface
+            as="li"
+            variant={wide ? "card-themed" : "card"}
+            className="flex flex-col gap-2"
+        >
+            <Eyebrow>{dayLabel(item.date, today)}</Eyebrow>
+            <strong className="text-sm text-theme-text-strong">
+                {item.title}
+            </strong>
+            <Markdown className="text-xs leading-5 text-theme-text-base">
+                {text}
+            </Markdown>
+            {link && (
+                <InlineLink
+                    href={link.href}
+                    size="sm"
+                    className="self-start pt-1"
+                >
+                    {link.label}
+                </InlineLink>
+            )}
+        </Surface>
     );
 };

@@ -93,7 +93,7 @@ SQL >
         -- How many of these calls were the one the caller actually received.
         -- Summed over a model's routes this equals its request count, which is
         -- what `model_health` reports.
-        countIf(is_final) as served,
+        sumIf(1 + suppressed_refusals, is_final) as served,
         countIf(
             -- Qualified: the SELECT aliases `fallback_used` to max(fallback_used)
             -- above, and an unqualified reference here would resolve to that

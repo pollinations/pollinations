@@ -60,6 +60,11 @@ export function responsesTargetFromConfig(
             : config.responsesAuthHeader === "api-key"
               ? { "api-key": authKey }
               : { Authorization: `Bearer ${authKey}` };
+    try {
+        if (new URL(endpoint).hostname.toLowerCase() === "api.perplexity.ai") {
+            authHeader["X-Pplx-Integration"] = "pollinations";
+        }
+    } catch {}
     const chatDefaults = isPlainObject(config.defaultOptions)
         ? config.defaultOptions
         : {};

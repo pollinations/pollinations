@@ -270,6 +270,37 @@ test("time_math rejects misspelled change units beside a valid unit", async (t) 
     assert.match(result.content[0].text, /day/);
 });
 
+test("time_math accepts expanded-year instants it returns", async (t) => {
+    const client = await clientFor(t);
+    const future = await call(client, "time_math", {
+        start: "9999-12-31T23:59:59Z",
+        changes: { years: 1 },
+    });
+    assert.equal(future.result, "+010000-12-31T23:59:59Z");
+    assert.equal(
+        (
+            await call(client, "time_math", {
+                start: future.result,
+                changes: { days: 1 },
+            })
+        ).result,
+        "+010001-01-01T23:59:59Z",
+    );
+    const past = await call(client, "time_math", {
+        start: "0000-01-01T00:00:00Z",
+        changes: { years: -100000 },
+    });
+    assert.equal(past.result, "-100000-01-01T00:00:00Z");
+    assert.equal(
+        (
+            await call(client, "time_math", {
+                start: past.result,
+                changes: { days: 1 },
+            })
+        ).result,
+        "-100000-01-02T00:00:00Z",
+    );
+});
 test("cron uses exclusive starts, OR semantics, DST and bounded impossible schedules", {
     timeout: 10000,
 }, async (t) => {

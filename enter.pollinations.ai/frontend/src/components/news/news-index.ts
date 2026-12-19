@@ -1,5 +1,5 @@
 import { formatCount } from "@pollinations/ui";
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
     type ApiModelInfo,
     getModelPricesFromCatalog,
@@ -116,20 +116,40 @@ export type CardDetail = {
 
 let request: Promise<NewsIndex> | undefined;
 
-/** Fetches index.json once per page load; both news sections share it. */
-export function useNewsIndex(): NewsIndex | undefined {
+function fetchNewsIndex(): Promise<NewsIndex> {
+    request ??= fetch(NEWS_INDEX_URL).then((res) => {
+        if (!res.ok) throw new Error(`News index: HTTP ${res.status}`);
+        return res.json() as Promise<NewsIndex>;
+    });
+    return request;
+}
+
+/**
+ * Fetches index.json once per page load; both news sections share it.
+ * A failure is reported so the page can offer a retry instead of
+ * showing two empty sections.
+ */
+export function useNewsIndex(): {
+    index: NewsIndex | undefined;
+    failed: boolean;
+    retry: () => Promise<void>;
+} {
     const [index, setIndex] = useState<NewsIndex>();
-    useEffect(() => {
-        request ??= fetch(NEWS_INDEX_URL).then((res) => {
-            if (!res.ok) throw new Error(`News index: HTTP ${res.status}`);
-            return res.json() as Promise<NewsIndex>;
-        });
-        request.then(setIndex).catch((error) => {
+    const [failed, setFailed] = useState(false);
+    const retry = useCallback(async () => {
+        setFailed(false);
+        try {
+            setIndex(await fetchNewsIndex());
+        } catch (error) {
             request = undefined;
+            setFailed(true);
             console.error("Failed to fetch news index:", error);
-        });
+        }
     }, []);
-    return index;
+    useEffect(() => {
+        void retry();
+    }, [retry]);
+    return { index, failed, retry };
 }
 
 function priceLines(

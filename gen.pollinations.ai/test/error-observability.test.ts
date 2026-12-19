@@ -242,6 +242,34 @@ describe("error observability", () => {
         },
     );
 
+    it.each([
+        ["refusal", "Provider returned error", 422],
+        ["permission_denied", "Request blocked by the content filter", 502],
+    ])(
+        "classifies an OpenRouter image 403 typed %s",
+        async (errorType, message, status) => {
+            const responseBody = JSON.stringify({
+                error: {
+                    code: 403,
+                    message,
+                    metadata: { error_type: errorType },
+                },
+            });
+            const error = await ensureUpstreamOk(
+                new Response(responseBody, { status: 403 }),
+                "https://openrouter.ai/api/v1/chat/completions",
+            ).catch((error) => error);
+            expect(isRetryableFallbackError(error)).toBe(status >= 500);
+            let caught: unknown;
+            try {
+                throwImageError(error);
+            } catch (thrown) {
+                caught = thrown;
+            }
+            expect(caught).toMatchObject({ status, upstreamStatus: 403 });
+        },
+    );
+
     it("does not classify echoed prompt words as an image moderation failure", async () => {
         const responseBody = JSON.stringify({
             error: { code: "over_capacity" },
@@ -931,6 +959,40 @@ describe("error observability", () => {
         const error = new UpstreamError(400, {
             upstreamStatus: 400,
             responseBody: JSON.stringify({ error: { message } }),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it.each([
+        [
+            {
+                error: {
+                    message: "Provider returned error",
+                    metadata: { error_type: "refusal" },
+                },
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: { message: "Provider returned error" },
+                error_type: "content_policy_violation",
+            },
+            "content_filtered",
+        ],
+        [
+            {
+                error: {
+                    message: "Request blocked by the content filter guardrail",
+                    metadata: { error_type: "permission_denied" },
+                },
+            },
+            "authentication",
+        ],
+    ])("labels an OpenRouter 403 by its typed error %j", (body, label) => {
+        const error = new UpstreamError(502, {
+            upstreamStatus: 403,
+            responseBody: JSON.stringify(body),
         });
         expect(errorCategory(error)).toBe(label);
     });

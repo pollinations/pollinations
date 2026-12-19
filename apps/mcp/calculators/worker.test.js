@@ -1654,6 +1654,15 @@ test("evaluate_expression is exact where a float would drift", async (t) => {
         ).value,
         "9007199254740994",
     );
+    // Tabs and newlines separate tokens the same way spaces do.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "1\t+\n2",
+            })
+        ).value,
+        "3",
+    );
     // Precedence, unary signs and parentheses.
     assert.equal(
         (

@@ -291,10 +291,15 @@ function balanceRefusal(
 }
 
 /** Explain why the failed provider could not be replaced by a paid backup. */
-export function paidFallbackRefusal(c: RefusalContext): PaymentRequiredError {
+export function paidFallbackRefusal(
+    c: RefusalContext,
+    questFunded: boolean,
+): PaymentRequiredError {
     const apiKey = c.var.auth?.apiKey;
-    const intro =
-        "This model's backup route needs paid credit: today's Quest limit for backups is used up. It charges your paid balance at the requested model's price.";
+    const reason = questFunded
+        ? "This model's backup route needs paid credit. The shared daily Quest budget cannot cover this backup right now."
+        : "Realtime backups always require paid credit.";
+    const intro = `${reason} The backup charges your paid balance at the requested model's price.`;
     if (apiKey?.questPollenOnly) {
         const url = fixLink(c, "/edit-key", {
             id: apiKey.id,

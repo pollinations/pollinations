@@ -57,7 +57,10 @@ describe("key permissions layout", () => {
         );
         const enabled = renderToStaticMarkup(<Editor questPollenOnly />);
         expect(enabled).toContain("skips paid-only backups");
-        expect(enabled).toContain("charge your paid balance");
+        expect(enabled).toContain("shared daily Quest budget");
+        expect(enabled).toContain(
+            "Realtime backups always charge your paid balance",
+        );
     });
 
     it("restores the previous categories after switching Generate off or deselecting the last category", async () => {

@@ -1928,9 +1928,12 @@ describe("fixed-price account funds", () => {
 
 it("closes the Quest backup budget once small costs add up to the cap", async () => {
     const db = drizzle(env.DB);
-    // Plain float addition would leave 9.99999999999998 and allow one more.
     for (let i = 0; i < QUEST_BACKUP_DAILY_CAP * 10; i++)
         await recordQuestBackupSpend(db, 0.1);
+    const total = await env.DB.prepare(
+        "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
+    ).first<number>("amount");
+    expect(total).toBe(QUEST_BACKUP_DAILY_CAP);
     expect(await reserveQuestBackupSpend(db, 0.01)).toBeUndefined();
 });
 

@@ -3,12 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import {
-    QUEST_BACKUP_DAILY_CAP,
-    recordQuestBackupSpend,
-} from "@shared/billing/quest-backup-budget.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { drizzle } from "drizzle-orm/d1";
 import { expect, vi } from "vitest";
 import worker from "../src/index.ts";
 
@@ -39,9 +34,6 @@ async function assertDefaultTranscription(
     fallback: boolean,
     questOnly = false,
 ) {
-    // Today's Quest backup budget is spent.
-    if (questOnly)
-        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const deployment = fallback
         ? "gpt-live-transcribe"
         : "test-gpt-live-transcribe";
@@ -123,9 +115,14 @@ async function assertDefaultTranscription(
     )) as WebSocketResponse;
     if (questOnly) {
         expect(response.status).toBe(502);
-        expect(await response.text()).toContain(
-            "backup route needs paid credit",
-        );
+        const body = await response.text();
+        expect(body).toContain("Realtime backups always require paid credit");
+        expect(body).not.toContain("used up");
+        expect(
+            await env.DB.prepare(
+                "SELECT amount FROM quest_backup_spend",
+            ).first(),
+        ).toBeNull();
         expect(upstreamRequest).toBeUndefined();
         await waitOnExecutionContext(ctx);
         return;

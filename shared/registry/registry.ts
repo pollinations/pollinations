@@ -255,7 +255,7 @@ export type ModelDefinition = {
     contextLength?: number;
     voices?: string[];
     isSpecialized?: boolean;
-    // Paid-only backups charge paid balance at the requested model's price.
+    // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;
     alpha?: boolean; // Experimental models with potential instability
     // Flat per-generation pricing (one fee per request, independent of output

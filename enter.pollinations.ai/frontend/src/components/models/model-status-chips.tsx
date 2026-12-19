@@ -256,6 +256,9 @@ export const PerUserRateLimit: FC<{ value: number; shared?: boolean }> = ({
     );
 };
 
+const backupNotice =
+    "Realtime backups always use paid balance. Other paid-only backups use paid balance when the shared daily Quest budget cannot cover them.";
+
 const freeIcons = { quest: SproutIcon, paid: CardIcon, free: SparklesIcon };
 
 export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
@@ -269,7 +272,7 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
             ? "Free to use."
             : access === "paid"
               ? "Uses paid balance only."
-              : "Uses Quest balance first, then paid balance if needed. Paid-only backups use paid balance once their daily Quest limit is reached.";
+              : `Uses Quest balance first, then paid balance if needed. ${backupNotice}`;
     const tooltipContent =
         access === "free" ? (
             <span>
@@ -296,8 +299,7 @@ export const BalanceAccessChip: FC<BalanceAccessChipProps> = ({
                 <strong className="font-semibold text-theme-text-strong">
                     paid balance
                 </strong>{" "}
-                if needed. Paid-only backups use paid balance once their daily
-                Quest limit is reached.
+                if needed. {backupNotice}
             </span>
         );
 

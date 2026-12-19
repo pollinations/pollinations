@@ -204,7 +204,7 @@ export async function requirePaidFallbackAccess(
             return;
         }
     }
-    const refusal = paidFallbackRefusal(c);
+    const refusal = paidFallbackRefusal(c, questFunded);
     c.set("skippedPaidFallback", refusal);
     throw refusal;
 }

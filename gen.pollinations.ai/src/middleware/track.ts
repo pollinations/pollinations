@@ -429,10 +429,27 @@ export const track = (eventType: EventType) =>
                 // ended the request is not among them: it is the response, and
                 // the settlement row below carries it — under the name only the
                 // loop can supply. So a request emits one row per upstream call.
+                const servedHold = c.var.walletHold;
+                let failedBackupCost = 0;
                 for (const attempt of attempts) {
                     if (attempt.settled) continue;
                     const model = attempt.candidate.id;
                     const status = failedAttemptStatus(attempt.error);
+                    const unbilled = trackUnbilledTextUsage(
+                        eventType,
+                        requestTracking,
+                        attempt.candidate,
+                        attempt.error,
+                        pricingInput,
+                    );
+                    if (
+                        servedHold?.questBackup &&
+                        isPaidBackup(
+                            attempt.candidate.definition,
+                            billingModel.definition,
+                        )
+                    )
+                        failedBackupCost += unbilled.cost?.totalCost ?? 0;
                     // Not awaited: reading usage must not wait on these.
                     c.executionCtx.waitUntil(
                         emitRow({
@@ -441,13 +458,7 @@ export const track = (eventType: EventType) =>
                             attemptStartTime: attempt.startedAt,
                             balanceTracking: balanceTracking(),
                             responseTracking: {
-                                ...trackUnbilledTextUsage(
-                                    eventType,
-                                    requestTracking,
-                                    attempt.candidate,
-                                    attempt.error,
-                                    pricingInput,
-                                ),
+                                ...unbilled,
                                 responseStatus: status,
                                 cacheHit: false,
                                 isBilledUsage: false,
@@ -537,7 +548,6 @@ export const track = (eventType: EventType) =>
                         billingModel.communityEndpoint;
                     const servedCommunityEndpoint =
                         finalCandidate.communityEndpoint;
-                    const servedHold = c.var.walletHold;
                     const deduction = await handleBalanceDeduction({
                         db: balanceDb,
                         isBilledUsage: responseTracking.isBilledUsage,
@@ -578,28 +588,6 @@ export const track = (eventType: EventType) =>
                     communityModelReward = deduction.communityModelReward;
                     payerBucket = deduction.payerBucket;
                     billedPrice = deduction.billedPrice;
-                    // Replace the estimate set aside with what the backup cost
-                    // us; a later route without a cash cost counts nothing. An
-                    // unknown cost (a disconnected stream) keeps the estimate.
-                    const reserved = servedHold?.questBackup;
-                    const cost = isPaidBackup(
-                        finalCandidate.definition,
-                        billingModel.definition,
-                    )
-                        ? responseTracking.cost?.totalCost
-                        : 0;
-                    if (reserved && payerBucket && cost !== undefined)
-                        // Charged already: a lost count must not undo the bill.
-                        await recordQuestBackupSpend(
-                            db,
-                            cost - reserved.amount,
-                            reserved.day,
-                        ).catch((error) =>
-                            log.error(
-                                "Quest backup spend not recorded: {error}",
-                                { error: String(error) },
-                            ),
-                        );
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
                     const lowBalanceThreshold =
@@ -624,6 +612,32 @@ export const track = (eventType: EventType) =>
                 } catch {
                     log.error(
                         "Billing deduction failed after response; continuing tracking",
+                    );
+                }
+                // One reservation covers the whole backup chain. Providers can
+                // charge for empty completions even when the caller owes nothing.
+                if (servedHold?.questBackup) {
+                    const reserved = servedHold.questBackup;
+                    // Releasing an unbilled wallet hold must not refund this twice.
+                    servedHold.questBackup = undefined;
+                    const finalCost = isPaidBackup(
+                        finalCandidate.definition,
+                        billingModel.definition,
+                    )
+                        ? (responseTracking.cost?.totalCost ??
+                          // Keep the estimate for a billed disconnect with no usage.
+                          (responseTracking.isBilledUsage
+                              ? reserved.amount
+                              : 0))
+                        : 0;
+                    await recordQuestBackupSpend(
+                        db,
+                        failedBackupCost + finalCost - reserved.amount,
+                        reserved.day,
+                    ).catch((error) =>
+                        log.error("Quest backup spend not recorded: {error}", {
+                            error: String(error),
+                        }),
                     );
                 }
                 const committedBalanceTracking = payerBucket

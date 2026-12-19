@@ -5,10 +5,6 @@ import {
 } from "cloudflare:test";
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import {
-    QUEST_BACKUP_DAILY_CAP,
-    recordQuestBackupSpend,
-} from "@shared/billing/quest-backup-budget.ts";
 import { HOLD_TTL_SECONDS, heldFromKey } from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
@@ -2496,12 +2492,6 @@ test.each([
 ] as const)(
     "gpt-realtime-2.1-mini charges %s when both balances exist",
     async (_, fallback) => {
-        // Today's Quest backup budget is spent.
-        if (fallback)
-            await recordQuestBackupSpend(
-                drizzle(env.DB),
-                QUEST_BACKUP_DAILY_CAP,
-            );
         // Only Paid can cover the first increase after a provider switch.
         const tierBalance = fallback ? 0.25 : 1;
         const { key, userId, id } = await createTestApiKey({
@@ -2559,6 +2549,11 @@ test.each([
         expect(telemetry.selectedMeterSlug).toBe(
             fallback ? "v1:meter:pack" : "v1:meter:tier",
         );
+        expect(
+            await env.DB.prepare(
+                "SELECT amount FROM quest_backup_spend",
+            ).first(),
+        ).toBeNull();
         expect(telemetry.totalPrice).toBeCloseTo(expectedCharge, 8);
         expect(await getApiKeyBalance(id)).toBeCloseTo(1 - expectedCharge, 8);
         const balances = await getUserBalances(userId);

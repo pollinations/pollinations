@@ -37,8 +37,9 @@ export function SafetyFeatureSelector({
                 />
             </div>
             <p className="text-sm text-theme-text-muted">
-                Callers, you included, pay for selected checks on top of the
-                model price, even when a check blocks the prompt. Our{" "}
+                Callers pay for selected checks on top of the model price, even
+                when a check blocks the prompt. You pay the safety fee when you
+                call your own model or agent too. Our{" "}
                 <InlineLink href="https://pollinations.ai/terms">
                     Terms of Service
                 </InlineLink>{" "}

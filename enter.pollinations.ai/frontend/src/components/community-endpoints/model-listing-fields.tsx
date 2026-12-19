@@ -69,7 +69,7 @@ export function ModelListingFields({
     const visibilityHelp = isPublic
         ? isAgent
             ? "Listed in /models and callable by anyone. Calls use the caller’s balance and key permissions."
-            : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at 0 for free."
+            : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at $0 for free generation. Safety fees still apply."
         : isAgent
           ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
           : canPublish

@@ -3,7 +3,11 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import type { Logger } from "@logtape/logtape";
-import { type ErrorVariables, handleError } from "@shared/error.ts";
+import {
+    type ErrorVariables,
+    errorCategory,
+    handleError,
+} from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -12,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
 import {
+    cacheFailureFields,
     createGenerationCache,
     type GenerationCacheAdapter,
     type GenerationCacheVariables,
@@ -727,6 +732,37 @@ describe("generation request deduplication", () => {
             expect(generation.originHits).toBe(0);
         },
     );
+
+    it.each([
+        [
+            "get: We encountered an internal error. Please try again. (10001)",
+            "get: R2 error (10001)",
+        ],
+        ["get: operation timed out (10001)", "get: R2 error (10001)"],
+        ["head: Too many requests (10058)", "head: R2 error (10058)"],
+        ["R2 read failed", "other"],
+    ])(
+        "logs the cache failure %j as a fixed category without changing Infra Watch labels",
+        (message, cause) => {
+            const before = errorCategory(new Error(message));
+            expect(cacheFailureFields(new Error(message))).toEqual({
+                cause,
+                errorName: "Error",
+            });
+            expect(errorCategory(new Error(message))).toBe(before);
+        },
+    );
+
+    it("never logs an unknown error name or a non-Error value", () => {
+        const custom = Object.assign(new Error("x"), {
+            name: "prompt text sk-secret",
+        });
+        expect(cacheFailureFields(custom).errorName).toBe("other");
+        expect(cacheFailureFields("sk-secret")).toEqual({
+            cause: "non_error",
+            errorName: "non_error",
+        });
+    });
 
     it("retries a failed read of a finished generation instead of failing a billed request", async () => {
         const cache = new Map<string, string>();

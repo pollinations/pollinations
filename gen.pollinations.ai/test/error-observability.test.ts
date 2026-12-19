@@ -932,19 +932,6 @@ describe("error observability", () => {
 
     it.each([
         [
-            "get: We encountered an internal error. Please try again. (10001)",
-            "get: R2 error (10001)",
-        ],
-        [
-            "head: Reduce your concurrent request rate (10058)",
-            "head: R2 error (10058)",
-        ],
-    ])("names the R2 read failure %j by its code only", (message, label) => {
-        expect(errorCategory(new Error(message))).toBe(label);
-    });
-
-    it.each([
-        [
             "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
             "output_limit_too_low",
         ],

@@ -42,17 +42,38 @@ export function callerListCacheScope(
 
 export type GenerationCacheStorage = "media" | "text";
 
+/** Error names logged as is; any other name is author-controlled text. */
+const KNOWN_ERROR_NAMES = new Set([
+    "Error",
+    "TypeError",
+    "RangeError",
+    "SyntaxError",
+    "AbortError",
+    "TimeoutError",
+    "HTTPException",
+    "UpstreamError",
+]);
+
 /**
- * Why a cache read failed, as a fixed category: the error's own text can hold
- * keys or provider output, so it is never logged.
+ * Why a cache read failed, as fixed categories: the error's own text can hold
+ * keys or provider output, so it is never logged. R2 read errors are named by
+ * operation and code here only; errorCategory keeps the labels Infra Watch
+ * matches.
  */
 export function cacheFailureFields(error: unknown): {
     cause: string;
     errorName: string;
 } {
-    return error instanceof Error
-        ? { cause: errorCategory(error), errorName: error.name }
-        : { cause: "non_error", errorName: typeof error };
+    if (!(error instanceof Error)) {
+        return { cause: "non_error", errorName: "non_error" };
+    }
+    const r2Read = /^(get|head): .+\((\d{5})\)$/.exec(error.message);
+    return {
+        cause: r2Read
+            ? `${r2Read[1]}: R2 error (${r2Read[2]})`
+            : errorCategory(error),
+        errorName: KNOWN_ERROR_NAMES.has(error.name) ? error.name : "other",
+    };
 }
 
 /** Opaque identity shared by coordination and low-volume cache telemetry. */

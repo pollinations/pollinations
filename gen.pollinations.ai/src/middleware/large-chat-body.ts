@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { signInApp } from "@shared/auth/api-key-metadata.ts";
 import {
     getRegistryModelDefinition,
     resolveModelName,
@@ -231,7 +232,7 @@ export const largeChatBody = createMiddleware<Env>(async (c, next) => {
             inputIdKey(
                 c.env.BETTER_AUTH_SECRET,
                 user.id,
-                c.var.auth.apiKey?.byopClientKeyId ?? null,
+                signInApp(c.var.auth.apiKey) ?? null,
             ),
             match[1],
             createHash("sha256").update(bytes).digest("hex"),

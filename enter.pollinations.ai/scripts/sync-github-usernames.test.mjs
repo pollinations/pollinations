@@ -7,8 +7,8 @@ import {
     chunk,
     enterWorkdir,
     legacyGithubNodeId,
+    loadUsers,
     selectUsernameChanges,
-    snapshotSql,
     snapshotUsers,
     updateSql,
     usernameUpdateError,
@@ -105,11 +105,27 @@ test("username writes require the newest snapshot to be complete and fresh", () 
     db.exec(`CREATE TABLE d1_user(id TEXT, github_id INTEGER, github_username TEXT, synced_at INTEGER, snapshot_rows INTEGER);
         CREATE VIEW current_d1_user AS ${pipe};
         INSERT INTO d1_user VALUES ('old', 1, 'old', 70000, 1);`);
+    const snapshotSql = readFileSync(
+        new URL(
+            "../observability/endpoints/github_username_sync.pipe",
+            import.meta.url,
+        ),
+        "utf8",
+    )
+        .split("SQL >")[1]
+        .split("TYPE endpoint")[0];
     const read = () => db.prepare(snapshotSql).all();
     assert.throws(() => snapshotUsers({ data: read() }), /stale/);
     db.exec(`INSERT INTO d1_user VALUES ('first', 2, 'one', 99999, 3), ('second', 3, 'two', 99999, 3),
         ('unlinked', NULL, NULL, 99999, 3), ('earlier', 4, 'four', 99998, 1);`);
     const data = read();
+    assert.deepEqual(Object.keys(data[0]).sort(), [
+        "expected",
+        "githubId",
+        "githubUsername",
+        "id",
+        "syncedAt",
+    ]);
     assert.deepEqual(
         snapshotUsers({ data })
             .map((row) => row.id)
@@ -143,5 +159,19 @@ test("Wrangler failures identify the cause without exposing raw output", () => {
         const error = usernameUpdateError({ stderr, stdout: "private-value" });
         assert.match(error.message, expected);
         assert.doesNotMatch(error.message, /private-value/);
+    }
+});
+
+test("username sync requires its dedicated Tinybird token", async () => {
+    const saved = process.env.TINYBIRD_USERNAMES_READ_TOKEN;
+    delete process.env.TINYBIRD_USERNAMES_READ_TOKEN;
+    try {
+        await assert.rejects(
+            loadUsers(),
+            /TINYBIRD_USERNAMES_READ_TOKEN is required/,
+        );
+    } finally {
+        if (saved !== undefined)
+            process.env.TINYBIRD_USERNAMES_READ_TOKEN = saved;
     }
 });

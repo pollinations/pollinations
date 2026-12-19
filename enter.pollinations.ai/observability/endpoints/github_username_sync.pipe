@@ -1,0 +1,20 @@
+TOKEN tinybird_usernames_read READ
+
+DESCRIPTION >
+    Linked accounts for GitHub username sync. Return no rows if the newest
+    upload is incomplete or older than six hours.
+
+NODE linked_accounts
+SQL >
+    SELECT
+        id,
+        github_id AS githubId,
+        github_username AS githubUsername,
+        toUnixTimestamp(synced_at) AS syncedAt,
+        count(*) OVER () AS expected
+    FROM current_d1_user
+    WHERE github_id IS NOT NULL
+        AND toUnixTimestamp(synced_at) >= toUnixTimestamp(now()) - 6 * 3600
+        AND synced_at = (SELECT max(synced_at) FROM d1_user)
+
+TYPE endpoint

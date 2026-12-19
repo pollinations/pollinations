@@ -964,6 +964,32 @@ describe("error observability", () => {
     });
 
     it.each([
+        [JSON.stringify({ detail: "Queue full" }), "queue_full"],
+        [JSON.stringify({ detail: "Model not loaded" }), "upstream_error"],
+        // A typed refusal outranks the queue text.
+        [
+            JSON.stringify({ detail: "Queue full", error_type: "refusal" }),
+            "content_filtered",
+        ],
+        // Only the GPU worker's JSON shape counts, not any matching text.
+        ["Queue full", "upstream_error"],
+    ])("labels a GPU worker 503 %s", (responseBody, label) => {
+        const error = UpstreamError.fromProvider(503, {
+            message: "Image backend rejected request with status 503",
+            responseBody,
+            requestUrl: new URL("https://flux.example.test/generate"),
+        });
+        expect(errorCategory(error)).toBe(label);
+    });
+
+    it("keeps an empty GPU pool an outage, not a full queue", () => {
+        const error = UpstreamError.fromProvider(503, {
+            message: "No active flux servers available",
+        });
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
+    it.each([
         [
             {
                 error: {

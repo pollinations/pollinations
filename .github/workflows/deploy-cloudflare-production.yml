@@ -162,7 +162,9 @@ jobs:
       !cancelled() &&
       github.ref == 'refs/heads/production' &&
       needs.changes.outputs.infra_watch == 'true' &&
-      (needs.schema.result == 'skipped' ||
+      ((needs.changes.outputs.enter == 'false' &&
+        needs.changes.outputs.gen == 'false' &&
+        needs.changes.outputs.media == 'false') ||
        (needs.schema.result == 'success' &&
         (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')))
     runs-on: ubuntu-latest
@@ -219,10 +221,8 @@ jobs:
           npx wrangler versions view "$version_id" --json \
             | jq -e '.resources.bindings | any(.name == "GEN_KV" and .namespace_id == "a621f17ad3e34000971cffa616675c5b")'
 
-  # Gen's suite runs BEFORE the migration, not inside deploy-gen after it. Two
-  # reasons. It keeps a red gen test from letting a schema change reach
-  # production. It also shortens the time the old Gen serves the migrated
-  # schema while the new Workers roll out.
+  # Test changed services in parallel before migrating so a failed suite
+  # leaves the schema intact and old Workers spend less time on a new schema.
   test-gen:
     needs: changes
     if: needs.changes.outputs.gen == 'true'
@@ -246,15 +246,32 @@ jobs:
       - name: Typecheck
         run: npm run typecheck --workspace pollinations-gen
 
-  # Enter, Gen and Media share one schema. Check the GitHub receipt without
-  # asking for D1 access, even when Gen tests were skipped.
+  test-media:
+    needs: changes
+    if: needs.changes.outputs.media == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          check-latest: true
+      - run: npm ci
+      - run: npm test
+        working-directory: ./media.pollinations.ai
+
+  # Enter, Gen and Media share one schema. A skipped suite is safe only
+  # when its service isn't part of this deployment.
   schema:
-    needs: [changes, test-gen]
+    needs: [changes, test-gen, test-media]
     if: >-
       !cancelled() &&
       github.ref == 'refs/heads/production' &&
       needs.changes.result == 'success' &&
-      needs.test-gen.result != 'failure' &&
+      (needs.changes.outputs.gen == 'false' || needs.test-gen.result == 'success') &&
+      (needs.changes.outputs.media == 'false' || needs.test-media.result == 'success') &&
       (needs.changes.outputs.enter == 'true' ||
        needs.changes.outputs.gen == 'true' ||
        needs.changes.outputs.media == 'true')
@@ -577,10 +594,13 @@ jobs:
         run: npm run apply-lifecycle:production --workspace pollinations-gen
 
   deploy-media:
-    needs: [changes, schema, migrate]
+    # Media requires signInApp from Enter's key check. For this change,
+    # roll back Gen first, then Media, then Enter to avoid 503s on valid keys.
+    needs: [changes, schema, migrate, deploy-enter]
     if: >-
       !cancelled() &&
       needs.changes.outputs.media == 'true' &&
+      (needs.changes.outputs.enter == 'false' || needs.deploy-enter.result == 'success') &&
       needs.schema.result == 'success' &&
       (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')
     runs-on: ubuntu-latest
@@ -599,10 +619,6 @@ jobs:
 
       - name: Install workspace dependencies
         run: npm ci
-
-      - name: Test
-        run: npm test
-        working-directory: ./media.pollinations.ai
 
       - name: Apply R2 lifecycle rules
         env:
@@ -632,17 +648,21 @@ jobs:
         run: npm run push-secrets:production
         working-directory: ./media.pollinations.ai
 
-  # A Worker must exist before Gen or Enter can deploy a service binding to it.
-  # Deploy changed private MCP applications first. The automatic Applications
-  # workflow excludes MCP Workers so it cannot race this dependency chain.
+  # Deploy MCP → Enter → Media → Gen. Enter and Media call each other, and
+  # MCP calls Media. Add new fields or methods before callers require them,
+  # and keep old interfaces until all callers have switched.
+  # The Applications workflow excludes MCP Workers to avoid racing this chain.
   deploy-mcp-apps:
-    needs: [changes, deploy-media]
+    needs: [changes, schema, migrate]
     if: >-
-      always() &&
+      !cancelled() && !failure() &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.mcp_apps != '[]' &&
-      (needs.deploy-media.result == 'success' ||
-       needs.deploy-media.result == 'skipped')
+      ((needs.changes.outputs.enter == 'false' &&
+        needs.changes.outputs.gen == 'false' &&
+        needs.changes.outputs.media == 'false') ||
+       (needs.schema.result == 'success' &&
+        (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')))
     runs-on: ubuntu-latest
     environment: production
     strategy:

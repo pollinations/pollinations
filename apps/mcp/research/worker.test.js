@@ -314,6 +314,32 @@ test("Wikidata reads claims from the canonical entity after a merge", async (t) 
     ]);
 });
 
+test("Wikidata links to property and lexeme namespaces", async (t) => {
+    mock.method(globalThis, "fetch", async (input) => {
+        const params = new URL(input).searchParams;
+        if (params.get("action") === "wbgetentities") {
+            const id = params.get("ids");
+            return Response.json({ entities: { [id]: { id } } });
+        }
+        assert.equal(params.get("action"), "wbgetclaims");
+        return Response.json({ claims: {} });
+    });
+    const c = await client(t);
+    for (const [id, title] of [
+        ["P31", "Property:P31"],
+        ["L1", "Lexeme:L1"],
+    ]) {
+        const result = await call(c, "get_entity", {
+            id,
+            resolve_labels: false,
+        });
+        assert.equal(
+            value(result).url,
+            `https://www.wikidata.org/wiki/${title}`,
+        );
+    }
+});
+
 test("search_entities reports an error Wikidata sends with HTTP 200", async (t) => {
     const info = 'Unrecognized value for parameter "language": jp.';
     mock.method(globalThis, "fetch", async () =>

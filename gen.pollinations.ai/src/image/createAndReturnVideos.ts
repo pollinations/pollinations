@@ -29,10 +29,12 @@ import {
     callMinimaxH3MaxAPI,
     callMinimaxH3MaxTurboAPI,
 } from "./models/minimaxH3Model.ts";
+import { callMuseVideoVercelAPI } from "./models/museVideoVercelModel.ts";
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
     callOpenRouterFlux31VideoAPI,
+    callOpenRouterGeminiOmniAPI,
     callOpenRouterGrokVideoAPI,
     callOpenRouterSeedance25FlashAPI,
 } from "./models/openRouterVideoModel.ts";
@@ -77,6 +79,9 @@ export async function createAndReturnVideo(
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
             break;
+        case "google/gemini-omni-1.2-flash:openrouter":
+            result = await callOpenRouterGeminiOmniAPI(prompt, safeParams);
+            break;
         case "google/veo-3.1-fast":
             result = await callVeoAPI(prompt, safeParams);
             break;
@@ -93,7 +98,11 @@ export async function createAndReturnVideo(
         case "x-ai/grok-imagine-video-1.5:fal":
         case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
+        case "meta/muse-video-2":
             result = await callFalFallbackVideo(prompt, safeParams);
+            break;
+        case "meta/muse-video-2:vercel":
+            result = await callMuseVideoVercelAPI(prompt, safeParams);
             break;
         case "heygen/heygen-avatar-6":
         case "heygen/heygen-avatar-6:openrouter":
@@ -161,7 +170,7 @@ export async function createAndReturnVideo(
         case "kwaivgi/kling-v3.0-std":
         case "kwaivgi/kling-v3.0-pro":
         case "kwaivgi/kling-v4.0-flash":
-        case "kwaivgi/kling-v3.0-pro:azure":
+        case "kwaivgi/kling-v3.0-pro:fal":
             result = await callKlingVideoAPI(
                 prompt,
                 safeParams,

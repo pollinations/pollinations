@@ -70,9 +70,6 @@ NOT_WORK_LABELS = {"BEE-CENSUS", "HONEY-CENSUS", "VOTING"}
 APP_SUBMISSION_AREA = "App catalog & showcase"
 # Same date as REWARDS_START in enter.pollinations.ai/src/services/quests/groups/github-contributions.ts.
 REWARDS_START = "2026-11-05T00:00:00Z"
-# Items opened from this date announce $3 per PR and $1 per issue instead of $5 and $2.
-# Same date as LOWER_REWARDS_START in github-contributions.ts.
-LOWER_REWARDS_START = "2026-12-17T00:00:00Z"
 
 
 def log_debug(msg: str):
@@ -454,11 +451,10 @@ def write_reward_comment():
     """Announce the reward. Enter pays it without reading this comment."""
     if not reward_eligible():
         return
-    lower = ITEM_DATA.get("created_at", "") >= LOWER_REWARDS_START
     if IS_PULL_REQUEST:
-        reward, rule = 3 if lower else 5, "The PR author can claim this once it is merged into main. A `reward-N` label on this PR, or else on the community quest it closes, sets the amount instead."
+        reward, rule = 3, "The PR author can claim this once it is merged into main. A maintainer can change the category with a label: `reward-helpful` $0.50, `reward-substantial` $10 or `reward-major` $25. The bounty of a community quest it closes applies when higher."
     else:
-        reward, rule = 1 if lower else 2, "The issue author can claim this once a merged PR closes this issue, also when they wrote the fix."
+        reward, rule = 1, "The issue author can claim this once a merged PR closes this issue, also when they wrote the fix. A maintainer can change the category with a label: `reward-helpful` $0.25, `reward-substantial` $3 or `reward-major` $7."
     body = f"Earns 🌱 ${reward} in Quest balance\n\n{rule} Claim at https://enter.pollinations.ai/quests."
     try:
         r = requests.post(f"{GITHUB_API}/repos/{REPO_OWNER}/{REPO_NAME}/issues/{ISSUE_NUMBER}/comments",

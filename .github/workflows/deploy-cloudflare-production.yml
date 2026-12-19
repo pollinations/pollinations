@@ -9,6 +9,7 @@ on:
       - 'gen.pollinations.ai/**'
       - 'media.pollinations.ai/**'
       - 'operations/monitoring/infra-watch/**'
+      - 'operations/infrastructure/gpu/zonos/**'
       - 'shared/**'
       - 'packages/sdk/**'
       - 'packages/ui/**'
@@ -38,6 +39,7 @@ on:
           - all
           - enter
           - gen
+          - zonos
           - media
           - infra-watch
         default: all
@@ -60,6 +62,8 @@ jobs:
       gen: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'gen') || steps.filter.outputs.gen == 'true' }}
       media: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'media') || steps.filter.outputs.media == 'true' }}
       infra_watch: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'infra-watch') || steps.filter.outputs.infra_watch == 'true' }}
+      zonos: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos == 'true' }}
+      zonos_image: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos_image == 'true' }}
       mcp_apps: ${{ steps.mcp-apps.outputs.apps || '[]' }}
     steps:
       - name: Checkout code
@@ -91,6 +95,11 @@ jobs:
               - 'package-lock.json'
               - '.github/workflows/deploy-cloudflare-production.yml'
               - '.github/scripts/production-d1-schema.py'
+            zonos:
+              - 'operations/infrastructure/gpu/zonos/**'
+            # Probe-only fixes use the already deployed private service.
+            zonos_image:
+              - 'operations/infrastructure/gpu/zonos/{Dockerfile,weights.sha256,start.sh,decode-reference.sh,speech.mjs,worker.js,wrangler.jsonc}'
             gen:
               - 'gen.pollinations.ai/**'
               # Bundled into Gen's code-agent outbound Worker.
@@ -428,13 +437,44 @@ jobs:
           curl -fsS -X POST https://enter.pollinations.ai/api/admin/code-agents/redeploy \
             -H "Authorization: Bearer $token"
 
+  deploy-zonos:
+    needs: changes
+    if: needs.changes.outputs.zonos == 'true'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      - run: npm ci
+      - name: Build ZONOS without deployment credentials
+        if: needs.changes.outputs.zonos_image == 'true'
+        run: docker build --provenance=false -t "pollinations-zonos:$GITHUB_SHA" operations/infrastructure/gpu/zonos
+      - name: Publish private ZONOS
+        if: needs.changes.outputs.zonos_image == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: bash operations/infrastructure/gpu/zonos/deploy.sh
+
+      - name: Verify private Cloudflare speech before Gen
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+        run: node operations/infrastructure/gpu/zonos/check.mjs
+
   deploy-gen:
     # Gen calls Enter through a service binding. Publish the target first
     # when both change, so their Worker deployments cannot overlap.
-    needs: [changes, schema, migrate, deploy-media, deploy-mcp-apps, deploy-enter]
+    needs: [changes, schema, migrate, deploy-media, deploy-mcp-apps, deploy-enter, deploy-zonos]
     if: >-
       !cancelled() &&
       needs.changes.outputs.gen == 'true' &&
+      (needs.changes.outputs.zonos == 'false' || needs.deploy-zonos.result == 'success') &&
       needs.schema.result == 'success' &&
       (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success') &&
       (needs.changes.outputs.enter == 'false' || needs.deploy-enter.result == 'success') &&
@@ -510,7 +550,7 @@ jobs:
             | curl -fsS -X PATCH "$url" -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
                 -H "Content-Type: application/json" --data @- --output /dev/null
 
-      - name: Verify production VPC binding
+      - name: Verify production GPU and ZONOS service bindings
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
         run: |
@@ -518,7 +558,7 @@ jobs:
           version_id="$(./node_modules/.bin/wrangler deployments list --config gen.pollinations.ai/wrangler.toml --env production --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
           test -n "$version_id"
           ./node_modules/.bin/wrangler versions view "$version_id" --config gen.pollinations.ai/wrangler.toml --env production --json \
-            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC")'
+            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC") and all(.name != "ZONOS3_VPC") and any(.name == "ZONOS3_CONTAINER" and .service == "pollinations-zonos")'
 
       - name: Verify Enter answers after Gen's deploy
         run: |

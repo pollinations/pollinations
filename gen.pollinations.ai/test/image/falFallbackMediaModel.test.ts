@@ -11,7 +11,11 @@ import {
     callMireloSfxAPI,
 } from "../../src/image/models/falFallbackMediaModel.ts";
 import { callFluxKleinAPI } from "../../src/image/models/fluxKleinModel.ts";
-import type { ImageParams } from "../../src/image/params.ts";
+import { callMuseVideoVercelAPI } from "../../src/image/models/museVideoVercelModel.ts";
+import {
+    type ImageParams,
+    pricingInputFromParams,
+} from "../../src/image/params.ts";
 
 const STATUS_URL = "https://queue.fal.run/requests/test/status";
 const RESULT_URL = "https://queue.fal.run/requests/test";
@@ -106,6 +110,84 @@ afterEach(() => {
 });
 
 describe("Fal fallback media models", () => {
+    it("falls back to fal for Kling Pro on Azure 503 at the existing paid price", async () => {
+        syncImageEnv(
+            {
+                AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY: "test-azure-key",
+            } as CloudflareBindings,
+            ["AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY"],
+        );
+        const model = "kwaivgi/kling-v3.0-pro";
+        const fallback = "kwaivgi/kling-v3.0-pro:fal";
+        const primary = IMAGE_SERVICES[model];
+        const backup = IMAGE_SERVICES[fallback];
+        expect(primary).toMatchObject({
+            paidOnly: true,
+            provider: "azure",
+            fallbacks: [fallback],
+        });
+        expect(backup).toMatchObject({
+            paidOnly: true,
+            provider: "fal",
+            fallbackOnly: true,
+        });
+
+        const requests = mockFal({ video: { url: MEDIA_URL } }, 200, 3.6, 0.14);
+        vi.mocked(fetch).mockImplementationOnce(async (input) => {
+            expect(String(input)).toBe(
+                "https://myceli-prod-img-2-eastus2.services.ai.azure.com/providers/falai/v1/kling/v3/pro/text-to-video",
+            );
+            return Response.json(
+                { error: "Azure unavailable" },
+                { status: 503 },
+            );
+        });
+
+        const pending = withModelFallback(
+            [
+                { id: model, definition: primary },
+                { id: fallback, definition: backup },
+            ],
+            ({ id }) =>
+                createAndReturnVideo("a windmill", {
+                    ...baseParams,
+                    model: id as ImageParams["model"],
+                    duration: 3,
+                    resolution: "1080p",
+                    aspectRatio: "16:9",
+                }),
+        );
+        await vi.advanceTimersByTimeAsync(5_000);
+        const { result, index } = await pending;
+        expect(index).toBe(1);
+        expect(result.trackingData.actualModel).toBe(fallback);
+        expect(
+            requests.some(
+                ({ url }) =>
+                    url ===
+                    "https://queue.fal.run/fal-ai/kling-video/v3/pro/text-to-video",
+            ),
+        ).toBe(true);
+        const { usage } = result.trackingData;
+        expect(
+            calculateUsageBilling({ model, usage, servedBy: primary }),
+        ).toMatchObject({
+            price: { totalPrice: 0.504 },
+            cost: { totalCost: expect.closeTo(0.5544, 8) },
+        });
+        expect(
+            calculateUsageBilling({
+                model,
+                usage,
+                servedBy: backup,
+                quotedBy: primary,
+            }),
+        ).toMatchObject({
+            price: { totalPrice: 0.504 },
+            cost: { totalCost: expect.closeTo(0.504, 8) },
+        });
+    });
+
     it.each([
         [undefined, "16:9", false, 1024, 1024, 5, "16:9"],
         [10, "9:16", true, 1080, 720, 10, "3:2"],
@@ -252,6 +334,51 @@ describe("Fal fallback media models", () => {
             usage: { completionImageTokens: 1 },
         });
     });
+
+    it.each([
+        [[], "meta/muse-image-2", {}],
+        [
+            ["https://example.com/a.png"],
+            "meta/muse-image-2/edit",
+            { image_urls: ["https://example.com/a.png"] },
+        ],
+    ] as const)(
+        "sends Muse Image 2 with %j references to %s, without a seed",
+        async (image, endpoint, extra) => {
+            const requests = mockFal(
+                { images: [{ url: MEDIA_URL, content_type: "image/png" }] },
+                200,
+                1,
+                0.01,
+            );
+            const resultPromise = callFalFallbackImage("a poster", {
+                ...baseParams,
+                model: "meta/muse-image-2",
+                width: 1536,
+                height: 1024,
+                image: [...image],
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                requests.find(
+                    (r) => r.url === `https://queue.fal.run/${endpoint}`,
+                )?.body,
+            ).toEqual({
+                prompt: "a poster",
+                ...extra,
+                image_size: { width: 1536, height: 1024 },
+                num_images: 1,
+            });
+            // Billed from fal's reported units at its live unit price.
+            expect(result.trackingData).toEqual({
+                actualModel: "meta/muse-image-2",
+                usage: { completionImageTokens: 1 },
+                providerBilling: { units: 1, unitCost: 0.01 },
+            });
+        },
+    );
 
     it.each([
         [[], "fal-ai/flux-2/klein/4b", {}],
@@ -525,7 +652,15 @@ describe("Fal fallback media models", () => {
         await vi.advanceTimersByTimeAsync(5_000);
         await resultPromise;
 
-        expect(requests[0].body).toEqual({
+        // providerPriced adds a /pricing probe before the submit, so select
+        // the generation request itself (the filter the sibling tests use).
+        expect(
+            requests.find(
+                ({ url }) =>
+                    url.includes("/image-to-video") &&
+                    !url.includes("/pricing"),
+            )?.body,
+        ).toEqual({
             prompt: "move",
             duration: 5,
             resolution: "720p",
@@ -688,6 +823,148 @@ describe("Fal fallback media models", () => {
         });
     });
 
+    it.each([
+        [
+            [],
+            "meta/muse-video-2/text-to-video",
+            { aspect_ratio: "21:9" },
+            "21:9",
+        ],
+        [
+            ["https://example.com/frame.png"],
+            "meta/muse-video-2/image-to-video",
+            { image_url: "https://example.com/frame.png" },
+            undefined,
+        ],
+    ] as const)(
+        "sends Muse Video 2 with frames %j to %s, billed from fal's units without a seed",
+        async (image, endpoint, extra, aspectRatio) => {
+            const requests = mockFal(
+                { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+                200,
+                12,
+                0.08,
+            );
+            const resultPromise = callFalFallbackVideo("a blue circle", {
+                ...baseParams,
+                model: "meta/muse-video-2",
+                duration: 12,
+                aspectRatio,
+                image: [...image],
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                requests.find(
+                    (r) => r.url === `https://queue.fal.run/${endpoint}`,
+                )?.body,
+            ).toEqual({
+                prompt: "a blue circle",
+                duration: 12,
+                resolution: "720p",
+                ...extra,
+            });
+            expect(result.durationSeconds).toBe(12);
+            expect(result.trackingData).toMatchObject({
+                actualModel: "meta/muse-video-2",
+                providerBilling: { units: 12, unitCost: 0.08 },
+            });
+        },
+    );
+
+    const SOURCE = "https://media.pollinations.ai/source.mp4";
+    const REF_IMAGE = "https://media.pollinations.ai/ref.png";
+    it.each([
+        [
+            "edit",
+            { task_type: "edit", reference_videos: [SOURCE] },
+            "meta/muse-video-2/video-to-video",
+            { video_urls: [SOURCE] },
+        ],
+        [
+            "extend",
+            {
+                task_type: "extend",
+                duration: 8,
+                reference_videos: [SOURCE],
+                reference_images: [REF_IMAGE],
+            },
+            "meta/muse-video-2/continue-video",
+            {
+                video_url: SOURCE,
+                duration: 8,
+                reference_image_urls: [REF_IMAGE],
+            },
+        ],
+        [
+            "reference",
+            {
+                task_type: "reference",
+                aspectRatio: "9:16",
+                reference_images: [REF_IMAGE],
+            },
+            "meta/muse-video-2/reference-to-video",
+            {
+                duration: 5,
+                aspect_ratio: "9:16",
+                reference_image_urls: [REF_IMAGE],
+            },
+        ],
+    ] as [string, Partial<ImageParams>, string, Record<string, unknown>][])(
+        "sends Muse Video 2 task %s to its own fal endpoint at that endpoint's price",
+        async (_task, extra, endpoint, body) => {
+            const requests = mockFal(
+                { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+                200,
+                10,
+                0.04,
+            );
+            const resultPromise = callFalFallbackVideo("make it rain", {
+                ...baseParams,
+                model: "meta/muse-video-2",
+                ...extra,
+            });
+            await vi.advanceTimersByTimeAsync(5_000);
+            const result = await resultPromise;
+
+            expect(
+                new URL(requests[0].url).searchParams.get("endpoint_id"),
+            ).toBe(endpoint);
+            expect(requests[1]).toEqual({
+                url: `https://queue.fal.run/${endpoint}`,
+                body: { prompt: "make it rain", ...body },
+            });
+            expect(result.trackingData.providerBilling).toEqual({
+                units: 10,
+                unitCost: 0.04,
+            });
+        },
+    );
+
+    it("rejects Muse Video 2 extend with a second video", async () => {
+        mockFal({});
+        await expect(
+            callFalFallbackVideo("more", {
+                ...baseParams,
+                model: "meta/muse-video-2",
+                task_type: "extend",
+                reference_videos: [SOURCE, SOURCE],
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+    });
+
+    it("refuses task_type and reference media on the Vercel Muse route", async () => {
+        await expect(
+            callMuseVideoVercelAPI("edit this", {
+                ...baseParams,
+                model: "meta/muse-video-2:vercel",
+                task_type: "edit",
+                reference_videos: [SOURCE],
+            }),
+        ).rejects.toMatchObject({ status: 400 });
+    });
+
     it("maps Wan 2.2 start and end frames to the Fal turbo endpoint with the start frame's ratio", async () => {
         const requests = mockFal({
             video: { url: MEDIA_URL, content_type: "video/mp4" },
@@ -722,6 +999,54 @@ describe("Fal fallback media models", () => {
             actualModel: "alibaba/wan-2.2-fast",
             usage: { promptImageTokens: 2, completionVideoSeconds: 5 },
         });
+    });
+
+    it("sends a Wan 2.2 edit to fal video-to-video, billed from fal's units", async () => {
+        const endpoint = "fal-ai/wan/v2.2-a14b/video-to-video";
+        const requests = mockFal(
+            { video: { url: MEDIA_URL, content_type: "video/mp4" } },
+            200,
+            2.53,
+            0.08,
+        );
+        const resultPromise = callFalFallbackVideo("make it snow", {
+            ...baseParams,
+            model: "alibaba/wan-2.2-fast",
+            task_type: "edit",
+            reference_videos: ["https://example.com/source.mp4"],
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await resultPromise;
+
+        expect(requests[0].url).toBe(
+            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpoint)}`,
+        );
+        expect(requests[1]).toEqual({
+            url: `https://queue.fal.run/${endpoint}`,
+            body: {
+                prompt: "make it snow",
+                video_url: "https://example.com/source.mp4",
+                resolution: "480p",
+                resample_fps: true,
+                seed: 42,
+            },
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "alibaba/wan-2.2-fast",
+            usage: { completionVideoSeconds: 5 },
+            providerBilling: { units: 2.53, unitCost: 0.08 },
+        });
+        const billed = calculateUsageBilling({
+            model: "alibaba/wan-2.2-fast",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["alibaba/wan-2.2-fast"],
+            input: {
+                hasReferenceVideo: true,
+                providerBilling: result.trackingData.providerBilling,
+            },
+        });
+        expect(billed.costVariant).toBe("video_in");
+        expect(billed.cost.totalCost).toBeCloseTo(0.2024);
     });
 
     it("routes the wan-2.2-fast base id to Fal turbo (Replicate isolated)", async () => {
@@ -910,5 +1235,132 @@ describe("Grok Replicate primary", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.07, 12);
         expect(billing.price.totalPrice).toBe(0.07291669);
+    });
+
+    const SOURCE_URL = "https://media.example/source";
+    const editParams: ImageParams = {
+        ...baseParams,
+        model: "x-ai/grok-imagine-video",
+        duration: 5,
+        task_type: "edit",
+        reference_videos: [SOURCE_URL],
+    };
+
+    it("sends an edit's source video inline and bills its output at the edit rate", async () => {
+        const bodies: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            const href = url.toString();
+            if (href === SOURCE_URL || href === MEDIA_URL) {
+                return new Response(MEDIA_BYTES, {
+                    headers: { "content-type": "video/mp4" },
+                });
+            }
+            bodies.push(JSON.parse(init?.body as string));
+            return Response.json({
+                id: "grok",
+                status: "succeeded",
+                output: MEDIA_URL,
+                metrics: {
+                    predict_time: 32,
+                    video_output_duration_seconds: 2.708333,
+                },
+            });
+        });
+        const result = await createAndReturnVideo("make it red", editParams);
+
+        // Replicate refuses a video URL without a file extension; length,
+        // shape and resolution follow the source.
+        expect(bodies).toEqual([
+            {
+                input: {
+                    prompt: "make it red",
+                    video: `data:video/mp4;base64,${Buffer.from(MEDIA_BYTES).toString("base64")}`,
+                },
+            },
+        ]);
+        expect(result.durationSeconds).toBe(2.708333);
+        expect(result.trackingData.usage).toEqual({
+            completionVideoSeconds: 2.708333,
+        });
+        const billing = calculateUsageBilling({
+            model: "x-ai/grok-imagine-video",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["x-ai/grok-imagine-video"],
+            input: pricingInputFromParams(editParams),
+        });
+        expect(billing.costVariant).toBe("edit");
+        expect(billing.price.totalPrice).toBeCloseTo(0.05 * 2.708333, 8);
+    });
+
+    it("refuses reference_videos without task_type=edit on either route", async () => {
+        const fetchSpy = vi.spyOn(globalThis, "fetch");
+        const params = { ...editParams, task_type: undefined };
+        for (const model of [
+            "x-ai/grok-imagine-video",
+            "x-ai/grok-imagine-video:fal",
+        ] as const) {
+            await expect(
+                createAndReturnVideo("make it red", { ...params, model }),
+            ).rejects.toMatchObject({ status: 400 });
+        }
+        expect(fetchSpy).not.toHaveBeenCalled();
+    });
+
+    it("edits on fal's edit-video endpoint at its live price", async () => {
+        const requests = mockFal(
+            { video: { url: MEDIA_URL, duration: 2.708333 } },
+            200,
+            7.2,
+            0.05,
+        );
+        const pending = createAndReturnVideo("make it red", {
+            ...editParams,
+            model: "x-ai/grok-imagine-video:fal",
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await pending;
+
+        expect(
+            requests
+                .filter(({ url }) => url.includes("/v1/models/pricing"))
+                .map(({ url }) => new URL(url).searchParams.get("endpoint_id")),
+        ).toEqual(["xai/grok-imagine-video/edit-video"]);
+        expect(
+            requests.find(
+                ({ url }) =>
+                    url ===
+                    "https://queue.fal.run/xai/grok-imagine-video/edit-video",
+            )?.body,
+        ).toEqual({ prompt: "make it red", video_url: SOURCE_URL });
+        expect(result.trackingData).toEqual({
+            actualModel: "x-ai/grok-imagine-video:fal",
+            usage: { completionVideoSeconds: 2.708333 },
+            providerBilling: { units: 7.2, unitCost: 0.05 },
+        });
+    });
+});
+
+// The grok 1.5 fal route must settle on fal's own receipt like its sibling
+// x-ai/grok-imagine-video:fal (providerPriced): fal's weighted billable units
+// at the endpoint's live price, not the requested duration re-priced through
+// the registry sheet.
+describe("grok video 1.5 fal settles on the fal receipt", () => {
+    it("bills fal's reported billable units at the live unit price", async () => {
+        const requests = mockFal({
+            video: { url: MEDIA_URL, content_type: "video/mp4" },
+        });
+        const resultPromise = callFalFallbackVideo("move", {
+            ...baseParams,
+            model: "x-ai/grok-imagine-video-1.5:fal",
+            duration: 5,
+            resolution: "720p",
+        });
+        await vi.advanceTimersByTimeAsync(5_000);
+        const result = await resultPromise;
+
+        expect(result.trackingData?.providerBilling).toEqual({
+            units: 1,
+            unitCost: 0.17,
+        });
     });
 });

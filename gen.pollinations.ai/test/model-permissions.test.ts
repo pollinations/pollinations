@@ -508,21 +508,28 @@ test("paid-only video models refuse Quest-only balances with a JSON 402", async 
     expect(JSON.stringify(body)).not.toContain("TypeError");
 });
 
-test("filters non-Azure and non-Fireworks text models by paid balance", async ({
+test("filters paid-only text models by paid balance", async ({
     apiKey,
     paidApiKey,
 }) => {
-    const [freeResponse, paidResponse, generation] = await Promise.all([
-        fetchWorker("/v1/models", {
-            headers: { Authorization: `Bearer ${apiKey}` },
-        }),
-        fetchWorker("/v1/models", {
-            headers: { Authorization: `Bearer ${paidApiKey}` },
-        }),
-        fetchWorker("/text/paid-only-check?model=mistral", {
-            headers: { Authorization: `Bearer ${apiKey}` },
-        }),
-    ]);
+    const [freeResponse, paidResponse, generation, deepseekGeneration] =
+        await Promise.all([
+            fetchWorker("/v1/models", {
+                headers: { Authorization: `Bearer ${apiKey}` },
+            }),
+            fetchWorker("/v1/models", {
+                headers: { Authorization: `Bearer ${paidApiKey}` },
+            }),
+            fetchWorker("/text/paid-only-check?model=mistral", {
+                headers: { Authorization: `Bearer ${apiKey}` },
+            }),
+            fetchWorker(
+                "/text/paid-only-check?model=deepseek/deepseek-v4.1-flash-1214",
+                {
+                    headers: { Authorization: `Bearer ${apiKey}` },
+                },
+            ),
+        ]);
 
     expect(freeResponse.status).toBe(200);
     expect(paidResponse.status).toBe(200);
@@ -534,11 +541,7 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         data: { id: string }[];
     };
     // Approved quest credit exceptions outside Azure and Fireworks.
-    const questExceptions = [
-        "qwen/qwen3guard-gen-8b",
-        "respan/span-01-lite",
-        "vllm-sr/d3",
-    ];
+    const questExceptions = ["respan/span-01-lite"];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
         return (
@@ -560,14 +563,21 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         paidProviderModelNames.every((model) => paidModelNames.has(model)),
     ).toBe(true);
 
-    expect(generation.status).toBe(TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402);
-    if (TEXT_BALANCE_NOTICE_ENABLED) {
-        expect(await generation.text()).toContain(
-            "?ref=agent_low_balance_topup",
-        );
-        expect(generation.headers.get("cache-control")).toBe(
-            "private, no-store",
-        );
+    const deepseek = "deepseek/deepseek-v4.1-flash-1214";
+    expect(freeModelNames.has(deepseek)).toBe(false);
+    expect(paidModelNames.has(deepseek)).toBe(true);
+    expect(freeModelNames.has("deepseek/deepseek-v4.1-flash-1017")).toBe(true);
+
+    for (const response of [generation, deepseekGeneration]) {
+        expect(response.status).toBe(TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402);
+        if (TEXT_BALANCE_NOTICE_ENABLED) {
+            expect(await response.text()).toContain(
+                "?ref=agent_low_balance_topup",
+            );
+            expect(response.headers.get("cache-control")).toBe(
+                "private, no-store",
+            );
+        }
     }
 }, 15_000);
 

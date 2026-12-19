@@ -39,6 +39,7 @@ import {
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { refreshCommunityCatalog } from "./community-models.ts";
+import { checkGpuBackups } from "./image/gpuBackup.ts";
 import {
     ingestMediaReceipts,
     type MediaLibraryReceipt,
@@ -63,7 +64,11 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
 import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
-import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
+import {
+    modelStatsRoutes,
+    modelStatusRoutes,
+    publicStatsRoutes,
+} from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
@@ -296,6 +301,9 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .all("/account/", (c) => fetchEnter(c, new URL(c.req.url)))
     .all("/account/*", (c) => {
         const url = new URL(c.req.url);
+        // URL parsing resolves dot segments, plain or percent-encoded, so
+        // "/account/%2e%2e/x" would otherwise reach Enter's "/api/x".
+        if (!url.pathname.startsWith("/account/")) return notFound();
         url.pathname = `/api${stripTrailingSlash(url.pathname)}`;
         return fetchEnter(c, url);
     })
@@ -336,6 +344,7 @@ app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .route("/", jobRoutes)
     .route("/", modelStatusRoutes)
     .route("/", modelStatsRoutes)
+    .route("/", publicStatsRoutes)
     .route(
         "/",
         // The Messages route already counted this request against the edge
@@ -439,6 +448,11 @@ async function runScheduled(
         });
         return;
     }
+    ctx.waitUntil(
+        checkGpuBackups(env, controller.scheduledTime).catch(() => {
+            console.error("GPU backup health snapshot failed");
+        }),
+    );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.

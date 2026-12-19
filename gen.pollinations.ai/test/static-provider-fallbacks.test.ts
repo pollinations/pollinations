@@ -15,7 +15,7 @@ import {
 } from "@shared/registry/registry.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { TEXT_FALLBACKS } from "@shared/registry/text-fallbacks.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../src/text/availableModels.ts";
 import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.ts";
 import { syncTextEnvironment } from "../src/text/environment.ts";
@@ -24,6 +24,60 @@ import {
     textCapabilityError,
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
+
+describe("Jev 1.16 pricing", () => {
+    it.each([
+        ["2026-12-31T23:59:59Z", 0.021],
+        ["2027-01-01T00:00:00Z", 0.042],
+    ] as const)(
+        "keeps the same customer rate on either route at %s",
+        (date, rate) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "typesafe/jev-1.16";
+            const primary = TEXT_SERVICES[model];
+            const fallback =
+                TEXT_SERVICES["typesafe/jev-1.16:openrouter:typesafe"];
+            const usage = {
+                promptTextTokens: 1_000_000,
+                completionTextTokens: 34,
+            };
+            try {
+                const direct = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: primary,
+                });
+                const failover = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: fallback,
+                    quotedBy: primary,
+                    output: { usage: { cost: rate } },
+                });
+                expect(direct.cost.totalCost).toBeCloseTo(rate, 12);
+                expect(direct.price.totalPrice).toBe(rate);
+                expect(failover.cost.totalCost).toBeCloseTo(rate * 1.055, 12);
+                expect(failover.price.totalPrice).toBe(rate);
+
+                // The OpenRouter receipt wins if its discount expires on a different day.
+                const discountedFailover = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: fallback,
+                    quotedBy: primary,
+                    output: { usage: { cost: 0.021 } },
+                });
+                expect(discountedFailover.cost.totalCost).toBeCloseTo(
+                    0.022155,
+                    12,
+                );
+                expect(discountedFailover.price.totalPrice).toBe(rate);
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
+});
 
 describe("Cloudflare Clef 2 decision route", () => {
     it("registers a paid OpenRouter decision model without aliases", () => {
@@ -50,6 +104,64 @@ describe("Cloudflare Clef 2 decision route", () => {
                 },
             },
         });
+    });
+});
+
+describe("Drex Max v2 decision routes", () => {
+    it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
+        const model = TEXT_SERVICES["nace-ai/drex-max-v2"];
+        const fallback =
+            TEXT_SERVICES["nace-ai/drex-max-v2:openrouter:deepinfra"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "vercel",
+            paidOnly: true,
+            contextLength: 262144,
+            inputModalities: ["text", "image"],
+            fallbacks: ["nace-ai/drex-max-v2:openrouter:deepinfra"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            paidOnly: true,
+            aliases: [],
+        });
+        const primaryRoute = findModelByName("nace-ai/drex-max-v2");
+        const fallbackRoute = findModelByName(
+            "nace-ai/drex-max-v2:openrouter:deepinfra",
+        );
+        expect(primaryRoute?.useSystemOneApi).toBe(true);
+        expect(fallbackRoute?.useSystemOneApi).toBe(true);
+        expect(primaryRoute?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["nace-ai"] } },
+            },
+        });
+        expect(fallbackRoute?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["deepinfra"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+        const billed = calculateUsageBilling({
+            model: "nace-ai/drex-max-v2",
+            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            servedBy: fallback,
+            quotedBy: model,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0000633, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.00004, 12);
     });
 });
 
@@ -259,6 +371,8 @@ describe("Inkling 2 Mini OpenRouter route", () => {
 });
 
 const OPENROUTER_ROUTES = [
+    ["mistralai/mistral-5-flash", "mistralai/mistral-5-flash", "mistral/zdr"],
+    ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],
     [
@@ -873,8 +987,8 @@ describe("static provider fallbacks", () => {
             }),
         ).toBe("long_context");
         expect(fallback.priceMultiplier).toBe(1);
-        expect(primary.paidOnly).toBe(true);
-        expect(fallback.paidOnly).toBe(true);
+        expect(primary.paidOnly).toBe(false);
+        expect(fallback.paidOnly).toBe(false);
         const billing = calculateUsageBilling({
             model: "openai/gpt-6-astra",
             usage: { promptTextTokens: 11, completionTextTokens: 5 },
@@ -895,7 +1009,7 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
-        ["openai/gpt-6.2-astra", true],
+        ["openai/gpt-6.2-astra", false],
         ["openai/gpt-6.2-sol", false],
     ] as const)(
         "keeps the same credit eligibility when %s falls back to AWS",
@@ -1257,7 +1371,7 @@ describe("static provider fallbacks", () => {
             TEXT_SERVICES["openai/gpt-6-luna-decisions:openrouter"];
         expect(primary).toMatchObject({
             provider: "azure",
-            paidOnly: true,
+            paidOnly: false,
             aliases: [],
             fallbacks: [
                 "openai/gpt-6-luna-decisions:openai",
@@ -1266,7 +1380,7 @@ describe("static provider fallbacks", () => {
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
-            paidOnly: true,
+            paidOnly: false,
             hidden: true,
             fallbackOnly: true,
             aliases: [],
@@ -1532,6 +1646,45 @@ describe("static provider fallbacks", () => {
                 tools: [{ type: "function", function: { name: "lookup" } }],
             }),
         ).toBe(true);
+    });
+
+    it("quotes Muse Ember 1.1 at Vercel list rates and absorbs the OpenRouter fee on fallback", () => {
+        const primary = TEXT_SERVICES["meta/muse-ember-1.1"];
+        const fallback = TEXT_SERVICES["meta/muse-ember-1.1:openrouter"];
+        expect(primary).toMatchObject({
+            provider: "vercel",
+            paidOnly: true,
+            priceMultiplier: 1,
+            aliases: [],
+            fallbacks: ["meta/muse-ember-1.1:openrouter"],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            aliases: [],
+            tools: true,
+        });
+        expect(findModelByName("meta/muse-ember-1.1")?.config()).toMatchObject({
+            model: "meta/muse-ember-1.1",
+        });
+        expect(
+            findModelByName("meta/muse-ember-1.1:openrouter")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "meta/muse-ember-1.1",
+        });
+        const billing = calculateUsageBilling({
+            model: "meta/muse-ember-1.1",
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        // OpenRouter list rates plus its 5.5% credit fee ($0.07385 in,
+        // $0.36925 out per 1M) set the cost; the Vercel quote ($0.07 in,
+        // $0.35 out) sets the price.
+        expect(billing.cost.totalCost).toBeCloseTo(0.0004431, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00042, 12);
     });
 
     it("keeps the Azure gpt-5.6-luna quote when AWS serves it", () => {

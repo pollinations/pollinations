@@ -55,8 +55,6 @@ export type MockGithubState = {
         number: number;
         authorLogin: string;
         mergedAt: string;
-        // Defaults to mergedAt.
-        createdAt?: string;
         authorId?: number;
         base?: string;
         labels?: string[];
@@ -79,6 +77,7 @@ export type MockGithubState = {
         ghsa_id: string;
         state: "published" | "triage";
         severity: string | null;
+        published_at: string;
         credits: { id: number; type: string; state: string }[];
     }>;
     requests: Array<{ method: string; path: string; url: string }>;
@@ -111,7 +110,6 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         number: pr.number,
         title: `PR ${pr.number}`,
         url: `https://github.com/${REPO}/pull/${pr.number}`,
-        createdAt: pr.createdAt ?? pr.mergedAt,
         mergedAt: pr.mergedAt,
         author: { databaseId: pr.authorId ?? state.user.id },
         labels: {

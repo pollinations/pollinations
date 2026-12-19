@@ -42,52 +42,30 @@ binding = "LIBRARY_RECEIPTS"
 service = "pollinations-enter"
 entrypoint = "LibraryReceipts"
 
-# Separate staging storage for upload and retention tests.
+# Build inputs only. deploy-isolated-staging.mjs supplies the .dev account and resources.
 [env.staging]
-name = "pollinations-media-staging"
 workers_dev = false
-
-[[env.staging.analytics_engine_datasets]]
-binding = "REFUSAL_METRICS"
-dataset = "rate_limit_refusals_staging"
-
-[[env.staging.routes]]
-pattern = "staging.media.pollinations.ai"
-custom_domain = true
+preview_urls = false
 
 [[env.staging.ratelimits]]
 name = "PRIVATE_LIBRARY_RATE_LIMITER"
 namespace_id = "1056"
 simple = { limit = 60, period = 60 }
 
-[env.staging.triggers]
-crons = ["* * * * *"]
-
 [env.staging.vars]
-MEDIA_ORIGIN = "https://staging.media.pollinations.ai"
 ENVIRONMENT = "staging"
 D1_CALL_TELEMETRY = "on"
 TINYBIRD_INGEST_URL = "https://api.europe-west2.gcp.tinybird.co/v0/events?name=generation_event_v2"
 REFUSAL_SERVICE = "media"
 MAX_FILE_SIZE = "419430400"
 
-[[env.staging.r2_buckets]]
-binding = "MEDIA_BUCKET"
-bucket_name = "pollinations-media-staging"
-
-[[env.staging.d1_databases]]
-binding = "DB"
-database_name = "staging-pollinations-enter-db"
-database_id = "2cb1cf1a-a18a-4cad-a4bb-be64e3c0e39f"
-migrations_dir = "../enter.pollinations.ai/drizzle"
-
 [[env.staging.services]]
 binding = "ENTER"
-service = "pollinations-enter-staging"
+service = "enter"
 
 [[env.staging.services]]
 binding = "LIBRARY_RECEIPTS"
-service = "pollinations-enter-staging"
+service = "enter"
 entrypoint = "LibraryReceipts"
 
 [[env.staging.ratelimits]]
@@ -118,6 +96,7 @@ simple = { limit = 100, period = 60 }
 # Production environment
 # Single-request 400 MiB uploads require the pollinations.ai zone's maximum
 # upload setting to be at least 425 MB.
+
 [env.production]
 name = "pollinations-media-prod"
 

@@ -567,6 +567,34 @@ class ContributorsTest(unittest.TestCase):
             api.return_value.status_code = 404
             self.assertIsNone(github_account("user/404-test", "test"))
 
+    def test_id_mismatch_ignores_login_registered_after_pr_merge(self):
+        user = lambda user_id, login, kind="User", created="2020-01-01T00:00:00Z": {
+            "id": user_id, "login": login, "type": kind, "created_at": created,
+            "avatar_url": f"av{user_id}", "html_url": f"gh/{login}"}
+        github = {
+            "user/808": user(808, "TechMitten"),
+            "users/techcow2": user(9999, "techcow2", created="2026-08-17T00:00:00Z"),
+            "user/555": user(555, "art-otakus", "Organization"),
+            "users/pixArt": user(4040, "pixArt", created="2026-08-17T00:00:00Z"),
+        }
+        prs = [
+            {
+                "author": None,
+                "mergedAt": "2026-01-15T10:00:00Z",
+                "mergeCommit": {
+                    "message": (
+                        "Co-authored-by: Tech <808+techcow2@users.noreply.github.com>\n"
+                        "Co-authored-by: Pix <555+pixArt@users.noreply.github.com>\n"
+                    )
+                },
+            }
+        ]
+        with patch("contributors.github_account", side_effect=lambda path, _token: github.get(path)):
+            ranked = rank_contributors(prs, "test")
+        # Renamed author keeps credit when a new account takes their old login later;
+        # a mismatched org id paired with a post-merge login credits no one.
+        self.assertEqual([(p["id"], p["login"], p["prs"]) for p in ranked], [(808, "TechMitten", 1)])
+
 
 class ModelCardsTest(unittest.TestCase):
     def test_each_model_keeps_all_changes_and_its_access(self):
@@ -1721,8 +1749,11 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual({n: pr["required"] for n, pr in state["held"].items()},
                          {"8": [f"{legacy}:deploy (text)"],
                           "9": [f"{legacy}:deploy (image)", f"{legacy}:deploy (text)"]})  # shared/ is in both
-        # Each job checks out master when it starts: a deploy started before a merge does not
-        # ship it, and a rollback (no "Deploy master") ships nothing.
+        # Both legs check out the revision the check job resolved once: a run resolved before a
+        # merge does not ship it, and a rollback (no "Deploy master") ships nothing.
+        def check(resolved):
+            return {"name": "check", "conclusion": "success", "steps": [
+                {"name": deploy_posts.RESOLVE, "conclusion": "success", "started_at": resolved}]}
         def job(worker, started, deploy="success"):
             return {"name": f"deploy ({worker})", "conclusion": "success", "started_at": started,
                     "steps": [{"name": "Deploy master", "conclusion": deploy}]}
@@ -1730,8 +1761,10 @@ class DeploymentReadinessTest(unittest.TestCase):
                  "status": "completed", "updated_at": "2026-10-21T13:01:00Z"},
                 {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
                  "status": "completed", "updated_at": "2026-10-21T11:01:00Z"}]
-        jobs = {1: [job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
-                2: [job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
+        jobs = {1: [check("2026-10-21T11:00:00Z"),
+                    job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
+                2: [check("2026-10-21T13:00:00Z"),
+                    job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
         def runs_api(path, **params):
             if path.endswith("/runs"):
                 self.assertNotIn("branch", params)  # dispatched from main or production
@@ -1792,7 +1825,7 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(state["held"]["20599"]["required"],
                          [f"{deploy_posts.LEGACY}:deploy (text)"])
 
-    def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
+    def test_legacy_run_resolved_before_a_merge_does_not_ship_it_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
                       "required": [f"{legacy}:deploy (text)"]},
@@ -1804,21 +1837,65 @@ class DeploymentReadinessTest(unittest.TestCase):
                 # Finished before the merge: its jobs are never fetched.
                 {"id": 1, "head_sha": "main", "created_at": "2026-10-20T09:00:00Z",
                  "status": "completed", "updated_at": "2026-10-20T09:01:00Z"}]
-        job = {"name": "deploy (text)", "conclusion": "success",
-               "started_at": "2026-10-21T11:00:00Z",
-               "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T09:59:30Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T10:00:05Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
         fetched = []
 
         def api(path, **params):
             if path.endswith("/runs"):
                 return {"workflow_runs": runs}
             fetched.append(path)
-            return {"jobs": [job] if path == "actions/runs/2/jobs" else []}
+            return {"jobs": [check, text] if path == "actions/runs/2/jobs" else []}
 
         with patch("deploy_posts.github", side_effect=api):
+            # The runner queue delayed the deploy leg past the merge, but the run resolved
+            # master before it, so the deployed revision does not contain the PRs.
             self.assertEqual(deploy_posts.waiting_for(held),
-                             {"7": [], "8": [f"{legacy}:deploy (image)"]})
+                             {"7": [f"{legacy}:deploy (text)"], "8": [f"{legacy}:deploy (image)"]})
         self.assertEqual(fetched, ["actions/runs/2/jobs"])
+
+    def test_legacy_run_resolved_after_a_merge_ships_it(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T11:00:01Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+    def test_legacy_run_without_the_resolution_timing_releases_nothing(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": [f"{legacy}:deploy (text)"]})
 
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"

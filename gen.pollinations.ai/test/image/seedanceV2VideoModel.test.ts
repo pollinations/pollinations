@@ -128,9 +128,11 @@ describe("Seedance 2.0 family via Replicate", () => {
         const predictionUrl =
             "https://api.replicate.com/v1/models/bytedance/seedance-2.0/predictions";
         const inputs: Record<string, unknown>[] = [];
+        let cancelAfter: string | null = null;
         vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
             const href = typeof url === "string" ? url : url.toString();
             if (href === predictionUrl) {
+                cancelAfter = new Headers(init?.headers).get("Cancel-After");
                 inputs.push(
                     (
                         JSON.parse(init?.body as string) as {
@@ -172,6 +174,8 @@ describe("Seedance 2.0 family via Replicate", () => {
             aspect_ratio: "adaptive",
             duration: -1,
         });
+        // The reference video can set a 15-second output.
+        expect(cancelAfter).toBe("14m");
     });
 
     it("takes the aspect ratio from an explicit width and height", async () => {

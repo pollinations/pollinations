@@ -1,11 +1,11 @@
 {
   "target": "worker",
   "credentials": "myceli",
-  "install": "npm ci && npm ci --prefix ../../../packages/mcp",
+  "install": "npm ci",
   "build": "npm run test",
   "deploy": "npm run deploy",
   "watch": [
-    "packages/mcp/"
+    "shared/registry/mcp.ts"
   ],
   "verify": []
 }

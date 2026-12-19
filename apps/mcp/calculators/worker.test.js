@@ -599,6 +599,16 @@ test("QR generates real SVG and rejects empty or oversized UTF-8 payloads", asyn
         ).isError,
         undefined,
     );
+    // Numeric mode holds more than byte mode: 3000 digits fit at medium.
+    assert.equal(
+        (
+            await client.callTool({
+                name: "create_qr",
+                arguments: { text: "1".repeat(3000) },
+            })
+        ).isError,
+        undefined,
+    );
 });
 
 test("time duration preserves nanoseconds", async (t) => {
@@ -1654,6 +1664,15 @@ test("evaluate_expression is exact where a float would drift", async (t) => {
         ).value,
         "9007199254740994",
     );
+    // Tabs and newlines separate tokens the same way spaces do.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "1\t+\n2",
+            })
+        ).value,
+        "3",
+    );
     // Precedence, unary signs and parentheses.
     assert.equal(
         (
@@ -2320,6 +2339,9 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     assert.deepEqual(red.rgb, { r: 255, g: 0, b: 0 });
     assert.deepEqual(red.hsl, { h: 0, s: 100, l: 50 });
 
+    const almostRed = await call(client, "convert_color", { color: "#ff0001" });
+    assert.equal(almostRed.hsl.h, 0);
+
     const green = await call(client, "convert_color", { color: "#00ff00" });
     assert.deepEqual(green.hsl, { h: 120, s: 100, l: 50 });
 
@@ -2407,6 +2429,17 @@ test("inverse_planar_arm returns both reachable configurations and reports unrea
             })
         ).singular,
         true,
+    );
+    assert.equal(
+        (
+            await call(client, "inverse_planar_arm", {
+                x: 1e13,
+                y: 0,
+                link1: 1,
+                link2: 1,
+            })
+        ).reachable,
+        false,
     );
     const nearFold = await call(client, "inverse_planar_arm", {
         x: 1e-8,
@@ -3361,6 +3394,7 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&#1a;",
         "&#x110000;",
         "&#xD800;",
+        "&#0;",
         "&amp",
         "&constructor;",
     ])

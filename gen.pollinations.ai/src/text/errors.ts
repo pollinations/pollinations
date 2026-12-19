@@ -1,9 +1,14 @@
-import { remapUpstreamStatus, UpstreamError } from "@shared/error.ts";
+import {
+    remapUpstreamStatus,
+    typedContentRefusal,
+    UpstreamError,
+} from "@shared/error.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import {
     CONTENT_POLICY_STATUS,
+    isAccountLevelBlock,
     isContentPolicyViolation,
 } from "../image/utils/contentModeration.ts";
 import type { ServiceError } from "./types.js";
@@ -16,6 +21,12 @@ export function textProviderRejection(details: unknown) {
     const code = isPlainObject(error) ? error.code : undefined;
     const message = isPlainObject(error) ? error.message : error;
     const text = typeof message === "string" ? message : "";
+    if (code === "content_filter" && !isAccountLevelBlock(text))
+        return { status: CONTENT_POLICY_STATUS } as const;
+    // OpenRouter types a provider's refusal of the request as a 403, whatever
+    // the provider's own status. Its permission and budget 403s use other types.
+    if (typedContentRefusal(details))
+        return { status: CONTENT_POLICY_STATUS } as const;
     if (
         code === "context_length_exceeded" ||
         code === "context_window_exceeded" ||
@@ -49,13 +60,16 @@ function serializeDetails(details: unknown): string | undefined {
 
 /** Classify provider errors consistently for HTTP responses and stream metrics. */
 export function classifyTextApiError(details: unknown, status: number) {
+    const refusal = typedContentRefusal(details);
+    if (refusal) return { status: CONTENT_POLICY_STATUS };
     // Classify the provider's error, not echoed request data beside it. Keep
     // nested diagnostics such as OpenRouter's error.metadata.raw available.
     if (details && typeof details === "object" && "error" in details) {
         details = details.error;
     }
     const serialized = serializeDetails(details) ?? "";
-    if (isContentPolicyViolation(serialized))
+    // A typed permission or guardrail 403 can quote a filter without being one.
+    if (refusal === undefined && isContentPolicyViolation(serialized))
         return { status: CONTENT_POLICY_STATUS };
     const rejection = textProviderRejection(details);
     if (rejection) return rejection;

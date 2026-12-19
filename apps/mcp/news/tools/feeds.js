@@ -54,12 +54,8 @@ const xmlBase = (element, fallback) => {
 };
 const link = (value, base) => {
     for (const candidate of array(value)) {
-        if (
-            typeof candidate !== "string" &&
-            candidate?.["@_rel"] &&
-            candidate["@_rel"] !== "alternate"
-        )
-            continue;
+        const rel = candidate?.["@_rel"];
+        if (rel && rel !== "alternate") continue;
         // An RSS <link> with any attribute, even xmlns, is an object holding text.
         const href = candidate?.["@_href"] ?? text(candidate);
         if (!href) continue;

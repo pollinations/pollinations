@@ -21,6 +21,7 @@ import { getRoutePath } from "./util.ts";
 
 export type ErrorVariables = {
     error?: Error;
+    skippedPaidFallback?: PaymentRequiredError;
 };
 
 type ErrorHandlerEnv = {
@@ -362,7 +363,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             if (retryAfter) c.header("Retry-After", retryAfter);
         }
         return c.json(
-            createUpstreamErrorResponse(err, status, timestamp),
+            createUpstreamErrorResponse(
+                err,
+                status,
+                timestamp,
+                c.var.skippedPaidFallback,
+            ),
             status,
         );
     }
@@ -371,14 +377,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         const status = err.status;
         if (status >= 500)
             await emitServerError(c, err, status, timestamp, log);
-        if (
-            err instanceof PaymentRequiredError &&
-            err.errorCode === "CONCURRENCY_LIMIT"
-        ) {
-            c.header("Retry-After", "2");
+        if (err instanceof PaymentRequiredError && err.retryAfter) {
+            c.header("Retry-After", String(err.retryAfter));
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
+                skipped: c.var.skippedPaidFallback,
                 code:
                     err instanceof PaymentRequiredError
                         ? err.errorCode
@@ -424,21 +428,25 @@ function createErrorResponse(
         code,
         fixUrl,
         message,
+        skipped,
     }: {
         details?: Record<string, unknown>;
         code?: OverrideErrorCode;
         fixUrl?: string;
         message?: string;
+        skipped?: PaymentRequiredError;
     } = {},
 ): ErrorResponse {
+    const reason = message ?? publicErrorMessage(error, status);
+    const link = fixUrl ?? skipped?.fixUrl;
     return {
         success: false,
         error: {
-            message: message ?? publicErrorMessage(error, status),
+            message: skipped ? `${reason} ${skipped.message}` : reason,
             code: code ?? getErrorCode(status),
             timestamp,
             ...(details && { details }),
-            ...(fixUrl && { fixUrl }),
+            ...(link && { fixUrl: link }),
         },
         status,
     };
@@ -505,8 +513,10 @@ function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
     timestamp: string,
+    skipped?: PaymentRequiredError,
 ): ErrorResponse {
     return createErrorResponse(error, status, timestamp, {
+        skipped,
         details: {
             name: error.name,
             upstreamStatus: error.upstreamStatus,
@@ -519,7 +529,11 @@ function createUpstreamErrorResponse(
                 ? "The input exceeds the model’s context window. Shorten it before retrying."
                 : error.errorCode === "provider_rate_limit"
                   ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
-                  : undefined,
+                  : // Provider wording varies and can name a parameter the caller never sent.
+                    error.errorCode === "output_token_limit_exceeded" &&
+                      error.upstreamStatus !== undefined
+                    ? "The output token limit is too low for this model. Increase the output token limit before retrying."
+                    : undefined,
     });
 }
 
@@ -633,6 +647,56 @@ export function providerErrorText(
     return messages(parsed).join("; ") || undefined;
 }
 
+/**
+ * OpenRouter's typed error class: `error.metadata.error_type` on Chat, top-level
+ * `error_type` on Responses (`response.error_type` when streamed) and
+ * `error.error_type` on Messages.
+ */
+function providerErrorType(body: unknown): string | undefined {
+    if (typeof body === "string") {
+        try {
+            body = JSON.parse(body);
+        } catch {
+            return undefined;
+        }
+    }
+    const record = (value: unknown) =>
+        value && typeof value === "object" && !Array.isArray(value)
+            ? (value as Record<string, unknown>)
+            : undefined;
+    const top = record(body);
+    const error = record(top?.error) ?? top;
+    const type =
+        top?.error_type ??
+        error?.error_type ??
+        record(error?.metadata)?.error_type;
+    return typeof type === "string" ? type : undefined;
+}
+
+/**
+ * OpenRouter's typed verdict, which outranks provider wording: true for a
+ * declined request, false for an account or permission block. Other types say
+ * nothing about content (Gemini's PROHIBITED_CONTENT arrives as invalid_request).
+ */
+export function typedContentRefusal(body: unknown): boolean | undefined {
+    const type = providerErrorType(body);
+    if (type === "refusal" || type === "content_policy_violation") return true;
+    if (type === "authentication" || type === "permission_denied") return false;
+    return undefined;
+}
+
+function isGpuQueueFull(body: string | undefined): boolean {
+    try {
+        return JSON.parse(body ?? "")?.detail === "Queue full";
+    } catch {
+        return false;
+    }
+}
+
+/** Provider text for a max_tokens below the route minimum or too small to finish the answer. */
+export const OUTPUT_LIMIT_TOO_LOW =
+    /max_output_tokens'?: integer below minimum|max_tokens must be at least \d+(?!.*at most)|output token limit of at least|max_tokens or model output limit was reached/i;
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
@@ -674,6 +738,13 @@ export function errorCategory(error: Error): string {
         )
     )
         return "provider_account_blocked";
+    const typedRefusal = typedContentRefusal(responseBody);
+    if (typedRefusal) return "content_filtered";
+    // A GPU worker's full queue (FastAPI `{"detail": "Queue full"}`): capacity
+    // handed to the next backend, not an outage. Infra Watch excludes exactly
+    // this from fallback rescues.
+    if (upstream?.upstreamStatus === 503 && isGpuQueueFull(responseBody))
+        return "queue_full";
     if (
         ("upstreamStatus" in error && error.upstreamStatus === 429) ||
         /rate.?limit|too many requests/i.test(text)
@@ -681,7 +752,10 @@ export function errorCategory(error: Error): string {
         return "rate_limited";
     if (/quota|insufficient|billing|credit/i.test(text))
         return "quota_or_billing";
-    if (/content.?filter|safety|moderation|policy/i.test(text))
+    if (
+        typedRefusal === undefined &&
+        /content.?filter|safety|moderation|policy/i.test(text)
+    )
         return "content_filtered";
     if (
         upstream?.upstreamStatus === 401 ||
@@ -689,6 +763,26 @@ export function errorCategory(error: Error): string {
         /unauthori|forbidden|api.?key|authenticat/i.test(text)
     )
         return "authentication";
+    // Caller input that a provider rejects with a 4xx, or Gen's own pre-send
+    // 400 (no upstream status). Read only provider error fields, which unlike
+    // the raw body do not echo the prompt.
+    const upstreamStatus =
+        "upstreamStatus" in error && typeof error.upstreamStatus === "number"
+            ? error.upstreamStatus
+            : undefined;
+    const callerRejection =
+        upstreamStatus === undefined
+            ? upstream?.status === 400
+            : upstreamStatus >= 400 && upstreamStatus < 500;
+    if (callerRejection) {
+        const providerText = [error.message, cause, responseBody]
+            .map(providerErrorText)
+            .join(" ");
+        if (OUTPUT_LIMIT_TOO_LOW.test(providerText))
+            return "output_limit_too_low";
+        if (/unsupported (parameter|value)/i.test(providerText))
+            return "unsupported_parameter";
+    }
     if (/time.?out|timed out|deadline/i.test(text)) return "timeout";
     if (/overload|capacity|unavailable/i.test(text)) return "overloaded";
     if (/network|connection|socket|fetch failed|econn/i.test(text))

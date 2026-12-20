@@ -479,7 +479,11 @@ function Models() {
 function McpServers({ color }: { color?: string }) {
     const { data: servers } = useMcpServers();
     if (servers.length === 0) return null;
-    return <ChipList names={servers} color={color} />;
+    const shown =
+        servers.length > 5
+            ? [...servers.slice(0, 5), `+${servers.length - 5} more`]
+            : servers;
+    return <ChipList names={shown} color={color} />;
 }
 
 /** Labels in the card's icon colour: the icon tile's wash, darker text. */

@@ -5,7 +5,7 @@ DESCRIPTION >
     Returns the full directory; filter or paginate client-side with the
     `category`, `platform`, and `limit` params.
 
-TOKEN tinybird_read_public READ
+TOKEN tinybird_gen_stats_read READ
 TOKEN tinybird_read READ
 
 NODE app_directory_public_node

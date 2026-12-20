@@ -36,16 +36,17 @@ import {
     callOpenRouterFlux31VideoAPI,
     callOpenRouterGeminiOmniAPI,
     callOpenRouterGrokVideoAPI,
-    callOpenRouterSeedance25FlashAPI,
+    callOpenRouterSeedanceAPI,
 } from "./models/openRouterVideoModel.ts";
 import {
+    callPrunaEditAPI,
     callPrunaLipsyncAPI,
     callPrunaReplaceAPI,
     callPrunaUpscaleTurboAPI,
     callPrunaVideoAPI,
 } from "./models/prunaModel.ts";
 import { callSeedance25API } from "./models/seedance25VideoModel.ts";
-import { callVercelSeedance25FlashAPI } from "./models/seedanceFlashVercelModel.ts";
+import { callVercelSeedanceAPI } from "./models/seedanceFlashVercelModel.ts";
 import { callSeedanceProAPI } from "./models/seedanceReplicateVideoModel.ts";
 import { callSeedanceV2API } from "./models/seedanceV2VideoModel.ts";
 import {
@@ -161,6 +162,9 @@ export async function createAndReturnVideo(
         case "prunaai/p-video-2-pro-replace":
             result = await callPrunaReplaceAPI(prompt, safeParams);
             break;
+        case "prunaai/p-video-edit":
+            result = await callPrunaEditAPI(prompt, safeParams);
+            break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);
             break;
@@ -209,10 +213,12 @@ export async function createAndReturnVideo(
             );
             break;
         case "bytedance/seedance-2.5-flash":
-            result = await callVercelSeedance25FlashAPI(prompt, safeParams);
+        case "bytedance/seedance-2.6":
+            result = await callVercelSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5-flash:openrouter":
-            result = await callOpenRouterSeedance25FlashAPI(prompt, safeParams);
+        case "bytedance/seedance-2.6:openrouter":
+            result = await callOpenRouterSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5":
             result = await callSeedance25API(prompt, safeParams);

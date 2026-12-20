@@ -1,4 +1,4 @@
-import { UpstreamError } from "@shared/error.ts";
+import { typedContentRefusal, UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -272,10 +272,13 @@ export function throwImageError(error: unknown): never {
               });
     // Explicit codes (including user-image failures) already define the public contract.
     if (upstream.errorCode) throw upstream;
-    const moderation = firstContentPolicyMessage([
-        providerErrorText(upstream.responseBody),
-        providerErrorText(upstream.message),
-    ]);
+    // OpenRouter's typed error class outranks the wording, as for text.
+    const moderation =
+        typedContentRefusal(upstream.responseBody) ??
+        firstContentPolicyMessage([
+            providerErrorText(upstream.responseBody),
+            providerErrorText(upstream.message),
+        ]) !== undefined;
     const status = moderation
         ? CONTENT_POLICY_STATUS
         : upstream.status === 422

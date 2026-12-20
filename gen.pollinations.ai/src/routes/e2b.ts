@@ -13,7 +13,10 @@ import {
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
@@ -473,6 +476,7 @@ async function charge(
     }
     // Whatever the charge didn't settle goes back.
     await releaseFunds(c, hold);
+    const paidBefore = paidBalanceBeforeCharge(deduction);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(
@@ -490,6 +494,9 @@ async function charge(
                 ...(deduction.payerBucket
                     ? payerBucketToMeter(deduction.payerBucket)
                     : {}),
+                ...(paidBefore != null && {
+                    balances: { "v1:meter:pack": paidBefore },
+                }),
                 modelRequested: "sandbox",
                 resolvedModelRequested: "sandbox",
                 modelUsed: "sandbox",

@@ -6,7 +6,7 @@ compatibility_date = "2025-11-01"
 # Defer rejection reporting until all microtasks settle: AI SDK tracing creates
 # handled promise chains that older Workers semantics report as unhandled.
 # request.signal fires when the caller disconnects (the default from
-# 2026-11-17); settlement times its D1 retries from it.
+# 2026-11-17); D1 retries stop in time after it.
 compatibility_flags = [
     "nodejs_compat",
     "nodejs_als",

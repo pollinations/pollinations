@@ -24,7 +24,6 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
-import { withD1RetryDeadline } from "@shared/d1-calls.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import type { ErrorVariables, UpstreamHeaders } from "@shared/error.ts";
 import {
@@ -209,9 +208,6 @@ export type TrackEnv = {
 // Cloudflare stops a request's background work 30 s after the caller leaves.
 // A stream whose usage has not arrived by then pays its hold instead.
 const DISCONNECTED_USAGE_GRACE_MS = 25_000;
-// Settlement's D1 retries stop waiting 28 s after the caller leaves, so the
-// writes and the billing event still fit before Cloudflare stops the work.
-const DISCONNECTED_D1_RETRY_MS = 28_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
 export const track = (eventType: EventType) =>
@@ -219,16 +215,6 @@ export const track = (eventType: EventType) =>
         const log = getLogger(["hono", "track"]);
         const startTime = new Date();
         const db = drizzle(c.env.DB);
-        // Cloudflare's 30 s count from the disconnect, which can come before
-        // the provider's headers and so before the response stream exists.
-        let disconnectedAt: number | undefined;
-        c.req.raw.signal.addEventListener(
-            "abort",
-            () => {
-                disconnectedAt ??= Date.now();
-            },
-            { once: true },
-        );
 
         // Get model from resolveModel middleware
         const modelInfo = c.var.model;
@@ -376,8 +362,9 @@ export const track = (eventType: EventType) =>
         if (c.var.track.detachedExecutionTracked) return;
 
         let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+        let disconnectedAt: number | undefined;
         let billingStarted = false;
-        const settlement = () =>
+        c.executionCtx.waitUntil(
             (async () => {
                 const userId = userTracking.userId;
                 if (!userId) return;
@@ -423,8 +410,8 @@ export const track = (eventType: EventType) =>
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
                             cancel() {
-                                disconnectedAt ??= Date.now();
                                 if (billingStarted) return;
+                                disconnectedAt = Date.now();
                                 disconnectTimer = setTimeout(
                                     () => deadline.abort(),
                                     DISCONNECTED_USAGE_GRACE_MS,
@@ -759,15 +746,7 @@ export const track = (eventType: EventType) =>
             })().finally(() => {
                 clearTimeout(disconnectTimer);
                 return releaseRequestHold(c);
-            });
-        c.executionCtx.waitUntil(
-            withD1RetryDeadline(
-                () =>
-                    disconnectedAt === undefined
-                        ? Number.POSITIVE_INFINITY
-                        : disconnectedAt + DISCONNECTED_D1_RETRY_MS,
-                settlement,
-            ),
+            }),
         );
     });
 

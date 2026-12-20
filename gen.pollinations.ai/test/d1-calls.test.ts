@@ -5,7 +5,7 @@ import {
 } from "cloudflare:test";
 import {
     withD1Calls,
-    withD1RetryDeadline,
+    withD1DisconnectDeadline,
     withoutD1Retry,
 } from "@shared/d1-calls.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -376,20 +376,34 @@ describe("D1 overload retries", () => {
         expect(attempts).toHaveLength(1);
     });
 
-    it("retries only while the wait ends before the deadline", async () => {
-        captureIngest();
+    it("stops retrying 28 s after the caller left and sends the calls at once", async () => {
+        const sent = captureIngest();
         const { db, attempts } = refusingDb([OVERLOADED, OVERLOADED]);
-        const start = Date.now();
-        // The first retry waits 0.5–1.5 s, the second 1.5–4.5 s more.
-        await expect(
-            onDb(db, (db) =>
-                withD1RetryDeadline(
-                    () => start + 1999,
-                    () => db.prepare("SELECT 1").all(),
+        const caller = new AbortController();
+        const query = "SELECT 'caller left' AS value";
+        const result = withD1Calls(
+            "gen",
+            { ...recording, DB: db },
+            createExecutionContext(),
+            () => ({ route_path: "/v1/chat/completions", method: "POST" }),
+            () =>
+                withD1DisconnectDeadline(
+                    new Request("https://gen.pollinations.ai/", {
+                        signal: caller.signal,
+                    }),
+                    async () => {
+                        caller.abort();
+                        // A first retry (0.5–1.5 s) would now end past 28 s.
+                        vi.setSystemTime(Date.now() + 27_600);
+                        return db.prepare(query).all();
+                    },
                 ),
-            ),
-        ).rejects.toThrow("overloaded");
-        expect(attempts).toHaveLength(2);
+        );
+        await expect(result).rejects.toThrow("overloaded");
+        expect(attempts).toHaveLength(1);
+        // No 10 s batch timer: it could outlast the request.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent.queries.flat().map((q) => q.sql)).toContain(query);
     });
 
     it("gives up after two retries, each counted", async () => {

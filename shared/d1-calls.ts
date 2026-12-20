@@ -69,8 +69,9 @@ type Scope = {
 };
 
 const scope = new AsyncLocalStorage<Scope>();
-// When a refused call must stop waiting to retry, as a time in ms.
-const retryDeadline = new AsyncLocalStorage<() => number>();
+const noRetry = new AsyncLocalStorage<true>();
+// When the request's background work must be done, as a time in ms.
+const deadline = new AsyncLocalStorage<() => number>();
 const timedDatabases = new WeakSet<D1Database>();
 const statements = new WeakMap<
     D1PreparedStatement,
@@ -190,15 +191,26 @@ const QUEUE_REFUSAL =
 // another waits for each. Only calls that would fail anyway wait.
 const RETRY_DELAYS_MS = [1000, 3000];
 
+// Cloudflare stops a request's background work 30 s after its caller
+// disconnects. Retries stop waiting 28 s after, so the writes after them
+// and their telemetry still fit.
+const AFTER_DISCONNECT_MS = 28_000;
+
 /**
- * Runs `call` with its D1 refusals failing instead of waiting past
- * `deadline()`, for work Cloudflare stops at a known time.
+ * Runs `run`, a request's whole handling, with its D1 retries ending in time
+ * if the caller disconnects: before the provider answers, mid-stream, or
+ * before `run` starts.
  */
-export function withD1RetryDeadline<T>(
-    deadline: () => number,
-    call: () => T,
-): T {
-    return retryDeadline.run(deadline, call);
+export function withD1DisconnectDeadline<T>(request: Request, run: () => T): T {
+    let leftAt = request.signal.aborted ? Date.now() : Infinity;
+    request.signal.addEventListener(
+        "abort",
+        () => {
+            leftAt = Date.now();
+        },
+        { once: true },
+    );
+    return deadline.run(() => leftAt + AFTER_DISCONNECT_MS, run);
 }
 
 /**
@@ -207,8 +219,10 @@ export function withD1RetryDeadline<T>(
  * A lazy query (Drizzle's) must be awaited inside `call`.
  */
 export function withoutD1Retry<T>(call: () => T): T {
-    return withD1RetryDeadline(() => 0, call);
+    return noRetry.run(true, call);
 }
+
+const doneBy = () => deadline.getStore()?.() ?? Infinity;
 
 async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
     for (let attempt = 0; ; attempt++) {
@@ -227,8 +241,7 @@ async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
             )
                 throw error;
             const wait = delay * (0.5 + Math.random());
-            const deadline = retryDeadline.getStore()?.() ?? Infinity;
-            if (Date.now() + wait > deadline) throw error;
+            if (noRetry.getStore() || Date.now() + wait > doneBy()) throw error;
             await new Promise((resolve) => setTimeout(resolve, wait));
         }
     }
@@ -380,7 +393,10 @@ function record(
         sum.sql_ms += meta?.sql_duration_ms ?? 0;
         sum.rows_read += meta?.rows_read ?? 0;
         sum.rows_written += meta?.rows_written ?? 0;
-        if (buffered.size >= MAX_BUFFERED) flush(current);
+        // A disconnected request's last calls go at once: a flush timer
+        // could outlast the request.
+        if (buffered.size >= MAX_BUFFERED || Date.now() + FLUSH_MS > doneBy())
+            flush(current);
         else if (Date.now() >= flushBy) {
             // The first sum since the last flush: send them all in FLUSH_MS,
             // whether or not another request comes.

@@ -536,15 +536,22 @@ describe("generation request deduplication", () => {
         [422, "content_policy_violation"],
         [429, "community_model_rate_limit"],
         [429, "rate_limit_exceeded"],
+        [502, "upstream_error"],
     ])(
         "replays a joined %s %s without another execution",
         async (status, code) => {
             const generation = createApp(createAdapter(new Map()));
-            const payload = { error: { code } };
+            const payload = {
+                error: {
+                    code,
+                    ...(status === 502 && { fixUrl: "/edit-key?id=own-key" }),
+                },
+            };
             const startAndWait = vi.fn(async () => ({
                 status: "failed",
                 error: {
                     httpStatus: status,
+                    skippedPaidFallback: status === 502,
                     headers: [
                         ["content-type", "application/json"],
                         ["retry-after", "30"],

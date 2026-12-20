@@ -9,10 +9,8 @@ export type ProductEvent =
     | "checkout_started"
     | "auto_top_up_enabled"
     | "auto_top_up_disabled"
-    // Sign-in is two server-side counts, so the drop-off is measured without
-    // any browser identifier: started when GitHub or Google is requested,
-    // completed when the session exists. flow_id is only the device_code row
-    // id, never a code, token or email.
+    // Sign-in starts when GitHub or Google is requested and completes
+    // when the session exists. Neither event carries a browser identifier.
     | "sign_in_started"
     // The provider sent the user back with a code, so they reached it and
     // approved. Starts that never reach this are lost on the provider's side;
@@ -50,6 +48,8 @@ export async function captureProductEvent(
     properties: {
         page?: string;
         pack_key?: string;
+        // Device row ID or, on callback returns and failures only, an
+        // opaque tag for one OAuth attempt. Never a code, state or token.
         flow_id?: string;
         client_id?: string;
         key_id?: string;

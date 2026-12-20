@@ -14,9 +14,13 @@ function Editor(props: {
     permissionsAfter?: boolean;
     withName?: boolean;
     allowedModels?: string[] | null;
+    questPollenOnly?: boolean;
     accessContext?: "app" | "device";
 }) {
-    const value = useKeyPermissions({ allowedModels: props.allowedModels });
+    const value = useKeyPermissions({
+        allowedModels: props.allowedModels,
+        questPollenOnly: props.questPollenOnly,
+    });
     return (
         <KeyPermissionsInputs
             value={value}
@@ -47,6 +51,18 @@ function lists(html: string) {
 }
 
 describe("key permissions layout", () => {
+    it("explains skipped backups only when Quest balance only is enabled", () => {
+        expect(renderToStaticMarkup(<Editor />)).not.toContain(
+            "paid-only backups",
+        );
+        const enabled = renderToStaticMarkup(<Editor questPollenOnly />);
+        expect(enabled).toContain("skips paid-only backups");
+        expect(enabled).toContain("shared daily Quest budget");
+        expect(enabled).toContain(
+            "Realtime backups always charge your paid balance",
+        );
+    });
+
     it("restores the previous categories after switching Generate off or deselecting the last category", async () => {
         vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
         let renderer: ReturnType<typeof create>;

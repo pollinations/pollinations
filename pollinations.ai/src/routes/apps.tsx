@@ -590,7 +590,26 @@ function AppsPage() {
                 ) : loading ? (
                     <LoadingStatus>Loading apps…</LoadingStatus>
                 ) : filtered.length === 0 ? (
-                    <EmptyState>No apps match that combination yet.</EmptyState>
+                    <EmptyState>
+                        No apps match that combination yet.
+                        <span className="mt-4 block">
+                            <Button
+                                intent="neutral"
+                                size="md"
+                                onClick={() => {
+                                    setShown(PAGE);
+                                    updateSearch({
+                                        q: undefined,
+                                        category: undefined,
+                                        platform: undefined,
+                                        pollen: undefined,
+                                    });
+                                }}
+                            >
+                                Clear search and filters
+                            </Button>
+                        </span>
+                    </EmptyState>
                 ) : (
                     <>
                         <div className="border-t border-transparent">

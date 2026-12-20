@@ -155,20 +155,6 @@ describe("docs routes", () => {
         });
     });
 
-    it("redirects the alternate docs hostname to the registered sign-in host", async () => {
-        const ctx = createExecutionContext();
-        const response = await worker.fetch(
-            new Request("https://gen.myceli.ai/docs?view=reference"),
-            envWithEnterSchema({}),
-            ctx,
-        );
-        await waitOnExecutionContext(ctx);
-        expect(response.status).toBe(302);
-        expect(response.headers.get("Location")).toBe(
-            "https://gen.pollinations.ai/docs?view=reference",
-        );
-    });
-
     it("keeps dark as the default while exposing the theme toggle", async () => {
         // The reference styles itself from Scalar's theme variables, so light
         // mode needs no extra CSS; forcing dark hid the toggle entirely.

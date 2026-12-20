@@ -175,6 +175,10 @@ Legacy Chat and React addresses use native Cloudflare Redirect Rules in the
 - `react.pollinations.ai` and `react.myceli.ai` → `https://github.com/pollinations/pollinations/tree/main/packages/ui`
 
 These rules return HTTP 301, discard the old path and preserve query strings.
+A separate rule in the `myceli.ai` zone sends the retired Worker hosts
+(`enter`, `gen`, `media`, `mcp`, `text`, `image`, `kpi`, `economics`,
+`observability`, `model-monitor`, `pollinations`) to the same path and query on
+`pollinations.ai` with a 308; `pollinations.myceli.ai` goes to the apex.
 The four DNS records are proxied A records pointing to `192.0.2.1`; no Pages
 project or repository deployment manifest is needed.
 

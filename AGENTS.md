@@ -39,7 +39,7 @@ Guild ID `885844321461485618` (https://discord.gg/k9F7SyTgqn) — use for Discor
 ## Domains
 
 - `pollinations.ai` is the public name of the product, its APIs (including the Classic `image.`/`text.` hosts), docs, investor pages, Model Monitor and internal dashboards.
-- Those Workers and dashboards also keep a `<name>.myceli.ai` address; Cloudflare limits heavy traffic on `pollinations.ai`, so heavy callers use `myceli.ai`. Keep both addresses, with `pollinations.ai` as the canonical one.
+- Workers and dashboards have no `myceli.ai` address. One Redirect Rule in the `myceli.ai` zone sends their old `<name>.myceli.ai` hosts to the same path on `pollinations.ai` with a 308. The `myceli.ai` zone keeps the company site, email and the GPU tunnel hosts.
 - Community and side apps, including collective memory, live only on `<name>.pollinations.app`. An old `.ai` address keeps a path-preserving 301 to the `.app` address.
 - MCP servers reached only through Gen's service bindings (`gen.pollinations.ai/mcp/<id>`) get no address of their own.
 - Internal and investor hosts (`kpi`, `economics`, `docs`, `pitch`, `observability`, staging) stay out of search on both domains through the "Noindex" response-header rules; add new internal hosts there. Model Monitor stays indexable.

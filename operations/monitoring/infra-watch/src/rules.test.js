@@ -232,14 +232,8 @@ test("platform drop against the previous 50 minutes", () => {
     assert.equal(found.platform.kind, "PLATFORM_DROP");
 });
 
-test("hostname split tells Worker down from domain down", () => {
-    const none = { public: false, upstream: false };
-    assert.deepEqual(Object.keys(conditions({ hosts: none })), ["gen"]);
-    const pubDown = conditions({
-        ...quiet([]),
-        hosts: { public: false, upstream: true },
-    });
-    assert.equal(pubDown.public.kind, "PUBLIC_DOWN");
+test("gen down replaces every other gen condition", () => {
+    assert.deepEqual(Object.keys(conditions({ genUp: false })), ["gen"]);
 });
 
 // --- incidents -------------------------------------------------------------
@@ -683,22 +677,6 @@ test("analytics outage pauses model incidents but is not gen down", () => {
     assert.ok(r.state.open["model:a/model"]);
 });
 
-test("one hostname down, then both down: no false close", () => {
-    let r = { state: {} };
-    const pubDown = conditions({
-        ...quiet([]),
-        hosts: { public: false, upstream: true },
-    });
-    for (const t of [1, 2, 3]) r = step(r.state, pubDown, t);
-    const bothDown = conditions({ hosts: { public: false, upstream: false } });
-    for (const t of [4, 5, 6]) {
-        r = step(r.state, bothDown, t);
-        assert.ok(!r.actions.some((a) => a.type === "close"));
-    }
-    assert.ok(r.state.open.public);
-    assert.ok(r.state.open.gen);
-});
-
 // --- the card --------------------------------------------------------------
 
 const opened = (extra = {}) => {
@@ -949,8 +927,7 @@ test("who an opening card pings", () => {
     assert.equal(ping(one), false);
     assert.equal(ping(opened({ affectedAccounts: 2 })), true);
     const host = (kind) => ({ kind, openedAt: 0, info: { kind } });
-    assert.equal(ping(host("PUBLIC_DOWN")), true);
-    assert.equal(ping(host("UPSTREAM_DOWN")), false);
+    assert.equal(ping(host("GEN_DOWN")), true);
     // 7 Dec 07:00: one D1 stall opened a D1 card and a red burst card.
     const burst = (d1) => ({
         kind: "EARLY_ERRORS",

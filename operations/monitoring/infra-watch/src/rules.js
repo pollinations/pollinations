@@ -217,16 +217,12 @@ export function conditions({
     last10,
     last60,
     official,
-    hosts = { public: true, upstream: true },
+    genUp = true,
     analyticsDown,
     signups = [],
 }) {
-    // Same gen Worker behind two custom domains: gen.pollinations.ai (public)
-    // and gen.myceli.ai (Myceli upstream). Which one fails tells where.
-    if (!hosts.public && !hosts.upstream) return { gen: { kind: "GEN_DOWN" } };
+    if (!genUp) return { gen: { kind: "GEN_DOWN" } };
     const found = {};
-    if (!hosts.public) found.public = { kind: "PUBLIC_DOWN" };
-    if (!hosts.upstream) found.upstream = { kind: "UPSTREAM_DOWN" };
     if (analyticsDown) {
         found.analytics = { kind: "ANALYTICS_DOWN" };
         return found;
@@ -753,8 +749,6 @@ export function jobsStale(rows) {
 
 const CONFIRMED = new Set([
     "gen",
-    "public",
-    "upstream",
     "enter",
     "analytics",
     "platform",
@@ -762,7 +756,7 @@ const CONFIRMED = new Set([
     "memoryFeed",
     "holdsFeed",
 ]);
-const HOSTS = { gen: true, public: true, upstream: true, enter: true };
+const HOSTS = { gen: true, enter: true };
 // A model incident's model, from its key; null for any other incident.
 export const modelOf = (key) =>
     key.startsWith("model:") ? key.slice(6) : null;
@@ -946,8 +940,6 @@ function commands({ kind, info }) {
 
 const LABEL = {
     GEN_DOWN: "DOWN",
-    PUBLIC_DOWN: "DOWN",
-    UPSTREAM_DOWN: "DOWN",
     ENTER_DOWN: "DOWN",
     ENTER_THROTTLED: "DEGRADED",
     ANALYTICS_DOWN: "BLIND",
@@ -965,8 +957,6 @@ const LABEL = {
 };
 const SUBJECT = {
     gen: "gen Worker",
-    public: "gen.pollinations.ai",
-    upstream: "gen.myceli.ai",
     enter: "enter.pollinations.ai",
     analytics: "model status data",
     platform: "platform-wide",
@@ -1003,8 +993,6 @@ const RED = 0xe24b4a;
 export const AMBER = 0xef9f27;
 export const COLOR = {
     GEN_DOWN: RED,
-    PUBLIC_DOWN: RED,
-    UPSTREAM_DOWN: RED,
     ENTER_DOWN: RED,
     ENTER_THROTTLED: 0xd85a30,
     D1_PRESSURE: 0xd85a30,
@@ -1119,13 +1107,13 @@ export const waiting = (record, now) =>
 
 // Who an opening card pings: a model that failed a single account in the 15
 // minutes its detection looked at never (not just in its last 5-minute
-// sample), a Myceli-only hostname neither (users are fine), a lone small error
+// sample), a lone small error
 // burst neither, a burst of mostly D1 errors neither while the D1 card, which
 // pinged for the same stall, is open; a stale job as STALE_JOBS says; every
 // other alert does.
 export function pings(incident, open = {}) {
     const { kind, info } = incident;
-    if (["UPSTREAM_DOWN", "SIGNUP_BURST"].includes(kind)) return false;
+    if (kind === "SIGNUP_BURST") return false;
     if (calm(incident)) return false;
     if (kind === "EARLY_ERRORS" && open.d1 && info.d1 * 2 >= info.failures)
         return false;
@@ -1245,25 +1233,8 @@ function openRows(incident) {
     const { info, kind } = incident;
     if (kind === "GEN_DOWN")
         return [
-            ["WHY", "both hostnames failing:"],
-            ["", "gen.pollinations.ai  DOWN"],
-            ["", "gen.myceli.ai        DOWN"],
-            ["", "-> the Worker itself, not DNS"],
+            ["WHY", "gen.pollinations.ai not responding"],
         ];
-    if (kind === "PUBLIC_DOWN" || kind === "UPSTREAM_DOWN") {
-        const pub = kind === "PUBLIC_DOWN";
-        return [
-            ["WHY", "one hostname failing:"],
-            ["", `gen.pollinations.ai  ${pub ? "DOWN" : "up"}`],
-            ["", `gen.myceli.ai        ${pub ? "up" : "DOWN"}`],
-            [
-                "",
-                pub
-                    ? "-> domain/DNS/route; Worker OK"
-                    : "-> Myceli domain/route; users OK",
-            ],
-        ];
-    }
     if (kind === "ENTER_THROTTLED")
         return [
             ["WHY", "Enter key check rate-limited"],
@@ -1477,8 +1448,6 @@ function closedStatus(incident) {
         };
     const checks = {
         GEN_DOWN: "Gen responds to its health check",
-        PUBLIC_DOWN: "public hostname responds",
-        UPSTREAM_DOWN: "upstream hostname responds",
         ENTER_DOWN: "API key check responds",
         ENTER_THROTTLED: "API key check responds",
         ANALYTICS_DOWN: "model status data available",

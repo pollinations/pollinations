@@ -47,10 +47,6 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
           PORTKEY_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
-          PORTKEY_PRODUCTION_HOST: portkey.myceli.ai
-          PORTKEY_PRODUCTION_ZONE: myceli.ai
-          PORTKEY_PUBLIC_HOST: portkey.pollinations.ai
-          PORTKEY_PUBLIC_ZONE: pollinations.ai
           PORTKEY_COMMIT: ${{ github.event.inputs.commit }}
           PORTKEY_ENV: production
         run: |

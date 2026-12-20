@@ -1,6 +1,6 @@
 # Economics Web
 
-Economics UI for `economics.myceli.ai` and `economics.pollinations.ai`, backed
+Economics UI for `economics.pollinations.ai`, backed
 by Economics Tinybird pipe outputs in `enter.pollinations.ai/observability/`.
 The main drawer contains Trends, Runway, Balances, Providers, Inference, GPUs
 and Revenue Share. The account menu contains Reconciliation, the raw Bank,

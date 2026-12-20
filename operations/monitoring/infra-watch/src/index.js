@@ -83,7 +83,6 @@ import {
 } from "./rules.js";
 
 const PUBLIC = "https://gen.pollinations.ai";
-const UPSTREAM = "https://gen.myceli.ai";
 // A change gets a new AI line at most this often, and a card at most this
 // many lines: the opening one, a few changes, and the closing one.
 const NOTE_EVERY_MS = 30 * 60 * 1000;
@@ -343,7 +342,6 @@ export class Watch extends DurableObject {
         let publicModels = null;
         const [
             pub,
-            up,
             enter,
             early,
             d1,
@@ -357,7 +355,6 @@ export class Watch extends DurableObject {
             { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
             isUp(PUBLIC),
-            isUp(UPSTREAM),
             enterHealth(this.env.COMMUNITY_PROBE_KEY),
             // Requests that failed before any model was known, per
             // minute over the last 30 minutes.
@@ -401,17 +398,14 @@ export class Watch extends DurableObject {
                 },
             ).catch(() => console.error("D1 audit check failed")),
         ]);
-        const hosts = { public: pub, upstream: up };
-        // Read data through whichever hostname answers, public first.
-        const gen = pub ? PUBLIC : UPSTREAM;
-        if (!pub && !up) found = conditions({ hosts });
+        if (!pub) found = conditions({ genUp: false });
         else
             try {
                 const [r15, r10, r60, catalog] = await Promise.all([
-                    statusRows(gen, 15),
-                    statusRows(gen, 10),
-                    statusRows(gen, 60),
-                    getJson(`${gen}/models?reliability=all`),
+                    statusRows(PUBLIC, 15),
+                    statusRows(PUBLIC, 10),
+                    statusRows(PUBLIC, 60),
+                    getJson(`${PUBLIC}/models?reliability=all`),
                 ]);
                 const models = Array.isArray(catalog) ? catalog : catalog.data;
                 const official = new Set(
@@ -425,12 +419,11 @@ export class Watch extends DurableObject {
                 ]);
                 found = conditions({
                     ...data,
-                    hosts,
                     signups: signups ?? [],
                 });
             } catch (error) {
                 console.error(`check failed: ${error.message}`);
-                found = conditions({ hosts, analyticsDown: true });
+                found = conditions({ analyticsDown: true });
             }
         // Enter, early errors, analytics feeds, payments, GPU pools and
         // sign-ins have independent checks, so they are judged whatever gen
@@ -825,7 +818,7 @@ export class Watch extends DurableObject {
         if (token && events.length && this.env.DRY_RUN !== "1")
             this.ctx.waitUntil(appendIncidents(token, events));
         if (publicModels)
-            this.cycle ??= this.community(gen, publicModels, now)
+            this.cycle ??= this.community(PUBLIC, publicModels, now)
                 .catch(async (error) => {
                     console.error(`community: ${error.message}`);
                     // Failed cycles in a row, with the last cause, for

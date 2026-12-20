@@ -36,16 +36,6 @@ describe("hostname redirects", () => {
         ],
         [
             "GET",
-            "https://pollinations.myceli.ai/apps?category=image",
-            "https://pollinations.ai/apps?category=image",
-        ],
-        [
-            "GET",
-            "https://pollinations.myceli.ai/legal/PRIVACY_POLICY.md",
-            "https://pollinations.ai/legal/PRIVACY_POLICY.md",
-        ],
-        [
-            "GET",
             "https://www.pollinations.ai/apps?category=image",
             "https://pollinations.ai/apps?category=image",
         ],

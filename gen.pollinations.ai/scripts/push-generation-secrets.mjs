@@ -98,6 +98,7 @@ const filtered = {};
 const missing = [];
 
 const skipDeployKey = (key) =>
+    (environment !== "production" && key === "PLN_ENTER_TOKEN") ||
     ((environment === "staging" || environment === "production") &&
         DEPLOY_UNUSED_KEYS.has(key)) ||
     (environment === "production" && key === "WEFT_SELLER_API_KEY");

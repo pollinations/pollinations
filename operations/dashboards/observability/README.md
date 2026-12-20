@@ -44,8 +44,18 @@ npm run dev
 ### Tinybird (ClickHouse)
 - **Host:** `clickhouse.europe-west2.gcp.tinybird.co`
 - **Database:** `default` (workspace: `pollinations_enter`, production only)
-- **Token:** `TINYBIRD_READ_TOKEN`
+- **Token:** `TINYBIRD_READ_TOKEN` from Observability SOPS
 - **UID:** `PAD1A0A25CD30D456`
+
+The dedicated `tinybird_grafana_read` token needs READ on the nine data sources
+and the `current_d1_user` pipe used by the dashboards. These grants allow
+queries on all their columns, including customer and payment data.
+
+After verifying the production grants, rotate only `TINYBIRD_READ_TOKEN` in
+`secrets/secrets.vars.json` with separate approval. Deploy through
+`Deploy / Applications` from `production` and verify fresh panel requests
+use the new token in Tinybird. A running Grafana container can retain its
+previous environment until it restarts.
 
 Staging traffic lives in a separate `pollinations_enter_staging` workspace. This
 dashboard intentionally reads only production. For staging analytics, use a

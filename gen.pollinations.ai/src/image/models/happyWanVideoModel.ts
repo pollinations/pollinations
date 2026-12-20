@@ -45,7 +45,11 @@ function happyWanAspect(safeParams: ImageParams): string | undefined {
     return undefined;
 }
 
-/** HappyWan extend continues only videos; other media would be dropped. */
+/**
+ * Alibaba: extend "only accepts reference_video. Do not mix in reference_image
+ * or reference_audio." Replicate's flat schema doesn't show it; fal's extend
+ * endpoint has no field for them.
+ */
 function rejectExtendReferences(params: ImageParams) {
     if (
         params.task_type === "extend" &&

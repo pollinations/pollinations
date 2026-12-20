@@ -85,7 +85,7 @@ export function ModelFilterMenu({
                     className="max-h-[min(26rem,55dvh,var(--available-height))] overscroll-y-contain"
                 >
                     <ModelFilterTabs
-                        category={category}
+                        ariaLabel={`Filter ${category} models`}
                         filters={shortcuts}
                         onFilter={(value) => {
                             onChange(selectModelShortcut(query, value));

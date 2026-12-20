@@ -2113,7 +2113,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan Prime",
         description:
-            "Faster sound-synced clips up to 30 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
+            "Faster sound-synced clips up to 45 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2126,7 +2126,7 @@ const IMAGE_BASE_SERVICES = {
         ],
         frameConflicts: "all",
         minDuration: 2,
-        maxDuration: 30,
+        maxDuration: 45,
         defaultDuration: 5,
         // Reference and source videos add billed seconds the options cannot predict.
         billedSecondsFollowReference: true,
@@ -3382,16 +3382,16 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-09-30").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal heygen/heygen-video: $0.01/s at 480p and 768p until 2026-10-31,
-        // then $0.02/s (2026-10-24). Charges use fal's reported units at its
-        // live endpoint price, and fal doesn't charge the first frame.
+        // fal heygen/heygen-video list price (2026-12-20): $0.02/s at 480p,
+        // $0.035/s at 768p. Charges use fal's reported units at its live
+        // endpoint price, and fal doesn't charge the first frame.
         cost: {
             promptImageTokens: 0,
-            completionVideoSeconds: 0.01, // per sec at 480p
+            completionVideoSeconds: 0.02, // per sec at 480p
         },
         ...defineCostVariants(
             {
-                "768p": { completionVideoSeconds: 0.01 },
+                "768p": { completionVideoSeconds: 0.035 },
             },
             matchResolution("768p"),
             {
@@ -4046,54 +4046,6 @@ const IMAGE_BASE_SERVICES = {
         maxDuration: 100,
         defaultDuration: 5, // Estimate only. The source sets the output length.
         billedSecondsFollowReference: true,
-    },
-    "kandinskylab/kandinsky-6.0-lite": {
-        aliases: [],
-        provider: "fal",
-        publisher: "Kandinsky Lab",
-        category: "video",
-        selectableAspectRatios: VIDEO_STANDARD,
-        addedDate: new Date("2026-10-11").getTime(),
-        priceMultiplier: 1,
-        paidOnly: true,
-        // fal.ai list prices for one 5-second 480p video at the default 10
-        // steps. Charges use fal's reported units at its live endpoint price.
-        cost: {
-            completionVideoSeconds: 0.032, // $0.16 per video
-        },
-        ...defineCostVariants(
-            {
-                start_image: {
-                    completionVideoSeconds: 0.034, // $0.17 per video
-                },
-            },
-            ({ input }) => (input?.hasImage ? "start_image" : undefined),
-            {
-                start_image: {
-                    label: "From a start image",
-                    description:
-                        "Applies when the request includes a start image.",
-                },
-            },
-            "From text",
-            [
-                {
-                    key: "input",
-                    label: "Input",
-                    values: { "": "Text", start_image: "Image" },
-                },
-            ],
-        ),
-        resolutions: ["480p"],
-        title: "Kandinsky 6.0 Lite",
-        description:
-            "Animate an opening image or describe a scene for a five-second clip with synchronized sound.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["video", "audio"],
-        videoCapabilities: ["start_frame", "audio_output"],
-        minDuration: 5,
-        maxDuration: 5,
-        defaultDuration: 5,
     },
     "mirelo/sfx-2.0": {
         aliases: [],

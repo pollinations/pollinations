@@ -1,12 +1,4 @@
-import {
-    Button,
-    CopyButton,
-    CopyStateIcon,
-    Eyebrow,
-    Heading,
-    Text,
-} from "@pollinations/ui";
-import { Fragment } from "react";
+import { CodeBlock, Eyebrow, Heading, Text } from "@pollinations/ui";
 
 function shellQuote(value: string): string {
     return `'${value.replace(/'/g, "'\\''")}'`;
@@ -54,21 +46,6 @@ export function apiExample(
     return command.join(" \\\n");
 }
 
-/** Lets long URLs wrap after "/", "?" and "&" instead of inside a word. */
-function withBreaks(text: string) {
-    let offset = 0;
-    return text.split(/(?<=[/?&])/).map((part) => {
-        const key = offset;
-        offset += part.length;
-        return (
-            <Fragment key={key}>
-                {key > 0 && <wbr />}
-                {part}
-            </Fragment>
-        );
-    });
-}
-
 export function ApiUrlCard({
     url,
     fields,
@@ -101,32 +78,11 @@ export function ApiUrlCard({
                     </Text>
                 </div>
             ) : (
-                <CopyButton
-                    value={example}
-                    aria-label="Copy API example"
-                    className="polli-surface-card relative block w-full min-w-0 select-none rounded-card bg-surface-opaque min-h-16 p-3.5 pr-16 text-left transition-colors hover:bg-surface-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-text-soft sm:p-4 sm:pr-16"
-                >
-                    {(copied) => (
-                        <>
-                            <code className="block whitespace-pre-wrap font-mono text-sm leading-7 text-theme-text-strong [overflow-wrap:anywhere]">
-                                {withBreaks(example)}
-                            </code>
-                            <Button
-                                as="span"
-                                intent="neutral"
-                                size="icon"
-                                aria-hidden="true"
-                                className="absolute top-3 right-3 polli:h-10 polli:w-10"
-                            >
-                                <CopyStateIcon
-                                    copied={copied}
-                                    className="h-4 w-4"
-                                    style={{ color: "inherit" }}
-                                />
-                            </Button>
-                        </>
-                    )}
-                </CopyButton>
+                <CodeBlock
+                    code={example}
+                    language={example.startsWith("curl ") ? "cURL" : "URL"}
+                    codeClassName="text-sm! leading-7!"
+                />
             )}
         </section>
     );

@@ -594,12 +594,73 @@ describe("clickable model filters", () => {
                     {
                         value: "black-forest-labs",
                         active: false,
-                        disabled: false,
+                        disabled: true,
                         label: "Black Forest Labs",
                     },
                 ],
             },
         ]);
+    });
+});
+
+describe("filter combinations", () => {
+    const models = [
+        model({
+            publisher: "Studio",
+            paidOnly: true,
+            capabilities: ["reasoning"],
+        }),
+        model({ publisher: "Other", capabilities: ["web_search"] }),
+        model({ publisher: "Both", paidOnly: true }),
+        model({ publisher: "Both" }),
+    ];
+
+    it("checks Access and Publisher in both directions and allows switching either selection", () => {
+        const [access, , publishers] = modelFilterOptions(
+            models,
+            "publisher:studio access:paid",
+        );
+        expect(access.options.find((o) => o.value === "quest")?.disabled).toBe(
+            true,
+        );
+        expect(
+            publishers.options.find((o) => o.value === "other")?.disabled,
+        ).toBe(true);
+        expect(
+            publishers.options.find((o) => o.value === "both")?.disabled,
+        ).toBe(false);
+        const [otherAccess, , otherPublishers] = modelFilterOptions(
+            models,
+            "publisher:both access:quest",
+        );
+        expect(
+            otherAccess.options.find((o) => o.value === "paid")?.disabled,
+        ).toBe(false);
+        expect(
+            otherPublishers.options.find((o) => o.value === "studio")?.disabled,
+        ).toBe(true);
+    });
+
+    it("keeps conflicting typed selections removable and accounts for combined capabilities", () => {
+        const groups = modelFilterOptions(
+            models,
+            "publisher:studio access:quest",
+        );
+        for (const key of ["publisher", "access"]) {
+            expect(
+                groups
+                    .find((group) => group.key === key)
+                    ?.options.find((o) => o.active)?.disabled,
+            ).toBe(false);
+        }
+        const [, capabilities] = modelFilterOptions(
+            models,
+            "capability:reasoning",
+        );
+        expect(
+            capabilities.options.find((o) => o.value === "web-search")
+                ?.disabled,
+        ).toBe(true);
     });
 });
 

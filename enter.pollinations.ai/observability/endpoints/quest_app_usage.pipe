@@ -5,6 +5,7 @@ DESCRIPTION >
     User reach is counted separately from consented BYOP keys in D1.
 
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 NODE quest_app_usage_node
 SQL >

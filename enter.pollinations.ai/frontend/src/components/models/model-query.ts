@@ -1,6 +1,7 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import {
     modelFilterLabels,
+    modelFilterOption,
     modelFiltersForCategory,
 } from "@shared/model-filters.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
@@ -330,23 +331,35 @@ export function clearModelShortcuts(query: string) {
         );
 }
 
+const CLICKABLE_FILTERS = ["access", "capability", "publisher"] as const;
+type ClickableFilter = (typeof CLICKABLE_FILTERS)[number];
+
+// Changing an exclusive choice replaces it. Ordinary capabilities combine.
+function eligibleModels(
+    models: ModelPrice[],
+    query: ParsedModelQuery,
+    group: ClickableFilter | "shortcut",
+) {
+    const filters = query.filters.filter((filter) => {
+        if (group === "shortcut") return !isShortcut(filter);
+        return group === "capability" || filter.key !== group;
+    });
+    const remaining = { ...query, filters };
+    return models.filter((model) => matchesModelQuery(model, remaining));
+}
+
 export function modelShortcutOptions(
     models: ModelPrice[],
     category: string,
     query: string,
 ) {
-    const { filters } = parseModelQuery(query);
-    const constraints = filters.filter(
-        ({ key }) => key === "access" || key === "publisher",
-    );
+    const parsed = parseModelQuery(query, MODEL_PAGE_QUERY_FILTER_KEYS);
     const eligible = new Set(
-        models
-            .filter((model) =>
-                constraints.every((filter) => matchesFilter(model, filter)),
-            )
-            .flatMap((model) => model.shortcuts ?? []),
+        eligibleModels(models, parsed, "shortcut").flatMap(
+            (model) => model.shortcuts ?? [],
+        ),
     );
-    const selected = filters
+    const selected = parsed.filters
         .filter(isShortcut)
         .map(({ value }) => normalizeCapability(value));
     const values = new Set([
@@ -363,8 +376,7 @@ export function modelShortcutOptions(
                 models.some((model) => model.shortcuts?.includes(value)),
         )
         .map((value) => ({
-            value,
-            label: modelFilterLabels[value],
+            ...modelFilterOption(value),
             disabled:
                 value !== "all" &&
                 !selected.includes(value) &&
@@ -383,49 +395,45 @@ export function selectModelShortcut(query: string, value: string) {
         : `${rest} capability:${value.replaceAll("_", "-")}`.trim();
 }
 
-const CLICKABLE_FILTERS = ["access", "capability", "publisher"] as const;
+function menuValues(key: ClickableFilter, models: ModelPrice[]): string[] {
+    switch (key) {
+        case "access":
+            return models.map(getModelAccess);
+        case "publisher":
+            return getFilterValues(key, models);
+        case "capability":
+            return models
+                .flatMap(getSearchableCapabilities)
+                .map((value) => value.replaceAll("_", "-"));
+    }
+}
 
 export function modelFilterOptions(models: ModelPrice[], query: string) {
-    const tokens = getModelQueryFilterTokens(query, CLICKABLE_FILTERS);
-    const shortcuts = tokens.filter(({ filter }) => isShortcut(filter));
-    const matching = shortcuts.length
-        ? models.filter((model) =>
-              shortcuts.every(({ filter }) => matchesFilter(model, filter)),
-          )
-        : models;
+    const parsed = parseModelQuery(query, MODEL_PAGE_QUERY_FILTER_KEYS);
     const publishers = new Map<string, string>();
     for (const model of models) {
         const name = publisherName(model);
         if (name) publishers.set(publisherKey(name), name);
     }
     // Disable unavailable options in place so a menu above its trigger doesn't jump.
-    function valuesFor(
-        pool: ModelPrice[],
-    ): Record<(typeof CLICKABLE_FILTERS)[number], string[]> {
-        return {
-            access: pool.map(getModelAccess),
-            capability: pool
-                .flatMap(getSearchableCapabilities)
-                .map((value) => value.replaceAll("_", "-")),
-            publisher: getFilterValues("publisher", pool),
-        };
-    }
-    const available = valuesFor(models);
-    const allowed = matching === models ? available : valuesFor(matching);
     return CLICKABLE_FILTERS.map((key) => {
-        const selected = tokens
-            .filter(({ filter }) => filter.key === key && !isShortcut(filter))
-            .map(({ filter }) =>
+        const selected = parsed.filters
+            .filter((filter) => filter.key === key && !isShortcut(filter))
+            .map((filter) =>
                 key === "capability"
                     ? filter.value.replaceAll("_", "-")
                     : filter.value,
             );
-        const values = [...new Set([...available[key], ...selected])].sort();
+        const allowed = new Set(
+            menuValues(key, eligibleModels(models, parsed, key)),
+        );
+        const values = [
+            ...new Set([...menuValues(key, models), ...selected]),
+        ].sort();
         const options = values.map((value) => ({
             value,
             active: selected.includes(value),
-            disabled:
-                !selected.includes(value) && !allowed[key].includes(value),
+            disabled: !selected.includes(value) && !allowed.has(value),
             label:
                 key === "publisher"
                     ? (publishers.get(value) ?? value)

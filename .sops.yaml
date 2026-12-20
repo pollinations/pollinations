@@ -18,6 +18,9 @@ creation_rules:
       age: age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt
     - path_regex: operations/dashboards/economics/secrets/.*
       age: age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt
+    - path_regex: ^(enter|gen|media)\.pollinations\.ai/secrets/prod\.vars\.json$
+      age: >-
+        age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
     - path_regex: (\.env$|\.encrypted\.env$|\.vars.json$|env\.json$)
       age: >-
         age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6

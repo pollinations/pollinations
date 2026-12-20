@@ -39,6 +39,17 @@ export const modelFilterLabels: Record<string, string> = {
     ...audioFilters,
 };
 
+export function modelFilterOption(value: string) {
+    return {
+        value,
+        label: modelFilterLabels[value] ?? value,
+        title:
+            value === "fast"
+                ? "Fastest quarter by measured response time"
+                : undefined,
+    };
+}
+
 export function modelFiltersForCategory(category: string) {
     return categoryFilters[category] ?? [];
 }

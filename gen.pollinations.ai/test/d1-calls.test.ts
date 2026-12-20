@@ -3,7 +3,11 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { asD1Retry, withD1Calls } from "@shared/d1-calls.ts";
+import {
+    withD1Calls,
+    withD1DisconnectDeadline,
+    withoutD1Retry,
+} from "@shared/d1-calls.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Only the deployed Workers record, in 10 s batches; the clock is ours, so
@@ -65,6 +69,51 @@ async function run<T>(fn: (db: D1Database) => Promise<T>) {
     await waitOnExecutionContext(ctx);
     return result;
 }
+
+// A stand-in binding whose calls throw `errors` in turn, then pass.
+function refusingDb(errors: string[]) {
+    const attempts: string[] = [];
+    const call = async (sql: string) => {
+        attempts.push(sql);
+        const error = errors.shift();
+        if (error) throw new Error(`D1_ERROR: ${error}`);
+        return { results: [{ sql }], meta: { duration: 1 } };
+    };
+    const prepare = (sql: string) => {
+        const stmt = {
+            bind: () => stmt,
+            all: () => call(sql),
+            run: () => call(sql),
+        };
+        return stmt;
+    };
+    const batch = () => call("batch");
+    return { db: { prepare, batch } as unknown as D1Database, attempts };
+}
+
+// Runs `fn` as one request on `db`, through its retries and its batch.
+async function onDb<T>(
+    db: D1Database,
+    fn: (db: D1Database) => Promise<T>,
+    telemetry: typeof env = recording,
+) {
+    const ctx = createExecutionContext();
+    const result = withD1Calls(
+        "gen",
+        { ...telemetry, DB: db },
+        ctx,
+        () => ({ route_path: "/image/:prompt", method: "GET" }),
+        () => fn(db),
+    );
+    result.catch(() => {});
+    await vi.advanceTimersByTimeAsync(10_000);
+    await waitOnExecutionContext(ctx);
+    return result;
+}
+
+// The two queue refusals Cloudflare confirmed come before the query runs.
+const OVERLOADED = "D1 DB is overloaded. Requests queued for too long.";
+const QUEUE_FULL = "D1 DB is overloaded. Too many requests queued.";
 
 describe("D1 call timing", () => {
     it("passes results through and sums a second's calls per query", async () => {
@@ -138,28 +187,6 @@ describe("D1 call timing", () => {
         ]);
         expect(JSON.stringify(sent)).not.toContain("secret");
         expect(JSON.stringify(sent)).not.toContain("D1_ERROR");
-    });
-
-    it("records a retried call once, under its SQL marked as a retry", async () => {
-        const sent = captureIngest();
-        await run(async (db) => {
-            await db
-                .prepare("SELECT 1")
-                .all()
-                .catch(() => {});
-            await asD1Retry(() => db.prepare("SELECT 1").all());
-        });
-
-        expect(sent.queries[0].map((q) => q.sql)).toEqual([
-            "SELECT 1",
-            "-- retry\nSELECT 1",
-        ]);
-        const retryId = sent.queries[0][1].query_id;
-        // Two real calls, two counted; one of them the retry, which passed.
-        expect(sent.calls[0].reduce((n, c) => n + Number(c.calls), 0)).toBe(2);
-        expect(sent.calls[0].filter((c) => c.query_id === retryId)).toEqual([
-            expect.objectContaining({ error_code: "", calls: 1 }),
-        ]);
     });
 
     it("counts placeholder lists of any length as one query", async () => {
@@ -271,5 +298,144 @@ describe("D1 call timing", () => {
         expect(sent.queries[0]).toEqual([
             expect.objectContaining({ sql: "SELECT 'retried' AS value" }),
         ]);
+    });
+});
+
+describe("D1 overload retries", () => {
+    it.each([OVERLOADED, QUEUE_FULL])(
+        "retries a read refused with %s and counts the retry apart",
+        async (refusal) => {
+            const sent = captureIngest();
+            const { db, attempts } = refusingDb([refusal]);
+            // Its own query per case: an isolate sends each query once.
+            const query = `SELECT '${refusal}' AS value`;
+            const result = await onDb(db, (db) => db.prepare(query).all());
+            expect(result.results).toEqual([{ sql: query }]);
+            expect(attempts).toHaveLength(2);
+
+            const sql = Object.fromEntries(
+                sent.queries.flat().map((q) => [q.query_id, q.sql]),
+            );
+            expect(
+                sent.calls[0].map((c) => [
+                    sql[c.query_id as string],
+                    c.error_code,
+                ]),
+            ).toEqual([
+                [query, "D1_OVERLOADED"],
+                [`-- retry\n${query}`, ""],
+            ]);
+        },
+    );
+
+    it("retries writes and batches: D1 refuses before running them", async () => {
+        captureIngest();
+        // "" passes.
+        const { db, attempts } = refusingDb([OVERLOADED, "", QUEUE_FULL]);
+        await onDb(db, async (db) => {
+            await db.prepare("UPDATE user SET tier_balance = ?").bind(1).run();
+            await db.batch([db.prepare("INSERT INTO event VALUES (?)")]);
+        });
+        expect(attempts).toEqual([
+            "UPDATE user SET tier_balance = ?",
+            "UPDATE user SET tier_balance = ?",
+            "batch",
+            "batch",
+        ]);
+    });
+
+    it.each([
+        "D1 DB is overloaded. Too many resources consumed within a 10 second window",
+        // An overload Cloudflare has not said comes before the query runs.
+        "D1 DB is overloaded.",
+        "Network connection lost.",
+        "no such table: missing",
+        // The phrase alone, not after D1's overload refusal.
+        "no such table: Too many requests queued",
+        // SQLite's own error naming a table that reads like a refusal.
+        "no such table: overloaded. Too many requests queued.",
+    ])("does not retry a write that failed with %s", async (error) => {
+        captureIngest();
+        const { db, attempts } = refusingDb([error]);
+        await expect(
+            onDb(db, (db) =>
+                db.prepare("UPDATE user SET pack_balance = ?").bind(1).run(),
+            ),
+        ).rejects.toThrow(error);
+        expect(attempts).toHaveLength(1);
+    });
+
+    it("fails at once inside withoutD1Retry", async () => {
+        captureIngest();
+        const { db, attempts } = refusingDb([OVERLOADED]);
+        await expect(
+            onDb(db, (db) =>
+                withoutD1Retry(() => db.prepare("SELECT 1").all()),
+            ),
+        ).rejects.toThrow("overloaded");
+        expect(attempts).toHaveLength(1);
+    });
+
+    it("stops retrying 28 s after the caller left and sends the calls at once", async () => {
+        const sent = captureIngest();
+        const { db, attempts } = refusingDb([OVERLOADED, OVERLOADED]);
+        const caller = new AbortController();
+        const query = "SELECT 'caller left' AS value";
+        const result = withD1Calls(
+            "gen",
+            { ...recording, DB: db },
+            createExecutionContext(),
+            () => ({ route_path: "/v1/chat/completions", method: "POST" }),
+            () =>
+                withD1DisconnectDeadline(
+                    new Request("https://gen.pollinations.ai/", {
+                        signal: caller.signal,
+                    }),
+                    async () => {
+                        caller.abort();
+                        // A first retry (0.5–1.5 s) would now end past 28 s.
+                        vi.setSystemTime(Date.now() + 27_600);
+                        return db.prepare(query).all();
+                    },
+                ),
+        );
+        await expect(result).rejects.toThrow("overloaded");
+        expect(attempts).toHaveLength(1);
+        // No 10 s batch timer: it could outlast the request.
+        await vi.advanceTimersByTimeAsync(0);
+        expect(sent.queries.flat().map((q) => q.sql)).toContain(query);
+    });
+
+    it("gives up after two retries, each counted", async () => {
+        const sent = captureIngest();
+        const { db, attempts } = refusingDb([
+            OVERLOADED,
+            OVERLOADED,
+            OVERLOADED,
+        ]);
+        await expect(
+            onDb(db, (db) => db.prepare("SELECT 'stuck' AS value").all()),
+        ).rejects.toThrow("overloaded");
+        expect(attempts).toHaveLength(3);
+        const retryId = sent.queries
+            .flat()
+            .find(
+                (q) => q.sql === "-- retry\nSELECT 'stuck' AS value",
+            )?.query_id;
+        // The retries fall in later seconds: one row per second.
+        const retries = sent.calls[0].filter((c) => c.query_id === retryId);
+        expect(retries.map((c) => c.error_code)).toEqual([
+            "D1_OVERLOADED",
+            "D1_OVERLOADED",
+        ]);
+        expect(retries.reduce((n, c) => n + Number(c.calls), 0)).toBe(2);
+    });
+
+    it("retries with telemetry off", async () => {
+        const sent = captureIngest();
+        const { db, attempts } = refusingDb([OVERLOADED]);
+        await onDb(db, (db) => db.prepare("SELECT 1").all(), env);
+        expect(attempts).toHaveLength(2);
+        expect(sent.calls).toHaveLength(0);
     });
 });

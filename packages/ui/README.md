@@ -185,7 +185,7 @@ Cancel and the alternative payment-method link on the line below.
 - `@pollinations/ui/app-user-menu/sdk` exports the SDK-backed app account
   menu module.
 - `@pollinations/ui/gen` exports generation UI modules and modality helpers:
-  `ModelSelector`, `ModalityChip`, `ModalityDot`, `ModalityTab`,
+  `ModelSelector`, `ModelFilterTabs`, `ModalityChip`, `ModalityDot`, `ModalityTab`,
   `categoryLabel`, and `getModalityKey`.
 - `@pollinations/ui/markdown` exports `Markdown` and `Prose`, kept off the
   root entry so react-markdown only loads where documents render.

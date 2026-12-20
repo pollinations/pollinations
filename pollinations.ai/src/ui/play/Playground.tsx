@@ -81,7 +81,7 @@ import {
     imageReferenceLimit,
     type ModelRunStat,
     matchesModelFilter,
-    modelFilterLabels,
+    modelFilterOption,
     modelFiltersForCategory,
 } from "../../../../shared/model-filters";
 import {
@@ -808,11 +808,9 @@ function ModelPicker({
                                 className="max-h-[min(26rem,60dvh)] overscroll-y-contain"
                             >
                                 <ModelFilterTabs
-                                    category={category}
+                                    ariaLabel={`Filter ${category} models`}
                                     filters={filters.map((value) => ({
-                                        value,
-                                        label:
-                                            modelFilterLabels[value] ?? value,
+                                        ...modelFilterOption(value),
                                         active: value === activeFilter,
                                         disabled:
                                             questOnly &&
@@ -829,7 +827,6 @@ function ModelPicker({
                                         active={questOnly}
                                         size="sm"
                                         intent="green"
-                                        ariaLabel="Quests"
                                         className="ml-auto min-h-9 gap-1 max-sm:px-2 max-sm:text-xs"
                                         title="Show models that accept Quest balance"
                                         disabled={

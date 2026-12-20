@@ -4,7 +4,22 @@ import { parseHex } from "./contrast.js";
 const HEX = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i;
 const RGB = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i;
 const HSL =
-    /^hsl\(\s*(-?\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i;
+    /^hsl\(\s*(-?(?:\d+(?:\.\d+)?|\.\d+))(deg|grad|rad|turn)?\s*,\s*(\d+(?:\.\d+)?)%\s*,\s*(\d+(?:\.\d+)?)%\s*\)$/i;
+
+// CSS Color 4 lets the hue carry an angle unit. Convert it to degrees before the
+// existing arithmetic, which already wraps negative and large hues.
+function hueDegrees(value, unit) {
+    switch (unit?.toLowerCase()) {
+        case "grad":
+            return value * 0.9;
+        case "rad":
+            return (value * 180) / Math.PI;
+        case "turn":
+            return value * 360;
+        default:
+            return value;
+    }
+}
 
 function hslToRgb(hue, saturation, lightness) {
     const h = ((hue % 360) + 360) % 360;
@@ -73,13 +88,13 @@ function parseColor(value) {
     }
     const hsl = HSL.exec(input);
     if (hsl) {
-        const [h, s, l] = hsl.slice(1).map(Number);
-        if (s > 100 || l > 100) {
+        const [h, unit, s, l] = hsl.slice(1);
+        if (Number(s) > 100 || Number(l) > 100) {
             throw new Error(
                 "HSL saturation and lightness must be between 0 and 100%",
             );
         }
-        return hslToRgb(h, s, l);
+        return hslToRgb(hueDegrees(Number(h), unit), Number(s), Number(l));
     }
     throw new Error("color must be #RGB, #RRGGBB, rgb(r,g,b) or hsl(h,s%,l%)");
 }
@@ -87,7 +102,7 @@ function parseColor(value) {
 export const colorTools = [
     [
         "convert_color",
-        "Convert a CSS color between hex, RGB and HSL. Accepts #RGB, #RRGGBB, rgb(r,g,b) and hsl(h,s%,l%). Local arithmetic; no network.",
+        "Convert a CSS color between hex, RGB and HSL. Accepts #RGB, #RRGGBB, rgb(r,g,b) and hsl(h,s%,l%), where the hue may carry a deg, grad, rad or turn unit. Local arithmetic; no network.",
         {
             color: z
                 .string()

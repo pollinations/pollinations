@@ -39,6 +39,18 @@ export function createImageCommand() {
             "Transparent background (GPT Image 1 Mini, 1.5 and 2.5 only)",
         )
         .option(
+            "--format <fmt>",
+            "Output format: png, webp, or gif (model must support it)",
+        )
+        .option(
+            "--frame-count <n>",
+            "GIF frame count (with --format gif; model must support it)",
+        )
+        .option(
+            "--frame-duration <ms>",
+            "GIF frame duration in ms (with --format gif)",
+        )
+        .option(
             "--image <url...>",
             "Reference image URL(s) for editing/i2i (repeatable)",
         )
@@ -59,6 +71,11 @@ export function createImageCommand() {
             if (opts.seed) params.set("seed", opts.seed);
             if (opts.safe) params.set("safe", "true");
             if (opts.transparent) params.set("transparent", "true");
+            // Thin forward: Gen validates format support and frame bounds.
+            if (opts.format) params.set("output_format", opts.format);
+            if (opts.frameCount) params.set("frame_count", opts.frameCount);
+            if (opts.frameDuration)
+                params.set("frame_duration_ms", opts.frameDuration);
             if (opts.image?.length) {
                 const bad = opts.image.find(
                     (u: string) => !/^https?:\/\//i.test(u),

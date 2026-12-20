@@ -1,6 +1,7 @@
 import {
     Alert,
     BotIcon,
+    Button,
     ClockIcon,
     EditableCombobox,
     FileIcon,
@@ -52,6 +53,7 @@ import {
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    suggestModelSearch,
 } from "./model-query.ts";
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
@@ -317,6 +319,14 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         () => categorizeModels(sortModels(filteredModels, activeSort)),
         [activeSort, filteredModels],
     );
+    const noMatches = Boolean(query) && sectionModels[activeTab].length === 0;
+    const suggestion = useMemo(
+        () =>
+            kind === "models" && noMatches && !draftFilter
+                ? suggestModelSearch(allModels, query, activeTab)
+                : undefined,
+        [kind, noMatches, draftFilter, allModels, query, activeTab],
+    );
     const searchLabel = SEARCH_LABELS[activeTab];
     const searchTarget =
         activeTab === "mcp"
@@ -469,11 +479,12 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         return () => window.clearTimeout(timeout);
     }, [pushSearch, query]);
 
-    const setActiveTab = (category: SectionType) => {
+    const setActiveTab = (category: SectionType, q?: string) => {
         void navigate({
             to: ".",
             search: (previous) => ({
                 ...previous,
+                q: q ?? previous.q,
                 category: category === "all" ? undefined : category,
             }),
         });
@@ -649,13 +660,40 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         >
                             {catalogError}
                         </LoadError>
-                    ) : query && sectionModels[activeTab].length === 0 ? (
+                    ) : noMatches ? (
                         <p className="py-8 text-center text-sm text-theme-text-muted">
                             No {searchTarget.toLowerCase()} match{" "}
                             {visibleSearch.trim()
                                 ? `“${visibleSearch.trim()}”`
                                 : "the selected filters"}
                             .
+                            {suggestion && (
+                                <span className="mt-3 block">
+                                    <Button
+                                        intent="neutral"
+                                        onClick={() =>
+                                            setActiveTab(
+                                                suggestion.category,
+                                                suggestion.q,
+                                            )
+                                        }
+                                    >
+                                        {[
+                                            "Show",
+                                            suggestion.count,
+                                            suggestion.source,
+                                            suggestion.count === 1
+                                                ? "model"
+                                                : "models",
+                                            suggestion.category === "all" &&
+                                                activeTab !== "all" &&
+                                                "in all categories",
+                                        ]
+                                            .filter(Boolean)
+                                            .join(" ")}
+                                    </Button>
+                                </span>
+                            )}
                         </p>
                     ) : (
                         <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">

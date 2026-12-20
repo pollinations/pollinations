@@ -336,7 +336,7 @@ const ChatOutputTokenLimitSchema = z
     .min(0)
     .nullish()
     .describe(
-        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort.",
+        "Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge.",
     );
 
 export const CreateChatCompletionRequestSchema = z
@@ -492,7 +492,7 @@ export const CreateResponseRequestSchema = z
             .positive()
             .nullish()
             .describe(
-                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens.",
+                "Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge.",
             ),
         max_tool_calls: z.number().int().positive().nullish(),
         stream: z.boolean().optional().default(false),
@@ -1001,7 +1001,7 @@ const imageSeedField = z
     .optional()
     .meta({
         description:
-            "Seed for reproducible results. -1 maps to the stable compatibility seed.",
+            "Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result.",
     });
 const imageQualityField = z
     .enum(["standard", "hd", "low", "medium", "high", "auto"])

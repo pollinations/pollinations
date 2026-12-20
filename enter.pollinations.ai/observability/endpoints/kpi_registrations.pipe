@@ -5,6 +5,7 @@ DESCRIPTION >
     rest signed up with GitHub. `banned` counts the period's signups that are
     banned in the snapshot.
 
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE registrations

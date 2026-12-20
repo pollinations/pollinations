@@ -180,7 +180,7 @@ curl -fsS "https://gen.pollinations.ai/v1/jobs/$job/result" \
   -H "Authorization: Bearer $POLLINATIONS_KEY" -o boat.mp4
 ```
 
-Wait for `status: "succeeded"` before downloading; the result endpoint returns 409 while pending or failed. Another account sees 404, even if it knows the job id. Resubmitting the identical request joins one durable generation and one generation charge, though each submission may pay its own safety fee; an already cached result may return directly as HTTP 200 without an id. Job status records expire 24 hours after completion; media files keep their normal cache lifetime. Polling never charges again. The `Prefer` option is ignored for streaming and non-media routes.
+Wait for `status: "succeeded"` before downloading; the result endpoint returns 409 while pending or failed. Another account sees 404, even if it knows the job id. Resubmitting the identical request with the same API key joins one durable generation and one generation charge, though each submission may pay its own safety fee; an already cached result may return directly as HTTP 200 without an id. Job status records expire 24 hours after completion; media files keep their normal cache lifetime. Polling never charges again. The `Prefer` option is ignored for streaming and non-media routes.
 
 ## 🖼️ Vision: passing images into chat
 

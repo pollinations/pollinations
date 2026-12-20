@@ -14,7 +14,7 @@ This is different from hosting your own OpenAI-compatible model endpoint. It is 
 
 <p align="left"><img src="https://media.pollinations.ai/f5329a86-5beb-4746-8cee-f67aaa86f4ab" alt="Create agent dialog for a prompt agent with a base model and Exa Search MCP" width="560"></p>
 
-A linked GitHub username is required to create an agent. Private agents are visible and callable only by their owner. Public listings require [community publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml).
+A linked GitHub username is required to create an agent. Private agents are visible and callable only by their owner. Public listings require [community publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml). A new agent becomes callable within about two minutes; until then, requests for it return `400 Invalid model`.
 
 ## Prompt agent configuration
 
@@ -76,9 +76,11 @@ export default async function ({ model, respond, mcp }) {
 }
 ```
 
-`model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to sixteen calls per request.
+`model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to sixteen calls per request. Each request also gets 5 seconds of CPU time, which excludes waiting for model and tool responses, and at most 64 outgoing requests, including model, MCP and `pollinations()` calls.
 
 The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's permissions without exposing a reusable API key. Charges for these calls come from the caller's balance. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
+
+`pollinations("/v1/images/generations", init)` returns base64 by default; send `response_format: "url"` to get a media URL that later steps, such as ffmpeg on `computer`, can download. The `pollinations` MCP image tool already returns a URL. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
 
 Example `code-agent.json`:
 

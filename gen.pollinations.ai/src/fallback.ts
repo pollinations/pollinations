@@ -6,6 +6,7 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { typedContentRefusal } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -225,6 +226,10 @@ export function isRetryableFallbackError(error: unknown): boolean {
     ) {
         return false;
     }
+    const refusal =
+        typedContentRefusal(failure.details) ??
+        typedContentRefusal(failure.responseBody);
+    if (refusal !== undefined) return !refusal;
     return !firstContentPolicyMessage(upstreamFailureText(failure));
 }
 
@@ -408,6 +413,10 @@ export async function withModelFallback<
     let refusal: unknown;
     let failure: FallbackAttempt | undefined;
     for (const [index, candidate] of candidates.entries()) {
+        // Internal routes share the primary's wallet hold. Only an upstream
+        // failure can trigger one. Caller-listed alternatives have their own holds.
+        if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+            continue;
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {
             const status =

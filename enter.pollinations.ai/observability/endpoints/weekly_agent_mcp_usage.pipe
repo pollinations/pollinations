@@ -8,6 +8,7 @@ DESCRIPTION >
     MCP covers receipt-emitting tools (Exa, FFmpeg, Computer, Composio), including
     calls inside agents. Pollinations MCP and discovery calls are not recorded.
 
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE observed_agent_runs

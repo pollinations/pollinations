@@ -255,8 +255,7 @@ export type ModelDefinition = {
     contextLength?: number;
     voices?: string[];
     isSpecialized?: boolean;
-    // True when callers may only spend paid balance; false when Quest balance
-    // also works. Required on every model — there is no implicit default.
+    // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;
     alpha?: boolean; // Experimental models with potential instability
     // Flat per-generation pricing (one fee per request, independent of output
@@ -287,7 +286,9 @@ export type ModelDefinition = {
     maxDuration?: number; // Video and audio: maximum accepted duration in seconds
     defaultDuration?: number; // Video-only: duration when caller omits the param
     minBilledSeconds?: number; // Video-only: seconds the provider bills at least per clip
-    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks
+    billedSecondsFollowReference?: boolean; // Video-only: with a reference video, the provider bills the output length it picks, up to maxPickedSeconds, else the requested duration, else maxDuration
+    maxPickedSeconds?: number; // Video-only: longest output the provider picks from a reference video when it ignores the requested duration
+    maxReferenceVideoSeconds?: number; // Video-only: total reference video seconds the provider accepts and bills
     allowedDurations?: number[]; // Video and audio: explicit set of valid durations (overrides min/max range)
     durationStep?: number; // Video-only: duration must be a multiple of this value
     maxReferenceImages?: number; // Video guidance (reference_images) or other models' input images. Excludes keyframes.

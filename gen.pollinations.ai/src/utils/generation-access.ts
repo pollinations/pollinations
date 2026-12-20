@@ -1,10 +1,16 @@
 import { createBalanceCheckResult } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
     mayOverdraw,
 } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import {
+    isPaidBackup,
+    reserveQuestBackupSpend,
+} from "@shared/billing/quest-backup-budget.ts";
+import { moveWalletHoldToPaid } from "@shared/billing/wallet-holds.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { isFlatRateModel, isFreeModel } from "@shared/registry/registry.ts";
 import { getModelStats } from "@shared/utils/model-stats.ts";
@@ -17,7 +23,7 @@ import type { BalanceVariables } from "@/middleware/balance.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 import { getEstimatedPrice } from "@/utils/model-stats.ts";
-import { requireFunds } from "@/utils/refusals.ts";
+import { paidFallbackRefusal, requireFunds } from "@/utils/refusals.ts";
 import { type FallbackCandidate, fallbackCandidates } from "../fallback.ts";
 import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
@@ -100,7 +106,7 @@ export async function checkBalance(
                 ? estimate
                 : (estimate?.atLeast ?? 0)
             : getEstimatedPrice(
-                  (await getModelStats(env.KV, log)) ?? { data: [] },
+                  (await getModelStats(env, log)) ?? { data: [] },
                   model.resolved,
                   model.definition,
               ),
@@ -152,6 +158,57 @@ export async function requireAccountFunds(
     return reserveFunds(c, false, price, balances);
 }
 
+/**
+ * Keep the requested price. Quest credit funds a paid-only backup while its
+ * hold fits in the day's cap; otherwise the backup moves the hold to paid
+ * credit. Live voice keeps spending after it starts, so it always does.
+ */
+export async function requirePaidFallbackAccess(
+    c: Context<Env>,
+    candidate: FallbackCandidate,
+    hold: WalletHold | undefined = c.var.walletHold,
+    questFunded = true,
+): Promise<void> {
+    if (
+        !isPaidBackup(candidate.definition, c.var.model?.definition) ||
+        hold?.bucket === "pack" ||
+        hold?.questBackup !== undefined
+    )
+        return;
+
+    if (c.var.skippedPaidFallback) throw c.var.skippedPaidFallback;
+    const { auth } = c.var;
+    if (hold) {
+        const db = drizzle(c.env.DB);
+        // At least an unsized hold, which can shrink to a nearly empty
+        // balance, so at most 100 backups run on the budget at once.
+        const reserve = Math.max(hold.amount, UNSIZED_HOLD);
+        const day = questFunded
+            ? await reserveQuestBackupSpend(db, reserve)
+            : undefined;
+        if (day) {
+            hold.questBackup = { day, amount: reserve };
+            return;
+        }
+        const amount = auth.apiKey?.questPollenOnly
+            ? undefined
+            : await moveWalletHoldToPaid(
+                  db,
+                  auth.requireUser().id,
+                  hold.id,
+                  hold.minimum,
+              );
+        if (amount !== undefined) {
+            hold.bucket = "pack";
+            hold.amount = amount;
+            return;
+        }
+    }
+    const refusal = paidFallbackRefusal(c, questFunded);
+    c.set("skippedPaidFallback", refusal);
+    throw refusal;
+}
+
 /** Catalog routes keep the existing quote; a caller choice must afford its own. */
 export async function requireModelAttemptAccess(
     c: Context<Env>,
@@ -167,6 +224,8 @@ export async function requireModelAttemptAccess(
             { resolved: candidate.id, definition: candidate.definition },
             true,
         );
+    } else {
+        await requirePaidFallbackAccess(c, candidate);
     }
     await enforceModelRateLimit(c, candidate, callerList);
     // A scan settles before the key budget or wallet sets money aside.

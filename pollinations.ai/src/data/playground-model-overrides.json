@@ -137,16 +137,6 @@
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
         "defaultRatio": "16:9"
     },
-    "openai/gpt-6-luna-decisions": {
-        "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
-        "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
-    },
-    "perplexity/pplx-decider-v1.3": {
-        "reason": "Question types verified with text context on the production decisions endpoint (2026-11-19).",
-        "source": "gen.pollinations.ai/src/text/systemOneClient.ts",
-        "decisionQuestionTypes": ["noul", "choice", "score"]
-    },
     "prunaai/p-video": {
         "reason": "Start in landscape when omitted dimensions would yield a square.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",

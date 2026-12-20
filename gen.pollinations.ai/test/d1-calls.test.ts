@@ -346,6 +346,8 @@ describe("D1 overload retries", () => {
         "D1 DB is overloaded.",
         "Network connection lost.",
         "no such table: missing",
+        // The phrase alone, not after D1's overload refusal.
+        "no such table: Too many requests queued",
     ])("does not retry a write that failed with %s", async (error) => {
         captureIngest();
         const { db, attempts } = refusingDb([error]);

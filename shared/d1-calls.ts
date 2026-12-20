@@ -180,7 +180,7 @@ function timedStatement(
 // overload ("Too many resources consumed" adds load) or error, such as a lost
 // connection, may have run the query or would add load.
 const QUEUE_REFUSAL =
-    /^(D1_ERROR|D1 DB)\b.*\b(Requests queued for too long|Too many requests queued)\b/i;
+    /^(D1_ERROR|D1 DB)\b.*\boverloaded\. (Requests queued for too long|Too many requests queued)\b/i;
 // In production the refusals come in bursts of 5–7 s and a retry only gets
 // through once its burst is over: the key lookup's single retry 1–3 s later
 // recovered 30%. Two retries, about 1 s and 3 s apart with ±50% jitter so

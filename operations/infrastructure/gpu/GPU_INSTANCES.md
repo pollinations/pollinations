@@ -988,9 +988,9 @@ GPU workers send heartbeats to the gen worker registry:
 
 ## SSH Keys
 
-GPU worker SSH keys are stored in SOPS (`enter.pollinations.ai/secrets/{dev,staging,prod}.vars.json`).
-
-Extract for use: `sops -d enter.pollinations.ai/secrets/prod.vars.json | jq -r '.KEY_NAME' > /tmp/key && chmod 600 /tmp/key`
+The SSH keys below are in `enter.pollinations.ai/secrets/dev.vars.json`.
+Extract only the required key into a private temporary file and remove it
+after use. Keep SSH keys out of Enter's production Worker.
 
 | SOPS key | Provider | Instances |
 |----------|----------|-----------|

@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-19",
+  "period_start": "2026-12-19",
+  "period_end": "2026-12-19",
+  "generated_at": "2026-12-20T06:07:03.132520+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/d33d268d9bf19928fa5156d8c0e98ca4af62c342be763fb46e89556476bc4f38"
+    }
+  ],
+  "text": "Added Seedance 2.6 for 4–30 second videos from text, frames, or reference media. P-Video Edit takes a source clip, an edit instruction, and optional reference images. Video holds now cover the longest output a provider may choose."
+}

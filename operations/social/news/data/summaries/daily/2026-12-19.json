@@ -1,0 +1,292 @@
+{
+  "date": "2026-12-19",
+  "period_start": "2026-12-19",
+  "period_end": "2026-12-19",
+  "title": "More ways to make and edit video",
+  "summary": "New video options and nine community apps arrived alongside React hooks, MCP parameters and a substantial round of reliability fixes.\n\nSeedance 2.6 was added for 4–30 second video generation with text, frames and reference media. P-Video Edit was added for editing a source clip with a text instruction and optional reference images. Video balance holds now account for the longest output a provider can choose. Perplexity Sonar gained a fallback that preserves citations, and the Step 5 Preview ID now routes to Step 5. Gemini image usage and charges for prediction tokens and some completed 3D jobs were also corrected.\n\nReact apps can import component logic from @pollinations/ui hook entries without importing the components. Website apps can request an optional keys permission, and MCP generation tools now forward prompt-cache fields and video task types. MCP audio transcription accepts public HTTPS files up to 50 MB. CLI login requests fewer permissions by default, while CLI, SDK and documentation updates clarify several command and callback edge cases.\n\nNew catalog entries include voice games, two separately listed Video Director projects, Blender texture and image tools, and a Blender dialogue-to-voice app. Community contributors also improved keyboard focus and touch targets across the site, app directory and dashboard. The README refreshed its earlier news entries.",
+  "pr_count": 56,
+  "prs": [
+    {
+      "number": 21110,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 21335,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23283,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23350,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23410,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23437,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23443,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23462,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23464,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23466,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23468,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23472,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23474,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23476,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23478,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23482,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23484,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23486,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23488,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23489,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23495,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23523,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23524,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23525,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23528,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23556,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23559,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23562,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23566,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23567,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23570,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23577,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23583,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23584,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23593,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23598,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23599,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23604,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23608,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23617,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23618,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23619,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23623,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23624,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23628,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23630,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23631,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23634,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23635,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23638,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23640,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23641,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23654,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23658,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23665,
+      "date": "2026-12-19"
+    },
+    {
+      "number": 23667,
+      "date": "2026-12-19"
+    }
+  ],
+  "generated_at": "2026-12-20T06:07:03.132520+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "Seedance 2.6 video",
+      "text": "Generate 4–30 second videos at 720p or 1080p with text, frames and reference media. It requires paid credit. [View Seedance 2.6](https://enter.pollinations.ai/models?q=seedance-2.6).",
+      "prs": [
+        23562
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "P-Video Edit",
+      "text": "Edit one source clip of up to 15 seconds with a text instruction and up to four reference images. The MP4 keeps source audio by default, and the model requires paid credit. [View P-Video Edit](https://enter.pollinations.ai/models?q=prunaai%2Fp-video-edit).",
+      "prs": [
+        23523
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "✨",
+      "title": "UI logic as React hooks",
+      "text": "Import component logic from `@pollinations/ui/hooks` without importing the components. Account and profile hooks have a separate `/hooks/sdk` entry, so the SDK stays optional. [Explore React UI](https://github.com/pollinations/pollinations/tree/main/packages/ui).",
+      "prs": [
+        23350
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Optional app keys permission",
+      "text": "Website apps can request the `keys` permission to manage keys, agents and models within their own limits. The permission is unticked by default on the consent screen. [Explore API keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        23524
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "More MCP text controls",
+      "text": "The MCP `generateText` tool now accepts `system` and prompt-cache fields, including cache mode, retention and an optional 30m TTL. It also accepts `max_tokens: 0`. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        23577
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🎵",
+      "title": "Choose an MCP video task",
+      "text": "The MCP `generateVideo` tool now forwards `task_type`: `auto`, `reference`, `edit` or `extend`. The selected model still has to support the task. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        23577
+      ],
+      "kind": "api"
+    }
+  ],
+  "changelog": []
+}

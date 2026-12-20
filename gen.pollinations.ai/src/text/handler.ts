@@ -24,6 +24,7 @@ import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
+    hasReasoningText,
     publicChatChoices,
     publicChatStream,
     publicUsage,
@@ -165,7 +166,7 @@ export async function generateChatAttempt(
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
     if (!attemptData.stream) {
-        requireChatCompletionUsage(result);
+        const usage = requireChatCompletionUsage(result);
         // A stop sequence can truncate the answer to nothing. That is the
         // completion the caller asked for, not a provider failure, so it must
         // not be reported as an empty response.
@@ -225,6 +226,9 @@ export async function generateChatAttempt(
                     emptyChoices.every(
                         ({ finish_reason }) => finish_reason === "length",
                     ),
+                candidate.id,
+                usage,
+                emptyChoices.some(({ message }) => hasReasoningText(message)),
             );
             throw new UpstreamError(status, {
                 ...details,
@@ -493,12 +497,14 @@ async function generateTextResponse(
             const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
-                (sawReasoning) => {
+                (sawReasoning, usage) => {
                     // With no reasoning to forward, an unread client cannot change settlement.
                     if (!sawReasoning) reasoning.resolve(false);
                     const error = emptyChatError(
                         requestData,
                         true,
+                        candidate.id,
+                        usage,
                         sawReasoning,
                     );
                     if (c.var.track)

@@ -1,1 +1,648 @@
-[{"date":"2024-09-23","members":12169,"estimated":true},{"date":"2024-09-30","members":12180,"estimated":true},{"date":"2024-10-07","members":12207,"estimated":true},{"date":"2024-10-14","members":12216,"estimated":true},{"date":"2024-10-21","members":12227,"estimated":true},{"date":"2024-10-28","members":12235,"estimated":true},{"date":"2024-11-04","members":12240,"estimated":true},{"date":"2024-11-11","members":12252,"estimated":true},{"date":"2024-11-18","members":12267,"estimated":true},{"date":"2024-11-25","members":12290,"estimated":true},{"date":"2024-12-02","members":12290,"estimated":true},{"date":"2024-12-09","members":12285,"estimated":true},{"date":"2024-12-16","members":12288,"estimated":true},{"date":"2024-12-23","members":12294,"estimated":true},{"date":"2024-12-30","members":12292,"estimated":true},{"date":"2025-01-06","members":12320,"estimated":true},{"date":"2025-01-13","members":12324,"estimated":true},{"date":"2025-01-20","members":12344,"estimated":true},{"date":"2025-01-27","members":12355,"estimated":true},{"date":"2025-02-03","members":12415,"estimated":true},{"date":"2025-02-10","members":12458,"estimated":true},{"date":"2025-02-17","members":12492,"estimated":true},{"date":"2025-02-24","members":12588,"estimated":true},{"date":"2025-03-03","members":12681,"estimated":true},{"date":"2025-03-10","members":12831,"estimated":true},{"date":"2025-03-17","members":13005,"estimated":true},{"date":"2025-03-24","members":13131,"estimated":true},{"date":"2025-03-31","members":13274,"estimated":true},{"date":"2025-04-07","members":13382,"estimated":true},{"date":"2025-04-14","members":13482,"estimated":true},{"date":"2025-04-21","members":13550,"estimated":true},{"date":"2025-04-28","members":13661,"estimated":true},{"date":"2025-05-05","members":13757,"estimated":true},{"date":"2025-05-12","members":13875,"estimated":true},{"date":"2025-05-19","members":13948,"estimated":true},{"date":"2025-05-26","members":14027,"estimated":true},{"date":"2025-06-02","members":14104,"estimated":true},{"date":"2025-06-09","members":14206,"estimated":true},{"date":"2025-06-16","members":14316,"estimated":true},{"date":"2025-06-23","members":14429,"estimated":true},{"date":"2025-06-30","members":14513,"estimated":true},{"date":"2025-07-07","members":14654,"estimated":true},{"date":"2025-07-14","members":14756,"estimated":true},{"date":"2025-07-21","members":14859,"estimated":true},{"date":"2025-07-28","members":14962,"estimated":true},{"date":"2025-08-04","members":15035,"estimated":true},{"date":"2025-08-11","members":15111,"estimated":true},{"date":"2025-08-18","members":15177,"estimated":true},{"date":"2025-08-25","members":15246,"estimated":true},{"date":"2025-09-01","members":15331,"estimated":true},{"date":"2025-09-08","members":15399,"estimated":true},{"date":"2025-09-15","members":15482,"estimated":true},{"date":"2025-09-22","members":15548,"estimated":true},{"date":"2025-09-29","members":15617,"estimated":true},{"date":"2025-10-06","members":15688,"estimated":true},{"date":"2025-10-13","members":15752,"estimated":true},{"date":"2025-10-20","members":15861,"estimated":true},{"date":"2025-10-27","members":15902,"estimated":true},{"date":"2025-11-03","members":15943,"estimated":true},{"date":"2025-11-10","members":15994,"estimated":true},{"date":"2025-11-17","members":16076,"estimated":true},{"date":"2025-11-24","members":16158,"estimated":true},{"date":"2025-12-01","members":16235,"estimated":true},{"date":"2025-12-08","members":16313,"estimated":true},{"date":"2025-12-15","members":16387,"estimated":true},{"date":"2025-12-22","members":16482,"estimated":true},{"date":"2025-12-29","members":16575,"estimated":true},{"date":"2026-01-05","members":16730,"estimated":true},{"date":"2026-01-12","members":16836,"estimated":true},{"date":"2026-01-19","members":16935,"estimated":true},{"date":"2026-01-26","members":17011,"estimated":true},{"date":"2026-02-02","members":17105,"estimated":true},{"date":"2026-02-09","members":17184,"estimated":true},{"date":"2026-02-16","members":17238,"estimated":true},{"date":"2026-02-23","members":17304,"estimated":true},{"date":"2026-03-02","members":17379,"estimated":true},{"date":"2026-03-09","members":17508,"estimated":true},{"date":"2026-03-16","members":17598,"estimated":true},{"date":"2026-03-23","members":17722,"estimated":true},{"date":"2026-03-30","members":17868,"estimated":true},{"date":"2026-04-06","members":17945,"estimated":true},{"date":"2026-04-13","members":18029,"estimated":true},{"date":"2026-04-20","members":18094,"estimated":true},{"date":"2026-04-27","members":18166,"estimated":true},{"date":"2026-05-04","members":18266,"estimated":true},{"date":"2026-05-11","members":18310,"estimated":true},{"date":"2026-05-18","members":18377,"estimated":true},{"date":"2026-05-25","members":18443,"estimated":true},{"date":"2026-06-01","members":18492,"estimated":true},{"date":"2026-06-08","members":18553,"estimated":true},{"date":"2026-06-15","members":18598,"estimated":true},{"date":"2026-06-22","members":18633,"estimated":true},{"date":"2026-06-29","members":18682,"estimated":true},{"date":"2026-07-06","members":18731,"estimated":true},{"date":"2026-07-13","members":18772,"estimated":true},{"date":"2026-07-20","members":18819,"estimated":true},{"date":"2026-07-27","members":18875,"estimated":true},{"date":"2026-08-03","members":18922,"estimated":true},{"date":"2026-08-10","members":18954,"estimated":true},{"date":"2026-08-17","members":18991,"estimated":true},{"date":"2026-08-24","members":19022,"estimated":true},{"date":"2026-08-31","members":19140,"estimated":true},{"date":"2026-09-07","members":19259,"estimated":true},{"date":"2026-09-14","members":19375,"estimated":true},{"date":"2026-09-21","members":19503,"estimated":true},{"date":"2026-09-28","members":19648,"estimated":true},{"date":"2026-10-05","members":19729,"estimated":true},{"date":"2026-10-12","members":19881,"estimated":true},{"date":"2026-10-19","members":19976,"estimated":true},{"date":"2026-10-26","members":20045,"estimated":true},{"date":"2026-11-02","members":20125,"estimated":true},{"date":"2026-11-09","members":20231,"estimated":true},{"date":"2026-11-16","members":20303,"estimated":true},{"date":"2026-11-23","members":20393,"estimated":true},{"date":"2026-11-30","members":20492,"estimated":true},{"date":"2026-12-07","members":20613,"estimated":true},{"date":"2026-12-10","members":20666,"online":1140,"capturedAt":"2026-12-10T21:42:11.395Z"},{"date":"2026-12-11","members":20666,"online":1028,"capturedAt":"2026-12-11T00:43:55.918Z"},{"date":"2026-12-12","members":20673,"online":1010,"capturedAt":"2026-12-12T00:44:12.183Z"},{"date":"2026-12-13","members":20695,"online":1015,"capturedAt":"2026-12-13T00:48:22.177Z"},{"date":"2026-12-14","members":20714,"online":1016,"capturedAt":"2026-12-14T00:48:35.988Z"},{"date":"2026-12-15","members":20721,"online":1030,"capturedAt":"2026-12-15T00:45:04.310Z"},{"date":"2026-12-16","members":20733,"online":1040,"capturedAt":"2026-12-16T00:37:21.539Z"},{"date":"2026-12-17","members":20747,"online":1019,"capturedAt":"2026-12-17T00:34:13.428Z"},{"date":"2026-12-18","members":20758,"online":1033,"capturedAt":"2026-12-18T00:34:38.767Z"},{"date":"2026-12-19","members":20760,"online":1049,"capturedAt":"2026-12-19T00:33:26.512Z"}]
+[
+  {
+    "date": "2024-09-23",
+    "members": 12169,
+    "estimated": true
+  },
+  {
+    "date": "2024-09-30",
+    "members": 12180,
+    "estimated": true
+  },
+  {
+    "date": "2024-10-07",
+    "members": 12207,
+    "estimated": true
+  },
+  {
+    "date": "2024-10-14",
+    "members": 12216,
+    "estimated": true
+  },
+  {
+    "date": "2024-10-21",
+    "members": 12227,
+    "estimated": true
+  },
+  {
+    "date": "2024-10-28",
+    "members": 12235,
+    "estimated": true
+  },
+  {
+    "date": "2024-11-04",
+    "members": 12240,
+    "estimated": true
+  },
+  {
+    "date": "2024-11-11",
+    "members": 12252,
+    "estimated": true
+  },
+  {
+    "date": "2024-11-18",
+    "members": 12267,
+    "estimated": true
+  },
+  {
+    "date": "2024-11-25",
+    "members": 12290,
+    "estimated": true
+  },
+  {
+    "date": "2024-12-02",
+    "members": 12290,
+    "estimated": true
+  },
+  {
+    "date": "2024-12-09",
+    "members": 12285,
+    "estimated": true
+  },
+  {
+    "date": "2024-12-16",
+    "members": 12288,
+    "estimated": true
+  },
+  {
+    "date": "2024-12-23",
+    "members": 12294,
+    "estimated": true
+  },
+  {
+    "date": "2024-12-30",
+    "members": 12292,
+    "estimated": true
+  },
+  {
+    "date": "2025-01-06",
+    "members": 12320,
+    "estimated": true
+  },
+  {
+    "date": "2025-01-13",
+    "members": 12324,
+    "estimated": true
+  },
+  {
+    "date": "2025-01-20",
+    "members": 12344,
+    "estimated": true
+  },
+  {
+    "date": "2025-01-27",
+    "members": 12355,
+    "estimated": true
+  },
+  {
+    "date": "2025-02-03",
+    "members": 12415,
+    "estimated": true
+  },
+  {
+    "date": "2025-02-10",
+    "members": 12458,
+    "estimated": true
+  },
+  {
+    "date": "2025-02-17",
+    "members": 12492,
+    "estimated": true
+  },
+  {
+    "date": "2025-02-24",
+    "members": 12588,
+    "estimated": true
+  },
+  {
+    "date": "2025-03-03",
+    "members": 12681,
+    "estimated": true
+  },
+  {
+    "date": "2025-03-10",
+    "members": 12831,
+    "estimated": true
+  },
+  {
+    "date": "2025-03-17",
+    "members": 13005,
+    "estimated": true
+  },
+  {
+    "date": "2025-03-24",
+    "members": 13131,
+    "estimated": true
+  },
+  {
+    "date": "2025-03-31",
+    "members": 13274,
+    "estimated": true
+  },
+  {
+    "date": "2025-04-07",
+    "members": 13382,
+    "estimated": true
+  },
+  {
+    "date": "2025-04-14",
+    "members": 13482,
+    "estimated": true
+  },
+  {
+    "date": "2025-04-21",
+    "members": 13550,
+    "estimated": true
+  },
+  {
+    "date": "2025-04-28",
+    "members": 13661,
+    "estimated": true
+  },
+  {
+    "date": "2025-05-05",
+    "members": 13757,
+    "estimated": true
+  },
+  {
+    "date": "2025-05-12",
+    "members": 13875,
+    "estimated": true
+  },
+  {
+    "date": "2025-05-19",
+    "members": 13948,
+    "estimated": true
+  },
+  {
+    "date": "2025-05-26",
+    "members": 14027,
+    "estimated": true
+  },
+  {
+    "date": "2025-06-02",
+    "members": 14104,
+    "estimated": true
+  },
+  {
+    "date": "2025-06-09",
+    "members": 14206,
+    "estimated": true
+  },
+  {
+    "date": "2025-06-16",
+    "members": 14316,
+    "estimated": true
+  },
+  {
+    "date": "2025-06-23",
+    "members": 14429,
+    "estimated": true
+  },
+  {
+    "date": "2025-06-30",
+    "members": 14513,
+    "estimated": true
+  },
+  {
+    "date": "2025-07-07",
+    "members": 14654,
+    "estimated": true
+  },
+  {
+    "date": "2025-07-14",
+    "members": 14756,
+    "estimated": true
+  },
+  {
+    "date": "2025-07-21",
+    "members": 14859,
+    "estimated": true
+  },
+  {
+    "date": "2025-07-28",
+    "members": 14962,
+    "estimated": true
+  },
+  {
+    "date": "2025-08-04",
+    "members": 15035,
+    "estimated": true
+  },
+  {
+    "date": "2025-08-11",
+    "members": 15111,
+    "estimated": true
+  },
+  {
+    "date": "2025-08-18",
+    "members": 15177,
+    "estimated": true
+  },
+  {
+    "date": "2025-08-25",
+    "members": 15246,
+    "estimated": true
+  },
+  {
+    "date": "2025-09-01",
+    "members": 15331,
+    "estimated": true
+  },
+  {
+    "date": "2025-09-08",
+    "members": 15399,
+    "estimated": true
+  },
+  {
+    "date": "2025-09-15",
+    "members": 15482,
+    "estimated": true
+  },
+  {
+    "date": "2025-09-22",
+    "members": 15548,
+    "estimated": true
+  },
+  {
+    "date": "2025-09-29",
+    "members": 15617,
+    "estimated": true
+  },
+  {
+    "date": "2025-10-06",
+    "members": 15688,
+    "estimated": true
+  },
+  {
+    "date": "2025-10-13",
+    "members": 15752,
+    "estimated": true
+  },
+  {
+    "date": "2025-10-20",
+    "members": 15861,
+    "estimated": true
+  },
+  {
+    "date": "2025-10-27",
+    "members": 15902,
+    "estimated": true
+  },
+  {
+    "date": "2025-11-03",
+    "members": 15943,
+    "estimated": true
+  },
+  {
+    "date": "2025-11-10",
+    "members": 15994,
+    "estimated": true
+  },
+  {
+    "date": "2025-11-17",
+    "members": 16076,
+    "estimated": true
+  },
+  {
+    "date": "2025-11-24",
+    "members": 16158,
+    "estimated": true
+  },
+  {
+    "date": "2025-12-01",
+    "members": 16235,
+    "estimated": true
+  },
+  {
+    "date": "2025-12-08",
+    "members": 16313,
+    "estimated": true
+  },
+  {
+    "date": "2025-12-15",
+    "members": 16387,
+    "estimated": true
+  },
+  {
+    "date": "2025-12-22",
+    "members": 16482,
+    "estimated": true
+  },
+  {
+    "date": "2025-12-29",
+    "members": 16575,
+    "estimated": true
+  },
+  {
+    "date": "2026-01-05",
+    "members": 16730,
+    "estimated": true
+  },
+  {
+    "date": "2026-01-12",
+    "members": 16836,
+    "estimated": true
+  },
+  {
+    "date": "2026-01-19",
+    "members": 16935,
+    "estimated": true
+  },
+  {
+    "date": "2026-01-26",
+    "members": 17011,
+    "estimated": true
+  },
+  {
+    "date": "2026-02-02",
+    "members": 17105,
+    "estimated": true
+  },
+  {
+    "date": "2026-02-09",
+    "members": 17184,
+    "estimated": true
+  },
+  {
+    "date": "2026-02-16",
+    "members": 17238,
+    "estimated": true
+  },
+  {
+    "date": "2026-02-23",
+    "members": 17304,
+    "estimated": true
+  },
+  {
+    "date": "2026-03-02",
+    "members": 17379,
+    "estimated": true
+  },
+  {
+    "date": "2026-03-09",
+    "members": 17508,
+    "estimated": true
+  },
+  {
+    "date": "2026-03-16",
+    "members": 17598,
+    "estimated": true
+  },
+  {
+    "date": "2026-03-23",
+    "members": 17722,
+    "estimated": true
+  },
+  {
+    "date": "2026-03-30",
+    "members": 17868,
+    "estimated": true
+  },
+  {
+    "date": "2026-04-06",
+    "members": 17945,
+    "estimated": true
+  },
+  {
+    "date": "2026-04-13",
+    "members": 18029,
+    "estimated": true
+  },
+  {
+    "date": "2026-04-20",
+    "members": 18094,
+    "estimated": true
+  },
+  {
+    "date": "2026-04-27",
+    "members": 18166,
+    "estimated": true
+  },
+  {
+    "date": "2026-05-04",
+    "members": 18266,
+    "estimated": true
+  },
+  {
+    "date": "2026-05-11",
+    "members": 18310,
+    "estimated": true
+  },
+  {
+    "date": "2026-05-18",
+    "members": 18377,
+    "estimated": true
+  },
+  {
+    "date": "2026-05-25",
+    "members": 18443,
+    "estimated": true
+  },
+  {
+    "date": "2026-06-01",
+    "members": 18492,
+    "estimated": true
+  },
+  {
+    "date": "2026-06-08",
+    "members": 18553,
+    "estimated": true
+  },
+  {
+    "date": "2026-06-15",
+    "members": 18598,
+    "estimated": true
+  },
+  {
+    "date": "2026-06-22",
+    "members": 18633,
+    "estimated": true
+  },
+  {
+    "date": "2026-06-29",
+    "members": 18682,
+    "estimated": true
+  },
+  {
+    "date": "2026-07-06",
+    "members": 18731,
+    "estimated": true
+  },
+  {
+    "date": "2026-07-13",
+    "members": 18772,
+    "estimated": true
+  },
+  {
+    "date": "2026-07-20",
+    "members": 18819,
+    "estimated": true
+  },
+  {
+    "date": "2026-07-27",
+    "members": 18875,
+    "estimated": true
+  },
+  {
+    "date": "2026-08-03",
+    "members": 18922,
+    "estimated": true
+  },
+  {
+    "date": "2026-08-10",
+    "members": 18954,
+    "estimated": true
+  },
+  {
+    "date": "2026-08-17",
+    "members": 18991,
+    "estimated": true
+  },
+  {
+    "date": "2026-08-24",
+    "members": 19022,
+    "estimated": true
+  },
+  {
+    "date": "2026-08-31",
+    "members": 19140,
+    "estimated": true
+  },
+  {
+    "date": "2026-09-07",
+    "members": 19259,
+    "estimated": true
+  },
+  {
+    "date": "2026-09-14",
+    "members": 19375,
+    "estimated": true
+  },
+  {
+    "date": "2026-09-21",
+    "members": 19503,
+    "estimated": true
+  },
+  {
+    "date": "2026-09-28",
+    "members": 19648,
+    "estimated": true
+  },
+  {
+    "date": "2026-10-05",
+    "members": 19729,
+    "estimated": true
+  },
+  {
+    "date": "2026-10-12",
+    "members": 19881,
+    "estimated": true
+  },
+  {
+    "date": "2026-10-19",
+    "members": 19976,
+    "estimated": true
+  },
+  {
+    "date": "2026-10-26",
+    "members": 20045,
+    "estimated": true
+  },
+  {
+    "date": "2026-11-02",
+    "members": 20125,
+    "estimated": true
+  },
+  {
+    "date": "2026-11-09",
+    "members": 20231,
+    "estimated": true
+  },
+  {
+    "date": "2026-11-16",
+    "members": 20303,
+    "estimated": true
+  },
+  {
+    "date": "2026-11-23",
+    "members": 20393,
+    "estimated": true
+  },
+  {
+    "date": "2026-11-30",
+    "members": 20492,
+    "estimated": true
+  },
+  {
+    "date": "2026-12-07",
+    "members": 20613,
+    "estimated": true
+  },
+  {
+    "date": "2026-12-10",
+    "members": 20666,
+    "online": 1140,
+    "capturedAt": "2026-12-10T21:42:11.395Z"
+  },
+  {
+    "date": "2026-12-11",
+    "members": 20666,
+    "online": 1028,
+    "capturedAt": "2026-12-11T00:43:55.918Z"
+  },
+  {
+    "date": "2026-12-12",
+    "members": 20673,
+    "online": 1010,
+    "capturedAt": "2026-12-12T00:44:12.183Z"
+  },
+  {
+    "date": "2026-12-13",
+    "members": 20695,
+    "online": 1015,
+    "capturedAt": "2026-12-13T00:48:22.177Z"
+  },
+  {
+    "date": "2026-12-14",
+    "members": 20714,
+    "online": 1016,
+    "capturedAt": "2026-12-14T00:48:35.988Z"
+  },
+  {
+    "date": "2026-12-15",
+    "members": 20721,
+    "online": 1030,
+    "capturedAt": "2026-12-15T00:45:04.310Z"
+  },
+  {
+    "date": "2026-12-16",
+    "members": 20733,
+    "online": 1040,
+    "capturedAt": "2026-12-16T00:37:21.539Z"
+  },
+  {
+    "date": "2026-12-17",
+    "members": 20747,
+    "online": 1019,
+    "capturedAt": "2026-12-17T00:34:13.428Z"
+  },
+  {
+    "date": "2026-12-18",
+    "members": 20758,
+    "online": 1033,
+    "capturedAt": "2026-12-18T00:34:38.767Z"
+  },
+  {
+    "date": "2026-12-19",
+    "members": 20760,
+    "online": 1049,
+    "capturedAt": "2026-12-19T00:33:26.512Z"
+  },
+  {
+    "date": "2026-12-20",
+    "members": 20779,
+    "online": 1050,
+    "capturedAt": "2026-12-20T00:35:05.679Z"
+  }
+]

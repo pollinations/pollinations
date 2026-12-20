@@ -1914,6 +1914,16 @@ describe("text requests through the gateway", () => {
                     }),
                     outputDelta,
                 ],
+                // Only the first terminal counts, not a second one.
+                "terminal, then a second terminal": (model: string) => [
+                    outputDelta,
+                    completed(model),
+                    responseEvent("response.completed", {
+                        model,
+                        status: "completed",
+                        usage: { ...responsesUsage, output_tokens: 999 },
+                    }),
+                ],
                 failed: (model: string) => [
                     outputDelta,
                     responseEvent("response.failed", {

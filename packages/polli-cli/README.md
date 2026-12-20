@@ -192,6 +192,8 @@ polli harness <harness> status
 polli harness <harness> off
 ```
 
+Which key a harness gets depends on how Polli is logged in. `on` creates a dedicated `polli-harness-<harness>` key only when you logged in with `polli auth login --with-token` using a key that has the `keys` permission. A device login (`polli auth login`, the default) can't create keys, so `on` gives the harness the login key itself and refuses `--expires-in`, `--budget` and `--models`.
+
 Bloom stores its dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`).
 Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic
 Messages API; launch with `claude --settings` so native Claude login stays

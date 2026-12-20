@@ -99,6 +99,15 @@ function nextClose(socket: WebSocket): Promise<CloseEvent> {
     });
 }
 
+async function expectRealtimeUpgradeClose(response: Response) {
+    expect(response.status).toBe(101);
+    const client = (response as WebSocketResponse).webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    const closed = nextClose(client);
+    client.accept();
+    return closed;
+}
+
 function zeroAudioBase64(byteLength: number): string {
     return btoa("\0".repeat(byteLength));
 }
@@ -728,8 +737,9 @@ test("refuses publishable keys, which only identify an app", async () => {
         { headers: { Upgrade: "websocket" } },
     );
 
-    expect(response.status).toBe(401);
-    expect(await response.text()).toContain("only identify your app");
+    const closed = await expectRealtimeUpgradeClose(response);
+    expect(closed.code).toBe(4401);
+    expect(closed.reason).toContain("only identify your app");
     await waitOnExecutionContext(ctx);
 });
 
@@ -752,10 +762,9 @@ test("refuses prepaid keys before calling the provider", async () => {
                 },
             },
         );
-        expect(response.status, path).toBe(403);
-        expect(await response.text()).toContain(
-            "https://enter.pollinations.ai",
-        );
+        const closed = await expectRealtimeUpgradeClose(response);
+        expect(closed.code, path).toBe(4403);
+        expect(closed.reason).toContain("x402 prepaid keys");
         await waitOnExecutionContext(ctx);
     }
 });
@@ -1176,7 +1185,8 @@ test("removes the provider-specific Scribe route and query schema", async () => 
     );
 
     expect(removed.status).toBe(404);
-    expect(providerQuery.status).toBe(400);
+    const providerClose = await expectRealtimeUpgradeClose(providerQuery);
+    expect(providerClose.code).toBe(4400);
     expect(upstream.fetchMock).not.toHaveBeenCalled();
 });
 
@@ -1205,11 +1215,12 @@ test("enforces paid-only and model permissions for Scribe Realtime", async () =>
         },
     });
 
-    expect(questResponse.status).toBe(402);
-    expect(permissionResponse.status).toBe(403);
-    expect(await permissionResponse.text()).toContain(
-        `https://enter.pollinations.ai/grant?id=${emptyPermissions.id}&category=realtime`,
-    );
+    const questClose = await expectRealtimeUpgradeClose(questResponse);
+    expect(questClose.code).toBe(4402);
+    const permissionClose =
+        await expectRealtimeUpgradeClose(permissionResponse);
+    expect(permissionClose.code).toBe(4403);
+    expect(permissionClose.reason).toContain("is not allowed for this API key");
 });
 
 test("does not forward a query-string key to ElevenLabs", async () => {
@@ -1273,7 +1284,9 @@ test("rejects unsupported realtime models before calling OpenAI", async ({
         },
     });
 
-    expect(response.status).toBe(400);
+    const closed = await expectRealtimeUpgradeClose(response);
+    expect(closed.code).toBe(4400);
+    expect(closed.reason).toBe("Query parameter validation failed");
     expect(upstreamFetch).not.toHaveBeenCalled();
 });
 
@@ -1294,7 +1307,9 @@ test("rejects unsupported realtime query parameters before calling OpenAI", asyn
         },
     );
 
-    expect(response.status).toBe(400);
+    const closed = await expectRealtimeUpgradeClose(response);
+    expect(closed.code).toBe(4400);
+    expect(closed.reason.length).toBeGreaterThan(0);
     expect(upstreamFetch).not.toHaveBeenCalled();
 });
 
@@ -1482,18 +1497,14 @@ test.each([
         const response = await fetchWorker(`/v1/realtime?model=${model}`, {
             headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" },
         });
-        expect(response.status).toBe(402);
-        const body = await response.json<{
-            error: { message: string; code: string; fixUrl: string };
-        }>();
-        expect(body.error.code).toBe("KEY_BUDGET_EXHAUSTED");
-        expect(body.error.message).toContain(
+        const closed = await expectRealtimeUpgradeClose(response);
+        expect(closed.code).toBe(4402);
+        expect(closed.reason).toContain(
             `This key has $${budget.toFixed(4)} left.`,
         );
-        expect(body.error.message).toContain(
+        expect(closed.reason).toContain(
             `Opening a session needs ${expectedEstimate}.`,
         );
-        expect(new URL(body.error.fixUrl).searchParams.get("id")).toBe(id);
         expect(upstream.maybeServer).toBeUndefined();
         expect(await getApiKeyBalance(id)).toBe(budget);
         expect((await getUserBalances(userId))?.packBalance).toBe(1);
@@ -1537,7 +1548,8 @@ test("holds funds for each open realtime session, so the balance bounds parallel
     expect(await walletHoldAmounts(userId)).toEqual([0.25]);
 
     const second = await openRealtimeSocket(key);
-    expect(second.response.status).toBe(402);
+    const secondClose = await expectRealtimeUpgradeClose(second.response);
+    expect(secondClose.code).toBe(4402);
     await waitOnExecutionContext(second.ctx);
 
     const client = first.response.webSocket;
@@ -2373,7 +2385,9 @@ test("rejects realtime access for empty model permissions", async () => {
         },
     });
 
-    expect(response.status).toBe(403);
+    const closed = await expectRealtimeUpgradeClose(response);
+    expect(closed.code).toBe(4403);
+    expect(closed.reason).toContain("is not allowed for this API key");
 });
 
 test("Tinybird event total equals actual wallet debit with BYOP markup and ledger rounding", async () => {

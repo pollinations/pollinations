@@ -1271,6 +1271,64 @@ describe("text requests through the gateway", () => {
         expect(heldAtEvent).toBe(0);
     });
 
+    it("stops settlement's D1 retries 28 s after a caller who left before the provider answered", async () => {
+        // Only a stream settles in the caller's own invocation.
+        const body = request({ stream: true });
+        const { key, userId } = await account({ tier: holdFor(body) * 1.5 });
+        const caller = new AbortController();
+        let settles = 0;
+        let armed = false;
+        // Refuses every batch once the provider answers: the settlement.
+        const refusingDb = {
+            prepare: (query: string) => env.DB.prepare(query),
+            batch: (list: D1PreparedStatement[]) => {
+                if (!armed) return env.DB.batch(list);
+                settles++;
+                throw new Error(
+                    "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+                );
+            },
+        } as unknown as D1Database;
+        vi.useFakeTimers({ toFake: ["Date"] });
+        mockProvider(async () => {
+            caller.abort();
+            vi.setSystemTime(Date.now() + 29_000);
+            armed = true;
+            return new Response(
+                chunk({
+                    choices: [
+                        {
+                            index: 0,
+                            delta: { role: "assistant", content: "ok" },
+                            finish_reason: "stop",
+                        },
+                    ],
+                }) +
+                    chunk({ choices: [], usage: usage(100) }) +
+                    "data: [DONE]\n\n",
+                { headers: { "content-type": "text/event-stream" } },
+            );
+        });
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+                signal: caller.signal,
+            }),
+            { ...holdEnv(), DB: refusingDb },
+            ctx,
+        );
+        await response.text();
+        await waitOnExecutionContext(ctx);
+        expect(settles).toBe(1);
+        expect(await heldTotal(userId)).toBe(0);
+    });
+
     const chunk = (data: Record<string, unknown>) =>
         `data: ${JSON.stringify({
             id: "held",

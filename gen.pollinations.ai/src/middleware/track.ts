@@ -219,6 +219,16 @@ export const track = (eventType: EventType) =>
         const log = getLogger(["hono", "track"]);
         const startTime = new Date();
         const db = drizzle(c.env.DB);
+        // Cloudflare's 30 s count from the disconnect, which can come before
+        // the provider's headers and so before the response stream exists.
+        let disconnectedAt: number | undefined;
+        c.req.raw.signal.addEventListener(
+            "abort",
+            () => {
+                disconnectedAt ??= Date.now();
+            },
+            { once: true },
+        );
 
         // Get model from resolveModel middleware
         const modelInfo = c.var.model;
@@ -366,7 +376,6 @@ export const track = (eventType: EventType) =>
         if (c.var.track.detachedExecutionTracked) return;
 
         let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
-        let disconnectedAt: number | undefined;
         let billingStarted = false;
         const settlement = () =>
             (async () => {
@@ -414,7 +423,7 @@ export const track = (eventType: EventType) =>
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
                             cancel() {
-                                disconnectedAt = Date.now();
+                                disconnectedAt ??= Date.now();
                                 if (billingStarted) return;
                                 disconnectTimer = setTimeout(
                                     () => deadline.abort(),

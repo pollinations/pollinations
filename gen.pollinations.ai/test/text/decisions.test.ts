@@ -4,6 +4,8 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     test as baseTest,
     createTestApiKey,
@@ -1332,3 +1334,69 @@ for (const failAzure of [false, true]) {
         });
     });
 }
+
+test("Luna Decisions tells a quest-only caller why its OpenAI fallback did not run", async ({
+    mocks,
+}) => {
+    mocks.decisions.state.failAzure = true;
+    // Today's Quest backup budget is spent.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model: "openai/gpt-6-luna-decisions",
+        state: "Invoice overdue",
+        questions: { overdue: questions.overdue },
+    });
+    // Azure's own status stays.
+    expect(response.status).toBe(503);
+    const { error } = (await response.json()) as {
+        error: { message: string; fixUrl: string };
+    };
+    expect(error.message).toContain("backup route needs paid credit");
+    expect(error.fixUrl).toContain("/top-up");
+    await wait();
+    expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+    ]);
+});
+
+test("Luna Decisions runs its OpenAI fallback on Quest credit under the daily backup cap", async ({
+    mocks,
+}) => {
+    mocks.decisions.state.failAzure = true;
+    mocks.decisions.state.response = Response.json({
+        model: "gpt-6-luna",
+        answers: [{ name: "overdue", type: "predicate", probability: 0.96 }],
+        usage: { input_tokens: 100, output_tokens: 0 },
+    });
+    const { key, userId } = await createTestApiKey({
+        questPollenOnly: true,
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const { response, wait } = await post("/alpha/decisions", key, {
+        model: "openai/gpt-6-luna-decisions",
+        state: "Invoice overdue",
+        questions: { overdue: questions.overdue },
+    });
+    expect(response.status).toBe(200);
+    await wait();
+    expect(mocks.decisions.state.requests.map(({ host }) => host)).toEqual([
+        "myceli-prod-eastus-b.openai.azure.com",
+        "api.openai.com",
+    ]);
+    const [billed] = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed.totalPrice).toBeGreaterThan(0);
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBeCloseTo(1 - billed.totalPrice, 8);
+    expect(balance.packBalance).toBe(0);
+    // Today's cap counts what the backup cost us, not the caller's price.
+    expect(billed.totalCost).not.toBe(billed.totalPrice);
+    const spent = await env.DB.prepare(
+        "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
+    ).first<{ amount: number }>();
+    expect(spent?.amount).toBeCloseTo(billed.totalCost, 8);
+});

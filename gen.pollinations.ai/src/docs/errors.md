@@ -44,7 +44,7 @@ Requests refused before generation incur no charge. Read `error.message` for the
 | `error.code` | What to do |
 |---|---|
 | `KEY_BUDGET_EXHAUSTED` | Increase the key budget, or buy a new x402 prepaid key. If another request holds a reservation, retry when it finishes. |
-| `INSUFFICIENT_BALANCE` | At zero price, one eligible balance must be positive. For priced models, it must cover the estimate. Paid-only models always require a paid balance. |
+| `INSUFFICIENT_BALANCE` | At zero price, one eligible balance must be positive. For priced models, it must cover the estimate. Paid-only models always require a paid balance. When the balance is empty, `Retry-After` gives a recommended backoff in seconds. |
 | `QUEST_POLLEN_ONLY` | Allow this key to use paid balance, or earn Quest balance if the model accepts it. |
 | `QUEST_POLLEN_RESTRICTED` | Unlock the Quest balance with a first purchase, or contact `hello@pollinations.ai`. |
 
@@ -56,7 +56,9 @@ A realtime provider can return its own HTTP status and body when it refuses a We
 
 Non-streaming Chat Completions and Chat-adapted Responses return `400 output_token_limit_exceeded` when the caller supplied a token limit and every choice is empty with `finish_reason: "length"`. Messages returns the same guidance as `400 invalid_request_error`. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, or reduce reasoning effort before retrying.
 
-The `400` output-limit error is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A non-streaming `502 empty_response` is retryable and carries no charge. If a fallback answers, only that answer is billed.
+A provider can also reject the limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return the same `400 output_token_limit_exceeded` without charge. Increase the limit before retrying.
+
+An exhausted output limit is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A non-streaming `502 empty_response` is retryable and carries no charge. If a fallback answers, only that answer is billed.
 
 When every Chat Completions stream choice ends with `finish_reason: "length"` before an answer, the error event carries `400 output_token_limit_exceeded` for a caller-supplied limit or `502 empty_response` for a provider default. The stream may already have HTTP status `200`. The error follows validated usage and replaces `[DONE]`.
 

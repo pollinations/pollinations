@@ -2,7 +2,7 @@ import { z } from "zod";
 import { isCommunityProviderIconUrl } from "../community-provider-icon.ts";
 import { SAFETY_FEATURES } from "../schemas/safety.ts";
 import { freeModelRpm } from "./free-model-limits.ts";
-import { AGENT_MCP_SERVER_IDS } from "./mcp.ts";
+import { MCP_SERVER_IDS } from "./mcp.ts";
 import { publicPriceInfo, toFixedPoint } from "./public-pricing";
 import {
     ASPECT_RATIOS,
@@ -24,6 +24,7 @@ import {
     type PriceDefinition,
     sharesFreeModelLimits,
     VIDEO_CAPABILITIES,
+    VIDEO_TASK_TYPES,
 } from "./registry";
 
 export const ModelCapabilitySchema = z.enum([
@@ -106,7 +107,7 @@ export const ModelInfoSchema = z.object({
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.base_model),
     mcp_servers: z
-        .array(z.enum(AGENT_MCP_SERVER_IDS))
+        .array(z.enum(MCP_SERVER_IDS))
         .optional()
         .describe(AGENT_FIELD_DESCRIPTIONS.mcp_servers),
     per_user_rpm: z.number().positive().nullable().optional(),
@@ -213,6 +214,12 @@ export const ModelInfoSchema = z.object({
     required_safety: z.array(z.enum(SAFETY_FEATURES)).optional(),
     supported_endpoints: z.array(z.string()).optional(),
     video_capabilities: z.array(z.enum(VIDEO_CAPABILITIES)).optional(),
+    video_tasks: z
+        .array(z.enum(VIDEO_TASK_TYPES))
+        .optional()
+        .describe(
+            "Values the `task_type` parameter accepts. Omitted when the model takes no task_type.",
+        ),
     min_duration: z.number().positive().optional(),
     max_duration: z.number().positive().optional(),
     default_duration: z.number().positive().optional(),
@@ -441,6 +448,7 @@ export function modelInfoFromDefinition(
         required_safety: service.requiredSafetyFeatures,
         supported_endpoints: service.supportedEndpoints,
         video_capabilities: service.videoCapabilities,
+        video_tasks: service.videoTasks,
         min_duration: service.minDuration,
         max_duration: service.maxDuration,
         default_duration: service.defaultDuration,

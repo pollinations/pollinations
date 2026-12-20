@@ -21,6 +21,12 @@ const H3_MAX_TURBO_TEXT_ENDPOINT =
     "https://queue.fal.run/minimax/h3-max-turbo/text-to-video";
 const H3_MAX_TURBO_IMAGE_ENDPOINT =
     "https://queue.fal.run/minimax/h3-max-turbo/image-to-video";
+const H3_MAX_TURBO_R2V_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max-turbo/reference-to-video";
+const H3_MAX_EXTEND_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max/extend-video";
+const H3_MAX_TURBO_EXTEND_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max-turbo/extend-video";
 const H3_POLL_INTERVAL_MS = 2_000;
 const H3_TIMEOUT_MS = 10 * 60 * 1_000;
 const H3_DURATION_SECONDS = 5;
@@ -239,12 +245,46 @@ export async function callMinimaxH3API(
     );
 }
 
+/**
+ * Extends the first reference video by `duration` seconds and returns the
+ * source with the new footage appended. Audio references guide the new part.
+ */
+function extendBody(
+    title: string,
+    prompt: string,
+    safeParams: ImageParams,
+    duration: number,
+    resolution: string,
+) {
+    const [source, ...otherVideos] = safeParams.reference_videos ?? [];
+    if (otherVideos.length || safeParams.reference_images?.length) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${title} extends one source video and accepts only reference_audios besides it.`,
+        });
+    }
+    return {
+        prompt,
+        video_url: source,
+        duration,
+        resolution,
+        seed: safeParams.seed,
+        enable_safety_checker: true,
+        ...(safeParams.aspectRatio
+            ? { aspect_ratio: safeParams.aspectRatio }
+            : {}),
+        ...(safeParams.reference_audios?.length
+            ? { reference_audio_urls: safeParams.reference_audios }
+            : {}),
+    };
+}
+
 async function callFalMinimaxMaxVariant(
     title: string,
     modelId: string,
     textEndpoint: string,
     imageEndpoint: string,
-    r2vEndpoint: string | undefined,
+    r2vEndpoint: string,
+    extendEndpoint: string,
     prompt: string,
     safeParams: ImageParams,
     providerUnitCost: number | "lookup",
@@ -258,6 +298,17 @@ async function callFalMinimaxMaxVariant(
         throw UpstreamError.fromProvider(400, {
             message: `${title} does not support ${resolution}`,
         });
+    }
+
+    if (safeParams.task_type === "extend") {
+        return callFalH3API(
+            title,
+            extendEndpoint,
+            extendBody(title, prompt, safeParams, duration, upstreamResolution),
+            duration,
+            modelId,
+            providerUnitCost,
+        );
     }
 
     const images = safeParams.image ?? [];
@@ -274,18 +325,11 @@ async function callFalMinimaxMaxVariant(
         });
     }
 
-    if (hasReference && !r2vEndpoint) {
-        throw UpstreamError.fromProvider(400, {
-            message: `${title} does not support reference media`,
-        });
-    }
-
-    const endpoint =
-        hasReference && r2vEndpoint
-            ? r2vEndpoint
-            : hasFrames
-              ? imageEndpoint
-              : textEndpoint;
+    const endpoint = hasReference
+        ? r2vEndpoint
+        : hasFrames
+          ? imageEndpoint
+          : textEndpoint;
     const requestedAspectRatio = safeParams.aspectRatio;
 
     return callFalH3API(
@@ -361,6 +405,7 @@ export async function callMinimaxH3MaxAPI(
         H3_MAX_TEXT_ENDPOINT,
         H3_MAX_IMAGE_ENDPOINT,
         H3_MAX_R2V_ENDPOINT,
+        H3_MAX_EXTEND_ENDPOINT,
         prompt,
         safeParams,
         "lookup",
@@ -376,7 +421,8 @@ export async function callMinimaxH3MaxTurboAPI(
         H3_MAX_TURBO_MODEL,
         H3_MAX_TURBO_TEXT_ENDPOINT,
         H3_MAX_TURBO_IMAGE_ENDPOINT,
-        undefined,
+        H3_MAX_TURBO_R2V_ENDPOINT,
+        H3_MAX_TURBO_EXTEND_ENDPOINT,
         prompt,
         safeParams,
         "lookup",

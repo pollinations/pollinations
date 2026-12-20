@@ -125,13 +125,6 @@ function createPinnedOpenRouterGeminiConfig(
 // =============================================================================
 
 export const portkeyConfig: PortkeyConfigMap = {
-    "vllm-sr/d3": () => ({
-        provider: "vllm-sr",
-        directEndpoint: "https://decision.vllm-sr.ai/v1/systemone",
-        authKey: textEnvironmentValue("D3_KEY"),
-        model: "vllm-sr/d3",
-        decisionsProtocol: "vllm-sr",
-    }),
     "span-01-lite": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -158,6 +151,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+    "jev-1.16": () =>
+        createVercelAIGatewayModelConfig({
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            model: "typesafe-ai/jev-1.16.0",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["typesafe-ai"] } },
+            },
+        }),
     "typesafe/jev-1.14:openrouter:typesafe": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -166,6 +168,19 @@ export const portkeyConfig: PortkeyConfigMap = {
         defaultOptions: {
             provider: {
                 only: ["typesafe"],
+                ignore: ["cloudflare"],
+                allow_fallbacks: false,
+            },
+        },
+    }),
+    "typesafe/jev-1.16:openrouter:typesafe": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "typesafe/jev-1.16",
+        defaultOptions: {
+            provider: {
+                only: ["typesafe/zdr"],
                 ignore: ["cloudflare"],
                 allow_fallbacks: false,
             },
@@ -364,6 +379,26 @@ export const portkeyConfig: PortkeyConfigMap = {
         model: "google/gemini-decision-1",
         defaultOptions: {
             provider: { only: ["google-ai-studio"], allow_fallbacks: false },
+        },
+    }),
+    "google/gemini-decision-2": () => ({
+        provider: "google",
+        directEndpoint:
+            "https://generativelanguage.googleapis.com/v1beta/decisions",
+        authKey: textEnvironmentValue("GEMINI_API_KEY"),
+        decisionsProtocol: "gemini",
+        model: "gemini-decision-2",
+    }),
+    "google/gemini-decision-2:openrouter:vertex-global": () => ({
+        provider: "openrouter",
+        directEndpoint: "https://openrouter.ai/api/v1/decisions",
+        authKey: textEnvironmentValue("OPENROUTER_API_KEY"),
+        model: "google/gemini-decision-2",
+        defaultOptions: {
+            provider: {
+                only: ["google-vertex/global"],
+                allow_fallbacks: false,
+            },
         },
     }),
     "microsoft-decision-1.1-azure": () => ({
@@ -571,8 +606,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     }),
     "gpt-5.6-luna": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-5.6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6-astra-openai": createDirectOpenAIResponsesConfig("gpt-6-astra"),
@@ -580,8 +615,8 @@ export const portkeyConfig: PortkeyConfigMap = {
         createBedrockResponsesConfig("global.openai.gpt-6-astra"),
     "gpt-6-astra": () =>
         createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_PROD_API_KEY"),
-            "https://myceli-prod-eastus.openai.azure.com/openai/deployments/gpt-6-astra/chat/completions?api-version=2025-04-01-preview",
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
     "gpt-6-sol": () =>
@@ -973,13 +1008,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
     "tencent/Hy4-flash": () =>
         createDeepInfraModelConfig({ model: "tencent/Hy4-flash" }),
-    "tencent/hy4-preview": () =>
+    "tencent/Hy4": () => createDeepInfraModelConfig({ model: "tencent/Hy4" }),
+    "tencent/hy4": () =>
         createOpenRouterModelConfig({
-            model: "tencent/hy4-preview",
+            model: "tencent/hy4",
             defaultOptions: {
                 max_tokens: 64000,
                 provider: {
-                    only: ["tencent/fp8"],
+                    only: ["tencent/fp4"],
                     allow_fallbacks: false,
                 },
             },
@@ -1342,7 +1378,13 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "minimax/minimax-m4",
         }),
+    // Ultra-fast router on the second Fireworks account.
     "moonshotai/kimi-k3.1-pro-highspeed": () =>
+        createFireworksModelConfig(
+            { model: "accounts/fireworks/routers/kimi-k3p1-pro-ultrafast" },
+            "FIREWORKS_API_KEY_2",
+        ),
+    "moonshotai/kimi-k3.1-pro-highspeed:vercel": () =>
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),
@@ -1378,6 +1420,15 @@ export const portkeyConfig: PortkeyConfigMap = {
                 },
             },
         }),
+
+    "mistralai/mistral-5-flash": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-flash",
+        "mistral/zdr",
+    ),
+    "mistralai/mistral-5-nano": createPinnedOpenRouterConfig(
+        "mistralai/mistral-5-nano",
+        "mistral/zdr",
+    ),
 
     // -- Azure (Myceli Prod — eastus, Mistral Large) -------------------------
     "Mistral-Large-3": () =>
@@ -1607,10 +1658,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     // The Sonar transform turns the caller's search options into web_search
     // tool settings.
     "perplexity/sonar": (options?: TransformOptions) =>
-        createPerplexityAgentConfig(
-            "perplexity/sonar",
-            options?.perplexityWebSearch,
-        ),
+        createPerplexityAgentConfig("perplexity", options?.perplexityWebSearch),
+    "perplexity/sonar:vercel": (options?: TransformOptions) =>
+        createPerplexityAgentConfig("vercel", options?.perplexityWebSearch),
 
     "accounts/fireworks/models/minimax-m3": () =>
         createFireworksModelConfig({
@@ -1709,6 +1759,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "meta/muse-ember",
         }),
+    "meta/muse-ember-1.1": () =>
+        createVercelAIGatewayModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
+    "meta/muse-ember-1.1:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
     "meta/muse-spark-1.2": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.2",
@@ -1791,23 +1849,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "stepfun/step-5",
             defaultOptions: {
                 provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
-            },
-        }),
-    // Pinned to StepFun's own endpoint; other OpenRouter endpoints differ in
-    // cache price, precision or context.
-    "stepfun/step-5-preview": () =>
-        createOpenRouterModelConfig({
-            model: "stepfun/step-5-preview",
-            defaultOptions: {
-                provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
-            },
-        }),
-    // Vercel's StepFun endpoint has no tools and Tencent caps output at 64K.
-    "stepfun/step-5-preview:vercel": () =>
-        createVercelAIGatewayModelConfig({
-            model: "stepfun/step-5-preview",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["deepinfra"] } },
             },
         }),
 

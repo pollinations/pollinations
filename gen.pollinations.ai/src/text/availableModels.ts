@@ -52,17 +52,23 @@ const inceptionEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const inceptionReasoning: TransformFn = (messages, options) => {
+// The OpenRouter-style reasoning object, for providers that read only
+// reasoning_effort.
+const reasoningAsEffort: TransformFn = (messages, options) => {
     const reasoning = options.reasoning as
         | { enabled?: boolean; effort?: string }
         | undefined;
-    return inceptionEffort(messages, {
-        ...options,
-        reasoning_effort:
-            options.reasoning_effort ??
-            (reasoning?.enabled === false ? "instant" : reasoning?.effort),
-    });
+    return {
+        messages,
+        options: {
+            ...options,
+            reasoning_effort:
+                options.reasoning_effort ??
+                (reasoning?.enabled === false ? "none" : reasoning?.effort),
+        },
+    };
 };
+const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
 // Azure DeepSeek V4 accepts only none, high and max.
 const azureDeepSeekEffort = remapReasoningEffort({
     none: "none", // Preserve case-insensitive requests to disable reasoning.
@@ -736,16 +742,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "stepfun/step-5-preview",
-        config: portkeyConfig["stepfun/step-5-preview"],
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "stepfun/step-5-preview:vercel",
-        config: portkeyConfig["stepfun/step-5-preview:vercel"],
-        transform: mandatoryReasoning,
-    },
-    {
         name: "mistralai/mistral-small-3.2",
         config: portkeyConfig["mistral-small-2503"],
         // Mistral rejects reasoning_effort with 400; strip it.
@@ -763,6 +759,14 @@ const models: ModelDefinition[] = [
     {
         name: "mistralai/mistral-small-4:openrouter",
         config: portkeyConfig["mistral-small-2603-openrouter"],
+    },
+    {
+        name: "mistralai/mistral-5-flash",
+        config: portkeyConfig["mistralai/mistral-5-flash"],
+    },
+    {
+        name: "mistralai/mistral-5-nano",
+        config: portkeyConfig["mistralai/mistral-5-nano"],
     },
     {
         name: "deepseek/deepseek-v4.1-flash-1017",
@@ -1230,11 +1234,6 @@ const models: ModelDefinition[] = [
         ),
     },
     {
-        name: "vllm-sr/d3",
-        config: portkeyConfig["vllm-sr/d3"],
-        useSystemOneApi: true,
-    },
-    {
         name: "respan/span-01-lite",
         config: portkeyConfig["span-01-lite"],
         useSystemOneApi: true,
@@ -1247,6 +1246,16 @@ const models: ModelDefinition[] = [
     {
         name: "typesafe/jev-1.14:openrouter:typesafe",
         config: portkeyConfig["typesafe/jev-1.14:openrouter:typesafe"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16",
+        config: portkeyConfig["jev-1.16"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16:openrouter:typesafe",
+        config: portkeyConfig["typesafe/jev-1.16:openrouter:typesafe"],
         useSystemOneApi: true,
     },
     {
@@ -1404,6 +1413,18 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "google/gemini-decision-2",
+        config: portkeyConfig["google/gemini-decision-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "google/gemini-decision-2:openrouter:vertex-global",
+        config: portkeyConfig[
+            "google/gemini-decision-2:openrouter:vertex-global"
+        ],
+        useSystemOneApi: true,
+    },
+    {
         name: "pollinations/midijourney",
         config: portkeyConfig["gpt-5.4-mini-chat"],
         transform: pipe(
@@ -1420,6 +1441,12 @@ const models: ModelDefinition[] = [
             omitOpenAISampling,
         ),
         reasoningEffortMap: maxToXhighAndMinimalToLow,
+    },
+    {
+        name: "perplexity/sonar:vercel",
+        config: portkeyConfig["perplexity/sonar:vercel"],
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
+        useResponsesApi: true,
     },
     {
         name: "perplexity/sonar",
@@ -1461,6 +1488,11 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro-highspeed",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
+    },
+    {
+        name: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed:vercel"],
     },
     {
         name: "subquadratic/subq-savant-1.4",
@@ -1516,8 +1548,12 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
-        name: "tencent/hy4-preview",
-        config: portkeyConfig["tencent/hy4-preview"],
+        name: "tencent/hy4",
+        config: portkeyConfig["tencent/hy4"],
+    },
+    {
+        name: "tencent/hy4:deepinfra",
+        config: portkeyConfig["tencent/Hy4"],
     },
     {
         name: "upstage/solar-mini-4-5",
@@ -1749,6 +1785,14 @@ const models: ModelDefinition[] = [
     {
         name: "meta/muse-ember:openrouter",
         config: portkeyConfig["meta/muse-ember:openrouter"],
+    },
+    {
+        name: "meta/muse-ember-1.1",
+        config: portkeyConfig["meta/muse-ember-1.1"],
+    },
+    {
+        name: "meta/muse-ember-1.1:openrouter",
+        config: portkeyConfig["meta/muse-ember-1.1:openrouter"],
     },
     {
         name: "meta/muse-spark-1.2",

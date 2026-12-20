@@ -19,3 +19,9 @@
 export function perMillion(dollarsPerMillion: number): number {
     return dollarsPerMillion / 1_000_000;
 }
+
+// TypeSafe's Jev 1.16 launch price runs through December 31, 2026 UTC.
+const JEV_116_PROMOTION_END = Date.parse("2027-01-01T00:00:00Z");
+export function jev116InputTokenCost(): number {
+    return perMillion(Date.now() < JEV_116_PROMOTION_END ? 0.021 : 0.042);
+}

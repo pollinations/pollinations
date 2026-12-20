@@ -6,6 +6,7 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { typedContentRefusal } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -225,6 +226,10 @@ export function isRetryableFallbackError(error: unknown): boolean {
     ) {
         return false;
     }
+    const refusal =
+        typedContentRefusal(failure.details) ??
+        typedContentRefusal(failure.responseBody);
+    if (refusal !== undefined) return !refusal;
     return !firstContentPolicyMessage(upstreamFailureText(failure));
 }
 
@@ -480,12 +485,14 @@ export async function withModelFallbackResponse(
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
     beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(
         fallbackCandidates(model),
         attempt,
         attempts,
         beforeAttempt,
+        shouldFallback,
     );
     if (index > 0) {
         result.headers.set(FALLBACK_TARGET_HEADER, formatFallbackTarget(index));

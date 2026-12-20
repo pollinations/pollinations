@@ -53,7 +53,13 @@ export async function callWan3FalAPI(
             message: "Wan 3.0 is not configured",
         });
 
-    const duration = safeParams.duration ?? WAN_3_DEFAULT_DURATION_SECONDS;
+    // null (smart duration) lets an edit keep its source length and an
+    // extension pick its own; fal reports what it made.
+    const duration =
+        safeParams.duration ??
+        (safeParams.reference_videos?.length
+            ? null
+            : WAN_3_DEFAULT_DURATION_SECONDS);
 
     const images = safeParams.image ?? [];
     const hasFrames = images.length > 0;

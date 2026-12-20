@@ -243,7 +243,8 @@ export function AppRow({ app }: { app: DirectoryApp }) {
                             href={profile}
                             target="_blank"
                             rel="noopener noreferrer"
-                            className="inline-flex items-center gap-1 hover:text-theme-text-strong"
+                            aria-label={`${app.github_username} on GitHub (opens in new tab)`}
+                            className="inline-flex min-h-6 items-center gap-1 rounded-sm hover:text-theme-text-strong focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-theme-border"
                         >
                             <GitHubIcon className="size-3.5 shrink-0" />
                             {app.github_username}

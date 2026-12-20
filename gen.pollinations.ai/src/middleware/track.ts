@@ -14,6 +14,11 @@ import {
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
 import {
+    disconnectedAt,
+    noteDisconnect,
+    watchDisconnect,
+} from "@shared/caller-disconnect.ts";
+import {
     getRealClientIp,
     hashIp,
     stripIPv4MappedPrefix,
@@ -179,23 +184,15 @@ export type TrackVariables = {
     };
     /** The provider's own ID for the call that settled the request. */
     upstreamRequestId?: string;
-    /** When the caller left (ms since epoch), set once by recordDisconnect. */
-    disconnectedAt?: number;
 };
 
 /**
- * Notes when the caller leaves, before anything else runs. Cloudflare's 30 s
- * of background work after a disconnect count from then, so every deadline
- * that must fit in them, such as track's usage grace, starts here.
+ * Notes when the caller leaves, before anything else runs. Every deadline that
+ * must fit in Cloudflare's 30 s after a disconnect, such as track's usage
+ * grace, reads that time with disconnectedAt(c.req.raw.signal).
  */
-export const recordDisconnect = createMiddleware<{
-    Variables: Pick<TrackVariables, "disconnectedAt">;
-}>(async (c, next) => {
-    const signal = c.req.raw.signal;
-    const left = () =>
-        c.set("disconnectedAt", c.var.disconnectedAt ?? Date.now());
-    if (signal.aborted) left();
-    else signal.addEventListener("abort", left, { once: true });
+export const recordDisconnect = createMiddleware(async (c, next) => {
+    watchDisconnect(c.req.raw.signal);
     await next();
 });
 
@@ -354,23 +351,23 @@ export const track = (eventType: EventType) =>
 
         // The grace counts from when the caller left, as recordDisconnect
         // saw it, whether or not the provider has answered yet.
+        const signal = c.req.raw.signal;
         let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
         let billingStarted = false;
         const deadline = new AbortController();
         const disconnected = () => {
             if (billingStarted || disconnectTimer) return;
             // A cancelled body without an aborted signal is a disconnect too.
-            if (c.var.disconnectedAt === undefined)
-                c.set("disconnectedAt", Date.now());
+            noteDisconnect(signal);
             disconnectTimer = setTimeout(
                 () => deadline.abort(),
-                (c.var.disconnectedAt ?? Date.now()) +
+                (disconnectedAt(signal) ?? Date.now()) +
                     DISCONNECTED_USAGE_GRACE_MS -
                     Date.now(),
             );
         };
-        if (c.req.raw.signal.aborted) disconnected();
-        else c.req.raw.signal.addEventListener("abort", disconnected);
+        if (signal.aborted) disconnected();
+        else signal.addEventListener("abort", disconnected);
 
         // A caller that disconnects cancels whatever the request still
         // awaits. The handler holds wallet funds while it waits for the
@@ -504,12 +501,12 @@ export const track = (eventType: EventType) =>
                 );
                 // How long usage takes after the caller leaves decides whether
                 // the hold fallback is enough.
-                const disconnectedAt = c.var.disconnectedAt;
-                if (disconnectTimer && disconnectedAt) {
+                const leftAt = disconnectedAt(signal);
+                if (disconnectTimer && leftAt) {
                     log.info(
                         "Stream usage resolved {ms} ms after the caller left, estimated={estimated}",
                         {
-                            ms: Date.now() - disconnectedAt,
+                            ms: Date.now() - leftAt,
                             estimated:
                                 tracked.responseStatus ===
                                 CLIENT_CLOSED_REQUEST,

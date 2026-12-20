@@ -33,6 +33,7 @@ import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import * as modelRegistry from "../src/model-registry.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -1347,10 +1348,13 @@ describe("text requests through the gateway", () => {
 
     /**
      * Starts a stream whose caller can leave, as Cloudflare reports it: the
-     * request's signal aborts and the response body is cancelled. A caller
-     * that left early is gone before the request reaches Gen.
+     * request's signal aborts and the response body is cancelled.
      */
-    async function leavingChat({ leftEarly = false } = {}) {
+    async function leavingChat({
+        caller = new AbortController(),
+        path = "/v1/chat/completions",
+        body = request({ stream: true }) as Record<string, unknown>,
+    } = {}) {
         const { key, userId } = await account({ pack: 1 });
         let answer: (response: Response) => void = () => {};
         let called: () => void = () => {};
@@ -1365,8 +1369,6 @@ describe("text requests through the gateway", () => {
                 }),
         );
         const stream = new TextEncoderStream();
-        const caller = new AbortController();
-        if (leftEarly) caller.abort();
         const ctx = createExecutionContext();
         const settled = new Set<Promise<unknown>>();
         const handed: Promise<unknown>[] = [];
@@ -1380,13 +1382,13 @@ describe("text requests through the gateway", () => {
         // Never awaited by a caller: once it leaves, Cloudflare waits only
         // for the work handed to waitUntil.
         const response = worker.fetch(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+            new Request(`https://gen.pollinations.ai${path}`, {
                 method: "POST",
                 headers: {
                     authorization: `Bearer ${key}`,
                     "content-type": "application/json",
                 },
-                body: JSON.stringify(request({ stream: true })),
+                body: JSON.stringify(body),
                 signal: caller.signal,
             }),
             holdEnv(),
@@ -1490,7 +1492,9 @@ describe("text requests through the gateway", () => {
     it("counts from the start a caller that left before its request reached Gen", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
-            const chat = await leavingChat({ leftEarly: true });
+            const caller = new AbortController();
+            caller.abort();
+            const chat = await leavingChat({ caller });
             chat.leave();
             await vi.advanceTimersByTimeAsync(10_000);
             chat.answer();
@@ -1511,24 +1515,43 @@ describe("text requests through the gateway", () => {
         }
     });
 
-    it("times a caller that left during a 12 s sign-in from when it left, not from the sign-in", async () => {
+    /** The first call of a step takes 12 s, and the caller leaves as it starts. */
+    function leaveDuring<T extends object>(
+        module: T,
+        name: keyof T & string,
+        caller: AbortController,
+    ) {
+        const original = module[name] as (...args: unknown[]) => unknown;
+        let begin: () => void = () => {};
+        const started = new Promise<void>((resolve) => {
+            begin = resolve;
+        });
+        let first = true;
+        vi.spyOn(module, name as never).mockImplementation((async (
+            ...args: unknown[]
+        ) => {
+            if (first) {
+                first = false;
+                caller.abort();
+                begin();
+                await new Promise((resolve) => setTimeout(resolve, 12_000));
+            }
+            return original(...args);
+        }) as never);
+        return started;
+    }
+
+    /** The caller leaves 12 s before the provider is called, during `step`. */
+    async function billsHold20sAfterLeaving(
+        step: (caller: AbortController) => Promise<void>,
+        chatOptions: Parameters<typeof leavingChat>[0] = {},
+    ) {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
         try {
-            const authenticate = apiKeyAuth.authenticateApiKeyRequest;
-            let signingIn: () => void = () => {};
-            const signInStarted = new Promise<void>((resolve) => {
-                signingIn = resolve;
-            });
-            vi.spyOn(
-                apiKeyAuth,
-                "authenticateApiKeyRequest",
-            ).mockImplementation(async (args) => {
-                signingIn();
-                await new Promise((resolve) => setTimeout(resolve, 12_000));
-                return authenticate(args);
-            });
-            const started = leavingChat({ leftEarly: true });
-            await signInStarted;
+            const caller = new AbortController();
+            const stepStarted = step(caller);
+            const started = leavingChat({ ...chatOptions, caller });
+            await stepStarted;
             await vi.advanceTimersByTimeAsync(12_000);
             const chat = await started;
             chat.leave();
@@ -1548,7 +1571,31 @@ describe("text requests through the gateway", () => {
         } finally {
             vi.useRealTimers();
         }
-    });
+    }
+
+    it("times a caller that left during a 12 s sign-in from when it left", () =>
+        billsHold20sAfterLeaving((caller) =>
+            leaveDuring(apiKeyAuth, "authenticateApiKeyRequest", caller),
+        ));
+
+    it("times a Messages caller that left before its chat request was sent from when it left", () =>
+        billsHold20sAfterLeaving(
+            (caller) =>
+                leaveDuring(
+                    modelRegistry,
+                    "getGenerationModelRegistry",
+                    caller,
+                ),
+            {
+                path: "/v1/messages",
+                body: {
+                    model: TEXT_MODEL,
+                    max_tokens: 1000,
+                    stream: true,
+                    messages: [{ role: "user", content: crypto.randomUUID() }],
+                },
+            },
+        ));
 
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({

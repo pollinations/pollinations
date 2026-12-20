@@ -51,8 +51,10 @@ Private reads use same-origin `/api/kpi/*`; cookies are separated by port locall
 Through GitHub Actions only: `Deploy / Applications` runs on pushes to
 `production` that touch `operations/**`, discovers this folder via `deploy.json`
 and runs `npm run build` before deployment credentials are available.
-The deploy step uploads only `TINYBIRD_READ_TOKEN` from `secrets/env.json`
-with the Worker. Use the production `tinybird_kpi_read` token for this binding.
+The deploy step takes `TINYBIRD_KPI_READ_TOKEN` from GitHub's `production`
+environment. It checks the production reader's fingerprint and reads
+`kpi_registrations` before uploading only `TINYBIRD_READ_TOKEN` with the Worker.
+KPI deployment does not use SOPS.
 Provision the app's session signing secret separately with approval. The deploy
 preserves the live value. Deploy Enter's KPI OAuth client registration first.
 Use `workflow_dispatch` with `operations/dashboards/kpi` to force a deploy.

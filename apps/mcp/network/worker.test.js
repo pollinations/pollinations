@@ -1184,7 +1184,6 @@ test("DNS lookup accepts the root name without accepting empty labels", async (t
     assert.equal(stub.mock.callCount(), 1);
 });
 
-
 test("email domain check treats malformed DMARC tag specs as invalid", async (t) => {
     let dmarcRecord = "v=DMARC1; p=reject; garbage";
     t.mock.method(globalThis, "fetch", async (input) => {

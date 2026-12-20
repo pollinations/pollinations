@@ -1441,6 +1441,8 @@ test("bills a two-action Connectors call at today's price and records its estima
     ]);
     expect(tinybird.state.events[0].totalCost).toBeCloseTo(2 * 0.002, 8);
     expect(tinybird.state.events[0].totalPrice).toBeCloseTo(0.0004, 8);
+    // Paid credit just before the charge, for quest sums.
+    expect(tinybird.state.events[0].balances).toEqual({ "v1:meter:pack": 1 });
 });
 
 test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {

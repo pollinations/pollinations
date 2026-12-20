@@ -28,6 +28,7 @@ SQL >
     FROM generation_events_classified
     WHERE
         traffic_group = 'regular'  -- exclude legacy, company operations and development tests
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not activity
         -- Finished weeks after the oldest cohort's own week.
         AND start_time >= toStartOfWeek(now(), 1) - INTERVAL {{Int32(weeks_back, 8)}} WEEK + INTERVAL 1 WEEK
         AND start_time < toStartOfWeek(now(), 1)

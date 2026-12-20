@@ -85,7 +85,7 @@ Owners receive 75% of generation charges. Safety fees are excluded from publishe
 
 ### Safety
 
-In **My listings**, edit your model and tick checks in the **Safety** section to run them on every incoming prompt. Callers pay for them on top of the model price, from $0.10 per million characters, including you when you call your own model. You earn nothing from this fee. Checks grouped with one price share one charge. Prices and details: [Safety](https://gen.pollinations.ai/docs/tag/safety). Your model card shows a shield chip with the number of checks. Platform rules apply to every listing and have no fee.
+In **My listings**, edit your model and tick checks in the **Safety** section to run them on every incoming text prompt (embedding inputs and transcription prompts aren't checked). Callers pay for them on top of the model price, from $0.10 per million characters, including you when you call your own model. You earn nothing from this fee. Checks grouped with one price share one charge. Prices and details: [Safety](https://gen.pollinations.ai/docs/tag/safety). Your model card shows a shield chip with the number of checks. Platform rules apply to every listing and have no fee.
 
 ### Model names
 

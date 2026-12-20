@@ -7,10 +7,13 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import {
+    QUEST_BACKUP_DAILY_CAP,
+    UNSIZED_HOLD,
+} from "@shared/billing/hold-limits.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
-    QUEST_BACKUP_DAILY_CAP,
     recordQuestBackupSpend,
     reserveQuestBackupSpend,
 } from "@shared/billing/quest-backup-budget.ts";
@@ -47,7 +50,6 @@ import {
     releaseFunds,
     reserveAttemptFunds,
     textAttemptCost,
-    UNSIZED_HOLD,
 } from "../src/utils/wallet-hold.ts";
 import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
@@ -1935,6 +1937,14 @@ it("closes the Quest backup budget once small costs add up to the cap", async ()
     ).first<number>("amount");
     expect(total).toBe(QUEST_BACKUP_DAILY_CAP);
     expect(await reserveQuestBackupSpend(db, 0.01)).toBeUndefined();
+});
+
+it("admits a minimum backup hold at the exact remaining limit until one more billing unit is reserved", async () => {
+    const db = drizzle(env.DB);
+    await recordQuestBackupSpend(db, QUEST_BACKUP_DAILY_CAP - UNSIZED_HOLD);
+    expect(await reserveQuestBackupSpend(db, UNSIZED_HOLD)).toBeDefined();
+    await recordQuestBackupSpend(db, -UNSIZED_HOLD + 0.00000001);
+    expect(await reserveQuestBackupSpend(db, UNSIZED_HOLD)).toBeUndefined();
 });
 
 it("sets Quest backup holds aside so backups running at once stay under the cap", async () => {

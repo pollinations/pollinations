@@ -3,6 +3,7 @@ import {
     PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key-metadata.ts";
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
@@ -67,7 +68,6 @@ import {
     releaseFunds,
     reserveFunds,
     reserveKeyBudget,
-    UNSIZED_HOLD,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
 import {

@@ -1,5 +1,6 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
@@ -62,10 +63,6 @@ export const ASSUMED_OUTPUT_TOKENS = 16_384;
 export const HELD_SHARE_OF_OUTPUT_LIMIT = 0.25;
 // An attached image bills a bounded number of tokens whatever its file size.
 const IMAGE_TOKENS = 4096;
-// Set aside for a request whose cost is not known before it runs, or all
-// that is left when the balance is smaller. Every request holds something,
-// so a balance bounds how many can run at once.
-export const UNSIZED_HOLD = 0.25;
 const INPUT_UNITS = new Set([
     "promptTextTokens",
     "promptCachedTokens",

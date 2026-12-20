@@ -4,10 +4,8 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import {
-    QUEST_BACKUP_DAILY_CAP,
-    recordQuestBackupSpend,
-} from "@shared/billing/quest-backup-budget.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     test as baseTest,
     createTestApiKey,

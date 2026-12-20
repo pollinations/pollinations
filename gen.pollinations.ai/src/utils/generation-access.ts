@@ -1,4 +1,5 @@
 import { createBalanceCheckResult } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import {
     balanceFromAuthenticatedUser,
     getFundedUserBalance,
@@ -28,7 +29,6 @@ import { enforceModelRateLimit } from "./model-rate-limit.ts";
 import {
     reserveAttemptFunds,
     reserveFunds,
-    UNSIZED_HOLD,
     type WalletHold,
 } from "./wallet-hold.ts";
 

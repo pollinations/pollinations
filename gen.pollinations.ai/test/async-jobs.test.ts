@@ -4,10 +4,8 @@ import {
 } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { getUserBalance } from "@shared/billing/balance.ts";
-import {
-    QUEST_BACKUP_DAILY_CAP,
-    recordQuestBackupSpend,
-} from "@shared/billing/quest-backup-budget.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";

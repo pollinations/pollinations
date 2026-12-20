@@ -1,17 +1,8 @@
 import { sql } from "drizzle-orm";
 import type { DrizzleD1Database } from "drizzle-orm/d1";
 import type { ModelDefinition } from "../registry/registry.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "./hold-limits.ts";
 import { POLLEN_BILLING_PRECISION } from "./precision.ts";
-
-/**
- * Most that paid-only backups funded by Quest credit may cost us each UTC day,
- * in dollars of provider cost (not the price the caller pays). Each backup
- * sets its wallet hold aside from the day's total before it starts, so
- * requests running at once cannot pass the cap together; settlement then
- * corrects the total to the real cost. Only a backup that costs more than its
- * hold can overshoot.
- */
-export const QUEST_BACKUP_DAILY_CAP = 25;
 
 /** A paid-only backup serving a model that accepts Quest credit. */
 export const isPaidBackup = (

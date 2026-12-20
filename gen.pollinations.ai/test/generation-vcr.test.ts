@@ -4,11 +4,9 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
-import {
-    QUEST_BACKUP_DAILY_CAP,
-    recordQuestBackupSpend,
-} from "@shared/billing/quest-backup-budget.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
 import {

@@ -21,9 +21,14 @@ const CLOSE_NOTE =
 
 const hasLabel = (item, name) =>
     item.labels.some((label) => label.name === name);
+// Quests that take several entries ask for "Part of #N" so a merge leaves
+// the quest open.
+const partOf = (body) =>
+    [...(body ?? "").matchAll(/\bpart of #(\d+)/gi)].map((m) => Number(m[1]));
 
 // The team, bots, app submissions, publisher-access requests and quest work
-// (a QUEST item, or a PR that closes a QUEST issue) have their own queues.
+// (a QUEST item, a PR that closes a QUEST issue, or an entry that is "Part
+// of" an open one) have their own queues. quests: QUEST number -> state.
 export function isExempt(item, quests) {
     return (
         TEAM.has(item.author_association) ||
@@ -32,6 +37,7 @@ export function isExempt(item, quests) {
         hasLabel(item, "APP-SUBMISSION") ||
         hasLabel(item, "QUEST") ||
         item.closes.some((number) => quests.has(number)) ||
+        partOf(item.body).some((number) => quests.get(number) === "open") ||
         PUBLISHER_ACCESS.test(item.title)
     );
 }
@@ -123,8 +129,8 @@ export async function run(env, now = Date.now()) {
     const open = await list(
         `state=open${author ? `&creator=${encodeURIComponent(author)}` : ""}`,
     );
-    const quests = new Set(
-        (await list("state=all&labels=QUEST")).map((i) => i.number),
+    const quests = new Map(
+        (await list("state=all&labels=QUEST")).map((i) => [i.number, i.state]),
     );
     const closes = await closingIssues(
         token,

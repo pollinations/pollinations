@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Video Director Code Agent",
+    "url": null,
+    "description": "Hosted code agent and skill bundle that turns a prompt into a finished MP4: plans shots, generates stills and voice with Pollinations, edits in FFmpeg code and checks the result.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "api",
+    "githubUsername": "Dolfijn004",
+    "githubUserId": "41448624",
+    "repositoryUrl": "https://github.com/Dolfijn004/video-director",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-15",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23074",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/89fdc03a-7996-4941-b9c6-610a4e2d1b71"
+  },
+  {
     "emoji": "🛠️",
     "name": "Pollinations for Blender",
     "url": null,

@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import call, patch
@@ -1616,6 +1617,15 @@ class DeploymentReadinessTest(unittest.TestCase):
                          ["deploy-e2b-templates.yml:build"])
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
+
+    def test_application_targets_are_reachable_from_the_push_trigger(self):
+        # A deploy post waits for this target, so a push of the shared file the
+        # hosted MCP Worker watches must start Deploy / Applications.
+        file = "shared/mcp-request.ts"
+        self.assertIn("deploy-applications.yml:Deploy apps/mcp", deploy_posts.required_targets([file]))
+        workflow = Path(deploy_posts.get_repo_root()) / ".github/workflows/deploy-applications.yml"
+        paths = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["on"]["push"]["paths"]
+        self.assertTrue(any(fnmatchcase(file, pattern) for pattern in paths), paths)
 
     def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
         files = [{

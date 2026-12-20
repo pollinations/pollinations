@@ -63,6 +63,9 @@ type StripeCheckoutSession = {
     ui_mode?: string;
     metadata?: Record<string, string>;
     payment_status?: "paid" | "unpaid";
+    amount_total?: number;
+    amount_subtotal?: number;
+    currency?: string;
     payment_intent?: string | null;
 };
 
@@ -394,8 +397,10 @@ export function createMockStripe(): MockAPI<MockStripeState> {
             recordRequest(c, state);
             const customer = c.req.query("customer");
             const status = c.req.query("status");
+            const intent = c.req.query("payment_intent");
             const data = state.checkoutSessions.filter(
                 (session) =>
+                    (!intent || session.payment_intent === intent) &&
                     (!customer || session.customer === customer) &&
                     (!status || session.status === status),
             );

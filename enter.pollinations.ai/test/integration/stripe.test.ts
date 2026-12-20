@@ -3822,7 +3822,7 @@ test("POST /api/webhooks/stripe does not credit sessions without pack metadata",
 
     const payload = JSON.stringify(checkoutEvent);
 
-    const response = await SELF.fetch(stripeWebhookUrl, {
+    const request = new Request(stripeWebhookUrl, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
@@ -3832,7 +3832,22 @@ test("POST /api/webhooks/stripe does not credit sessions without pack metadata",
         body: payload,
     });
 
-    expect(response.status).toBe(200);
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+        const response = await worker.fetch(
+            request,
+            env,
+            createExecutionContext(),
+        );
+        expect(response.status).toBe(200);
+        expect(errors).toHaveBeenCalledWith(
+            "Failed to process checkout:",
+            checkoutEvent.data.object.id,
+            "Missing or invalid pack metadata",
+        );
+    } finally {
+        errors.mockRestore();
+    }
 
     const [updatedUser] = await db
         .select({ packBalance: userTable.packBalance })
@@ -3848,6 +3863,309 @@ test("POST /api/webhooks/stripe does not credit sessions without pack metadata",
         WHERE session_id = 'cs_test_legacy_checkout'`,
     ).first<{ count: number }>();
     expect(processedEvent?.count).toBe(0);
+});
+
+function refundableCheckout(userId: string) {
+    return {
+        id: "cs_refund",
+        object: "checkout.session",
+        mode: "payment",
+        customer: null,
+        url: null,
+        metadata: { userId, packKey: "p10" },
+        payment_intent: "pi_refund",
+        payment_status: "paid",
+        amount_subtotal: 1065,
+        amount_total: 1278,
+        currency: "usd",
+    } as const;
+}
+
+const fullRefund = {
+    id: "re_full",
+    created: Math.floor(Date.now() / 1000),
+    object: "refund",
+    payment_intent: "pi_refund",
+    status: "succeeded",
+    amount: 1278,
+    currency: "usd",
+};
+
+test.for([
+    { before: 7, after: -3, enabled: 0 },
+    { before: 15, after: 5, enabled: 0 },
+    { before: 15.01, after: 5.01, enabled: 1 },
+])(
+    "full refund leaves Paid at $after and auto top-up enabled=$enabled",
+    async ({ before, after, enabled }, { sessionToken, mocks }) => {
+        await mocks.enable("stripe", "tinybird");
+        const userId = await getSeededUserId();
+        const session = refundableCheckout(userId);
+        mocks.stripe.state.checkoutSessions.push(
+            { ...session, id: "cs_other", payment_intent: "pi_other" },
+            session,
+        );
+        const purchase = {
+            id: "evt_buy",
+            type: "checkout.session.completed",
+            livemode: false,
+            data: { object: session },
+        };
+        expect((await postSignedStripeWebhook(purchase)).status).toBe(200);
+        await env.DB.prepare(
+            "UPDATE user SET pack_balance = ?, tier_balance = 3, auto_top_up_enabled = 1 WHERE id = ?",
+        )
+            .bind(before, userId)
+            .run();
+        const refund = {
+            id: "evt_refund",
+            type: "refund.created",
+            livemode: false,
+            data: { object: fullRefund },
+        };
+        const deliveries = await Promise.all([
+            postSignedStripeWebhook(refund),
+            postSignedStripeWebhook({ ...refund, id: "evt_again" }),
+        ]);
+        expect(deliveries.map((r) => r.status)).toEqual([200, 200]);
+        expect((await postSignedStripeWebhook(purchase)).status).toBe(200);
+        const wallet = await env.DB.prepare(
+            "SELECT pack_balance, tier_balance, auto_top_up_enabled FROM user WHERE id = ?",
+        )
+            .bind(userId)
+            .first();
+        expect(wallet).toEqual({
+            pack_balance: after,
+            tier_balance: 3,
+            auto_top_up_enabled: enabled,
+        });
+        const status = await SELF.fetch(
+            `${base}/checkout/sessions/${session.id}`,
+            {
+                headers: {
+                    cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            },
+        );
+        expect(await status.json()).toEqual({ status: "refunded" });
+    },
+);
+
+test("refund cutoff uses refund creation, even for an old purchase and a new status change", async ({
+    sessionToken: _sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const session = refundableCheckout(userId);
+    mocks.stripe.state.checkoutSessions.push(session);
+    const cutoff = await env.DB.prepare(
+        "SELECT starts_at FROM stripe_refund_cutoff",
+    ).first<number>("starts_at");
+    if (!cutoff) throw new Error("Missing refund cutoff");
+    await env.DB.prepare(
+        `INSERT INTO stripe_checkout_credits
+         (session_id, event_id, event_type, user_id, pollen_credited, created_at)
+         VALUES (?, 'evt_old', 'checkout.session.completed', ?, 10, ?)`,
+    )
+        .bind(session.id, userId, cutoff - 100)
+        .run();
+    const deliver = (created: number) =>
+        postSignedStripeWebhook({
+            id: `evt_${created}`,
+            type: "refund.updated",
+            created: cutoff + 60,
+            livemode: false,
+            data: {
+                object: { ...fullRefund, created },
+                previous_attributes: { status: "pending" },
+            },
+        });
+    const marker = () =>
+        env.DB.prepare(
+            "SELECT refund_id FROM stripe_checkout_credits WHERE session_id = ?",
+        )
+            .bind(session.id)
+            .first("refund_id");
+    expect((await deliver(cutoff - 1)).status).toBe(200);
+    expect(await marker()).toBeNull();
+    expect(mocks.stripe.state.requests).toHaveLength(0);
+    expect((await deliver(cutoff)).status).toBe(200);
+    expect(await marker()).toBe(fullRefund.id);
+});
+
+test.for([
+    { initial: 1, after: 1 },
+    { initial: 0, after: 0 },
+    { initial: null, after: null },
+])(
+    "refund restores only a purchase-lifted Quest hold (initial $initial)",
+    async ({ initial, after }, { sessionToken: _sessionToken, mocks }) => {
+        await mocks.enable("stripe", "tinybird");
+        const userId = await getSeededUserId();
+        await env.DB.prepare(
+            "UPDATE user SET quest_pollen_restricted = ? WHERE id = ?",
+        )
+            .bind(initial, userId)
+            .run();
+        const held = () =>
+            env.DB.prepare(
+                "SELECT quest_pollen_restricted FROM user WHERE id = ?",
+            )
+                .bind(userId)
+                .first("quest_pollen_restricted");
+        const session = refundableCheckout(userId);
+        const second = {
+            ...session,
+            id: "cs_second",
+            payment_intent: "pi_second",
+        };
+        mocks.stripe.state.checkoutSessions.push(session, second);
+        for (const purchase of [session, second]) {
+            const result = await postSignedStripeWebhook({
+                id: `evt_${purchase.id}`,
+                type: "checkout.session.completed",
+                livemode: false,
+                data: { object: purchase },
+            });
+            expect(result.status).toBe(200);
+        }
+        expect(await held()).not.toBe(1);
+        for (const purchase of [session, second]) {
+            const result = await postSignedStripeWebhook({
+                id: `evt_refund_${purchase.id}`,
+                type: "refund.created",
+                livemode: false,
+                data: {
+                    object: {
+                        ...fullRefund,
+                        id: `re_${purchase.id}`,
+                        payment_intent: purchase.payment_intent,
+                    },
+                },
+            });
+            expect(result.status).toBe(200);
+            if (purchase === session) expect(await held()).not.toBe(1);
+        }
+        expect(await held()).toBe(after);
+    },
+);
+
+test("a refund for a checkout that cannot be credited needs no retries", async ({
+    sessionToken: _sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const session = refundableCheckout(userId);
+    for (const changes of [
+        { metadata: { userId: "missing", packKey: "p10" } },
+        { metadata: { userId, packKey: "unknown" } },
+        { amount_subtotal: 0 },
+    ]) {
+        mocks.stripe.state.checkoutSessions.splice(0, 1, {
+            ...session,
+            ...changes,
+        });
+        expect(
+            (
+                await postSignedStripeWebhook({
+                    id: "evt_unknown",
+                    type: "refund.created",
+                    livemode: false,
+                    data: { object: fullRefund },
+                })
+            ).status,
+        ).toBe(200);
+    }
+});
+
+test("a refund before fulfillment retries, removes the credit and restores first-purchase 3DS", async ({
+    sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const session = refundableCheckout(userId);
+    mocks.stripe.state.checkoutSessions.push(session);
+    const event = {
+        id: "evt_refund_updated",
+        type: "refund.updated",
+        livemode: false,
+        data: {
+            object: fullRefund,
+            previous_attributes: { status: "pending" },
+        },
+    };
+    expect((await postSignedStripeWebhook(event)).status).toBe(500);
+    const balance = () =>
+        env.DB.prepare("SELECT pack_balance FROM user WHERE id = ?")
+            .bind(userId)
+            .first("pack_balance");
+    expect(await balance()).toBeNull();
+    expect(
+        (
+            await postSignedStripeWebhook({
+                id: "evt_buy_async",
+                type: "checkout.session.async_payment_succeeded",
+                livemode: false,
+                data: { object: session },
+            })
+        ).status,
+    ).toBe(200);
+    expect(await balance()).toBe(10);
+    expect((await postSignedStripeWebhook(event)).status).toBe(200);
+    expect(await balance()).toBe(0);
+
+    const checkout = await startWalletCheckout(
+        "p10",
+        `better-auth.session_token=${sessionToken}`,
+    );
+    expect(checkout.status).toBe(200);
+    const [request] = checkoutSessionRequests(mocks.stripe.state);
+    expect(
+        request.body?.["payment_method_options[card][request_three_d_secure]"],
+    ).toBe("any");
+});
+
+test("partial, pending, failed, unrelated and metadata-only refunds leave the wallet alone", async ({
+    sessionToken: _sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const session = refundableCheckout(userId);
+    mocks.stripe.state.checkoutSessions.push(session);
+    await postSignedStripeWebhook({
+        id: "evt_buy",
+        type: "checkout.session.completed",
+        livemode: false,
+        data: { object: session },
+    });
+    const wallet = () =>
+        env.DB.prepare(
+            "SELECT pack_balance, auto_top_up_enabled FROM user WHERE id = ?",
+        )
+            .bind(userId)
+            .first();
+    const before = await wallet();
+    for (const [type, changes] of [
+        ["refund.created", { amount: 1000 }],
+        ["refund.created", { currency: "eur" }],
+        ["refund.created", { status: "pending" }],
+        ["refund.failed", { status: "failed" }],
+        ["refund.created", { payment_intent: "pi_auto_top_up" }],
+        ["refund.updated", {}],
+    ] as const) {
+        const response = await postSignedStripeWebhook({
+            id: "evt_ignore",
+            type,
+            livemode: false,
+            data: { object: { ...fullRefund, ...changes } },
+        });
+        expect(response.status).toBe(200);
+    }
+    expect(await wallet()).toEqual(before);
 });
 
 test("POST /api/webhooks/stripe emits paid checkout.session.completed to Tinybird", async ({

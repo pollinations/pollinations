@@ -46,6 +46,9 @@ export const user = sqliteTable("user", {
   // NULL: not reviewed; true: Quest spending frozen; false: explicitly cleared.
   // Automatic detection only changes NULL, so it cannot undo a purchase/review.
   questPollenRestricted: integer("quest_pollen_restricted", { mode: "boolean" }),
+  questHoldLiftedByPurchase: integer("quest_hold_lifted_by_purchase", { mode: "boolean" })
+    .default(sql`0`)
+    .notNull(),
   lastTierGrant: integer("last_tier_grant"),
   stripeCustomerId: text("stripe_customer_id").unique(),
   autoTopUpEnabled: integer("auto_top_up_enabled", { mode: "boolean" })
@@ -586,6 +589,8 @@ export const deviceCode = sqliteTable("device_code", {
 
 export const stripeCheckoutCredits = sqliteTable("stripe_checkout_credits", {
   sessionId: text("session_id").primaryKey(),
+  refundId: text("refund_id"),
+  refundAlertedAt: integer("refund_alerted_at", { mode: "timestamp" }),
   eventId: text("event_id").notNull(),
   eventType: text("event_type").notNull(),
   userId: text("user_id")
@@ -597,6 +602,7 @@ export const stripeCheckoutCredits = sqliteTable("stripe_checkout_credits", {
     .notNull(),
 }, (table) => [
   index("idx_stripe_checkout_credits_user_id").on(table.userId),
+  uniqueIndex("idx_checkout_refund").on(table.refundId).where(sql`${table.refundId} IS NOT NULL`),
 ]);
 
 export const polarCheckoutCredits = sqliteTable("polar_checkout_credits", {

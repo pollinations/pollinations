@@ -1073,7 +1073,7 @@ const accountBalanceSchema = z.object({
         .number()
         .optional()
         .describe(
-            "Maximum concurrent paid requests. Omitted after a credit pack purchase of $2 or more through Stripe.",
+            "Maximum concurrent paid requests. Omitted while the account has an unrefunded Stripe purchase of $2 or more.",
         ),
 });
 
@@ -1129,14 +1129,16 @@ const accountQuestRewardsResponseSchema = z.object({
     ),
 });
 
-// Per Worker isolate. Only confirmed purchases are remembered, so a first
-// purchase is visible immediately. Eviction just causes a fresh D1 lookup.
-const knownPackBuyers = new Set<string>();
+// Only cache positive results for the balance display. A first purchase shows
+// immediately and the wallet hold always checks the current limit in D1.
+const packBuyerExpiry = new Map<string, number>();
+const PACK_BUYER_TTL_MS = 30_000;
 async function boughtPackForBalance(db: DrizzleD1Database, userId: string) {
-    if (knownPackBuyers.has(userId)) return true;
+    const now = Date.now();
+    if ((packBuyerExpiry.get(userId) ?? 0) > now) return true;
     if (!(await hasBoughtPack(db, userId))) return false;
-    if (knownPackBuyers.size >= 4096) knownPackBuyers.clear();
-    knownPackBuyers.add(userId);
+    if (packBuyerExpiry.size >= 4096) packBuyerExpiry.clear();
+    packBuyerExpiry.set(userId, now + PACK_BUYER_TTL_MS);
     return true;
 }
 

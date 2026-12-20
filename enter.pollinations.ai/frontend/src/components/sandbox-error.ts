@@ -27,7 +27,7 @@ const paymentActions = {
     },
     CONCURRENCY_LIMIT: {
         message:
-            "This account is at its concurrent paid request limit. Wait for a request to finish, or buy a credit pack ($2 or more) to remove this limit for good.",
+            "This account is at its concurrent paid request limit. Wait for a request to finish, or buy a credit pack ($2 or more) to remove this limit.",
         label: "Top up",
         href: "/top-up",
     },

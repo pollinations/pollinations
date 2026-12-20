@@ -105,6 +105,27 @@ const hold = (userId: string, bucket: "tier" | "pack", amount: number) => ({
 });
 
 describe("wallet hold ledger", () => {
+    it("restores the request limit after the last qualifying purchase is refunded", async () => {
+        const { userId } = await account({ tier: 5, bought: 2 });
+        for (let i = 0; i < UNPAID_REQUESTS_AT_ONCE; i++)
+            expect(
+                await reserveWalletHold(db, hold(userId, "tier", 0.01)),
+            ).toBe(true);
+        expect(await atRequestLimit(db, userId)).toBe(false);
+        await db.run(
+            sql`UPDATE stripe_checkout_credits SET refund_id = 're_only' WHERE user_id = ${userId}`,
+        );
+        expect(await hasBoughtPack(db, userId)).toBe(false);
+        expect(await atRequestLimit(db, userId)).toBe(true);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
+            false,
+        );
+        await buyPack(userId, 5);
+        expect(await reserveWalletHold(db, hold(userId, "tier", 0.01))).toBe(
+            true,
+        );
+    });
+
     it("admits only the holds one balance can pay, however many arrive at once", async () => {
         const { userId } = await account({ tier: 0.25, bought: 2 });
         const results = await Promise.all(

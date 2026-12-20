@@ -16,6 +16,7 @@ describe("checkout confirmation", () => {
     it.each([
         [{ status: "checking" }, "Adding your top-up"],
         [{ status: "credited", pollen: 1000 }, "+$1,000 added"],
+        [{ status: "refunded" }, "This top-up was refunded."],
         [{ status: "timeout" }, "appear when Stripe confirms the payment"],
     ] as const)("says what %j means for the buyer", (state, text) => {
         expect(render(state)).toContain(text);

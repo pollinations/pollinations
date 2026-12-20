@@ -5,7 +5,10 @@ import {
 } from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -158,6 +161,7 @@ async function settleUsage(
         });
     }
     const endedAt = new Date();
+    const paidBefore = deduction ? paidBalanceBeforeCharge(deduction) : null;
     const event: TinybirdEvent = {
         id: crypto.randomUUID(),
         requestId: c.get("requestId"),
@@ -172,6 +176,9 @@ async function settleUsage(
         ...(deduction?.payerBucket
             ? payerBucketToMeter(deduction.payerBucket)
             : {}),
+        ...(paidBefore != null && {
+            balances: { "v1:meter:pack": paidBefore },
+        }),
         modelRequested: server.id,
         resolvedModelRequested: server.id,
         modelUsed: server.id,

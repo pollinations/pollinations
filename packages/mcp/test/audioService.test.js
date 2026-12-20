@@ -160,7 +160,7 @@ test("refuses source audio over the tool's size limit before calling the gateway
         // Declared too large: refused from the header.
         "https://cdn.example.com/declared.mp3": () =>
             new Response(chunk, {
-                headers: { "Content-Length": String(26 * MB) },
+                headers: { "Content-Length": String(51 * MB) },
             }),
         // No length header: refused once the streamed bytes pass the cap.
         "https://cdn.example.com/streamed.mp3": () => {
@@ -169,7 +169,7 @@ test("refuses source audio over the tool's size limit before calling the gateway
                 new ReadableStream({
                     pull(controller) {
                         sent += 1;
-                        if (sent > 30) controller.close();
+                        if (sent > 55) controller.close();
                         else controller.enqueue(chunk);
                     },
                 }),
@@ -194,7 +194,7 @@ test("refuses source audio over the tool's size limit before calling the gateway
     ]) {
         await assert.rejects(
             transcribeAudio({ source }, CONTEXT),
-            /25 MB or smaller/,
+            /50 MB or smaller/,
         );
     }
     await assert.rejects(

@@ -1,4 +1,8 @@
 import type { ModelCategory, ModelInfo } from "@pollinations/sdk";
+import {
+    modelOptionId,
+    useModelOptions,
+} from "../../hooks/use-model-options.ts";
 import { Button } from "../../primitives/Button.tsx";
 import { ChevronIcon } from "../../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../../primitives/Dropdown.tsx";
@@ -32,10 +36,6 @@ export function categoryLabel(category: ModelSelectorCategory): string {
     return CATEGORY_LABELS[category];
 }
 
-function modelId(model: ModelInfo): string {
-    return model.id ?? model.name;
-}
-
 export function ModelSelector({
     models,
     category,
@@ -43,10 +43,11 @@ export function ModelSelector({
     isLoading = false,
     onChange,
 }: ModelSelectorProps) {
-    const filteredModels = models
-        .filter((model) => model.category === category)
-        .sort((a, b) => modelId(a).localeCompare(modelId(b)));
-    const currentModel = models.find((model) => modelId(model) === value);
+    const { options, selected: currentModel } = useModelOptions(
+        models,
+        category,
+        value,
+    );
     const modelLabel = currentModel
         ? (currentModel.title ?? currentModel.name)
         : "Select";
@@ -84,8 +85,8 @@ export function ModelSelector({
                 ) : (
                     <ScrollArea className="polli:max-h-80 polli:pr-2">
                         <div className="polli:flex polli:flex-col polli:gap-1">
-                            {filteredModels.map((model) => {
-                                const id = modelId(model);
+                            {options.map((model) => {
+                                const id = modelOptionId(model);
                                 const isActive = value === id;
                                 return (
                                     <TabButton

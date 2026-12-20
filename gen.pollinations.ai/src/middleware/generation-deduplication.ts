@@ -15,7 +15,10 @@ import type {
     GenerationCacheEnv,
     GenerationCacheStorage,
 } from "@/middleware/generation-cache.ts";
-import { hashGenerationCacheIdentity } from "@/middleware/generation-cache.ts";
+import {
+    hashGenerationCacheIdentity,
+    readCache,
+} from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 
 export type GenerationErrorSnapshot = {
@@ -189,6 +192,9 @@ function paymentRefusal(
         (_link, isApiResponse) =>
             isApiResponse ? apiMessage : (error.chatMessage ?? apiMessage),
         body.fixUrl,
+        false,
+        402,
+        Number(new Headers(error.headers).get("retry-after")) || undefined,
     );
 }
 
@@ -331,16 +337,18 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             c.var.track.detachedExecutionTracked = true;
         }
 
-        // An RPC failure may happen after the result was saved. Read once;
-        // never restart the coordinator or execute another generation here.
+        // An RPC failure may happen after the result was saved. Only read it,
+        // retrying a failed read briefly; never restart the coordinator or
+        // execute another generation here.
         let response: Response | null;
         try {
-            response = await cache.adapter.get(
+            response = await readCache(
                 c as unknown as Context<GenerationCacheEnv>,
+                cache.adapter,
                 cache.key,
+                "completed_read",
             );
         } catch (error) {
-            c.get("log").error("Error reading completed generation from cache");
             throw (
                 coordinationError ??
                 new HTTPException(503, {

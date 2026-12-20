@@ -24,11 +24,13 @@ import {
     normalizedJsonBody,
 } from "@/middleware/generation-cache.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 import {
     type AuthResult,
     callGPTImage,
 } from "../../src/image/createAndReturnImages.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
+import { throwImageError } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -518,6 +520,43 @@ describe("openai/gpt-image-2 Azure routing", () => {
             callGPTImage("test", params, userInfo, "openai/gpt-image-2"),
         ).rejects.toMatchObject({ upstreamStatus: 403 });
         expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("rejects an unsafe input image as a 422 before calling the provider", async () => {
+        syncImageEnv(env, ["AZURE_MYCELI_PROD_API_KEY"]);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () =>
+                Response.json({
+                    categoriesAnalysis: [{ category: "Sexual", severity: 6 }],
+                }),
+            );
+
+        const error = await callGPTImage(
+            "test",
+            { ...params, image: [`data:image/png;base64,${flareImages.png}`] },
+            userInfo,
+            "openai/gpt-image-2",
+        ).catch((error) => error);
+
+        expect(error).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            message:
+                "Input image 1 contains unsafe content: Sexual (severity: 6)",
+        });
+        // Only the safety check ran: no provider call, so nothing is billed.
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect(String(fetchMock.mock.calls[0][0])).toContain("/contentsafety/");
+        // The status comes from the error code, not from the wording.
+        error.message = "reworded";
+        expect(isRetryableFallbackError(error)).toBe(false);
+        expect(() => throwImageError(error)).toThrow(
+            expect.objectContaining({
+                status: 422,
+                errorCode: "content_policy_violation",
+            }),
+        );
     });
 });
 

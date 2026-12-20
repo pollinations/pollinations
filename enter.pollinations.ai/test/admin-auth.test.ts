@@ -136,6 +136,32 @@ describe("Admin authentication", () => {
         expect(response.status).toBe(401);
     });
 
+    test("rejects the general admin token on the D1 export", async () => {
+        const response = await SELF.fetch(
+            `${baseUrl}/api/admin/trigger-d1-sync`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${env.PLN_ENTER_TOKEN}`,
+                },
+                body: JSON.stringify({ datasource: "d1_user" }),
+            },
+        );
+        expect(response.status).toBe(401);
+    });
+
+    test("rejects the D1 export token on other admin routes", async () => {
+        const response = await SELF.fetch(
+            `${baseUrl}/api/admin/code-agents/redeploy`,
+            {
+                method: "POST",
+                headers: { Authorization: "Bearer test_d1_export_token" },
+            },
+        );
+        expect(response.status).toBe(401);
+    });
+
     test("should allow the sync token to export a d1 page", async () => {
         const response = await SELF.fetch(
             `${baseUrl}/api/admin/trigger-d1-sync`,

@@ -91,6 +91,10 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "./utils/azureContentSafety.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "./utils/contentModeration.ts";
 import { falBillableUnits } from "./utils/falBillableUnits.ts";
 import { fetchUpstream } from "./utils/fetchUpstream.ts";
 import {
@@ -750,51 +754,42 @@ const callGPTImageWithEndpoint = async (
             // Process each image in the array
             for (let i = 0; i < imageUrls.length; i++) {
                 const imageUrl = imageUrls[i];
-                try {
-                    const { buffer: originalBuffer, mimeType } =
-                        await downloadUserImage(imageUrl);
+                const { buffer: originalBuffer, mimeType } =
+                    await downloadUserImage(imageUrl);
 
-                    // Resize large input images to reduce token costs
-                    // GPT Image 1.5 calculates input tokens as: (width × height) / 750
-                    // gpt-image-2 supports larger inputs up to 3840px
-                    const inputMaxDimension = config.modelName.startsWith(
-                        "gpt-image-2",
-                    )
-                        ? 3840
-                        : 1536;
-                    const buffer = await resizeInputImageForGptImage(
-                        originalBuffer,
-                        inputMaxDimension,
-                    );
+                // Resize large input images to reduce token costs
+                // GPT Image 1.5 calculates input tokens as: (width × height) / 750
+                // gpt-image-2 supports larger inputs up to 3840px
+                const inputMaxDimension = config.modelName.startsWith(
+                    "gpt-image-2",
+                )
+                    ? 3840
+                    : 1536;
+                const buffer = await resizeInputImageForGptImage(
+                    originalBuffer,
+                    inputMaxDimension,
+                );
 
-                    // Only check safety after we've successfully fetched the image
-                    logCloudflare(
-                        `Checking safety of input image ${i + 1}/${imageUrls.length}`,
-                    );
-                    const imageSafetyResult = await analyzeImageSafety(buffer);
+                // Only check safety after we've successfully fetched the image
+                logCloudflare(
+                    `Checking safety of input image ${i + 1}/${imageUrls.length}`,
+                );
+                const imageSafetyResult = await analyzeImageSafety(buffer);
 
-                    if (!imageSafetyResult.safe) {
-                        throw new Error(
-                            `Input image ${i + 1} contains unsafe content: ${imageSafetyResult.formattedViolations}`,
-                        );
-                    }
-
-                    // Use the image[] array notation as required by Azure OpenAI API
-                    // Create a Blob with explicit MIME type to avoid application/octet-stream
-                    const extension = `.${mimeType.split("/")[1]}`;
-                    const imageBlob = new Blob([bufferToUint8Array(buffer)], {
-                        type: mimeType,
+                if (!imageSafetyResult.safe) {
+                    throw new UpstreamError(CONTENT_POLICY_STATUS, {
+                        message: `Input image ${i + 1} contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                        errorCode: CONTENT_POLICY_ERROR_CODE,
                     });
-                    formData.append("image[]", imageBlob, `image${extension}`);
-                } catch (error) {
-                    // Preserve UpstreamError status (e.g. 400 from downloadUserImage);
-                    // wrap other errors as generic processing failures.
-                    logError(`Error processing image ${i + 1}`);
-                    if (error instanceof UpstreamError) throw error;
-                    throw new Error(
-                        `Failed to process image: ${error.message}`,
-                    );
                 }
+
+                // Use the image[] array notation as required by Azure OpenAI API
+                // Create a Blob with explicit MIME type to avoid application/octet-stream
+                const extension = `.${mimeType.split("/")[1]}`;
+                const imageBlob = new Blob([bufferToUint8Array(buffer)], {
+                    type: mimeType,
+                });
+                formData.append("image[]", imageBlob, `image${extension}`);
             }
         } catch (error) {
             logError("Error processing image for editing");

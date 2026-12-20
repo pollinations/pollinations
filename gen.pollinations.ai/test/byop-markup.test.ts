@@ -885,6 +885,40 @@ describe("BYOP markup", () => {
         ).toBe(1.25);
     });
 
+    it("checks the balance for a token-priced model beyond Tinybird's first 50 rows", async () => {
+        await env.KV.delete("model-stats-v3");
+        const model = testModel();
+        const rows = Array.from({ length: 51 }, (_, i) => ({
+            model: i === 50 ? model.resolved : `other-${i}`,
+            avg_cost_usd: 0.02,
+        }));
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementationOnce(async (input) => {
+                const url = new URL(String(input));
+                const limit = Number(url.searchParams.get("limit") ?? 50);
+                return Response.json({ data: rows.slice(0, limit) });
+            });
+        const vars = {
+            auth: { user: { id: "preflight-payer" } },
+            balance: {
+                getBalance: async () => ({
+                    tierBalance: 0,
+                    packBalance: 0.001,
+                }),
+            },
+            model,
+            log: fakeLog(),
+        } as unknown as Parameters<typeof checkBalance>[0];
+        try {
+            await expect(checkBalance(vars, env)).rejects.toMatchObject({
+                status: 402,
+            });
+        } finally {
+            upstream.mockRestore();
+        }
+    });
+
     it("estimates megapixel-priced models from the median, else one megapixel", async () => {
         // The listed rate is per megapixel (or a millionth of one), not per
         // request: it must not discard the median, and without a median the
@@ -893,6 +927,7 @@ describe("BYOP markup", () => {
         // (nothing cached and the fetch fails).
         const tinybirdDown = {
             ...fakeStatsEnv(0),
+            TINYBIRD_GEN_STATS_READ_TOKEN: env.TINYBIRD_GEN_STATS_READ_TOKEN,
             KV: { get: async () => null, put: async () => undefined },
         } as unknown as CloudflareBindings;
         const fetchSpy = vi

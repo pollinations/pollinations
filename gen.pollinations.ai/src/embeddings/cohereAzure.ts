@@ -105,6 +105,9 @@ export async function callCohereAzureNativeEmbed(
         input_type: inputType === "query" ? "search_query" : "search_document",
         embedding_types: ["float"],
         output_dimension: dimensions,
+        // Cohere silently keeps the first 128K tokens by default; reject
+        // oversized input instead so callers can chunk it.
+        truncate: "NONE",
         ...payload,
     });
     const parsed = nativeEmbedResponse.safeParse(

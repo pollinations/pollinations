@@ -1101,7 +1101,7 @@ test("like E2B's timeout, a later timeout or a pause ends the keep, and connect 
     expect(paid[3]).toBeCloseTo(2 * LEASE_300S, 4);
 });
 
-test("the cron renews kept sandboxes until their timeout, resumes paused ones, and ends a keep its key or owner cannot pay", async () => {
+test("the cron renews kept sandboxes until their timeout, resumes paused ones, and ends a keep whose key or owner is gone", async () => {
     const e2b = stubE2b();
     const db = drizzle(env.DB);
     const owner = await sandboxKey();
@@ -1121,6 +1121,7 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
         .set({ banned: true })
         .where(eq(user.id, banned.userId));
     const appKey = await sandboxKey();
+    const noMachines = await createTestApiKey({ accountPermissions: [] });
     await db
         .update(apikey)
         .set({ metadata: JSON.stringify({ keyType: "publishable" }) })
@@ -1161,6 +1162,7 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
         sandbox("banned", banned.userId),
         sandbox("banned-key", banned.userId),
         sandbox("app-key", appKey.userId),
+        sandbox("no-machines", noMachines.userId),
     );
     const until = new Date(Date.now() + 450_000);
     const month = new Date(Date.now() + 30 * 86_400_000);
@@ -1179,6 +1181,7 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
         { sandboxId: "banned", apiKeyId: null, until: month },
         { sandboxId: "banned-key", apiKeyId: banned.id, until: month },
         { sandboxId: "app-key", apiKeyId: appKey.id, until: month },
+        { sandboxId: "no-machines", apiKeyId: noMachines.id, until: month },
     ]);
     const untouched = structuredClone(e2b.sandboxes.slice(6));
     untouched.unshift(structuredClone(e2b.sandboxes[2]));
@@ -1205,10 +1208,13 @@ test("the cron renews kept sandboxes until their timeout, resumes paused ones, a
     expect(Date.parse(dashboard.endAt) - Date.now()).toBeGreaterThan(590_000);
     expect([e2b.sandboxes[2], ...e2b.sandboxes.slice(6)]).toEqual(untouched);
 
-    // Kept on: the renewed, the waiting; ended: the expired, the gone, those
-    // whose key cannot pay, is revoked or is an App Key, and the banned owner's,
-    // with or without a key.
+    // Kept on: the renewed, the waiting, and those whose key cannot pay now;
+    // ended: the expired, the gone, those whose key is revoked, is an App Key
+    // or may no longer run sandboxes, and the banned owner's, with or without
+    // a key.
     expect((await keeps()).map((keep) => keep.sandboxId).sort()).toEqual([
+        "broke",
+        "capped",
         "dashboard",
         "due",
         "ending",
@@ -2076,14 +2082,26 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         expect(elsewhere.status).toBe(404);
     }
 
-    // Unsharing ends the secret at once, also where an isolate served it.
+    // An unshare in another isolate ends the secret here within 30 seconds;
+    // until then the isolate reads no share from D1.
     await sharePort(owner.key, sandboxID, 4000);
     expect(await (await visit(host)).text()).toBe("port 4000 says hi");
-    expect((await visit(host, "/", noSecret)).status).toBe(403);
-    await db.delete(sandboxPort);
-    expect((await visit(host, "/", noSecret)).status).toBe(200);
+    const now = Date.now();
+    vi.useFakeTimers({ toFake: ["Date"], now });
+    try {
+        expect((await visit(host, "/", noSecret)).status).toBe(403);
+        await db.delete(sandboxPort);
+        vi.setSystemTime(now + 29_000);
+        expect((await visit(host, "/", noSecret)).status).toBe(403);
+        vi.setSystemTime(now + 31_000);
+        expect((await visit(host, "/", noSecret)).status).toBe(200);
+    } finally {
+        vi.useRealTimers();
+    }
 
+    // Sharing and unsharing take effect at once in the isolate that does it.
     await sharePort(owner.key, sandboxID, 4000);
+    expect((await visit(host, "/", noSecret)).status).toBe(403);
     const unshare = await call(
         owner.key,
         `/sandboxes/${sandboxID}/ports/4000`,
@@ -2092,11 +2110,13 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         },
     );
     expect(unshare.status).toBe(204);
+    expect((await visit(host, "/", noSecret)).status).toBe(200);
     expect(await db.select().from(sandboxPort)).toEqual([]);
     expect(e2b.portRequests.map((r) => [r.host, r.trafficToken])).toEqual([
         [`4000-${sandboxID}.e2b.app`, null],
         [`49983-${sandboxID}.e2b.app`, null],
         [`4000-${sandboxID}.e2b.app`, "traffic"],
+        [`4000-${sandboxID}.e2b.app`, null],
         [`4000-${sandboxID}.e2b.app`, null],
     ]);
 
@@ -2112,6 +2132,28 @@ test("an unshared port is served like E2B's own host and wakes nothing, nor does
         404,
     );
     expect(await db.select().from(sandboxPort)).toEqual([]);
+});
+
+test("a cached share whose payer is gone leaves a newer share in place", async () => {
+    stubE2b();
+    const db = drizzle(env.DB);
+    const owner = await sandboxKey();
+    const created = await createSandbox(owner.key);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const host = `4000-${sandboxID}.pollinations.app`;
+    await sharePort(owner.key, sandboxID, 4000);
+    const noSecret = { headers: { "x-pollinations-secret": "" } };
+    expect((await visit(host, "/", noSecret)).status).toBe(403);
+
+    // Another isolate reshares the port from the dashboard, then the key that
+    // paid for the cached share is deleted.
+    await db.update(sandboxPort).set({ apiKeyId: null });
+    await db.delete(apikey).where(eq(apikey.id, owner.id));
+    expect((await visit(host)).status).toBe(404);
+    expect(await (await visit(host)).text()).toBe("port 4000 says hi");
+    expect(
+        await db.select({ apiKeyId: sandboxPort.apiKeyId }).from(sandboxPort),
+    ).toEqual([{ apiKeyId: null }]);
 });
 
 test.each(
@@ -2431,6 +2473,45 @@ const runCron = async () => {
     await worker.scheduled(createScheduledController(), env, ctx);
     await waitOnExecutionContext(ctx);
 };
+
+test("a keep whose payer cannot pay stays, and the cron resumes the sandbox once it can", async () => {
+    const e2b = stubE2b();
+    const db = drizzle(env.DB);
+    const owner = await sandboxKey(0);
+    // Its run ends within the next lease, so the cron pauses it to restart.
+    e2b.sandboxes.push(
+        keptSandbox("due", owner.userId, {
+            startedAt: inSeconds(300 - RUN_MS / 1000),
+        }),
+    );
+    await db.insert(sandboxKeep).values({
+        sandboxId: "due",
+        apiKeyId: owner.id,
+        until: new Date(Date.now() + 30 * 86_400_000),
+    });
+
+    // Unpaid, the restart's resume is refused, and so is the next try.
+    await runCron();
+    expect(e2b.sandboxes[0].state).toBe("paused");
+    await runCron();
+    expect(e2b.sandboxes[0].state).toBe("paused");
+    expect(e2b.leases()).toEqual([]);
+    expect(await keeps()).toHaveLength(1);
+
+    // The owner tops up: the next run resumes it and pays.
+    await db
+        .update(user)
+        .set({ tierBalance: 10 })
+        .where(eq(user.id, owner.userId));
+    await runCron();
+    expect(e2b.sandboxes[0].state).toBe("running");
+    expect(Date.parse(e2b.sandboxes[0].endAt) - Date.now()).toBeGreaterThan(
+        590_000,
+    );
+    expect(e2b.leases()).toHaveLength(1);
+    expect(await questPollen(owner.userId)).toBeLessThan(10);
+    expect(await keeps()).toHaveLength(1);
+});
 
 test("the cron pauses a kept sandbox idle past its idle timeout, leaves it paused, and resumes one paused while active", async () => {
     const e2b = stubE2b();

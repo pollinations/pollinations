@@ -260,9 +260,12 @@ async function parseEditInput(c: Context): Promise<{
         };
     }
 
-    // JSON body
-    const body = (await c.req.json()) as CreateImageEditRequest &
-        Record<string, unknown>;
+    // JSON body. Any other content type also lands here, with the default model.
+    const body = (await c.req.json().catch(() => {
+        throw new UpstreamError(400, {
+            message: "Send a JSON or multipart/form-data body",
+        });
+    })) as CreateImageEditRequest & Record<string, unknown>;
     const parsed = CreateImageEditRequestSchema.safeParse(body);
     if (!parsed.success)
         throw new UpstreamError(400, {

@@ -10,7 +10,8 @@ DESCRIPTION >
     Public: aggregate request volume, availability, and latency only — no
     per-user, revenue, or cost data.
 
-TOKEN tinybird_read_public READ
+TOKEN tinybird_gen_stats_read READ
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE weekly_health_stats_node

@@ -144,6 +144,7 @@ SCHEMA >
 `cache_key`                  String                  `json:$.cacheKey` DEFAULT '',
 
 -- Error
+`upstream_status`            UInt16                  `json:$.upstreamStatus` DEFAULT 0,
 `error_response_code`        LowCardinality(String)  `json:$.errorResponseCode` DEFAULT 'undefined',
 `error_source`               LowCardinality(String)  `json:$.errorSource` DEFAULT 'undefined',
 `error_message`              String                  `json:$.errorMessage` DEFAULT 'undefined',

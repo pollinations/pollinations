@@ -75,7 +75,7 @@ The moment is one of:
 
 You may call read-only tools when they help explain the alert, at most ${MAX_TOOL_CALLS} calls in all:
 - model_status(model, minutes): public status rows of any official model for the last 15 or 60 minutes, for example a fallback target or a related model.
-- recent_errors(model, minutes): server errors of the last minutes (at most 60), for one official model or platform-wide when model is omitted, grouped by kind, largest first, with count, first and last time, median duration and an example request id. error_kind is one of database (Enter's D1 failing: API keys, sign-in and billing), rate_limited, quota_or_billing, content_filtered, auth, timeout, overloaded, network, config or other. omitted_errors counts errors outside the groups shown.
+- recent_errors(model, minutes): server errors of the last minutes (at most 60), for one official model or platform-wide when model is omitted, grouped by kind, largest first, with count, first and last time, median duration and an example request id. error_kind is a fixed gemini_* image diagnostic (a missing image, block or invalid usage), or one of database (Enter's D1 failing: API keys, sign-in and billing), rate_limited, quota_or_billing, content_filtered, provider_account_blocked, auth, timeout, overloaded, network, config or other. omitted_errors counts errors outside the groups shown.
 - caller_spread(model, minutes): for one official model, requests, final 5xx failures, callers and failing callers (each an account), the largest single account's failures, and failures per traffic group: regular users, legacy bridges, operations (our own bots and monitors) and dev (staff).
 
 How to read a status row:
@@ -159,9 +159,13 @@ const TOOL_SPECS = [
 // These alerts report measurements directly, without generated notes.
 export const investigates = (key, kind) =>
     !modelOf(key) &&
-    !["SIGNUP_BURST", "MEMORY_EXCEEDED", "LOCKOUT", "SOURCE_DOWN"].includes(
-        kind,
-    );
+    ![
+        "SIGNUP_BURST",
+        "MEMORY_EXCEEDED",
+        "LOCKOUT",
+        "SOURCE_DOWN",
+        "GPU_BACKUP",
+    ].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));
@@ -327,6 +331,7 @@ async function chat(
     signal,
     fetchImpl,
     maxTokens,
+    format,
 ) {
     const res = await fetchImpl(GEN, {
         method: "POST",
@@ -339,6 +344,7 @@ async function chat(
             reasoning_effort: "low",
             max_completion_tokens: maxTokens,
             messages,
+            ...(format && { response_format: format }),
             ...(specs.length && {
                 tools: specs,
                 tool_choice: offerTools ? "auto" : "none",
@@ -366,7 +372,7 @@ async function runTool(tools, call) {
 // Runs the model until it answers. It may call tools for at most
 // MAX_TOOL_CALLS calls; the whole investigation shares one timeout. Without
 // specs the model just answers. `answer` shapes the answer: one line by
-// default.
+// default; `format` is an optional response_format.
 export async function ask(
     key,
     payload,
@@ -377,6 +383,7 @@ export async function ask(
         specs = TOOL_SPECS,
         answer = reply,
         maxTokens = 1500,
+        format,
     } = {},
 ) {
     return withTimeout(TIMEOUT_MS, async (signal) => {
@@ -395,6 +402,7 @@ export async function ask(
                 signal,
                 fetchImpl,
                 maxTokens,
+                format,
             );
             if (!offer || !message.tool_calls?.length)
                 return answer(message.content);

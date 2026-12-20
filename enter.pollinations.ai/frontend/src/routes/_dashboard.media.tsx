@@ -194,7 +194,7 @@ function describeFile(item: MediaLibraryItem) {
     };
 }
 
-function MediaResults() {
+export function MediaResults() {
     const [source, setSource] = useState<Source>("generated");
     const [type, setType] = useState<TypeFilter>("");
     const [search, setSearch] = useState("");
@@ -217,6 +217,7 @@ function MediaResults() {
                             key={value}
                             active={source === value}
                             onClick={() => {
+                                if (value === source) return;
                                 setSource(value);
                                 setSearch("");
                                 setQuery("");
@@ -645,6 +646,8 @@ function MediaRow({
             : canExtend
               ? "Extend available now."
               : `Extend available in ${wait} ${wait === 1 ? "day" : "days"}.`;
+    // Row actions repeat on every row, so name the file in each label.
+    const fileLabel = item.name ?? `${file.format} file`;
     const downloadUrl = new URL(item.url);
     downloadUrl.searchParams.set("download", "1");
     return (
@@ -740,7 +743,7 @@ function MediaRow({
                     <span className="inline-flex shrink-0">
                         <CopyButton
                             value={item.id}
-                            aria-label="Copy ID"
+                            aria-label={`Copy ID for ${fileLabel}`}
                             tooltip="Copy ID"
                             variant="button"
                             intent="neutral"
@@ -759,7 +762,7 @@ function MediaRow({
                         </CopyButton>
                         <CopyButton
                             value={item.url}
-                            aria-label="Copy link"
+                            aria-label={`Copy link for ${fileLabel}`}
                             tooltip="Copy link"
                             variant="button"
                             intent="neutral"
@@ -784,7 +787,7 @@ function MediaRow({
                             <Button
                                 as="a"
                                 href={downloadUrl.href}
-                                aria-label="Download file"
+                                aria-label={`Download ${fileLabel}`}
                                 intent="neutral"
                                 size="sm"
                                 className="h-7 w-8 rounded-none border-l-theme-text-muted/25 p-0"
@@ -805,7 +808,7 @@ function MediaRow({
                                 href={item.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                aria-label="Open in new tab"
+                                aria-label={`Open ${fileLabel} in new tab`}
                                 intent="neutral"
                                 size="sm"
                                 className="h-7 w-8 rounded-l-none border-l-theme-text-muted/25 p-0"
@@ -820,6 +823,7 @@ function MediaRow({
                     {item.canDelete ? (
                         <IconButton
                             title="Delete upload"
+                            aria-label={`Delete upload ${fileLabel}`}
                             variant="ghost"
                             onClick={() => onDelete(item)}
                         >
@@ -829,6 +833,7 @@ function MediaRow({
                         item.source === "generated" && (
                             <IconButton
                                 title="Remove from library"
+                                aria-label={`Remove ${fileLabel} from library`}
                                 variant="ghost"
                                 onClick={() => onDelete(item)}
                             >

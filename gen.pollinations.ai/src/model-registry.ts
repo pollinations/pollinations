@@ -34,6 +34,49 @@ import {
 import { linkFallbackEntries } from "./fallback.ts";
 import { mediaPromptRoute } from "./media/prompt-route.ts";
 
+const RETIRED_QWEN_THINKING_IDS = new Set([
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "qwen3-vl-pro",
+    "qwen3-vl-235b",
+    "qwen3-vl-235b-a22b-thinking",
+    "qwen-vl-pro",
+    "qwen-vision-pro",
+]);
+
+const MODELS_LINK =
+    "See https://gen.pollinations.ai/v1/models for current models.";
+const STEP = 'Use "stepfun/step-3.7-flash" instead.';
+const MIMO = 'Use "xiaomi/mimo-v2.6-flash" instead.';
+
+// Gone from OpenRouter; no successful request in December 2026.
+const RETIRED_OPENROUTER_HINTS = new Map([
+    ["poolside/laguna-s-2.1", MODELS_LINK],
+    ["laguna-s-2.1", MODELS_LINK],
+    ["laguna-s2.1", MODELS_LINK],
+    ["poolside-laguna-s-2.1", MODELS_LINK],
+    ["laguna", MODELS_LINK],
+    ["meituan/longcat-2.0", MODELS_LINK],
+    ["longcat-2.0", MODELS_LINK],
+    ["longcat-2", MODELS_LINK],
+    ["longcat", MODELS_LINK],
+    ["stepfun/step-3.5-flash", STEP],
+    ["stepfun-3.5-flash", STEP],
+    ["step-flash-3.5", STEP],
+    ["step-3.5-flash", STEP],
+    ["xiaomi/mimo-v2.5", MIMO],
+    ["mimo", MIMO],
+    ["mimo-2.5", MIMO],
+    ["mimo-v2.5", MIMO],
+]);
+
+export function getRetiredModelMessage(model: string): string | undefined {
+    if (RETIRED_QWEN_THINKING_IDS.has(model)) {
+        return `Model "${model}" has been retired. Use "qwen/qwen3.7-plus" instead.`;
+    }
+    const hint = RETIRED_OPENROUTER_HINTS.get(model);
+    if (hint) return `Model "${model}" has been retired. ${hint}`;
+}
+
 const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
 // seconds after the shared snapshot recovers, instead of being missing for a full TTL.

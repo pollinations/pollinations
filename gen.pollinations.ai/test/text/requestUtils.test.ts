@@ -61,6 +61,37 @@ describe("caller metadata", () => {
 });
 
 describe("getChatRequestData", () => {
+    it("keeps provider extensions but drops gateway settings and caller stream options", () => {
+        const reserved = {
+            modelDef: { name: "custom" },
+            modelConfig: { provider: "custom" },
+            requestedModel: "custom",
+            userApiKey: "ignored",
+            portkeyGatewayUrl: "https://example.test",
+            additionalHeaders: { "X-Test": "ignored" },
+            responsesFetcher: "ignored",
+            normalizeFinishReasonAtTokenLimit: true,
+            stream_options: { include_usage: false },
+        };
+        const body = CreateChatCompletionRequestSchema.parse({
+            model: "openai/gpt-5.4",
+            messages: [{ role: "user", content: "hello" }],
+            stream: true,
+            provider_request_option: { modelDef: "nested" },
+            ...reserved,
+        });
+        const request = getChatRequestData(body);
+        expect(request).toMatchObject({
+            model: body.model,
+            stream: true,
+            provider_request_option: { modelDef: "nested" },
+        });
+        for (const key of Object.keys(reserved)) {
+            expect(request).not.toHaveProperty(key);
+        }
+        expect(body).toMatchObject(reserved);
+    });
+
     it("randomizes seed -1 without changing the caller's request", () => {
         vi.spyOn(Math, "random")
             .mockReturnValueOnce(0.25)

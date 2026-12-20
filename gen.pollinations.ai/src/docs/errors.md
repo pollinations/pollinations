@@ -44,11 +44,13 @@ Requests refused before generation incur no charge. Read `error.message` for the
 | `error.code` | What to do |
 |---|---|
 | `KEY_BUDGET_EXHAUSTED` | Increase the key budget, or buy a new x402 prepaid key. If another request holds a reservation, retry when it finishes. |
-| `INSUFFICIENT_BALANCE` | At zero price, one eligible balance must be positive. For priced models, it must cover the estimate. Paid-only models always require a paid balance. |
+| `INSUFFICIENT_BALANCE` | At zero price, one eligible balance must be positive. For priced models, it must cover the estimate. Paid-only models always require a paid balance. When the balance is empty, `Retry-After` gives a recommended backoff in seconds. |
 | `QUEST_POLLEN_ONLY` | Allow this key to use paid balance, or earn Quest balance if the model accepts it. |
 | `QUEST_POLLEN_RESTRICTED` | Unlock the Quest balance with a first purchase, or contact `hello@pollinations.ai`. |
 
 For text output, budget errors can appear as a chat reply with zero usage. Structured JSON and audio requests retain the HTTP error.
+
+Some models accept Quest balance but have paid-only backups. Realtime backups always require paid credit. Other paid-only backups can use Quest credit if the shared daily budget (reset at midnight UTC) covers the reservation. When a backup requires paid credit, it charges your paid balance at the requested model’s price. The backup is skipped if the key is Quest-only or the available paid credit cannot cover the reservation. If no other route succeeds, the provider error explains why and `error.fixUrl` links to the key settings or top-up page.
 
 A realtime provider can return its own HTTP status and body when it refuses a WebSocket upgrade. Browsers hide this response from the WebSocket client.
 
@@ -56,7 +58,13 @@ A realtime provider can return its own HTTP status and body when it refuses a We
 
 Non-streaming Chat Completions and Chat-adapted Responses return `400 output_token_limit_exceeded` when the caller supplied a token limit and every choice is empty with `finish_reason: "length"`. Messages returns the same guidance as `400 invalid_request_error`. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, or reduce reasoning effort before retrying.
 
-This error is billed from provider-reported usage, including input and reasoning tokens, even though no answer was produced. It does not trigger provider fallback and is not cached; a retry starts a new generation and can incur another charge. If the caller omitted the token limit, an empty response remains a retryable `502 empty_response`. Responses containing an answer, tool call, refusal, or media retain their normal response.
+A provider can also reject the limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return the same `400 output_token_limit_exceeded` without charge. Increase the limit before retrying.
+
+An exhausted output limit is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A non-streaming `502 empty_response` is retryable and carries no charge. If a fallback answers, only that answer is billed.
+
+When every Chat Completions stream choice ends with `finish_reason: "length"` before an answer, the error event carries `400 output_token_limit_exceeded` for a caller-supplied limit or `502 empty_response` for a provider default. The stream may already have HTTP status `200`. The error follows validated usage and replaces `[DONE]`.
+
+A streaming `502 empty_response` is billed from provider-reported usage only if the stream sent reasoning text. Hidden reasoning tokens and whitespace alone incur no charge on this error. Neither error is cached. A retry starts a new generation and can incur its own charge. Partial answers, tool calls, refusals and media retain their normal behavior.
 
 For non-streaming Gemini 3.8 Flash requests with an image in the last user message, an empty assistant completion with an explicit `stop` and valid usage is returned as an uncached `200` with empty text. This can occur when an image contains no text to transcribe. The request skips fallback. Retrying starts a new generation and bills its usage again.
 

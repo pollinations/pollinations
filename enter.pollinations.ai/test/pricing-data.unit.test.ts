@@ -875,9 +875,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
         getCostDefinition("meta/llama-4-scout").promptTextTokens,
     ).toBeCloseTo(0.0000001, 12);
     expect(
-        getCostDefinition("stepfun/step-3.5-flash").promptTextTokens,
-    ).toBeCloseTo(0.0000001 * 1.055, 12);
-    expect(
         getCostDefinition("mistralai/mistral-small-4").promptCachedTokens,
     ).toBeCloseTo(0.000000015, 12);
     expect(
@@ -885,9 +882,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
     ).toBeCloseTo(0.00000007 * 1.055, 12);
     expect(
         getCostDefinition("mistralai/mistral-small-3.2").promptCachedTokens,
-    ).toBeUndefined();
-    expect(
-        getCostDefinition("stepfun/step-3.5-flash").promptCachedTokens,
     ).toBeUndefined();
 
     expect(

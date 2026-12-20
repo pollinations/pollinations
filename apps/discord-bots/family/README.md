@@ -99,9 +99,9 @@ endpoint verification ping does not wake the sandbox.
 Discord Bot Family is off. Its source and bot configuration are retained for
 a future Azure deployment after a live Discord login test.
 
-For local development, start one Family bot at a time:
+For local development, set `DISCORD_BOT_TOKEN` in the environment and start one Family bot at a time.
 ```bash
-npm run start-bot -- <model> <token> --channels <ids>
+npm run start-bot -- <model> --channels <ids>
 ```
 
 ## bot commands

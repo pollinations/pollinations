@@ -24,6 +24,7 @@ import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
+    hasReasoningText,
     publicChatChoices,
     publicChatStream,
     publicUsage,
@@ -31,6 +32,8 @@ import {
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
+    emptyChatError,
+    hasChatOutput,
     requireChatCompletionUsage,
     requireChatStreamUsage,
 } from "./chat/usage.js";
@@ -163,7 +166,7 @@ export async function generateChatAttempt(
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
     if (!attemptData.stream) {
-        requireChatCompletionUsage(result);
+        const usage = requireChatCompletionUsage(result);
         // A stop sequence can truncate the answer to nothing. That is the
         // completion the caller asked for, not a provider failure, so it must
         // not be reported as an empty response.
@@ -172,18 +175,7 @@ export async function generateChatAttempt(
         // valid without text, but a blank completion must never become a cache hit.
         const emptyChoices = (result.choices ?? []).filter(
             ({ message, finish_reason }) =>
-                finish_reason !== "content_filter" &&
-                (!message ||
-                    !(
-                        (typeof message.content === "string"
-                            ? message.content.trim()
-                            : message.content?.length) ||
-                        message.tool_calls?.length ||
-                        message.function_call ||
-                        message.audio ||
-                        (typeof message.refusal === "string" &&
-                            message.refusal.trim())
-                    )),
+                finish_reason !== "content_filter" && !hasChatOutput(message),
         );
         if (
             !result.choices?.length ||
@@ -228,26 +220,16 @@ export async function generateChatAttempt(
             ) {
                 return buffered ? completionToChatStream(result) : result;
             }
-            const tokenLimitReached =
-                (requestData.max_tokens != null ||
-                    requestData.max_completion_tokens != null) &&
+            const { status, ...details } = emptyChatError(
+                requestData,
                 emptyChoices.length > 0 &&
-                emptyChoices.every(
-                    ({ finish_reason }) => finish_reason === "length",
-                );
-            const { status, ...details } = tokenLimitReached
-                ? {
-                      status: 400 as const,
-                      message:
-                          "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort.",
-                      errorCode: "output_token_limit_exceeded" as const,
-                  }
-                : {
-                      status: 502 as const,
-                      message:
-                          "Chat Completions provider returned an empty response",
-                      errorCode: "empty_response" as const,
-                  };
+                    emptyChoices.every(
+                        ({ finish_reason }) => finish_reason === "length",
+                    ),
+                candidate.id,
+                usage,
+                emptyChoices.some(({ message }) => hasReasoningText(message)),
+            );
             throw new UpstreamError(status, {
                 ...details,
                 requestUrl: result.upstreamRequestUrl,
@@ -510,11 +492,33 @@ async function generateTextResponse(
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Client and billing must see the same validation errors.
+            // Tracking can read ahead of the client. Only the public stream
+            // knows whether it forwarded reasoning before closing or cancellation.
+            const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
+                (sawReasoning, usage) => {
+                    // With no reasoning to forward, an unread client cannot change settlement.
+                    if (!sawReasoning) reasoning.resolve(false);
+                    const error = emptyChatError(
+                        requestData,
+                        true,
+                        candidate.id,
+                        usage,
+                        sawReasoning,
+                    );
+                    if (c.var.track)
+                        c.var.track.emptyChatError = {
+                            ...error,
+                            reasoningForwarded: reasoning.promise,
+                        };
+                    return error;
+                },
             ).tee();
-            completion.responseStream = publicChatStream(clientBody);
+            completion.responseStream = publicChatStream(
+                clientBody,
+                reasoning.resolve,
+            );
             const response = sendTextStreamResponse(completion, servedModelId);
             c.var.track?.overrideResponseTracking(
                 new Response(trackingBody, { headers: response.headers }),

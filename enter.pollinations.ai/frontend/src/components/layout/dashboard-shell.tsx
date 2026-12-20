@@ -1,5 +1,4 @@
 import {
-    AccountIcon,
     BeakerIcon,
     BookIcon,
     BotIcon,
@@ -32,6 +31,7 @@ import type {
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { config, genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
+import { ProfileAvatar } from "../account/profile-avatar.tsx";
 import {
     DASHBOARD_NAV_ITEMS,
     type DashboardNavGroup,
@@ -60,7 +60,7 @@ const NAV_LINE_CLASS = "border-theme-text-strong/10";
 
 type DashboardShellProps = PropsWithChildren<{
     navItems?: readonly DashboardNavItem[];
-    githubAvatarUrl?: string;
+    avatarUrl?: string;
     accountArea?: ReactNode;
     accountName?: string;
     accountCard?: ReactNode;
@@ -81,7 +81,7 @@ const footerLinks: readonly FooterLink[] = [
 
 export const DashboardShell: FC<DashboardShellProps> = ({
     navItems = DASHBOARD_NAV_ITEMS,
-    githubAvatarUrl,
+    avatarUrl,
     accountArea,
     accountName,
     accountCard,
@@ -93,6 +93,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     const drawerRef = useRef<HTMLDivElement>(null);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const mainScrollRef = useRef<HTMLDivElement>(null);
+    const mainRef = useRef<HTMLElement>(null);
     const location = useRouterState({ select: (state) => state.location });
     const activeNavItem = navItemFor(
         location.pathname,
@@ -168,7 +169,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             activePage={activePage}
             navItems={navItems}
             accountName={accountName}
-            avatarUrl={githubAvatarUrl}
+            avatarUrl={avatarUrl}
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
@@ -178,6 +179,17 @@ export const DashboardShell: FC<DashboardShellProps> = ({
 
     return (
         <div className="flex h-dvh overflow-hidden bg-app-bg text-theme-text-strong">
+            <button
+                type="button"
+                inert={isDrawerOpen}
+                className="sr-only focus:not-sr-only focus:fixed focus:inset-x-2 focus:top-3 focus:z-50 focus:rounded-full focus:bg-theme-text-strong focus:px-4 focus:py-2 focus:font-medium focus:text-app-bg focus:outline-2 focus:outline-offset-2 focus:outline-theme-text-strong lg:focus:top-4 lg:focus:w-64"
+                onClick={() => {
+                    mainScrollRef.current?.scrollTo({ top: 0 });
+                    mainRef.current?.focus({ preventScroll: true });
+                }}
+            >
+                Skip to content
+            </button>
             <div className="hidden lg:block">{rail}</div>
             <div
                 ref={drawerRef}
@@ -215,7 +227,8 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             <div className="flex min-w-0 flex-1 flex-col lg:ml-68">
                 <MobileMenuButton
                     buttonRef={menuButtonRef}
-                    avatarUrl={githubAvatarUrl}
+                    name={accountName}
+                    avatarUrl={avatarUrl}
                     onOpen={() => setIsDrawerOpen(true)}
                 />
                 {signInBanner && (
@@ -232,7 +245,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                     ref={mainScrollRef}
                     className={cn(
                         // The page starts on the profile row's line (the rail's py-4).
-                        "min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
+                        "relative min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
                         activePage === "help" && "max-lg:scroll-pt-16",
                         // Without the banner, Help search shares the menu row.
                         !signInBanner &&
@@ -241,7 +254,16 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                                 : "pt-16"),
                     )}
                 >
-                    <main className="mx-auto flex max-w-[800px] flex-col gap-3">
+                    <main
+                        ref={mainRef}
+                        tabIndex={-1}
+                        className="mx-auto flex max-w-[800px] flex-col gap-3 outline-none"
+                    >
+                        {activePage !== "help" && (
+                            <h1 className="sr-only">
+                                {activeNavItem?.label ?? "Dashboard"}
+                            </h1>
+                        )}
                         {children}
                     </main>
                 </ScrollArea>
@@ -364,13 +386,12 @@ const DashboardRail: FC<DashboardRailProps> = ({
     );
 };
 
-// Signed in with a profile picture, the phone menu button shows it, so you
-// see whose dashboard this is; otherwise the menu icon.
 const MobileMenuButton: FC<{
     buttonRef: RefObject<HTMLButtonElement | null>;
+    name?: string;
     avatarUrl?: string;
     onOpen: () => void;
-}> = ({ buttonRef, avatarUrl, onOpen }) => (
+}> = ({ buttonRef, name, avatarUrl, onOpen }) => (
     <button
         ref={buttonRef}
         type="button"
@@ -380,12 +401,8 @@ const MobileMenuButton: FC<{
         onClick={onOpen}
         aria-label="Open navigation"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 rounded-full object-cover"
-            />
+        {name ? (
+            <ProfileAvatar name={name} src={avatarUrl} />
         ) : (
             <MenuIcon className="h-5 w-5" />
         )}
@@ -453,43 +470,45 @@ const DocsRow: FC = () => (
 
 // A few guides straight under Docs. Each line shows only while the drawer has
 // room for it above your section, so the guides never make it scroll.
+// Each link is a 24px touch target (12px text + 6px padding each side), so
+// every added guide needs 28px (24px + the 4px gap) of drawer height.
 const DOC_GUIDES = [
     {
         label: "Quick start",
         tag: "quick-start",
         icon: RocketIcon,
-        show: "[@container(min-height:14.8125rem)]:flex",
+        show: "[@container(min-height:15.3125rem)]:flex",
     },
     {
         label: "Pollinations Pay",
         tag: "pollinations-pay",
         icon: WalletIcon,
-        show: "[@container(min-height:16.0625rem)]:flex",
+        show: "[@container(min-height:17.0625rem)]:flex",
     },
     {
         label: "Publish an agent",
         tag: "publish-an-agent",
         icon: BotIcon,
-        show: "[@container(min-height:17.3125rem)]:flex",
+        show: "[@container(min-height:18.8125rem)]:flex",
     },
     {
         label: "Publish a model",
         tag: "publish-a-model",
         icon: BeakerIcon,
-        show: "[@container(min-height:18.5625rem)]:flex",
+        show: "[@container(min-height:20.5625rem)]:flex",
     },
     // The catalog's order: Sandboxes, then MCP.
     {
         label: "Sandboxes",
         tag: "sandboxes",
         icon: TerminalIcon,
-        show: "[@container(min-height:19.8125rem)]:flex",
+        show: "[@container(min-height:22.3125rem)]:flex",
     },
     {
         label: "MCP servers",
         tag: "mcp-servers",
         icon: McpIcon,
-        show: "[@container(min-height:21.0625rem)]:flex",
+        show: "[@container(min-height:24.0625rem)]:flex",
     },
 ] as const;
 
@@ -497,7 +516,7 @@ const DocGuides: FC = () => (
     // Indented under Docs, lined up with its label.
     <div
         className={cn(
-            "mb-1 ml-5 hidden flex-col gap-1 border-l py-1 pr-3 pl-[15px] text-xs [@container(min-height:14.8125rem)]:flex",
+            "mb-1 ml-5 hidden flex-col gap-1 border-l py-1 pr-3 pl-[15px] text-xs [@container(min-height:15.3125rem)]:flex",
             NAV_LINE_CLASS,
         )}
     >
@@ -508,7 +527,7 @@ const DocGuides: FC = () => (
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(
-                    "hidden items-center gap-2 text-theme-text-muted transition-colors hover:text-theme-text-strong",
+                    "hidden items-center gap-2 py-1 text-theme-text-muted transition-colors hover:text-theme-text-strong",
                     show,
                 )}
             >
@@ -577,15 +596,7 @@ const AccountLink: FC<{
         onClick={onNavigate}
         className="w-full self-stretch justify-start gap-2 py-1.5 pr-3 pl-1.5"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
-            />
-        ) : (
-            <AccountIcon className="h-4 w-4 shrink-0" />
-        )}
+        <ProfileAvatar name={name} src={avatarUrl} />
         <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate">{name}</span>
             <span className="text-xs font-normal">Settings</span>

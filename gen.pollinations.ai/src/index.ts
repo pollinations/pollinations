@@ -17,7 +17,11 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
-import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
+import {
+    nameD1Caller,
+    withD1Calls,
+    withD1DisconnectDeadline,
+} from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
@@ -34,12 +38,12 @@ import {
 } from "@/middleware/agent-discovery.ts";
 import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
-import { recordDisconnect } from "@/middleware/track.ts";
 import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
 } from "@/utils/execute-generation.ts";
 import { refreshCommunityCatalog } from "./community-models.ts";
+import { checkGpuBackups } from "./image/gpuBackup.ts";
 import {
     ingestMediaReceipts,
     type MediaLibraryReceipt,
@@ -64,7 +68,11 @@ import { mcpRoutes } from "./routes/mcp.ts";
 import { mcpCardRoutes } from "./routes/mcp-card.ts";
 import { createMessagesRoutes } from "./routes/messages.ts";
 import { updateHiddenCommunityModels } from "./routes/model-catalog.ts";
-import { modelStatsRoutes, modelStatusRoutes } from "./routes/model-status.ts";
+import {
+    modelStatsRoutes,
+    modelStatusRoutes,
+    publicStatsRoutes,
+} from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
@@ -234,8 +242,7 @@ function redirectLegacyDocs(c: Context<Env>): Response {
     return c.redirect(url.toString(), 301);
 }
 
-app.use("*", recordDisconnect)
-    .use("*", cors(PERMISSIVE_CORS_OPTIONS))
+app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .use("*", requestId())
     .use("*", recordDenial)
     .use("*", nameD1Caller)
@@ -298,6 +305,9 @@ app.use("*", recordDisconnect)
     .all("/account/", (c) => fetchEnter(c, new URL(c.req.url)))
     .all("/account/*", (c) => {
         const url = new URL(c.req.url);
+        // URL parsing resolves dot segments, plain or percent-encoded, so
+        // "/account/%2e%2e/x" would otherwise reach Enter's "/api/x".
+        if (!url.pathname.startsWith("/account/")) return notFound();
         url.pathname = `/api${stripTrailingSlash(url.pathname)}`;
         return fetchEnter(c, url);
     })
@@ -338,6 +348,7 @@ app.use("*", recordDisconnect)
     .route("/", jobRoutes)
     .route("/", modelStatusRoutes)
     .route("/", modelStatsRoutes)
+    .route("/", publicStatsRoutes)
     .route(
         "/",
         // The Messages route already counted this request against the edge
@@ -403,21 +414,24 @@ export default {
             env,
             ctx,
             () => ({ route_path: "", method: request.method }),
-            () => {
-                // A port host belongs to a sandbox, a site's host to the site.
-                const port = sandboxPortHost(
-                    env,
-                    new URL(request.url).hostname,
-                );
-                if (port) {
-                    return new Hono<Env>()
-                        .use("*", edgeRateLimit)
-                        .all("*", () => servePort(request, env, ctx, port))
-                        .onError(handleError)
-                        .fetch(request, env, ctx);
-                }
-                return serveSite(request, env) ?? app.fetch(request, env, ctx);
-            },
+            () =>
+                withD1DisconnectDeadline(request, () => {
+                    // A port host belongs to a sandbox, a site's host to the site.
+                    const port = sandboxPortHost(
+                        env,
+                        new URL(request.url).hostname,
+                    );
+                    if (port) {
+                        return new Hono<Env>()
+                            .use("*", edgeRateLimit)
+                            .all("*", () => servePort(request, env, ctx, port))
+                            .onError(handleError)
+                            .fetch(request, env, ctx);
+                    }
+                    return (
+                        serveSite(request, env) ?? app.fetch(request, env, ctx)
+                    );
+                }),
         ),
     scheduled: (controller, env, ctx) =>
         withD1Calls(
@@ -441,6 +455,11 @@ async function runScheduled(
         });
         return;
     }
+    ctx.waitUntil(
+        checkGpuBackups(env, controller.scheduledTime).catch(() => {
+            console.error("GPU backup health snapshot failed");
+        }),
+    );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.

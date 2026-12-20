@@ -11,7 +11,6 @@ import { AuthModalLoading } from "@pollinations/ui/auth";
 import {
     CONSENT_PERMISSIONS,
     type ConsentPermission,
-    canGrantKeysByLink,
 } from "@shared/auth/authorize-config.ts";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -249,22 +248,6 @@ function GrantPage() {
                 actions={
                     redirect ? <ReturnToApp returnUrl={redirect} /> : undefined
                 }
-            />
-        );
-    }
-
-    // As on the consent screen, an app that got this key by redirecting to a
-    // website can't ask for account admin. The owner can still add it by hand.
-    if (
-        permission === "keys" &&
-        !canGrantKeysByLink(key.metadata?.redirectOrigin)
-    ) {
-        return (
-            <AuthFlowScreen
-                footnote="back"
-                title={title}
-                subject={subject}
-                error="Websites can’t ask to manage your keys. If you trust this app, you can still allow it in the key’s permissions."
             />
         );
     }

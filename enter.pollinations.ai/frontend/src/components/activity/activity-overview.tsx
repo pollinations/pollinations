@@ -394,7 +394,7 @@ export const BreakdownTable: FC<BreakdownTableProps> = ({
                                     <button
                                         type="button"
                                         aria-pressed={entry.selected}
-                                        className="inline-flex items-center gap-2 text-left [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0"
+                                        className="polli-control inline-flex min-h-6 items-center gap-2 rounded-sm text-left [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0"
                                     >
                                         {icon?.(entry)}
                                         {entry.label}

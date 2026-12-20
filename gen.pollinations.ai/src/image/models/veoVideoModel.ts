@@ -175,6 +175,7 @@ const generateVeoVideo = async (
             addWatermark: true,
             generateAudio: generateAudio,
             resolution: resolution,
+            seed: safeParams.seed,
         },
     };
 
@@ -248,6 +249,7 @@ export async function callVeoReplicateAPI(
                     resolution: params.resolution ?? "720p",
                     aspect_ratio: veoAspectRatio(params),
                     generate_audio: generateAudio,
+                    seed: params.seed,
                     ...(params.image[0]
                         ? { image: await toDataUri(params.image[0]) }
                         : {}),

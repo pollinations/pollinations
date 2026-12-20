@@ -4,6 +4,7 @@ DESCRIPTION >
     week; wN is the share of them making a regular request N weeks later.
     A week that has not finished yet returns null.
 
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE cohort_base

@@ -6,6 +6,7 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import { typedContentRefusal } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -14,6 +15,7 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
+import { UserImageError } from "./userImage.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
 export function formatFallbackTarget(index: number): string {
@@ -224,12 +226,17 @@ export function isRetryableFallbackError(error: unknown): boolean {
     ) {
         return false;
     }
+    const refusal =
+        typedContentRefusal(failure.details) ??
+        typedContentRefusal(failure.responseBody);
+    if (refusal !== undefined) return !refusal;
     return !firstContentPolicyMessage(upstreamFailureText(failure));
 }
 
 /** Exclude local 400s (including billed token limits) and reclassified refusals. */
 function isRouteRejection(error: unknown): boolean {
-    if (!(error instanceof Error)) return false;
+    if (!(error instanceof Error) || error instanceof UserImageError)
+        return false;
     const failure = error as UpstreamFailure;
     return (
         failure.upstreamStatus === 400 &&
@@ -406,6 +413,10 @@ export async function withModelFallback<
     let refusal: unknown;
     let failure: FallbackAttempt | undefined;
     for (const [index, candidate] of candidates.entries()) {
+        // Internal routes share the primary's wallet hold. Only an upstream
+        // failure can trigger one. Caller-listed alternatives have their own holds.
+        if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+            continue;
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {
             const status =
@@ -478,12 +489,14 @@ export async function withModelFallbackResponse(
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
     beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(
         fallbackCandidates(model),
         attempt,
         attempts,
         beforeAttempt,
+        shouldFallback,
     );
     if (index > 0) {
         result.headers.set(FALLBACK_TARGET_HEADER, formatFallbackTarget(index));

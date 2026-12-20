@@ -359,6 +359,37 @@ test("feed_discover resolves declared links against the document base", async (t
     await c.close();
 });
 
+test("feed_discover reads declared links whose quoted attributes contain >", async (t) => {
+    t.mock.method(globalThis, "fetch", async (input) => {
+        const url = String(input);
+        if (url === "https://example.com/post")
+            return new Response(
+                '<html><head><base title="Site > Blog" href="/blog/"><link rel="alternate" type="application/rss+xml" title="News > World" href="feed.xml"></head></html>',
+                { headers: { "content-type": "text/html" } },
+            );
+        if (url === "https://example.com/blog/feed.xml")
+            return new Response(
+                '<rss version="2.0"><channel><title>Quoted</title></channel></rss>',
+                { headers: { "content-type": "application/rss+xml" } },
+            );
+        return new Response("nope", { status: 404 });
+    });
+    const c = await client();
+    const result = await c.callTool({
+        name: "feed_discover",
+        arguments: { url: "https://example.com/post" },
+    });
+    assert.notEqual(result.isError, true);
+    assert.deepEqual(JSON.parse(result.content[0].text).feeds, [
+        {
+            url: "https://example.com/blog/feed.xml",
+            type: "rss",
+            title: "Quoted",
+        },
+    ]);
+    await c.close();
+});
+
 test("feed_discover does not rescan a page of unclosed base markers", async (t) => {
     // A marker with no closing > must not make every later marker scan to the
     // end of the page, which is quadratic.
@@ -975,6 +1006,15 @@ test("RSS 1.0 links resolve against the RDF root xml:base", () => {
     assert.equal(result.entries[0].link, "https://example.com/base/post");
 });
 
+test("empty pubDate does not hide dc:date in feed_read", () => {
+    const result = parseFeed(
+        `<rss xmlns:dc="http://purl.org/dc/elements/1.1/"><channel><title>Example</title><item><title>Post</title><pubDate/><dc:date>2026-10-24</dc:date></item></channel></rss>`,
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(result.entries[0].published, "2026-10-24");
+});
+
 test("history_on_this_day reads each offered type under its own key", async (t) => {
     const paths = [];
     t.mock.method(globalThis, "fetch", async (url) => {
@@ -1546,4 +1586,20 @@ test("RSS links fall back to a permalink GUID only", () => {
             "https://example.org/f",
         ],
     );
+});
+
+test("feed links skip empty or non-http candidates", () => {
+    const atom = parseFeed(
+        "<feed xmlns='http://www.w3.org/2005/Atom'><title>Atom</title><link rel='alternate'/><link rel='alternate' href=''/><link rel='alternate' href='/ok'/><entry><title>First</title><link/><link href='/first'/></entry></feed>",
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(atom.link, "https://example.com/ok");
+    assert.equal(atom.entries[0].link, "https://example.com/first");
+    const rss = parseFeed(
+        '<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom"><channel><title>RSS</title><link/><atom:link rel="alternate" href="/ok"/><item><title>One</title><link/></item></channel></rss>',
+        "https://example.com/feed",
+        1,
+    );
+    assert.equal(rss.link, "https://example.com/ok");
 });

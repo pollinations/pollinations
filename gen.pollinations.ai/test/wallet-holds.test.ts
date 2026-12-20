@@ -38,6 +38,7 @@ import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
@@ -1492,11 +1493,18 @@ describe("text requests through the gateway", () => {
         const ctx = createExecutionContext();
         const settled = new Set<Promise<unknown>>();
         const handed: Promise<unknown>[] = [];
+        const handlers: Promise<unknown>[] = [];
         const waitUntil = ctx.waitUntil.bind(ctx);
         vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
             const done = () => settled.add(promise);
             handed.push(promise);
-            promise.then(done, done);
+            promise.then((value) => {
+                // Hono's next() resolves to the request's context, so only
+                // the handler's own promise ends with this request's signal.
+                const raw = (value as Context | undefined)?.req?.raw;
+                if (raw?.signal === caller.signal) handlers.push(promise);
+                done();
+            }, done);
             waitUntil(promise);
         });
         // Never awaited by a caller: once it leaves, Cloudflare waits only
@@ -1530,14 +1538,18 @@ describe("text requests through the gateway", () => {
                     .then((r) => r.body?.cancel())
                     .catch(() => {});
             },
-            answer: () =>
+            /** Answers with `response`, or with a stream the test writes to. */
+            answer: (response?: Response) =>
                 answer(
-                    new Response(stream.readable, {
-                        headers: { "content-type": "text/event-stream" },
-                    }),
+                    response ??
+                        new Response(stream.readable, {
+                            headers: { "content-type": "text/event-stream" },
+                        }),
                 ),
             /** Work handed to waitUntil that has not finished. */
             running: () => handed.filter((promise) => !settled.has(promise)),
+            /** Handed promises that turned out to be the request handler's. */
+            handlers,
         };
     }
 
@@ -1566,21 +1578,17 @@ describe("text requests through the gateway", () => {
     it("keeps a request running after its caller leaves, and settles it once", async () => {
         const chat = await leavingChat();
         chat.leave();
-        // Work that does not wait on the provider, such as key-cache
-        // writes, finishes on its own.
-        await vi.waitUntil(() => chat.running().length <= 1);
-        await new Promise((resolve) => setTimeout(resolve, 50));
         // A disconnect cancels all work not handed to waitUntil, so the
-        // request waiting on its provider must be there, and only it.
+        // request waiting on its provider must be there.
         const waiting = chat.running();
-        expect(waiting).toHaveLength(1);
         chat.answer();
         chat.provider
             .write(finished(100))
             .then(() => chat.provider.close())
             .catch(() => {});
-        await waiting[0];
         await waitOnExecutionContext(chat.ctx);
+        expect(chat.handlers).toHaveLength(1);
+        expect(waiting).toContain(chat.handlers[0]);
         expect(await heldTotal(chat.userId)).toBe(0);
         const { pack, events } = await charges(chat.userId);
         expect(pack).toBeCloseTo(1 - priceOf(100), 7);
@@ -1728,6 +1736,60 @@ describe("text requests through the gateway", () => {
             expect(events).toHaveLength(1);
         } finally {
             vi.useRealTimers();
+        }
+    });
+
+    it("records a client that stops reading during settlement, for the D1 retry deadline", async () => {
+        const caller = new AbortController();
+        const chat = await leavingChat({ caller });
+        const deduct = billing.handleBalanceDeduction;
+        let recorded: number | undefined;
+        vi.spyOn(billing, "handleBalanceDeduction").mockImplementation(
+            async (...args) => {
+                chat.cancel();
+                await vi
+                    .waitUntil(() => disconnectedAt(caller.signal), {
+                        timeout: 1_000,
+                    })
+                    .catch(() => {});
+                recorded = disconnectedAt(caller.signal);
+                return deduct(...args);
+            },
+        );
+        chat.answer();
+        // [DONE] settles the request while the client could still read.
+        await chat.provider.write(finished(100));
+        await waitOnExecutionContext(chat.ctx);
+        chat.provider.close().catch(() => {});
+        expect(caller.signal.aborted).toBe(false);
+        expect(recorded).toBeTypeOf("number");
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+        expect(events).toHaveLength(1);
+    });
+
+    it("bills the usage of an answer without SSE that arrives after the deadline", async () => {
+        // The model's upstream answers in JSON, which Gen replays as a stream.
+        const streaming = definition as { supportsStreaming?: boolean };
+        streaming.supportsStreaming = false;
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            const chat = await leavingChat();
+            chat.leave();
+            await vi.advanceTimersByTimeAsync(25_000);
+            chat.answer(completion(100));
+            await vi.runOnlyPendingTimersAsync();
+            vi.useRealTimers();
+            await waitOnExecutionContext(chat.ctx);
+            expect(await heldTotal(chat.userId)).toBe(0);
+            const { pack, events } = await charges(chat.userId);
+            expect(priceOf(100)).toBeLessThan(chat.held);
+            expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+            expect(events).toHaveLength(1);
+            expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
+        } finally {
+            vi.useRealTimers();
+            delete streaming.supportsStreaming;
         }
     });
 

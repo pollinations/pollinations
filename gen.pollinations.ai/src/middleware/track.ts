@@ -359,9 +359,10 @@ export const track = (eventType: EventType) =>
         let billingStarted = false;
         const deadline = new AbortController();
         const disconnected = () => {
-            if (billingStarted || disconnectTimer) return;
-            // A cancelled body without an aborted signal is a disconnect too.
+            // A cancelled body without an aborted signal is a disconnect too,
+            // and D1 retries during settlement need its time.
             noteDisconnect(signal);
+            if (billingStarted || disconnectTimer) return;
             disconnectTimer = setTimeout(
                 () => deadline.abort(),
                 (disconnectedAt(signal) ?? Date.now()) +
@@ -421,7 +422,10 @@ export const track = (eventType: EventType) =>
                     response.headers
                         .get("content-type")
                         ?.includes("text/event-stream") &&
-                    response.headers.get("x-cache") !== "HIT"
+                    response.headers.get("x-cache") !== "HIT" &&
+                    // An upstream without SSE answered in full before its
+                    // replay began: there is no usage left to wait for.
+                    finalCandidate.definition?.supportsStreaming !== false
                 ) {
                     requestTracking.disconnect = {
                         deadline: deadline.signal,

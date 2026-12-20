@@ -1530,6 +1530,12 @@ describe("text requests through the gateway", () => {
             { type: "response.output_text.delta", delta: "ok" },
             "response.output_text.delta",
         );
+        const completed = (model: string) =>
+            responseEvent("response.completed", {
+                model,
+                status: "completed",
+                usage: responsesUsage,
+            });
         // What each protocol sends before the connection drops.
         const streams = {
             chat: {
@@ -1565,13 +1571,11 @@ describe("text requests through the gateway", () => {
                 ],
             },
             responses: {
-                terminal: (model: string) => [
+                terminal: (model: string) => [outputDelta, completed(model)],
+                // A reset drops the buffered tail without an SSE blank line.
+                "missing final separator": (model: string) => [
                     outputDelta,
-                    responseEvent("response.completed", {
-                        model,
-                        status: "completed",
-                        usage: responsesUsage,
-                    }),
+                    completed(model).slice(0, -1),
                 ],
                 // Usage on a non-terminal event is not the final count.
                 provisional: (model: string) => [
@@ -1594,30 +1598,44 @@ describe("text requests through the gateway", () => {
             },
         } as const;
 
-        /** Sends every event in one network chunk, then drops the connection at once. */
-        function resetAfter(events: readonly string[]) {
-            let sent = false;
+        /**
+         * Sends the events in one network chunk and drops the connection at
+         * once. With a disconnect, the first event goes out alone and the
+         * rest follow once the caller has left.
+         */
+        function resetAfter(
+            events: readonly string[],
+            disconnected?: Promise<void>,
+        ) {
+            const encoder = new TextEncoder();
+            const chunks = disconnected
+                ? [events[0], events.slice(1).join("")]
+                : [events.join("")];
+            let next = 0;
             return new ReadableStream<Uint8Array>({
-                pull(controller) {
-                    if (sent) {
-                        controller.error(new Error("upstream reset"));
+                async pull(controller) {
+                    if (next === 1 && disconnected) await disconnected;
+                    if (next < chunks.length) {
+                        controller.enqueue(encoder.encode(chunks[next++]));
                         return;
                     }
-                    sent = true;
-                    controller.enqueue(
-                        new TextEncoder().encode(events.join("")),
-                    );
+                    controller.error(new Error("upstream reset"));
                 },
             });
         }
 
-        it.each(
-            Object.entries(routes).flatMap(([name, route]) =>
-                Object.keys(streams[route.upstream]).map(
-                    (outcome) => [name, outcome] as const,
-                ),
-            ),
-        )("%s: %s, then reset", async (name, outcome) => {
+        const cases = Object.entries(routes).flatMap(([name, route]) =>
+            Object.keys(streams[route.upstream]).map((outcome) => ({
+                name,
+                outcome,
+                disconnect: false,
+            })),
+        );
+        for (const outcome of ["terminal", "provisional"]) {
+            cases.push({ name: "native responses", outcome, disconnect: true });
+        }
+        const title = "$name: $outcome, then reset (disconnect=$disconnect)";
+        it.each(cases)(title, async ({ name, outcome, disconnect }) => {
             const route = routes[name as keyof typeof routes];
             const events = (
                 streams[route.upstream] as Record<
@@ -1625,6 +1643,7 @@ describe("text requests through the gateway", () => {
                     (model: string) => readonly string[]
                 >
             )[outcome](route.model);
+            const gate = disconnect ? Promise.withResolvers<void>() : undefined;
             const { key, userId, id } = await createTestApiKey({
                 user: { packBalance: 1 },
                 pollenBudget: 1,
@@ -1640,7 +1659,7 @@ describe("text requests through the gateway", () => {
                     )
                         return Response.json({ data: [] });
                     providerPaths.push(path);
-                    return new Response(resetAfter(events), {
+                    return new Response(resetAfter(events, gate?.promise), {
                         headers: { "content-type": "text/event-stream" },
                     });
                 },
@@ -1674,8 +1693,18 @@ describe("text requests through the gateway", () => {
                 },
                 ctx,
             );
-            if (response.status !== 200) throw new Error(await response.text());
-            await response.text().catch(() => {});
+            expect(response.status).toBe(200);
+            if (gate) {
+                if (!response.body) throw new Error("Missing stream");
+                const reader = response.body.getReader();
+                expect((await reader.read()).done).toBe(false);
+                expect(await heldTotal(userId)).toBeGreaterThan(0);
+                const cancelled = reader.cancel();
+                gate.resolve();
+                await cancelled;
+            } else {
+                await response.text().catch(() => {});
+            }
             await waitOnExecutionContext(ctx);
 
             expect(providerPaths).toHaveLength(1);
@@ -1723,12 +1752,7 @@ describe("text requests through the gateway", () => {
             } else {
                 expect(row).toMatchObject({
                     responseStatus: 502,
-                    // The converter reports a Responses stream that ended
-                    // before its terminal as its own error.
-                    errorResponseCode:
-                        name === "chat via responses"
-                            ? "upstream_error"
-                            : "upstream_stream_error",
+                    errorResponseCode: "upstream_stream_error",
                     isBilledUsage: false,
                     tokenCountPromptText: 0,
                     tokenCountCompletionText: 0,

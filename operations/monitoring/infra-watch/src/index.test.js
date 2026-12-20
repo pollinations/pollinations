@@ -684,6 +684,46 @@ it("appends five-minute model measurements to the original Discord card through 
     );
 });
 
+it("keeps the affected count through idle windows and recounts hourly and on recovery", async () => {
+    const stub = watch();
+    const { start, time } = await incidentClock();
+    world.rows = BAD;
+    world.modelSample = [sample(25, 2), routeSample(40)];
+    await stub.check();
+    const { incident_from } = world.sampleReads[0];
+
+    const idle = (affected) => [
+        { ...sample(0, 0, affected), attempts: 0, callers: 0 },
+    ];
+    const check = async (minute, rows) => {
+        time.mockReturnValue(start + minute * MINUTE);
+        world.modelSample = rows;
+        await healthyGpuPools();
+        await stub.check();
+        return (await stored(stub, "state")).open[KEY];
+    };
+    await check(60, idle(2));
+    const reads = world.sampleReads.length;
+    const open = await check(65, idle(0));
+    expect(world.sampleReads).toHaveLength(reads + 1);
+    const probe = world.sampleReads.at(-1);
+    expect(probe.incident_from).toBe(probe.window_from);
+    expect(open.affectedAccounts).toBe(2);
+    expect(open.timeline).toHaveLength(1);
+
+    // A late failure can change the total even while the model is idle.
+    expect((await check(120, idle(3))).affectedAccounts).toBe(3);
+    expect(world.sampleReads.at(-1).incident_from).toBe(incident_from);
+
+    await check(125, [sample(0, 0, 4), routeSample(2)]);
+    expect(world.sampleReads.at(-1).incident_from).toBe(incident_from);
+    expect(edits("m1").at(-1).text).toContain("4 accounts affected");
+    expect(await check(130, [sample(0, 0, 4), routeSample(0)])).toBeUndefined();
+    expect(world.sampleReads.at(-1).incident_from).toBe(incident_from);
+    expect(edits("m1").at(-1).color).toBe(GREEN);
+    expect(posted()).toHaveLength(1);
+});
+
 it("skips an opening alarm when its first complete window already recovered", async () => {
     const stub = watch();
     const { start, time } = await incidentClock();

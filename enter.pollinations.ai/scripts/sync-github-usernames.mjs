@@ -59,6 +59,11 @@ export function selectUsernameChanges(users, githubUsers) {
             .map((user) => [user.githubId, user.login]),
     );
 
+    const idsByUsername = Map.groupBy(
+        users.filter((user) => user.githubUsername),
+        (user) => user.githubUsername.toLowerCase(),
+    );
+
     return users.flatMap((user) => {
         const githubUsername = usernamesByGithubId.get(user.githubId);
         if (!githubUsername || githubUsername === user.githubUsername) {
@@ -70,6 +75,12 @@ export function selectUsernameChanges(users, githubUsers) {
                 githubId: user.githubId,
                 previousUsername: user.githubUsername,
                 githubUsername,
+                // Accounts the snapshot shows holding the new login.
+                holderIds: (
+                    idsByUsername.get(githubUsername.toLowerCase()) ?? []
+                )
+                    .map((holder) => holder.id)
+                    .filter((id) => id !== user.id),
             },
         ];
     });
@@ -225,13 +236,54 @@ function sqlText(value) {
     return value === null ? "NULL" : `'${value.replaceAll("'", "''")}'`;
 }
 
-// Only rename the same linked account if login hasn't refreshed it since export.
+// Login only ever writes a handle, so NULL is never newer than the snapshot: a
+// release took it (rename chains and swaps). A newer sign-in that now holds
+// the login is caught by updateSql's holder check.
+function unchangedSince(previousUsername) {
+    return `(github_username IS ${sqlText(previousUsername)} OR github_username IS NULL)`;
+}
+
+// Only rename the same linked account if login hasn't refreshed it since
+// export, and skip a login another account holds now (a newer sign-in).
 export function updateSql({ id, githubId, previousUsername, githubUsername }) {
     if (!id || !Number.isSafeInteger(githubId) || githubId <= 0)
         throw new Error("Invalid account identity");
+    // INDEXED BY fails instead of scanning while migration 0109 is pending.
     return `UPDATE user SET github_username = ${sqlText(githubUsername)}
             WHERE github_id = ${githubId} AND id = ${sqlText(id)}
-              AND github_username IS ${sqlText(previousUsername)};`;
+              AND ${unchangedSince(previousUsername)}
+              AND NOT EXISTS (SELECT 1 FROM user AS holder
+                  INDEXED BY user_github_username_unique
+                  WHERE lower(holder.github_username) = lower(${sqlText(githubUsername)})
+                    AND holder.id != ${sqlText(id)});`;
+}
+
+// GitHub gave this login to this account, so the accounts the snapshot shows
+// holding it give it up, unless a newer sign-in changed them. Runs only when
+// updateSql will apply, so a stale snapshot releases nothing.
+export function releaseSql({
+    id,
+    githubId,
+    previousUsername,
+    githubUsername,
+    holderIds,
+}) {
+    if (!id || !Number.isSafeInteger(githubId) || githubId <= 0)
+        throw new Error("Invalid account identity");
+    return `UPDATE user SET github_username = NULL
+            WHERE id IN (${holderIds.map(sqlText).join(", ")})
+              AND lower(github_username) = lower(${sqlText(githubUsername)})
+              AND EXISTS (SELECT 1 FROM user WHERE id = ${sqlText(id)}
+                  AND github_id = ${githubId}
+                  AND ${unchangedSince(previousUsername)});`;
+}
+
+// The statements for one change, the update last. Without holders there is
+// nothing to release, and an empty id list would make SQLite scan.
+export function syncSql(update) {
+    return update.holderIds.length
+        ? [releaseSql(update), updateSql(update)]
+        : [updateSql(update)];
 }
 
 // Wrangler may include the command, SQL values and credentials in its error.
@@ -257,6 +309,7 @@ export function usernameUpdateError({ stdout, stderr }) {
 async function applyUpdates(updates) {
     let changed = 0;
     for (const batch of chunk(updates, D1_WRITE_BATCH_SIZE)) {
+        const statements = batch.map(syncSql);
         const { stdout } = await execFileAsync(
             "npx",
             [
@@ -268,7 +321,7 @@ async function applyUpdates(updates) {
                 "--env",
                 "production",
                 "--command",
-                batch.map(updateSql).join("\n"),
+                statements.flat().join("\n"),
                 "--json",
             ],
             { cwd: enterWorkdir },
@@ -283,9 +336,14 @@ async function applyUpdates(updates) {
         }
         if (!Array.isArray(results) || results.some((row) => !row?.success))
             throw usernameUpdateError({ stdout });
-        if (results.length !== batch.length)
+        if (results.length !== statements.flat().length)
             throw new Error("Incomplete D1 username update");
-        for (const row of results) changed += row.meta.changes;
+        // Count only each change's last statement, the update.
+        let index = 0;
+        for (const change of statements) {
+            index += change.length;
+            changed += results[index - 1].meta.changes;
+        }
     }
     console.log(
         `Updated ${changed} usernames; skipped ${updates.length - changed} stale matches`,

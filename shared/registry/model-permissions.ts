@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import { isUserBanned } from "../auth/ban.ts";
@@ -212,10 +212,11 @@ async function communityModels(
                     schema.communityEndpoint.name,
                     parsed.map(({ modelName }) => modelName),
                 ),
+                // lower() matches the unique index; owner keeps exact case.
                 inArray(
-                    schema.user.githubUsername,
-                    parsed.map(
-                        ({ ownerGithubUsername }) => ownerGithubUsername,
+                    sql`lower(${schema.user.githubUsername})`,
+                    parsed.map(({ ownerGithubUsername }) =>
+                        ownerGithubUsername.toLowerCase(),
                     ),
                 ),
             ),

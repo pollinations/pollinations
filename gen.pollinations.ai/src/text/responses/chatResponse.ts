@@ -19,6 +19,8 @@ import {
 } from "../agents/mcp.ts";
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
+import { validatedSSEStream } from "../validatedSSEStream.js";
+import { createResponsesStreamUsageValidator } from "./stream.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -791,6 +793,32 @@ export function responsesToChatStream(
         );
 }
 
+/**
+ * Close instead of erroring when the provider resets after its terminal
+ * event: an error would discard converted events not yet read, [DONE] among
+ * them. The converter still judges every event and reports its own errors.
+ */
+function endAfterTerminal(
+    source: ReadableStream<Uint8Array<ArrayBuffer>>,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const validator = createResponsesStreamUsageValidator();
+    return validatedSSEStream(
+        source,
+        {
+            feed: (chunk) => {
+                try {
+                    validator.feed(chunk);
+                } catch {}
+            },
+            finish: () => {},
+            get ended() {
+                return validator.ended;
+            },
+        },
+        () => new Uint8Array(),
+    );
+}
+
 export function streamingChatCompletion(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
     model: string,
@@ -803,7 +831,10 @@ export function streamingChatCompletion(
             created: Math.floor(Date.now() / 1000),
             model,
             stream: true,
-            responseStream: responsesToChatStream(source, model),
+            responseStream: responsesToChatStream(
+                endAfterTerminal(source),
+                model,
+            ),
             choices: [{ index: 0, delta: {}, finish_reason: null }],
         },
         requestUrl,

@@ -28,7 +28,8 @@ SQL >
         if(is_billed_usage AND response_status >= 200 AND response_status < 300, total_price, 0) AS billed_pollen
     SELECT
         formatDateTime(toStartOfWeek(start_time, 1), '%Y-%m-%d') AS week,
-        count() AS total_requests,
+        -- A safety fee's receipt counts as revenue, not as a request.
+        countIf(event_type != 'safety.scan') AS total_requests,
         -- event_type is 'generate.text' / 'generate.image'; matching on the
         -- bare word returned 0 for both of these columns.
         countIf(event_type = 'generate.text') AS text_requests,

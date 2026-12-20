@@ -214,7 +214,8 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
     // A community model whose publisher requires `features`, or an official
     // model when `official` is set, called by a payer with `balance`. `legacy`
     // calls the Legacy Image API's model with its key. `questList` gives the
-    // balance as quest credit and lists a paid-only model before a free one.
+    // balance as both quest and paid credit and lists a paid-only model
+    // before a free one.
     // `keyBudget` calls through a key with that budget.
     async function scanApp(
         features: SafetyFeature[],
@@ -239,7 +240,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         } = {},
     ) {
         const wallet = questList
-            ? { tierBalance: balance, packBalance: 0 }
+            ? { tierBalance: balance, packBalance: balance }
             : { tierBalance: 0, packBalance: balance };
         const payer = await createTestUser({
             ...wallet,
@@ -306,9 +307,11 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                     }),
                 } as unknown as ModelVariables["model"]);
                 // Admission reads the wallet once; later checks reuse that read.
+                // A list led by a paid-only model hides quest credit there.
                 if (!nullQuest)
                     c.var.balance.balanceCheckResult = createBalanceCheckResult(
                         await c.var.balance.getBalance(payer),
+                        questList,
                     );
                 await next();
             })
@@ -535,7 +538,17 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         };
         const { payer, scan } = await scanApp([], { questList: true });
         expect((await scan(["hello"], "privacy")).status).toBe(200);
-        expect((await getUserBalance(drizzle(env.DB), payer)).tierBalance).toBe(
+        expect(await getUserBalance(drizzle(env.DB), payer)).toMatchObject({
+            tierBalance: 0.9999,
+            packBalance: 1,
+        });
+    });
+
+    it("bills the characters sent when the provider reports no usage", async () => {
+        guardrailResponse = { action: "NONE" };
+        const { payer, scan } = await scanApp([]);
+        expect((await scan(["hello"], "privacy")).status).toBe(200);
+        expect((await getUserBalance(drizzle(env.DB), payer)).packBalance).toBe(
             0.9999,
         );
     });
@@ -553,8 +566,13 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                 misconduct: 1,
             }).price,
         ).toBe(0.0005);
+        expect(
+            priceSafetyScan(["secrets"], 1000, { content: 2, sensitive: 0 })
+                .price,
+        ).toBe(0);
+        // A policy the provider reported nothing for bills the characters sent.
         expect(priceSafetyScan(["secrets"], 1000, { content: 2 }).price).toBe(
-            0,
+            0.0001,
         );
     });
 
@@ -948,7 +966,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
     });
 
     it.each(["generations", "edits"])(
-        "keeps the original %s cache identity when replay redacts again",
+        "replays the %s prompt admission checked without scanning again",
         async (operation) => {
             const path = `/v1/images/${operation}`;
             let originalKey: string | undefined;
@@ -1023,8 +1041,10 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
             originalKey = snapshot.key;
             expect(originalKey).toMatch(/^[a-f0-9]{64}$/);
 
-            const secondPrompt = `${prompt} second redaction`;
-            guardrailResponse = intervened({}, [{ text: secondPrompt }]);
+            // A second scan would fail and keep the admission fee.
+            fetchMock.mockImplementation(
+                async () => new Response(null, { status: 403 }),
+            );
             const replay = await app.request(
                 path,
                 {
@@ -1042,12 +1062,12 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
             expect(cacheWrite).toBeDefined();
             await cacheWrite;
             await waitOnExecutionContext(ctx);
-            expect(fetchMock).toHaveBeenCalledTimes(2);
+            expect(fetchMock).toHaveBeenCalledTimes(1);
             const stored = await env.MEDIA.get(originalKey);
             expect(stored?.headers.get("Link")).toBe(
                 `<https://media.pollinations.ai/${originalKey}>; rel="enclosure"`,
             );
-            expect(await stored?.text()).toBe(secondPrompt);
+            expect(await stored?.text()).toBe(`${prompt} first redaction`);
         },
     );
 

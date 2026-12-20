@@ -62,7 +62,8 @@ export function priceSafetyScan(
         if (!policy.features.some((feature) => features.includes(feature)))
             continue;
         const id = `safety.${policy.id}.v1`;
-        const count = usage ? (usage[policy.id] ?? 0) : limit;
+        // Without usage from the provider, bill the characters sent.
+        const count = usage?.[policy.id] ?? limit;
         if (!Number.isSafeInteger(count) || count <= 0) continue;
         units[id] = count;
         costs[id] = roundPollenLedgerAmount(count * policy.rate);

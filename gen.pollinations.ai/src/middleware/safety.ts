@@ -269,9 +269,12 @@ async function checkSafetyTexts(
                   )
                   .digest("hex")
             : undefined;
+    const redactionUnits = redaction?.usage?.sensitiveInformationPolicyUnits;
     const sensitiveInformationPolicyUnits = redaction
-        ? (response?.usage?.sensitiveInformationPolicyUnits ?? 0) +
-          (redaction.usage?.sensitiveInformationPolicyUnits ?? 0)
+        ? redactionUnits === undefined
+            ? undefined
+            : (response?.usage?.sensitiveInformationPolicyUnits ?? 0) +
+              redactionUnits
         : response?.usage?.sensitiveInformationPolicyUnits;
 
     // The request logger's context can contain prompts from the request URL.
@@ -317,8 +320,10 @@ async function checkSafetyTexts(
         const receipt = priceSafetyScan(billedFeatures, scannedCharacters, {
             sensitive: sensitiveInformationPolicyUnits,
             content,
-            attack: shield?.promptAttackPolicyUnits ?? legacyShieldUnits,
-            misconduct: shield?.inlineContentPolicyUnits ?? legacyShieldUnits,
+            attack: shield ? shield.promptAttackPolicyUnits : legacyShieldUnits,
+            misconduct: shield
+                ? shield.inlineContentPolicyUnits
+                : legacyShieldUnits,
         });
         await finishSafetyScan(c, hold, receipt, blockedFeatures.size > 0);
     }

@@ -32,6 +32,7 @@ function envWithEnter(
             fetch: async () => new Response("Not Found", { status: 404 }),
         } as unknown as Fetcher,
         ENTER: { fetch } as unknown as Fetcher,
+        TINYBIRD_GEN_STATS_READ_TOKEN: env.TINYBIRD_GEN_STATS_READ_TOKEN,
         ENVIRONMENT: "test",
         LOG_LEVEL: "debug",
         LOG_FORMAT: "text",
@@ -1275,7 +1276,11 @@ describe("model status", () => {
             expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
-            expect(init.cf).toEqual({ cacheTtl: 60, cacheEverything: true });
+            expect(url.searchParams.has("token")).toBe(false);
+            expect(init.cf).toEqual({
+                cacheEverything: true,
+                cacheTtlByStatus: { "200-299": 60, "300-599": -1 },
+            });
         },
     );
 
@@ -1329,7 +1334,13 @@ describe("model status", () => {
         expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
         expect(url.searchParams.get("limit")).toBe("5");
         expect(url.searchParams.get("offset")).toBeNull();
-        expect(url.searchParams.get("token")).not.toBe("x");
+        expect(url.searchParams.has("token")).toBe(false);
+        expect(init).toMatchObject({
+            headers: {
+                Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,
+            },
+            redirect: "manual",
+        });
         expect(init.cf).toEqual({
             cacheEverything: true,
             cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
@@ -1377,9 +1388,29 @@ describe("model status", () => {
             "public, max-age=300",
         );
         expect(await response.json()).toEqual(stats);
-        expect(String(upstream.mock.calls[0]?.[0])).toContain(
-            "/v0/pipes/public_model_stats.json",
-        );
+        const url = new URL(String(upstream.mock.calls[0]?.[0]));
+        expect(url.pathname).toBe("/v0/pipes/public_model_stats.json");
+        expect(url.searchParams.get("limit")).toBe("5000");
+        expect(url.searchParams.has("token")).toBe(false);
+        expect(upstream.mock.calls[0]?.[1]).toMatchObject({
+            headers: {
+                Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,
+            },
+            redirect: "manual",
+        });
+    });
+
+    it("skips Tinybird when the stats credential is missing", async () => {
+        await env.KV.delete("model-stats-v3");
+        const upstream = vi.spyOn(globalThis, "fetch");
+        const response = await fetchWorker("/models/stats", {
+            ...envWithEnter(),
+            KV: env.KV,
+            TINYBIRD_GEN_STATS_READ_TOKEN: "",
+        });
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.json()).toEqual({ data: [] });
+        expect(upstream).not.toHaveBeenCalled();
     });
 
     it("retries model usage stats after a failed read instead of caching it", async () => {

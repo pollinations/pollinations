@@ -106,7 +106,7 @@ export async function checkBalance(
                 ? estimate
                 : (estimate?.atLeast ?? 0)
             : getEstimatedPrice(
-                  (await getModelStats(env.KV, log)) ?? { data: [] },
+                  (await getModelStats(env, log)) ?? { data: [] },
                   model.resolved,
                   model.definition,
               ),

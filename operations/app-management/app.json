@@ -21,6 +21,27 @@
     "screenshotUrl": "https://media.pollinations.ai/67fc7953-82d3-4645-9803-7faec5594ac2"
   },
   {
+    "emoji": "🖼️",
+    "name": "Pollinations Paint-Over",
+    "url": null,
+    "description": "Blender extension that repaints your viewport or camera render as concept art with Pollinations image models. Sign in with Pollinations and pay from your own balance; quest credit works.",
+    "language": "en",
+    "category": "image",
+    "platform": "desktop",
+    "githubUsername": "patbing",
+    "githubUserId": "188037210",
+    "repositoryUrl": "https://github.com/patbing/pollinations-paintover",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-19",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23647",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/79079110-41db-4b3d-ad8a-811ae3bf39d7"
+  },
+  {
     "emoji": "✍️",
     "name": "Storybook Studio",
     "url": null,

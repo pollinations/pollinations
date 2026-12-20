@@ -56,3 +56,16 @@ export function audioGroupForModel(model: AudioListing) {
         return "Tools";
     return audioTaskGroups[task];
 }
+
+// Gen reads these uploads itself and takes files up to 50 MB.
+const directUploadEndpoints: readonly string[] = [
+    "/alpha/audio/stem-separation",
+    "/v1/audio/voice-changer",
+    "/v1/audio/voice-isolator",
+];
+
+export function directUploadLimitMiB(endpoint: string | undefined) {
+    return endpoint && directUploadEndpoints.includes(endpoint)
+        ? 50
+        : undefined;
+}

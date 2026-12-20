@@ -1,56 +1,34 @@
 import assert from "node:assert/strict";
-import { writeFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { experimental_readRawConfig, getPlatformProxy } from "wrangler";
+import { setTimeout as sleep } from "node:timers/promises";
 
-// Exercise only Gen's private speech bindings, with no public test endpoint.
-const { rawConfig } = experimental_readRawConfig({
-    config: resolve("gen.pollinations.ai/wrangler.toml"),
-});
-const service = rawConfig.env.production.services.find(
-    (s) => s.binding === "ZONOS3_CONTAINER",
-);
-assert(service);
-const configPath = resolve(process.env.RUNNER_TEMP, "zonos-check.json");
-writeFileSync(
-    configPath,
-    JSON.stringify({
-        name: "zonos-check",
-        compatibility_date: "2026-10-01",
-        workers_dev: false,
-        preview_urls: false,
-        services: [{ ...service, remote: true }],
-    }),
-);
-const proxy = await getPlatformProxy({ configPath, persist: false });
+const url = "http://127.0.0.1:1920/speech";
 const text = "The sun is out, and our train leaves the station at noon.";
-async function speech(format, reference) {
-    const body = new FormData();
-    body.set("text", text);
-    body.set("format", format);
-    if (reference) body.set("reference_audio", reference, "synthetic.mp3");
-    // Serialize in Node so the remote binding preserves the multipart boundary.
-    const encoded = reference
-        ? new Response(body)
-        : Response.json({ text, format });
-    const payload = await encoded.arrayBuffer();
-    const start = Date.now();
-    const send = () =>
-        proxy.env.ZONOS3_CONTAINER.fetch("http://127.0.0.1:1920/speech", {
-            method: "POST",
-            body: payload.slice(0),
-            headers: Object.fromEntries(encoded.headers),
-        });
-    let response = await send();
-    // Newly created apps may briefly have no placement. Only the release probe retries.
-    if (!reference && response.status === 503) {
-        console.warn(
-            "ZONOS placement unavailable on first probe, checking again in 30 seconds",
-        );
-        await response.body?.cancel();
-        await new Promise((resolve) => setTimeout(resolve, 30000));
-        response = await send();
+
+// start.sh opens the speech port only after the model is ready.
+for (let attempt = 0; ; attempt++) {
+    try {
+        await fetch(url, { method: "HEAD" });
+        break;
+    } catch (error) {
+        if (error.cause?.code !== "ECONNREFUSED" || attempt >= 90) throw error;
+        await sleep(1000);
     }
+}
+
+async function speech(format, reference) {
+    const body = reference ? new FormData() : JSON.stringify({ text, format });
+    if (reference) {
+        body.set("text", text);
+        body.set("format", format);
+        body.set("reference_audio", reference, "synthetic.mp3");
+    }
+
+    const start = Date.now();
+    const response = await fetch(url, {
+        method: "POST",
+        headers: reference ? {} : { "content-type": "application/json" },
+        body,
+    });
     assert.equal(response.status, 200);
     assert.equal(
         response.headers.get("content-type"),
@@ -66,7 +44,7 @@ async function speech(format, reference) {
         );
     else assert(bytes.length % 2 === 0 && bytes.some((b) => b !== 0));
     console.log(
-        "ZONOS3_CONTAINER",
+        "ZONOS image",
         format,
         reference ? "reference" : "alloy",
         audio.size,
@@ -76,9 +54,6 @@ async function speech(format, reference) {
     );
     return audio;
 }
-try {
-    const clip = await speech("mp3");
-    await speech("pcm", clip);
-} finally {
-    await proxy.dispose();
-}
+
+const clip = await speech("mp3");
+await speech("pcm", clip);

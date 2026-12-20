@@ -14,6 +14,7 @@ import {
     playFilterOptions,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    suggestModelSearch,
 } from "../frontend/src/components/models/model-query.ts";
 import type { ModelPrice } from "../frontend/src/components/models/types.ts";
 
@@ -110,6 +111,52 @@ describe("parseModelQuery", () => {
             terms: ["success:101", "success:abc"],
             filters: [],
         });
+    });
+});
+
+describe("empty model searches", () => {
+    const models = [
+        model({ name: "fox" }),
+        model({ name: "fox paint", type: "image", community: true }),
+        model({ name: "fox source:any", community: true }),
+        model({ name: "bot", agent: true }),
+    ];
+
+    it("tries the same source first, then keeps the category when switching", () => {
+        expect(
+            suggestModelSearch(models, "source:official fox", "image"),
+        ).toEqual({
+            count: 1,
+            category: "all",
+            q: "source:official fox",
+        });
+        expect(
+            suggestModelSearch(models, "source:official paint", "image"),
+        ).toEqual({
+            count: 1,
+            category: "image",
+            source: "community",
+            q: "source:community paint",
+        });
+    });
+
+    it("preserves literal terms and other filters across both changes", () => {
+        expect(
+            suggestModelSearch(
+                models,
+                "Source:official source:any fox status:all",
+                "video",
+            ),
+        ).toEqual({
+            count: 1,
+            category: "all",
+            source: "community",
+            q: "source:community source:any fox status:all",
+        });
+        expect(
+            suggestModelSearch(models, "access:free fox", "audio"),
+        ).toBeUndefined();
+        expect(suggestModelSearch(models, "bot", "all")).toBeUndefined();
     });
 });
 

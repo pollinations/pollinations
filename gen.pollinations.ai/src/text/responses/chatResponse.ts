@@ -791,6 +791,29 @@ export function responsesToChatStream(
         );
 }
 
+/**
+ * A provider reset ends its stream instead of erroring it: an error would
+ * discard converted events not yet read, [DONE] among them. The converter's
+ * flush reports a stream that ended before its terminal.
+ */
+function endOnReset(
+    source: ReadableStream<Uint8Array<ArrayBuffer>>,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const reader = source.getReader();
+    return new ReadableStream({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (done) controller.close();
+                else controller.enqueue(value);
+            } catch {
+                controller.close();
+            }
+        },
+        cancel: (reason) => reader.cancel(reason),
+    });
+}
+
 export function streamingChatCompletion(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
     model: string,
@@ -803,7 +826,7 @@ export function streamingChatCompletion(
             created: Math.floor(Date.now() / 1000),
             model,
             stream: true,
-            responseStream: responsesToChatStream(source, model),
+            responseStream: responsesToChatStream(endOnReset(source), model),
             choices: [{ index: 0, delta: {}, finish_reason: null }],
         },
         requestUrl,

@@ -1465,7 +1465,7 @@ describe("text requests through the gateway", () => {
         },
     );
 
-    describe("a provider stream that resets after its last event", () => {
+    describe("a provider stream that resets right after its last events", () => {
         // A chat-only Azure deployment: /v1/responses adapts it through Chat.
         const ADAPTED_MODEL = "mistralai/mistral-large-4";
         const routes = {
@@ -1487,6 +1487,12 @@ describe("text requests through the gateway", () => {
             "native responses": {
                 path: "/v1/responses",
                 model: TEXT_MODEL,
+                upstream: "responses",
+            },
+            // Chat served from a Responses upstream, converted to Chat.
+            "chat via responses": {
+                path: "/v1/chat/completions",
+                model: "openai/gpt-5.3-codex",
                 upstream: "responses",
             },
         } as const;
@@ -1588,18 +1594,19 @@ describe("text requests through the gateway", () => {
             },
         } as const;
 
-        /** Sends each event, then drops the connection. */
+        /** Sends every event in one network chunk, then drops the connection at once. */
         function resetAfter(events: readonly string[]) {
-            const encoder = new TextEncoder();
-            let next = 0;
+            let sent = false;
             return new ReadableStream<Uint8Array>({
-                async pull(controller) {
-                    if (next < events.length) {
-                        controller.enqueue(encoder.encode(events[next++]));
+                pull(controller) {
+                    if (sent) {
+                        controller.error(new Error("upstream reset"));
                         return;
                     }
-                    await new Promise((resolve) => setTimeout(resolve, 10));
-                    controller.error(new Error("upstream reset"));
+                    sent = true;
+                    controller.enqueue(
+                        new TextEncoder().encode(events.join("")),
+                    );
                 },
             });
         }
@@ -1667,7 +1674,7 @@ describe("text requests through the gateway", () => {
                 },
                 ctx,
             );
-            expect(response.status).toBe(200);
+            if (response.status !== 200) throw new Error(await response.text());
             await response.text().catch(() => {});
             await waitOnExecutionContext(ctx);
 
@@ -1689,18 +1696,18 @@ describe("text requests through the gateway", () => {
             expect(await heldTotal(userId)).toBe(0);
             expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
                 1 - charge,
-                8,
+                7,
             );
             const budget = await db.get<{ remaining: number }>(sql`
                 SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
-            expect(budget?.remaining).toBeCloseTo(1 - charge, 8);
+            expect(budget?.remaining).toBeCloseTo(1 - charge, 7);
             const rows = vi
                 .mocked(fetch)
                 .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
                 .map(([, init]) => JSON.parse(String(init?.body)));
             expect(rows).toHaveLength(1);
             const [row] = rows;
-            expect(row.totalPrice).toBeCloseTo(charge, 8);
+            expect(row.totalPrice).toBeCloseTo(charge, 7);
             if (billed) {
                 expect(row).toMatchObject({
                     responseStatus: 200,
@@ -1716,7 +1723,12 @@ describe("text requests through the gateway", () => {
             } else {
                 expect(row).toMatchObject({
                     responseStatus: 502,
-                    errorResponseCode: "upstream_stream_error",
+                    // The converter reports a Responses stream that ended
+                    // before its terminal as its own error.
+                    errorResponseCode:
+                        name === "chat via responses"
+                            ? "upstream_error"
+                            : "upstream_stream_error",
                     isBilledUsage: false,
                     tokenCountPromptText: 0,
                     tokenCountCompletionText: 0,

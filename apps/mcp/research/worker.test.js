@@ -183,7 +183,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                         id: "Q42",
                         label: "Douglas Adams",
                         description: "writer",
-                        concepturi: "https://www.wikidata.org/wiki/Q42",
+                        concepturi: "http://www.wikidata.org/entity/Q42",
                     },
                 ],
             });
@@ -236,6 +236,10 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     let result = await call(c, "search_entities", { query: "Douglas Adams" });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).results[0].id, "Q42");
+    assert.equal(
+        value(result).results[0].url,
+        "https://www.wikidata.org/wiki/Q42",
+    );
     result = await call(c, "get_entity", {
         id: "Q42",
         language: "de",

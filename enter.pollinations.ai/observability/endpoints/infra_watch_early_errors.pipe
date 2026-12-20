@@ -50,7 +50,8 @@ SQL >
                     'put: R2 error (10001)', 'put: R2 error (10043)',
                     'Failed to create checkout session', 'Generation coordination is unavailable',
                     'Generation cache is temporarily unavailable', 'rate_limited', 'quota_or_billing',
-                    'content_filtered', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error'
+                    'content_filtered', 'authentication', 'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'output_limit_too_low', 'unsupported_parameter'
                 ), message,
                 d1, 'D1_ERROR',
                 r2_write, if(endsWith(message, '(10001)'), 'R2 error (10001)', 'R2 error (10043)'),

@@ -56,8 +56,25 @@ function createNanobananaMocks() {
         requests: [],
         usage: undefined,
     };
+    const geminiState = { requests: 0, status: 502 };
     return createFetchMock({
         tinybird: createMockTinybird(),
+        gemini: {
+            state: geminiState,
+            handlerMap: {
+                "generativelanguage.googleapis.com": async () => {
+                    geminiState.requests++;
+                    return Response.json(
+                        { error: { message: "Gemini API unavailable" } },
+                        { status: geminiState.status },
+                    );
+                },
+            },
+            reset: () => {
+                geminiState.requests = 0;
+                geminiState.status = 502;
+            },
+        },
         vercel: {
             state: vercelState,
             handlerMap: {
@@ -156,10 +173,16 @@ const test = baseTest.extend<{
         syncImageEnv(
             {
                 GOOGLE_PROJECT_ID: "test-project",
+                GEMINI_API_KEY: "gemini-test-key",
                 OPENROUTER_API_KEY: "openrouter-test-key",
                 AI_GATEWAY_API_KEY: "vercel-test-key",
             } as CloudflareBindings,
-            ["GOOGLE_PROJECT_ID", "OPENROUTER_API_KEY", "AI_GATEWAY_API_KEY"],
+            [
+                "GOOGLE_PROJECT_ID",
+                "GEMINI_API_KEY",
+                "OPENROUTER_API_KEY",
+                "AI_GATEWAY_API_KEY",
+            ],
         );
         const mocks = createNanobananaMocks();
         await use(mocks);
@@ -257,12 +280,13 @@ test("nanobanana bills exact Vertex usage end-to-end", async ({
     expect(event.totalPrice).toBe(Number(expectedCost.toFixed(8)));
 });
 
-test("nanobanana falls back to its proven OpenRouter Vertex route", async ({
+test("nanobanana tries Vercel, then its proven OpenRouter Vertex route", async ({
     paidApiKey,
     mocks,
 }) => {
-    await mocks.enable("tinybird", "vertex", "openrouter");
+    await mocks.enable("tinybird", "vertex", "vercel", "openrouter");
     mocks.vertex.state.status = 503;
+    mocks.vercel.state.status = 503;
     mocks.openrouter.state.usage = {
         prompt_tokens: 11,
         completion_tokens: 1290,
@@ -285,6 +309,7 @@ test("nanobanana falls back to its proven OpenRouter Vertex route", async ({
     await wait();
 
     expect(mocks.vertex.state.requests).toHaveLength(1);
+    expect(mocks.vercel.state.requests).toHaveLength(1);
     expect(mocks.openrouter.state.requests).toHaveLength(1);
     expect(mocks.openrouter.state.requests[0]).toMatchObject({
         body: {
@@ -298,13 +323,18 @@ test("nanobanana falls back to its proven OpenRouter Vertex route", async ({
     expect(response.headers.get("x-model-used")).toBe(
         "google/gemini-2.5-flash-image:openrouter:vertex-global",
     );
-    expect(mocks.tinybird.state.events).toHaveLength(2);
+    expect(mocks.tinybird.state.events).toHaveLength(3);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         modelUsed: "google/gemini-2.5-flash-image",
         responseStatus: 503,
         isFinal: false,
     });
     expect(mocks.tinybird.state.events[1]).toMatchObject({
+        modelUsed: "google/gemini-2.5-flash-image:vercel",
+        responseStatus: 503,
+        isFinal: false,
+    });
+    expect(mocks.tinybird.state.events[2]).toMatchObject({
         modelUsed: "google/gemini-2.5-flash-image:openrouter:vertex-global",
         fallbackUsed: true,
         isFinal: true,
@@ -728,6 +758,215 @@ test.for([429, 503])(
         expect(billed[0].modelProviderUsed).toBe("vercel");
         expect(billed[0].totalCost).toBeCloseTo(0.052185, 10);
         expect(billed[0].totalPrice).toBeCloseTo(bananaPrice, 7);
+    },
+);
+
+function vercelImageResponse(
+    usage: Record<string, unknown>,
+    google: Record<string, unknown>,
+) {
+    return {
+        choices: [
+            {
+                finish_reason: "stop",
+                message: {
+                    images: [
+                        {
+                            image_url: {
+                                url: `data:image/png;base64,${png1x1Base64}`,
+                            },
+                        },
+                    ],
+                    provider_metadata: { google },
+                },
+            },
+        ],
+        usage,
+    };
+}
+
+test.for([
+    {
+        model: "google/gemini-2.5-flash-image",
+        query: "width=1024&height=1024&seed=42",
+        google: { imageConfig: { aspectRatio: "1:1" } },
+        sampling: true,
+        imageTokens: 1290,
+        price: (11 * 0.3 + 1290 * 30) / 1_000_000,
+    },
+    {
+        model: "google/gemini-3.1-flash-image",
+        query: "width=3840&height=2160&seed=42&reasoning=fast",
+        google: {
+            imageConfig: { aspectRatio: "16:9", imageSize: "4K" },
+            thinkingConfig: { thinkingLevel: "minimal" },
+        },
+        sampling: true,
+        imageTokens: 2520,
+        price: (11 * 0.5 + 2520 * 60) / 1_000_000,
+    },
+    {
+        model: "google/gemini-3.1-flash-lite-image",
+        query: "width=1920&height=1080&seed=42&reasoning=pro",
+        google: {
+            imageConfig: { aspectRatio: "16:9", imageSize: "1K" },
+            thinkingConfig: { thinkingLevel: "high" },
+        },
+        sampling: true,
+        imageTokens: 1120,
+        price: (11 * 0.25 + 1120 * 30) / 1_000_000,
+    },
+    {
+        model: "google/gemini-3-pro-image",
+        query: "width=1920&height=1080&seed=42",
+        google: { imageConfig: { aspectRatio: "16:9", imageSize: "2K" } },
+        sampling: true,
+        imageTokens: 1120,
+        price: (11 * 2 + 1120 * 120) / 1_000_000,
+    },
+])(
+    "$model recovers a Vertex failure through Vercel AI Studio",
+    async ({ model, query, google, sampling, imageTokens, price }, {
+        paidApiKey,
+        mocks,
+    }) => {
+        await mocks.enable("tinybird", "vertex", "vercel", "openrouter");
+        mocks.vertex.state.status = 503;
+        mocks.vercel.state.response = vercelImageResponse(
+            {
+                prompt_tokens: 11,
+                completion_tokens: imageTokens,
+                total_tokens: 11 + imageTokens,
+                cost: 0.05,
+            },
+            {
+                usageMetadata: {
+                    promptTokenCount: 11,
+                    candidatesTokenCount: imageTokens,
+                    totalTokenCount: 11 + imageTokens,
+                    promptTokensDetails: [{ modality: "TEXT", tokenCount: 11 }],
+                    candidatesTokensDetails: [
+                        { modality: "IMAGE", tokenCount: imageTokens },
+                    ],
+                },
+            },
+        );
+        const { response, wait } = await fetchWorker(
+            `/image/vercel%20route?model=${model}&${query}`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        );
+        expect(response.status, await response.clone().text()).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(`${model}:vercel`);
+        await response.arrayBuffer();
+        await wait();
+        expect(mocks.vertex.state.requests).toHaveLength(1);
+        expect(mocks.vercel.state.requests).toHaveLength(1);
+        expect(mocks.openrouter.state.requests).toHaveLength(0);
+        expect(mocks.vercel.state.requests[0].body).toEqual({
+            model,
+            messages: [
+                {
+                    role: "user",
+                    content: [{ type: "text", text: "vercel route" }],
+                },
+            ],
+            modalities: ["text", "image"],
+            ...(sampling && { temperature: 0.7, top_p: 0.9, seed: 42 }),
+            providerOptions: { gateway: { only: ["google"] }, google },
+        });
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            modelProviderUsed: "vercel",
+            tokenCountPromptText: 11,
+            tokenCountCompletionImage: imageTokens,
+        });
+        // Cost is Vercel's reported charge; the caller pays the model's price.
+        expect(billed[0].totalCost).toBeCloseTo(0.05, 10);
+        expect(billed[0].totalPrice).toBeCloseTo(price, 7);
+    },
+);
+
+// Vercel's Vertex backend reports totals and output image tokens only.
+const nanoBanana3VertexUsage = {
+    prompt_tokens: 8,
+    completion_tokens: 1897,
+    total_tokens: 1905,
+    cost: 0.0394395,
+    prompt_tokens_details: { cached_tokens: 0 },
+    completion_tokens_details: { reasoning_tokens: 777, image_tokens: 0 },
+};
+
+test("nano-banana-3 recovers a Gemini API failure through Vercel Vertex", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird", "gemini", "vertex", "vercel");
+    mocks.vercel.state.response = vercelImageResponse(nanoBanana3VertexUsage, {
+        outputTokensByModality: { image: 1120 },
+    });
+    const { response, wait } = await fetchWorker(
+        "/image/nb3%20route?model=google/gemini-nano-banana-3&width=1920&height=1080",
+        { headers: { authorization: `Bearer ${paidApiKey}` } },
+    );
+    expect(response.status, await response.clone().text()).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(
+        "google/gemini-nano-banana-3:vercel",
+    );
+    await response.arrayBuffer();
+    await wait();
+    expect(mocks.gemini.state.requests).toBe(1);
+    expect(mocks.vertex.state.requests).toHaveLength(0);
+    expect(mocks.vercel.state.requests).toHaveLength(1);
+    expect(mocks.vercel.state.requests[0].body).toMatchObject({
+        model: "google/gemini-nano-banana-3",
+        providerOptions: {
+            gateway: { only: ["vertex"] },
+            google: { imageConfig: { aspectRatio: "16:9", imageSize: "2K" } },
+        },
+    });
+    expect(mocks.vercel.state.requests[0].body.seed).toBeUndefined();
+    const billed = mocks.tinybird.state.events.filter(
+        (event) => event.isBilledUsage,
+    );
+    expect(billed).toHaveLength(1);
+    expect(billed[0]).toMatchObject({
+        modelProviderUsed: "vercel",
+        tokenCountPromptText: 8,
+        tokenCountCompletionReasoning: 777,
+        tokenCountCompletionImage: 1120,
+    });
+    // Google's list rates reproduce Vercel's reported charge exactly.
+    const price = (8 * 1.5 + 777 * 7.5 + 1120 * 30) / 1_000_000;
+    expect(price).toBeCloseTo(nanoBanana3VertexUsage.cost, 10);
+    expect(billed[0].totalCost).toBeCloseTo(price, 10);
+    expect(billed[0].totalPrice).toBeCloseTo(price, 7);
+});
+
+test.for(["no image tokens", "totals disagree"])(
+    "nano-banana-3 does not bill Vercel Vertex usage with %s",
+    async (failure, { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.vercel.state.response = vercelImageResponse(
+            failure === "totals disagree"
+                ? { ...nanoBanana3VertexUsage, total_tokens: 1904 }
+                : nanoBanana3VertexUsage,
+            failure === "no image tokens"
+                ? {}
+                : { outputTokensByModality: { image: 1120 } },
+        );
+        const { response, wait } = await fetchWorker(
+            `/image/nb3%20${encodeURIComponent(failure)}?model=google/gemini-nano-banana-3`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        );
+        expect(response.status).toBeGreaterThanOrEqual(500);
+        await response.text();
+        await wait();
+        expect(
+            mocks.tinybird.state.events.filter((event) => event.isBilledUsage),
+        ).toHaveLength(0);
     },
 );
 

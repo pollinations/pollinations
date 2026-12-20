@@ -498,6 +498,14 @@ describe("POST /api/oauth/code (consent-side code creation)", () => {
         expect(token.expires_in).toBe(3600);
         expect(token.scope).toBe("profile");
 
+        // The client_id names the app; signing in doesn't use it as a key.
+        const clientRow = await drizzle(env.DB, {
+            schema,
+        }).query.apikey.findFirst({
+            where: (key, { eq }) => eq(key.id, client.id),
+        });
+        expect(clientRow?.lastRequest).toBeNull();
+
         await mocks.clear();
         expect(
             mocks.tinybird.state.productEvents.filter(

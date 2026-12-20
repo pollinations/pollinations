@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💼",
+    "name": "Zenit",
+    "url": "https://easylandx.github.io/pol",
+    "description": "Google Calendar view for today, week, month, and year at a glance, with a plain-language chat assistant powered by Pollinations.",
+    "language": "en",
+    "category": "business",
+    "platform": "web",
+    "githubUsername": "easylandx",
+    "githubUserId": "310540241",
+    "repositoryUrl": "https://github.com/easylandx/pol",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-12",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22117",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/67fc7953-82d3-4645-9803-7faec5594ac2"
+  },
+  {
     "emoji": "🖼️",
     "name": "Pollinations Paint-Over",
     "url": null,

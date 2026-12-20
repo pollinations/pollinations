@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💼 Zenit](https://easylandx.github.io/pol) | Google Calendar view for today, week, month, and year at a glance, with a plain-language chat assistant powered by Pollinations. | [@easylandx](https://github.com/easylandx) |
 | [🖼️ Pollinations Paint-Over](https://github.com/patbing/pollinations-paintover) | Blender extension that repaints your viewport or camera render as concept art with Pollinations image models. Sign in with Pollinations and pay from your own balance; quest credit works. | [@patbing](https://github.com/patbing) |
 | [✍️ Storybook Studio](https://github.com/measurerain-hash/pollinations-storybook) | Agent skill that turns a theme into a six-spread illustrated children's storybook with read-aloud narration and a page-turn HTML reader, using Pollinations text, image, and TTS. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [🎬 KinoProof](https://kinoproof.vercel.app) | Turns a prompt into a checked MP4: plans shots, generates on Pollinations, edits with FFmpeg, reviews frames and repairs. Includes a live Studio and public viewers. | [@GekkeTovie](https://github.com/GekkeTovie) |
@@ -31,7 +32,6 @@
 | [💬 PeerLLM Bridge](https://peerllm-bridge.pollinations.app) | A clean Pollinations chat client for the PeerLLM LLooMA2.0 bridge. Connect your account, spend your own balance, pick any catalog text model (LLooMA2.0 when its community listing is live). | [@amerra2867](https://github.com/amerra2867) |
 | [🎬 Polli Dreamreel](https://github.com/hellway803-creator/polli-dreamreel) | Turns a one-line idea into a narrated, illustrated mini-film with consistent frames, narration and a browser player, using Pollinations models and the polli CLI. | [@hellway803-creator](https://github.com/hellway803-creator) |
 | [📚 FlashForge](https://armin-git.github.io/flashforge) | Interactive AI study deck and flashcard generator with topic grouping and card archiving, powered by Pollinations text models and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
-| [🎮 Echo Dungeon](https://echo-dungeon.pollinations.app) | Voice-controlled AI dungeon adventure hosted on Pollinations Sites, featuring live microphone equalizer, spoken Game Master responses, and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

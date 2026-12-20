@@ -34,7 +34,7 @@ async function createEmbeddings(params, context) {
         const validation = await validateEmbeddingModel(params.model, context);
         if (!validation.valid) {
             throw new Error(
-                `${validation.error} Did you mean: ${validation.suggestions.join(", ")}? ` +
+                `${validation.error} ` +
                     "Use listModels with type=embedding to see all available models.",
             );
         }

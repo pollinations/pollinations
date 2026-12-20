@@ -33,7 +33,7 @@ export function SafetyFeatureSelector({
                 <InfoTip
                     label="About safety checks"
                     tapEnabled
-                    text="Selected checks run on every prompt and callers can't turn them off. Checks grouped with one price share one charge."
+                    text="Selected checks run on every text prompt and callers can't turn them off. Embedding inputs and transcription prompts aren't checked. Checks grouped with one price share one charge."
                 />
             </div>
             <p className="text-sm text-theme-text-muted">

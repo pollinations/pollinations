@@ -72,7 +72,7 @@ SQL >
             community_model_reward_amount,
             total_cost
         )) AS cost_usd,
-        uniq(user_id) AS active_users,
+        uniqIf(user_id, event_type != 'safety.scan') AS active_users,
         -- See weekly_active_users: 402 is an out-of-credit rejection, counted
         -- as a user and a request today but never served.
         uniq(if(

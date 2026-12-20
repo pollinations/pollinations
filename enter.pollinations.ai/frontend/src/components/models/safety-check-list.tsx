@@ -164,7 +164,8 @@ export const SafetyCheckList: FC = () => (
             <Legend Icon={BotIcon}>
                 <strong>Required checks:</strong> a model or agent with a{" "}
                 <strong>checks</strong> chip runs its publisher’s checks on
-                every request, at these prices.
+                every text prompt, at these prices. Embedding inputs and
+                transcription prompts aren’t checked.
             </Legend>
             <Legend Icon={FileIcon}>
                 <strong>/M chars:</strong> per million characters, billed per

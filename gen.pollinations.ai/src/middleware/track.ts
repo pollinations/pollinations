@@ -18,6 +18,7 @@ import {
     paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
+import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -363,7 +364,14 @@ export const track = (eventType: EventType) =>
             attempts,
         });
 
-        await next();
+        // A caller that disconnects cancels whatever the request still
+        // awaits. The handler holds wallet funds while it waits for the
+        // provider, so it keeps running until the hold is settled or
+        // released below; otherwise the hold blocks the account until it
+        // expires.
+        const handled = next();
+        c.executionCtx.waitUntil(handled.catch(() => {}));
+        await handled;
 
         // Audio and embeddings handlers return only a Response, so they pass
         // the provider's ID on an internal header.
@@ -426,6 +434,10 @@ export const track = (eventType: EventType) =>
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
                             cancel() {
+                                // A body-only cancel leaves the signal
+                                // untouched: record it for the D1 retry
+                                // deadline, settlement's included.
+                                noteDisconnect(c.req.raw.signal);
                                 if (billingStarted) return;
                                 disconnectedAt = Date.now();
                                 disconnectTimer = setTimeout(

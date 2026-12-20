@@ -51,3 +51,40 @@ jobs:
         with:
           path: .heartbeat
           key: infra-watch-heartbeat-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Failed GitHub Actions runs on main and production, posted through the
+  # same webhook: once when a workflow starts failing, once when it recovers.
+  actions:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment:
+      name: infra-watch-heartbeat
+      deployment: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+          sparse-checkout: operations/monitoring/infra-watch
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+      # Which workflows are failing, saved only when it changes.
+      - uses: actions/cache/restore@v4
+        with:
+          path: .actions
+          key: infra-watch-actions-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: infra-watch-actions-
+      - name: Report failed workflow runs
+        id: check
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: node operations/monitoring/infra-watch/actions.mjs
+      - if: steps.check.outputs.changed == 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .actions
+          key: infra-watch-actions-${{ github.run_id }}-${{ github.run_attempt }}

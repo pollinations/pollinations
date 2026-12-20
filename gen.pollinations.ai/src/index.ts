@@ -17,7 +17,11 @@
  *   gen.pollinations.ai/v1/*          -> OpenAI-compatible generation
  */
 
-import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
+import {
+    nameD1Caller,
+    withD1Calls,
+    withD1DisconnectDeadline,
+} from "@shared/d1-calls.ts";
 import { handleError } from "@shared/error.ts";
 import { requestId } from "@shared/middleware/request-id.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
@@ -410,21 +414,24 @@ export default {
             env,
             ctx,
             () => ({ route_path: "", method: request.method }),
-            () => {
-                // A port host belongs to a sandbox, a site's host to the site.
-                const port = sandboxPortHost(
-                    env,
-                    new URL(request.url).hostname,
-                );
-                if (port) {
-                    return new Hono<Env>()
-                        .use("*", edgeRateLimit)
-                        .all("*", () => servePort(request, env, ctx, port))
-                        .onError(handleError)
-                        .fetch(request, env, ctx);
-                }
-                return serveSite(request, env) ?? app.fetch(request, env, ctx);
-            },
+            () =>
+                withD1DisconnectDeadline(request, () => {
+                    // A port host belongs to a sandbox, a site's host to the site.
+                    const port = sandboxPortHost(
+                        env,
+                        new URL(request.url).hostname,
+                    );
+                    if (port) {
+                        return new Hono<Env>()
+                            .use("*", edgeRateLimit)
+                            .all("*", () => servePort(request, env, ctx, port))
+                            .onError(handleError)
+                            .fetch(request, env, ctx);
+                    }
+                    return (
+                        serveSite(request, env) ?? app.fetch(request, env, ctx)
+                    );
+                }),
         ),
     scheduled: (controller, env, ctx) =>
         withD1Calls(

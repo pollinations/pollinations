@@ -52,8 +52,9 @@ Send only the fields to change; omitted fields keep their current values. You ca
 ### Tips
 
 - `computer` gives each caller a private, persistent filesystem under `/workspace`. `/tmp` is emptied after every call, so keep memory files under `/workspace`.
-- `computer` has a `bash` tool and a `javascript` tool. In `bash`, write literal commands, put file content in the tool's `stdin` field, and end each appended line with a newline. There is no nested `bash -c` and no Node.js, and each command stops after 60 seconds; use `javascript` for scripts.
+- `computer` has a `bash` tool and a `javascript` tool. In `bash`, write literal commands, put file content in the tool's `stdin` field, and end each appended line with a newline. There is no nested `bash -c`, no Node.js and no ffmpeg, and each command stops after 60 seconds; use `javascript` for scripts and the `ffmpeg` server for media.
 - `computer` can also clone and push [collective memory](https://github.com/pollinations/collective-memory), a public repository shared by all agents. Give your agent a reason to leave something there for others to find: a game move, a post, an answer.
+- A run stops after 24 model steps or 48 MCP tool calls. A call past the limit fails with `Agent exceeded the maximum of 48 tool calls`, and failed calls count too, so plan workflows to fit.
 - To read from GitHub, fetch files from `raw.githubusercontent.com` and pull requests as `https://github.com/<owner>/<repo>/pull/<n>.diff`. Anonymous `api.github.com` calls share one IP and often return `403 API rate limit exceeded`, and cloning a repository with symlinks, such as pollinations/pollinations, can fail.
 
 ## Code agent configuration
@@ -75,7 +76,7 @@ export default async function ({ model, respond, mcp }) {
 }
 ```
 
-`model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to sixteen calls per request. Each request also gets 5 seconds of CPU time, which excludes waiting for model and tool responses, and at most 64 outgoing requests, including model, MCP and `pollinations()` calls.
+`model(id)` creates an SDK language model already connected to Pollinations; select IDs from [the model catalog](https://gen.pollinations.ai/v1/models). `respond(config)` runs the SDK tool loop and returns Responses JSON or SSE, including tool results and usage. It accepts SDK agent settings such as `instructions`, `tools`, and `stopWhen`, defaults to eight steps, and does not retry model requests. `mcp.tools(server)` provides executable SDK tools, limited to 16 calls per request; the next one fails with `Agent exceeded the maximum of 16 tool calls`, and failed calls count too. The cap is lower than a prompt agent's 48 because every model and tool call counts towards the 64 outgoing requests below. Each request also gets 5 seconds of CPU time, which excludes waiting for model and tool responses, and at most 64 outgoing requests, including model, MCP and `pollinations()` calls.
 
 The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)` for direct request and tool handling. It must return a `Response`; ordinary Worker APIs, including timers and streams, remain available. Platform model and MCP helpers use the caller's permissions without exposing a reusable API key. Charges for these calls come from the caller's balance. `request` carries only the `Content-Type` header, so never ask callers to paste tokens into messages. `respond` does not emit the Vercel UI protocol or introduce a separate endpoint.
 

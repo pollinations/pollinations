@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import * as holdLimits from "../../../../shared/billing/hold-limits.ts";
 import {
     gpuBackupKey,
     readGpuServers,
@@ -71,6 +72,7 @@ import {
     modelOf,
     paymentsFailing,
     pings,
+    questBackupAlert,
     recordSignInProbes,
     STRANDED_HOLD_SECONDS,
     signInFailing,
@@ -536,6 +538,7 @@ export class Watch extends DurableObject {
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
             if (found[key].kind === "PRIMARY_WEAK") delete found[key];
+        await this.questBackup(data, events, timestamp);
         await this.daily(now, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
@@ -869,6 +872,35 @@ export class Watch extends DurableObject {
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
+        }
+    }
+
+    async questBackup(data, events, timestamp) {
+        try {
+            const row = await this.env.DB.prepare(
+                "SELECT day, amount FROM quest_backup_spend WHERE day = date('now')",
+            ).first();
+            if (!row) return;
+            const last = await this.ctx.storage.get("questBackup");
+            const sent = last?.day === row.day ? last.percent : 0;
+            const card = questBackupAlert(row.amount, sent, data, holdLimits);
+            if (!card) return;
+            const receipt = await this.writes(() => post(this.env, card));
+            if (!receipt) return;
+            await this.ctx.storage.put("questBackup", {
+                day: row.day,
+                percent: card.percent,
+            });
+            if (receipt.id)
+                events.push({
+                    timestamp,
+                    incident_id: receipt.id,
+                    event: "alert",
+                    kind: "QUEST_BACKUP_BUDGET",
+                    severity: severity[card.color],
+                });
+        } catch (error) {
+            console.error(`Quest backup budget: ${error.message}`);
         }
     }
 

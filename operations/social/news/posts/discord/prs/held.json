@@ -13,11 +13,6 @@
       "required": [
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
-    },
-    "23766": {
-      "merge_sha": "0a2cad9490ade76f753e4d7964d99e7998f83d39",
-      "merged_at": "2026-12-20T17:52:44Z",
-      "required": []
     }
   },
   "production": "249fc3d85d56efa5b6a6464fd3e27aeeed30a7b0",

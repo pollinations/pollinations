@@ -12,11 +12,18 @@ const { formatTimestamp } = await import(
     "../frontend/src/components/pollen/last-events-panel.tsx"
 );
 
-/** The API sends UTC wall-clock strings, e.g. "2026-12-20 12:35:00". */
+/**
+ * The API sends a UTC wall-clock string such as "2026-12-20 12:35:00" that the
+ * panel parses as UTC and renders in the viewer's timezone. This builds the
+ * string for a given *local* wall-clock time, so the expected output does not
+ * depend on the timezone the tests run in.
+ */
 function apiTimestampAtLocalTime(hour: number, minute: number): string {
-    const local = new Date("2026-12-20T00:00:00Z");
-    local.setHours(hour, minute, 0, 0);
-    return local.toISOString().replace("T", " ").slice(0, 19);
+    const local = new Date(2026, 11, 20, hour, minute, 0, 0);
+    const utcWallClock = new Date(
+        local.getTime() - local.getTimezoneOffset() * 60_000,
+    );
+    return utcWallClock.toISOString().replace("T", " ").slice(0, 19);
 }
 
 it("formats event times in en-US, whatever the browser locale", () => {

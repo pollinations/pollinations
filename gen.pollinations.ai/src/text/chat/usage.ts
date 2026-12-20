@@ -69,16 +69,22 @@ export function hasChatOutput(message?: Record<string, unknown>): boolean {
     );
 }
 
-// OpenRouter can preserve a more specific provider reason alongside "stop".
-// Never copy a provider string into telemetry or guess from a mixed result.
+// Compare the labels so native "STOP" and normalized "stop" agree.
 export function emptyChatDiagnostic(
     choices: CompletionChoice[],
 ): UpstreamError["diagnostic"] {
-    const [reason, ...others] = choices.map(
-        (choice) => choice.native_finish_reason ?? choice.finish_reason,
-    );
-    if (others.some((other) => other !== reason)) return "chat_empty_unknown";
-    switch (reason) {
+    const [first, ...others] = choices.map(emptyChoiceDiagnostic);
+    return first && others.every((label) => label === first)
+        ? first
+        : "chat_empty_unknown";
+}
+
+// OpenRouter can preserve a more specific provider reason alongside "stop".
+// Never copy a provider string into telemetry.
+function emptyChoiceDiagnostic(
+    choice: CompletionChoice,
+): UpstreamError["diagnostic"] {
+    switch (choice.native_finish_reason ?? choice.finish_reason) {
         case "STOP":
         case "stop":
         case "end_turn":
@@ -100,8 +106,6 @@ export function emptyChatDiagnostic(
         case "BLOCKLIST":
         case "SPII":
         case "MODEL_ARMOR":
-        case "content_filter":
-        case "content-filter":
             return "chat_empty_filtered";
         case "RECITATION":
             return "chat_empty_recitation";

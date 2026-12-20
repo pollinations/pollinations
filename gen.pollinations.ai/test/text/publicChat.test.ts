@@ -721,7 +721,13 @@ it.each([null, "", " \n\t"])(
     },
 );
 
-it("leaves missing and conflicting empty finish reasons unknown", () => {
+it("compares native and normalized empty finishes by diagnostic", () => {
+    expect(
+        emptyChatDiagnostic([
+            { finish_reason: "stop", native_finish_reason: "STOP" },
+            { finish_reason: "stop" },
+        ]),
+    ).toBe("chat_empty_stop");
     expect(emptyChatDiagnostic([])).toBe("chat_empty_unknown");
     expect(
         emptyChatDiagnostic([

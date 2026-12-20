@@ -1189,7 +1189,7 @@ export async function trackResponse(
                   // The stream validator only reports empty length finishes.
                   errorMessage:
                       emptyChat.errorCode === "empty_response"
-                          ? "chat_empty_length"
+                          ? ("chat_empty_length" satisfies UpstreamError["diagnostic"])
                           : emptyChat.message,
               }
             : eventType === "generate.text"

@@ -15,7 +15,7 @@ Deploy observability pipes and datasources to Tinybird Cloud.
 - If `tb --cloud` is missing, or Tinybird says this is a Forward workspace but the CLI is Classic, fix PATH so `~/.local/bin` wins. The Classic CLI is kept only as `tb-classic`.
 - Run commands from `enter.pollinations.ai/observability`.
 - Set `TB_TOKEN` explicitly to a token with `WORKSPACE:DEPLOY` for the target workspace, and pass `--host` on every deploy command. Do not rely on `.tinyb` or `tb workspace use` for workspace selection.
-- `SELECT 1` succeeding doesn't mean a token can read datasources (`PIPES:READ` vs `DATASOURCES:READ` vs `WORKSPACE:DEPLOY`). Probe with a SELECT on a known datasource before relying on a token for a new path.
+- `SELECT 1` cannot verify a token's grants. Test the operation the consumer actually uses.
 
 ## Workspaces
 
@@ -23,7 +23,7 @@ Two workspaces, same region (`gcp-europe-west2`). Pipes and datasources must be 
 
 | Workspace | Receives traffic from | UI |
 |-----------|-----------------------|----|
-| `pollinations_enter` | production worker only | https://cloud.tinybird.co/gcp/europe-west2/pollinations_enter |
+| `pollinations_enter` | production Workers and GitHub Actions | https://cloud.tinybird.co/gcp/europe-west2/pollinations_enter |
 | `pollinations_enter_staging` | staging worker + dev worker + local `npm run dev` | https://cloud.tinybird.co/gcp/europe-west2/pollinations_enter_staging |
 
 Workspace routing is token-scoped: the same regional host serves both workspaces, and the token selects the workspace.
@@ -113,23 +113,27 @@ Staging and prod are separate approvals — don't batch them into one command, s
 
 ## Step 3: Verify
 
-Verify the staging deployment and test the deployed endpoints with the read token for the same workspace.
+Check the deployment with the target workspace's deploy token. Omit `--staging` when checking live endpoints.
 
 ```bash
-set -o pipefail
 tb --staging --cloud --host "$TB_HOST" endpoint ls
 tb --cloud --host "$TB_HOST" deployment ls
-
-TINYBIRD_TOKEN="$(SOPS_AGE_KEY=$(security find-generic-password -a "$USER" -s sops-age-key -w 2>/dev/null || true) \
-  sops -d ../secrets/staging.vars.json | jq -r '.TINYBIRD_READ_TOKEN')"
-curl -fsS "https://api.europe-west2.gcp.tinybird.co/v0/pipes/weekly_usage_stats.json?weeks_back=12" \
-  -H "Authorization: Bearer $TINYBIRD_TOKEN" | jq -e '
-    if has("error") then error(.error)
-    elif (.data | type) != "array" then error("Missing data array")
-    else .data | length end'
 ```
 
-For prod verification, swap `staging.vars.json` to `prod.vars.json` and do not use `--staging`.
+Verify each changed reader with its [own token](../enter-services/token-rotation.md#tinybird)
+in that workspace. These jobs have READ only on the listed endpoints.
+
+| Job | Allowed endpoints |
+|---|---|
+| App metrics | `app_byop_hostnames`, `app_request_counts`, `app_byop_request_counts` |
+| Weaver | `paid_customers` |
+| Username sync | `github_username_sync` |
+| Community leaderboards | `infra_watch_image_leaderboard`, `infra_watch_text_leaderboard` |
+
+Check the response shape and row count. For username sync, require a nonempty
+response matching `expected` and a snapshot at most six hours old. Confirm unrelated
+endpoints and raw tables deny access. Report only status and counts. For append-only tokens,
+verify ingestion on staging and check the next normal production run.
 
 ---
 

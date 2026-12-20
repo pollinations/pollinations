@@ -144,6 +144,10 @@ export default defineConfig(async ({ mode }) => {
                     ],
                     bindings: {
                         TEST_MIGRATIONS: migrations,
+                        GPU_BACKUP_ROUTES: {
+                            "https://dreamshaper-backend.test":
+                                "https://dreamshaper-backup.test",
+                        },
                         TEST_VCR_MODE: env.TEST_VCR_MODE || "replay-or-record",
                     },
                     // The media Worker's bucket, so each test can reset it.

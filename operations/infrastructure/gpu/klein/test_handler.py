@@ -22,7 +22,7 @@ from PIL import Image
 pipeline = Mock(image_processor=Flux2ImageProcessor())
 pipeline.to.return_value = pipeline
 with (
-    patch.dict(os.environ, {"PLN_GPU_TOKEN": "local-test-token"}),
+    patch.dict(os.environ, {"PLN_GPU_TOKEN": "local-test-token", "GPU_DIRECT_URL": "https://backup.test"}),
     patch.object(Flux2KleinPipeline, "from_pretrained", return_value=pipeline),
 ):
     if __package__:
@@ -57,6 +57,13 @@ class KleinInputTest(unittest.TestCase):
         self.generator = self.generator_patch.start()
         self.addCleanup(self.generator_patch.stop)
         self.addCleanup(self.client.close)
+
+    def test_backup_probe_skips_pipeline(self):
+        path = "/generate/health"
+        self.assertEqual(self.client.post(path).status_code, 403)
+        response = self.client.post(path, headers={"x-backend-token": "local-test-token"})
+        self.assertEqual(response.status_code, 204)
+        pipeline.assert_not_called()
 
     def generate(self, images):
         return self.client.post(

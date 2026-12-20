@@ -12,10 +12,9 @@ import {
     requestMedia,
 } from "../utils/coreUtils.js";
 
-// gen's input limits: 25 MB for transcription, 50 MB for voice isolation,
-// voice changing and stem separation.
-const TRANSCRIPTION_MAX_MB = 25;
-const SPEECH_TRANSFORM_MAX_MB = 50;
+// gen's input limit for audio uploads (transcription, voice isolation,
+// voice changing and stem separation).
+const AUDIO_MAX_MB = 50;
 const SOURCE_AUDIO_TIMEOUT_MS = 60_000;
 
 function publicAudioUrl(source) {
@@ -29,7 +28,15 @@ function publicAudioUrl(source) {
 }
 
 /** Fetch the audio bytes we were asked to process from a validated public URL. */
-async function fetchPublicAudio(source, maxMb) {
+async function fetchPublicAudio(source, maxMb, context) {
+    // Check the key with gen first, so a request without a valid key cannot
+    // make this server fetch a URL it names.
+    const keyCheck = await fetchResponseWithAuth(
+        buildUrl("/account/key"),
+        {},
+        context,
+    );
+    await keyCheck.body?.cancel().catch(() => undefined);
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.
@@ -78,7 +85,8 @@ async function transformSpeech(params, context, { endpoint, name }) {
     const { source, ...fields } = params;
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(source),
-        SPEECH_TRANSFORM_MAX_MB,
+        AUDIO_MAX_MB,
+        context,
     );
 
     const form = new FormData();
@@ -107,7 +115,8 @@ export async function transcribeAudio(params, context) {
     requireApiKey(context);
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(params.source),
-        TRANSCRIPTION_MAX_MB,
+        AUDIO_MAX_MB,
+        context,
     );
 
     const form = new FormData();
@@ -280,7 +289,7 @@ export const audioTools = [
             source: z
                 .url()
                 .describe(
-                    "Direct public HTTPS URL for an audio file, up to 25 MB",
+                    "Direct public HTTPS URL for an audio file, up to 50 MB",
                 ),
             model: z
                 .string()

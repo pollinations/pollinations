@@ -1346,9 +1346,10 @@ describe("text requests through the gateway", () => {
 
     /**
      * Starts a stream whose caller can leave, as Cloudflare reports it: the
-     * request's signal aborts and the response body is cancelled.
+     * request's signal aborts and the response body is cancelled. A caller
+     * that left early is gone before the request reaches Gen.
      */
-    async function leavingChat() {
+    async function leavingChat({ leftEarly = false } = {}) {
         const { key, userId } = await account({ pack: 1 });
         let answer: (response: Response) => void = () => {};
         let called: () => void = () => {};
@@ -1364,6 +1365,7 @@ describe("text requests through the gateway", () => {
         );
         const stream = new TextEncoderStream();
         const caller = new AbortController();
+        if (leftEarly) caller.abort();
         const ctx = createExecutionContext();
         const settled = new Set<Promise<unknown>>();
         const handed: Promise<unknown>[] = [];
@@ -1407,7 +1409,6 @@ describe("text requests through the gateway", () => {
                 ),
             /** Work handed to waitUntil that has not finished. */
             running: () => handed.filter((promise) => !settled.has(promise)),
-            settled: (promise: Promise<unknown>) => settled.has(promise),
         };
     }
 
@@ -1436,17 +1437,22 @@ describe("text requests through the gateway", () => {
     it("keeps a request running after its caller leaves, and settles it once", async () => {
         const chat = await leavingChat();
         chat.leave();
-        const running = chat.running();
+        // Work that does not wait on the provider, such as key-cache
+        // writes, finishes on its own.
+        await vi.waitUntil(() => chat.running().length <= 1);
+        await new Promise((resolve) => setTimeout(resolve, 50));
+        // A disconnect cancels all work not handed to waitUntil, so the
+        // request waiting on its provider must be there, and only it.
+        const waiting = chat.running();
+        expect(waiting).toHaveLength(1);
         chat.answer();
         chat.provider
             .write(finished(100))
             .then(() => chat.provider.close())
             .catch(() => {});
-        await vi.waitUntil(async () => (await heldTotal(chat.userId)) === 0);
-        // A disconnect cancels all work not handed to waitUntil, so the
-        // request waiting on its provider must have been there.
-        expect(running.some(chat.settled)).toBe(true);
+        await waiting[0];
         await waitOnExecutionContext(chat.ctx);
+        expect(await heldTotal(chat.userId)).toBe(0);
         const { pack, events } = await charges(chat.userId);
         expect(pack).toBeCloseTo(1 - priceOf(100), 7);
         expect(events).toHaveLength(1);
@@ -1480,28 +1486,28 @@ describe("text requests through the gateway", () => {
         });
     });
 
-    it("releases the hold when the provider has not answered 20 s after its caller left", async () => {
-        const chat = await leavingChat();
+    it("counts from the start a caller that left before its request reached Gen", async () => {
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
+            const chat = await leavingChat({ leftEarly: true });
             chat.leave();
-            await vi.advanceTimersByTimeAsync(20_000);
-            expect(await holdGoneNow(chat.userId)).toBe(true);
-            // A provider that still answers in time is charged once.
+            await vi.advanceTimersByTimeAsync(10_000);
             chat.answer();
-            chat.provider
-                .write(finished(100))
-                .then(() => chat.provider.close())
-                .catch(() => {});
+            await chat.provider.write(
+                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
+            );
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(await holdGoneNow(chat.userId)).toBe(true);
+            chat.provider.close().catch(() => {});
             await vi.runOnlyPendingTimersAsync();
+            vi.useRealTimers();
+            await waitOnExecutionContext(chat.ctx);
+            const { pack, events } = await charges(chat.userId);
+            expect(pack).toBeCloseTo(1 - chat.held, 7);
+            expect(events).toHaveLength(1);
         } finally {
             vi.useRealTimers();
         }
-        await waitOnExecutionContext(chat.ctx);
-        expect(await heldTotal(chat.userId)).toBe(0);
-        const { pack, events } = await charges(chat.userId);
-        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
-        expect(events).toHaveLength(1);
     });
 
     it("lets the Quest balance pay for a question about an image", async () => {

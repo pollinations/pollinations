@@ -111,7 +111,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseFunds, releaseRequestHold } from "../utils/wallet-hold.ts";
+import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -193,9 +193,10 @@ export type TrackEnv = {
 };
 
 // Cloudflare stops a request's background work 30 s after the caller leaves.
-// A stream whose usage has not arrived 20 s after that pays its hold instead,
-// and a provider that has not answered by then has its hold released. The
-// last 10 s are for those D1 writes, which retry while D1 is overloaded.
+// A stream whose usage has not arrived 20 s after that pays its hold instead;
+// the last 10 s are for settlement's D1 writes, which retry while D1 is
+// overloaded. A provider still silent when Cloudflare stops the work leaves
+// its hold to expire after 20 minutes: rare, and it never bills wrongly.
 const DISCONNECTED_USAGE_GRACE_MS = 20_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
@@ -338,7 +339,6 @@ export const track = (eventType: EventType) =>
         let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
         let disconnectedAt: number | undefined;
         let billingStarted = false;
-        let handlerDone = false;
         const deadline = new AbortController();
         const disconnected = () => {
             if (billingStarted || disconnectedAt) return;
@@ -348,15 +348,9 @@ export const track = (eventType: EventType) =>
                 DISCONNECTED_USAGE_GRACE_MS,
             );
         };
-        c.req.raw.signal.addEventListener("abort", disconnected);
-        // A provider that has not answered by the deadline may answer too late
-        // to settle, so its hold is released while there is time.
-        deadline.signal.addEventListener("abort", () => {
-            if (handlerDone) return;
-            const hold = c.var.walletHold;
-            c.set("walletHold", undefined);
-            c.executionCtx.waitUntil(releaseFunds(c, hold));
-        });
+        // The caller may have left before this request got here.
+        if (c.req.raw.signal.aborted) disconnected();
+        else c.req.raw.signal.addEventListener("abort", disconnected);
 
         // A caller that disconnects cancels whatever the request still
         // awaits. The handler holds wallet funds while it waits for the
@@ -366,7 +360,6 @@ export const track = (eventType: EventType) =>
         const handled = next();
         c.executionCtx.waitUntil(handled.catch(() => {}));
         await handled;
-        handlerDone = true;
 
         // Audio and embeddings handlers return only a Response, so they pass
         // the provider's ID on an internal header.

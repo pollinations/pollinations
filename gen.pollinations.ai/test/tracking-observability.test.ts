@@ -57,6 +57,7 @@ import {
 } from "@/middleware/model.ts";
 import {
     reduceAdjustmentsToEventFields,
+    type StreamProtocol,
     track,
     trackResponse,
 } from "@/middleware/track.ts";
@@ -209,6 +210,7 @@ function createTrackedResponseApp(
     eventType: "generate.image" | "generate.text" | "generate.audio",
     result: Response | Error,
     model: ModelName = "openai/gpt-5.4-nano",
+    streamProtocol?: StreamProtocol,
 ) {
     const app = new Hono<Env>();
 
@@ -230,9 +232,16 @@ function createTrackedResponseApp(
         });
         await next();
     });
-    app.all("/upstream", track(eventType), () => {
+    app.all("/upstream", track(eventType), (c) => {
         if (result instanceof Error) throw result;
-        return result.clone();
+        const response = result.clone();
+        // Only the native Responses route declares its stream protocol.
+        if (streamProtocol)
+            c.var.track.overrideResponseTracking(
+                response.clone(),
+                streamProtocol,
+            );
+        return response;
     });
     app.onError(handleError);
 
@@ -3585,6 +3594,8 @@ describe("tracking observability", () => {
         const response = await createTrackedResponseApp(
             "generate.text",
             upstream,
+            "openai/gpt-5.4-nano",
+            "responses",
         ).fetch(
             new Request("https://gen.pollinations.ai/upstream", {
                 method: "POST",
@@ -3744,6 +3755,7 @@ describe("tracking observability", () => {
 function requestTrackingFixture(
     streamRequested = false,
     model: ModelName = "openai/gpt-5.4-nano",
+    streamProtocol?: StreamProtocol,
 ) {
     const definition = getRegistryModelDefinition(model);
     const modelCostDefinition = definition.cost;
@@ -3759,6 +3771,7 @@ function requestTrackingFixture(
         modelCostDefinition,
         modelPriceDefinition,
         streamRequested,
+        streamProtocol,
     };
 }
 
@@ -4571,7 +4584,7 @@ describe("trackResponse community proxy usage", () => {
             })}\n\n`,
         );
 
-    it.each([
+    it.each<[string, () => Response, StreamProtocol?]>([
         ["Chat JSON completion tokens", () => json(overCompletion)],
         [
             "reasoning added to visible output",
@@ -4622,20 +4635,27 @@ describe("trackResponse community proxy usage", () => {
                         },
                     })}\n\n`,
                 ),
+            "responses",
         ],
         // A counter that is not a number is not within the ceiling either.
-        ["a count that is not a number", cacheWrites("bad")],
+        ["a count that is not a number", cacheWrites("bad"), "responses"],
         // Read as 2,000,001 prompt tokens less 2,000,000 cache writes: a sum
         // of 1, billed as the 2,000,001.
-        ["a negative count that cancels the rest", cacheWrites(-2_000_000)],
+        [
+            "a negative count that cancels the rest",
+            cacheWrites(-2_000_000),
+            "responses",
+        ],
     ])(
         "does not bill a proxy past the ceiling: %s",
-        async (_name, response) => {
+        async (_name, response, streamProtocol) => {
             const reply = response();
             const tracking = await trackResponse(
                 "generate.text",
                 requestTrackingFixture(
                     reply.headers.get("content-type") === "text/event-stream",
+                    undefined,
+                    streamProtocol,
                 ),
                 reply,
                 served(proxy),
@@ -4752,7 +4772,7 @@ describe("trackResponse community proxy usage", () => {
     it("still bills a proxy's streamed answer with zero counts", async () => {
         const tracking = await trackResponse(
             "generate.text",
-            requestTrackingFixture(true),
+            requestTrackingFixture(true, undefined, "responses"),
             cacheWrites(0)(),
             served(proxy),
         );

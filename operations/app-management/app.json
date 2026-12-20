@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Echo Dungeon",
+    "url": "https://echo-dungeon.pollinations.app",
+    "description": "Voice-controlled AI dungeon adventure hosted on Pollinations Sites, featuring live microphone equalizer, spoken Game Master responses, and Pollinations Connect.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": "armin2588",
+    "other": null,
+    "submittedDate": "2026-12-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23537",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/8957e641-aa0a-4545-9995-acc0b10790d9"
+  },
+  {
     "emoji": "📚",
     "name": "Oakawol Calorie Tracker",
     "url": "https://calorie.oakawol.online",

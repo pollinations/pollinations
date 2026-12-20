@@ -217,7 +217,7 @@ describe("getGenerationModelRegistry", () => {
         const questModels = [];
         for (const id of getModels()) {
             const definition = getRegistryModelDefinition(id);
-            // Access follows the requested public model, including its internal fallbacks.
+            // Internal backups have their own access requirements.
             if (definition.fallbackOnly) continue;
             if (["azure", "fireworks"].includes(definition.provider)) continue;
             expect(definition.paidOnly, id).toBe(!exceptions.has(id));

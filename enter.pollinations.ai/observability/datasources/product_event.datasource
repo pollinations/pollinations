@@ -6,8 +6,10 @@ DESCRIPTION >
     checkout starts, auto top-up toggles and pre-login auth-flow stages
     (sign_in_*, device_*, authorize_granted, link_*). Server-authenticated
     user IDs join directly to d1_user (signups) and stripe_event (fulfilled
-    payments). flow_id is only the device_code row id, never a code, token or
-    email: the browser sends no identifier at all. client_id is the public app
+    payments). flow_id is the device_code row id for device events or a
+    keyed digest of OAuth state on sign_in_returned and sign_in_failed
+    to group retries of one attempt. No raw state, code, token or browser
+    identifier is stored. client_id is the public app
     key. Browser events carry where the visit came from: referrer_host
     (hostname only) and utm_* from the landing URL. country is the ISO code
     Cloudflare derives from the connection (CF-IPCountry), never the IP; empty

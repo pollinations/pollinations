@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import * as holdLimits from "../../../../shared/billing/hold-limits.ts";
 import {
     gpuBackupKey,
     readGpuServers,
@@ -71,6 +72,7 @@ import {
     modelOf,
     paymentsFailing,
     pings,
+    questBackupAlert,
     recordSignInProbes,
     STRANDED_HOLD_SECONDS,
     signInFailing,
@@ -536,6 +538,7 @@ export class Watch extends DurableObject {
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
             if (found[key].kind === "PRIMARY_WEAK") delete found[key];
+        await this.questBackup(data, events, timestamp);
         await this.daily(now, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
@@ -872,6 +875,35 @@ export class Watch extends DurableObject {
         }
     }
 
+    async questBackup(data, events, timestamp) {
+        try {
+            const row = await this.env.DB.prepare(
+                "SELECT day, amount FROM quest_backup_spend WHERE day = date('now')",
+            ).first();
+            if (!row) return;
+            const last = await this.ctx.storage.get("questBackup");
+            const sent = last?.day === row.day ? last.percent : 0;
+            const card = questBackupAlert(row.amount, sent, data, holdLimits);
+            if (!card) return;
+            const receipt = await this.writes(() => post(this.env, card));
+            if (!receipt) return;
+            await this.ctx.storage.put("questBackup", {
+                day: row.day,
+                percent: card.percent,
+            });
+            if (receipt.id)
+                events.push({
+                    timestamp,
+                    incident_id: receipt.id,
+                    event: "alert",
+                    kind: "QUEST_BACKUP_BUDGET",
+                    severity: severity[card.color],
+                });
+        } catch (error) {
+            console.error(`Quest backup budget: ${error.message}`);
+        }
+    }
+
     // Read the completed UTC day once the catalog is available. If Tinybird
     // fails, retry the same day. Once built, keep the card until Discord accepts it.
     async daily(now, official) {
@@ -1147,12 +1179,16 @@ export class Watch extends DurableObject {
         const state = (await this.ctx.storage.get("community")) ?? {};
         if (now - (state.at ?? 0) < CYCLE_MS) return;
         state.at = now;
-        // A model gone from the catalog keeps its backoff for a week; a quiet
-        // period lasts a week at most.
         const listed = new Set(catalog.map((m) => m.name));
+        // A model gone from the catalog keeps its backoff for a week, and so
+        // does a failed probe: idle models are never probed again, so an
+        // older failure would keep telling a broken stream or outage nobody
+        // has seen since. A quiet period lasts a week at most.
         state.schedule = Object.fromEntries(
             Object.entries(state.schedule ?? {}).filter(
-                ([name, s]) => listed.has(name) || now - s.lastAt < FORGET_MS,
+                ([name, s]) =>
+                    (listed.has(name) && !s.failures) ||
+                    now - s.lastAt < FORGET_MS,
             ),
         );
         state.quiet = Object.fromEntries(
@@ -1264,7 +1300,8 @@ export class Watch extends DurableObject {
                     rejected.add(channel);
                     continue;
                 }
-                for (const k of incident.quiet) state.quiet[k] = now;
+                // After this cycle's probes, so a told probe is never newer.
+                for (const k of incident.quiet) state.quiet[k] = Date.now();
                 if (incident.kind === "listings")
                     await this.ctx.storage.put("listings", listings.saved);
                 // A told mismatch needs a new check before it is due again.

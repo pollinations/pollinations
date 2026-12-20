@@ -4,6 +4,7 @@ DESCRIPTION >
     company-wide, so its cost side must be too) and the legacy migration row.
     Supports start_date param for single-week queries to avoid Tinybird timeouts.
 
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE weekly_traffic_totals_node

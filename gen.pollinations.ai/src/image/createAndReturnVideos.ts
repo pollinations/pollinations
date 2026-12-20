@@ -97,7 +97,6 @@ export async function createAndReturnVideo(
         case "alibaba/wan-2.2-fast":
         case "x-ai/grok-imagine-video:fal":
         case "x-ai/grok-imagine-video-1.5:fal":
-        case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
         case "meta/muse-video-2":
             result = await callFalFallbackVideo(prompt, safeParams);

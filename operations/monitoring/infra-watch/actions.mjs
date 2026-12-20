@@ -48,11 +48,12 @@ const failedJob = async (run) => {
 };
 
 // Cards go out in order; the first one Discord doesn't take stops the
-// check, and the state saved stops before it, so the next check posts it
+// check, and the state saved leaves it unjudged, so the next check posts it
 // again. The job then fails, so a broken webhook shows in Actions.
-let next = state;
+const { todo, state: start } = pending(state, runs, REPO);
+let next = start;
 let undelivered = null;
-for (const run of pending(state, runs, REPO)) {
+for (const run of todo) {
     const { post, state: after } = apply(next, run);
     if (post) {
         const job = post.conclusion === "success" ? null : await failedJob(run);

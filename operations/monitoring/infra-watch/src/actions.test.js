@@ -20,6 +20,7 @@ const run = (conclusion, at, extra = {}) => ({
     head_repository: { full_name: REPO },
     head_sha: "f4d4c9f105abcdef",
     event: "push",
+    run_attempt: 1,
     conclusion,
     updated_at: `2026-12-20T10:${String(at).padStart(2, "0")}:00Z`,
     html_url: `https://github.com/${REPO}/actions/runs/${id + 1}`,
@@ -29,7 +30,9 @@ const run = (conclusion, at, extra = {}) => ({
 // One check over the runs GitHub lists then: the conclusions posted.
 const check = (s, runs) => {
     const posted = [];
-    for (const r of pending(s.state, runs, REPO)) {
+    const { todo, state } = pending(s.state, runs, REPO);
+    s.state = state;
+    for (const r of todo) {
         const next = apply(s.state, r);
         if (next.post) posted.push(next.post.conclusion);
         s.state = next.state;
@@ -75,9 +78,36 @@ test("only a newer run or a rerun of the failing run recovers", () => {
     const rerun = {
         ...failed,
         conclusion: "success",
+        run_attempt: 2,
         updated_at: "2026-12-20T10:04:00Z",
     };
     assert.deepEqual(check(s, [rerun, older]), ["success"]);
+});
+
+test("a rerun passing an earlier failure leaves a newer one failing", () => {
+    const s = { state: {} };
+    check(s, [run("success", 1)]);
+    const f20 = run("failure", 2);
+    const f21 = run("failure", 3);
+    assert.deepEqual(check(s, [f21, f20]), ["failure"]);
+    const rerun = { ...f20, conclusion: "success", run_attempt: 2 };
+    rerun.updated_at = "2026-12-20T10:04:00Z";
+    assert.deepEqual(check(s, [f21, rerun]), []);
+    const fixed = { ...f21, conclusion: "success", run_attempt: 2 };
+    fixed.updated_at = "2026-12-20T10:05:00Z";
+    assert.deepEqual(check(s, [fixed, rerun]), ["success"]);
+});
+
+test("a run listed late is still judged, whatever completed after it", () => {
+    const s = { state: {} };
+    const main = { head_branch: "main" };
+    const ok = run("success", 1, main);
+    check(s, [ok]);
+    // production finished later but was read first; main's failure, at the
+    // same second as another run, shows up only on the next check.
+    check(s, [run("success", 3), ok]);
+    const late = run("failure", 3, main);
+    assert.deepEqual(check(s, [late, ok]), ["failure"]);
 });
 
 test("ignores forks, pull requests, issue bots and other branches", () => {
@@ -92,7 +122,7 @@ test("ignores forks, pull requests, issue bots and other branches", () => {
         { ...run("failure", 0), id: 0 },
     ];
     // The first check judges each workflow's newest run only.
-    const found = pending({}, runs, REPO);
+    const { todo: found } = pending({}, runs, REPO);
     assert.deepEqual(
         found.map((r) => `${r.head_branch} ${r.conclusion}`),
         ["main failure", "production success"],
@@ -118,7 +148,7 @@ test("card lists workflow, branch, failing job and run link", () => {
 });
 
 test("a card Discord refuses fails the job and is posted next check", async (t) => {
-    const w = { runs: [], refuse: false, posts: [] };
+    const w = { runs: [], refuse: null, posts: [] };
     const server = createServer((req, res) => {
         let body = "";
         req.on("data", (chunk) => {
@@ -140,7 +170,7 @@ test("a card Discord refuses fails the job and is posted next check", async (t) 
                             : [],
                     }),
                 );
-            if (w.refuse) {
+            if (body.includes(w.refuse)) {
                 res.statusCode = 400;
                 return res.end("{}");
             }
@@ -170,13 +200,19 @@ test("a card Discord refuses fails the job and is posted next check", async (t) 
 
     w.runs = [run("success", 1)];
     assert.equal(await once(), true);
-    w.runs = [run("failure", 2), ...w.runs];
-    w.refuse = true;
+    // Two workflows fail in the same second; Discord takes only the first.
+    const other = { workflow_id: 8, name: "Other" };
+    w.runs = [run("failure", 2), run("failure", 2, other), ...w.runs];
+    w.refuse = "Other";
     assert.equal(await once(), false);
-    assert.deepEqual(JSON.parse(await readFile(state, "utf8")).failing, {});
-    w.refuse = false;
+    assert.deepEqual(Object.keys(JSON.parse(await readFile(state)).failing), [
+        "7:production",
+    ]);
+    w.refuse = null;
+    assert.equal(await once(), true);
     assert.equal(await once(), true);
     assert.deepEqual(w.posts, [
         "❌ Action failed: Deploy / Cloudflare production",
+        "❌ Action failed: Other",
     ]);
 });

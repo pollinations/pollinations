@@ -1958,16 +1958,16 @@ describe("media.pollinations.ai", () => {
             size: 3,
         });
         expect(
-            new Uint8Array(await (await SELF.fetch(jsonUpload.url)).arrayBuffer()),
+            new Uint8Array(
+                await (await SELF.fetch(jsonUpload.url)).arrayBuffer(),
+            ),
         ).toEqual(new Uint8Array([1, 2, 3]));
 
         const boundary = "upper-multipart";
         const prefix = new TextEncoder().encode(
             `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="upper.png"\r\nContent-Type: image/png\r\n\r\n`,
         );
-        const suffix = new TextEncoder().encode(
-            `\r\n--${boundary}--\r\n`,
-        );
+        const suffix = new TextEncoder().encode(`\r\n--${boundary}--\r\n`);
         const multipartRes = await SELF.fetch(
             "https://media.pollinations.ai/upload",
             {
@@ -1983,8 +1983,7 @@ describe("media.pollinations.ai", () => {
             },
         );
         expect(multipartRes.status).toBe(200);
-        const multipartUpload =
-            (await multipartRes.json()) as UploadResponse;
+        const multipartUpload = (await multipartRes.json()) as UploadResponse;
         expect(multipartUpload).toMatchObject({
             contentType: "image/png",
             size: TINY_PNG.length,

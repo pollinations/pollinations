@@ -48,8 +48,7 @@ it("opens the editor with the key's current budget, not the one loaded with the 
         });
         const [edit] =
             renderer?.root.findAll(
-                (node) =>
-                    node.props.title === "Edit secret key Budgeted key",
+                (node) => node.props.title === "Edit secret key Budgeted key",
             ) ?? [];
         await act(async () => edit?.props.onClick());
 

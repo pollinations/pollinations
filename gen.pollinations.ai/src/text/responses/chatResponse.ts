@@ -73,6 +73,9 @@ function chatUsage(usage: ResponseUsage): JsonObject {
                 .invocation,
     );
     return {
+        ...(isObject(usage.cost) && typeof usage.cost.total_cost === "number"
+            ? { cost: usage.cost.total_cost }
+            : {}),
         prompt_tokens: usage.input_tokens,
         completion_tokens: usage.output_tokens,
         total_tokens: usage.total_tokens,

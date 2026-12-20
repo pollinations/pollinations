@@ -7,7 +7,7 @@ import {
     callHeyGenVideoAPI,
     callOpenRouterFlux31VideoAPI,
     callOpenRouterGrokVideoAPI,
-    callOpenRouterSeedance25FlashAPI,
+    callOpenRouterSeedanceAPI,
 } from "../../src/image/models/openRouterVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
@@ -87,20 +87,17 @@ describe("OpenRouter Seedance 2.5 Flash", () => {
         setOpenRouterEnv();
         const requests: Record<string, unknown>[] = [];
         mockHappyHorseSuccess(requests, 0.5);
-        const result = await callOpenRouterSeedance25FlashAPI(
-            "animate the scene",
-            {
-                ...baseParams,
-                model: "bytedance/seedance-2.5-flash:openrouter",
-                duration: 8,
-                resolution: "720p",
-                aspectRatio: "9:16",
-                audio: true,
-                reference_images: ["https://example.com/reference.png"],
-                reference_videos: ["https://example.com/reference.mp4"],
-                reference_audios: ["https://example.com/reference.mp3"],
-            },
-        );
+        const result = await callOpenRouterSeedanceAPI("animate the scene", {
+            ...baseParams,
+            model: "bytedance/seedance-2.5-flash:openrouter",
+            duration: 8,
+            resolution: "720p",
+            aspectRatio: "9:16",
+            audio: true,
+            reference_images: ["https://example.com/reference.png"],
+            reference_videos: ["https://example.com/reference.mp4"],
+            reference_audios: ["https://example.com/reference.mp3"],
+        });
         expect(requests[0]).toEqual({
             model: "bytedance/seedance-2.5-flash",
             prompt: "animate the scene",
@@ -134,6 +131,44 @@ describe("OpenRouter Seedance 2.5 Flash", () => {
     });
 });
 
+it.each([
+    ["edit", -1],
+    ["extend", 4],
+] as const)(
+    "passes Seedance 2.6 task_type=%s to the Seed provider",
+    async (task, duration) => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 1.7);
+        await callOpenRouterSeedanceAPI("Change the reference clip", {
+            ...baseParams,
+            model: "bytedance/seedance-2.6:openrouter",
+            resolution: "720p",
+            duration: 4,
+            task_type: task,
+            reference_videos: ["https://example.com/source.mp4"],
+        });
+        expect(requests[0]).toMatchObject({
+            model: "bytedance/seedance-2.6",
+            duration,
+            provider: {
+                only: ["seed"],
+                allow_fallbacks: false,
+                options: {
+                    seed: { parameters: { omni_reference_task_type: task } },
+                },
+            },
+            input_references: [
+                {
+                    type: "video_url",
+                    video_url: { url: "https://example.com/source.mp4" },
+                },
+            ],
+        });
+        expect(requests[0]).not.toHaveProperty("aspect_ratio");
+    },
+);
+
 describe("OpenRouter Seedance 2.5 Flash edits", () => {
     const params: ImageParams = {
         ...baseParams,
@@ -147,7 +182,7 @@ describe("OpenRouter Seedance 2.5 Flash edits", () => {
         setOpenRouterEnv();
         const requests: Record<string, unknown>[] = [];
         mockHappyHorseSuccess(requests, 0.4);
-        const result = await callOpenRouterSeedance25FlashAPI(
+        const result = await callOpenRouterSeedanceAPI(
             "Edit @Video1: make the sky red",
             params,
         );
@@ -166,7 +201,7 @@ describe("OpenRouter Seedance 2.5 Flash edits", () => {
             setOpenRouterEnv();
             const fetch = vi.spyOn(globalThis, "fetch");
             await expect(
-                callOpenRouterSeedance25FlashAPI("Edit @Video1", {
+                callOpenRouterSeedanceAPI("Edit @Video1", {
                     ...params,
                     task_type,
                 }),

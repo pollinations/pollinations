@@ -290,6 +290,13 @@ describe("usage command output", () => {
         expect(JSON.parse(await run(["--daily"]))).toHaveLength(2);
     });
 
+    it("refuses --limit on the raw --daily --csv export instead of ignoring it", async () => {
+        await expect(run(["--daily", "--csv", "--limit", "2"])).rejects.toThrow(
+            ExitSignal,
+        );
+        expect(urls).toEqual([]);
+    });
+
     it("keeps the rounded human table and raw CSV/balance output", async () => {
         expect(await run(["--history"], "human")).toContain("$0.0000");
         expect(await run(["--history", "--csv"])).toBe("a,b\n1,2\n");

@@ -1658,10 +1658,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     // The Sonar transform turns the caller's search options into web_search
     // tool settings.
     "perplexity/sonar": (options?: TransformOptions) =>
-        createPerplexityAgentConfig(
-            "perplexity/sonar",
-            options?.perplexityWebSearch,
-        ),
+        createPerplexityAgentConfig("perplexity", options?.perplexityWebSearch),
+    "perplexity/sonar:vercel": (options?: TransformOptions) =>
+        createPerplexityAgentConfig("vercel", options?.perplexityWebSearch),
 
     "accounts/fireworks/models/minimax-m3": () =>
         createFireworksModelConfig({
@@ -1850,23 +1849,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "stepfun/step-5",
             defaultOptions: {
                 provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
-            },
-        }),
-    // Pinned to StepFun's own endpoint; other OpenRouter endpoints differ in
-    // cache price, precision or context.
-    "stepfun/step-5-preview": () =>
-        createOpenRouterModelConfig({
-            model: "stepfun/step-5-preview",
-            defaultOptions: {
-                provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
-            },
-        }),
-    // Vercel's StepFun endpoint has no tools and Tencent caps output at 64K.
-    "stepfun/step-5-preview:vercel": () =>
-        createVercelAIGatewayModelConfig({
-            model: "stepfun/step-5-preview",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["deepinfra"] } },
             },
         }),
 

@@ -3,7 +3,11 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import type { Logger } from "@logtape/logtape";
-import { type ErrorVariables, handleError } from "@shared/error.ts";
+import {
+    type ErrorVariables,
+    errorCategory,
+    handleError,
+} from "@shared/error.ts";
 import stableStringify from "fast-json-stable-stringify";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -12,6 +16,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
 import {
+    CACHE_READ_RETRY_DELAYS_MS,
+    cacheFailureFields,
     createGenerationCache,
     type GenerationCacheAdapter,
     type GenerationCacheVariables,
@@ -382,6 +388,26 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(1);
     });
 
+    it("generates a stream uncached without retrying a failed lookup", async () => {
+        const adapter = createAdapter(new Map());
+        const get = vi
+            .spyOn(adapter, "get")
+            .mockRejectedValue(
+                new Error("get: We encountered an internal error. (10001)"),
+            );
+        const generation = createApp(adapter, true);
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            {} as CloudflareBindings,
+            executionContext(),
+        );
+
+        expect(await response.text()).toBe("origin");
+        expect(get).toHaveBeenCalledTimes(1);
+        expect(generation.originHits).toBe(1);
+    });
+
     it("replays all multipart fields while excluding credentials from cache identity", async () => {
         const cache = new Map<string, string>();
         const jobs: ReceivedJob[] = [];
@@ -546,6 +572,40 @@ describe("generation request deduplication", () => {
         },
     );
 
+    it("keeps Retry-After on a replayed balance refusal", async () => {
+        const generation = createApp(createAdapter(new Map()));
+        generation.app.onError(handleError);
+        const payload = {
+            error: {
+                code: "INSUFFICIENT_BALANCE",
+                message: "Your balance is empty",
+                fixUrl: "https://enter.pollinations.ai",
+            },
+        };
+        const startAndWait = vi.fn(async (_job: GenerationJob) => ({
+            status: "failed",
+            error: {
+                httpStatus: 402,
+                headers: [
+                    ["content-type", "application/json"],
+                    ["retry-after", "60"],
+                ],
+                body: new TextEncoder().encode(JSON.stringify(payload)),
+            },
+        }));
+        const bindings = {
+            GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+        } as unknown as CloudflareBindings;
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            bindings,
+            executionContext(),
+        );
+        expect(response.status).toBe(402);
+        expect(response.headers.get("retry-after")).toBe("60");
+    });
+
     it("keeps connected callers waiting past 90 seconds", async () => {
         vi.useFakeTimers();
         let coordinatorName = "";
@@ -631,9 +691,10 @@ describe("generation request deduplication", () => {
             const get = vi
                 .spyOn(adapter, "get")
                 .mockImplementation(async () => {
+                    // A failed completed read is retried; this one stays down.
                     if (
                         failure === "initial-cache" ||
-                        (get.mock.calls.length === 2 && failure !== "rpc")
+                        (get.mock.calls.length >= 2 && failure !== "rpc")
                     ) {
                         throw cacheError;
                     }
@@ -696,8 +757,97 @@ describe("generation request deduplication", () => {
                 failure === "initial-cache" ? 0 : 1,
             );
             expect(get).toHaveBeenCalledTimes(
-                failure === "initial-cache" ? 1 : 2,
+                failure === "initial-cache"
+                    ? 1 + CACHE_READ_RETRY_DELAYS_MS.length
+                    : failure === "rpc"
+                      ? 2
+                      : 2 + CACHE_READ_RETRY_DELAYS_MS.length,
             );
+            expect(generation.originHits).toBe(0);
+        },
+    );
+
+    it.each([
+        [
+            "get: We encountered an internal error. Please try again. (10001)",
+            "get: R2 error (10001)",
+            "other",
+        ],
+        [
+            "get: operation timed out (10001)",
+            "get: R2 error (10001)",
+            "timeout",
+        ],
+        [
+            "head: Too many requests (10058)",
+            "head: R2 error (10058)",
+            "rate_limited",
+        ],
+        ["R2 read failed", "other", "other"],
+    ])(
+        "logs the cache failure %j as a fixed category without changing Infra Watch labels",
+        (message, cause, infraWatchLabel) => {
+            expect(cacheFailureFields(new Error(message))).toEqual({
+                cause,
+                errorName: "Error",
+            });
+            expect(errorCategory(new Error(message))).toBe(infraWatchLabel);
+        },
+    );
+
+    it("never logs an unknown error name or a non-Error value", () => {
+        const custom = Object.assign(new Error("x"), {
+            name: "prompt text sk-secret",
+        });
+        expect(cacheFailureFields(custom).errorName).toBe("other");
+        expect(cacheFailureFields("sk-secret")).toEqual({
+            cause: "non_error",
+            errorName: "non_error",
+        });
+    });
+
+    it.each([
+        ["the initial lookup", 1],
+        ["a finished generation", 2],
+    ])(
+        "retries a failed read of %s instead of failing with 503",
+        async (_, failingCall) => {
+            const cache = new Map<string, string>();
+            const adapter = createAdapter(cache);
+            const read = adapter.get.bind(adapter);
+            const get = vi
+                .spyOn(adapter, "get")
+                .mockImplementation(async (c, key) => {
+                    // One read fails once: the lookup, or the read after the run.
+                    if (get.mock.calls.length === failingCall) {
+                        throw new Error(
+                            "get: We encountered an internal error. Please try again. (10001)",
+                        );
+                    }
+                    return read(c, key);
+                });
+            const startAndWait = vi.fn(async () => {
+                cache.set("same-request", "generated-once");
+                return { status: "generated" };
+            });
+            const generation = createApp(adapter);
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: {
+                        getByName: () => ({
+                            startAndWait,
+                            join: async () => null,
+                        }),
+                    },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+            expect(response.status).toBe(200);
+            expect(await response.text()).toBe("generated-once");
+            expect(response.headers.get("X-Cache")).toBe("MISS");
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(get).toHaveBeenCalledTimes(3);
             expect(generation.originHits).toBe(0);
         },
     );

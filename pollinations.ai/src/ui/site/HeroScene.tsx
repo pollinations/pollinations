@@ -10,18 +10,15 @@ export const postHeroSpacingClassName = "-mt-5 sm:-mt-8";
  * @pollinations/ui. From `sm` up the scene sits behind the copy; on phones it
  * is a banner above the copy, cropped to its right side where the cast stands.
  *
- * `wide` is Home's longer headline: the copy column widens and the art
- * narrows from `md`, so the flying bee clears the H1 instead of sitting on it.
+ * Home uses a short two-line headline alongside a larger scene.
  */
 export function HeroScene({
     page,
     compactBottom = false,
-    wide = false,
     children,
 }: {
     page: ArtPage;
     compactBottom?: boolean;
-    wide?: boolean;
     children: ReactNode;
 }) {
     const scene = useArt(page, "hero");
@@ -39,14 +36,15 @@ export function HeroScene({
                 fetchPriority="high"
                 className={cn(
                     "hero-scene pointer-events-none aspect-[3/2] w-full select-none object-cover object-right sm:absolute sm:top-0 sm:right-0 sm:aspect-auto sm:h-auto",
-                    wide && "md:w-[66%] lg:w-[76%]",
+                    page === "home" && "max-sm:aspect-[2.1] sm:w-[86%]",
                 )}
             />
             <div
                 className={cn(
                     "relative flex w-full max-w-none min-w-0 flex-col gap-6 px-5 sm:max-w-[70%] sm:gap-8 sm:px-8 sm:pt-16 md:px-18 lg:max-w-[58%]",
                     compactBottom ? "pb-0" : "pb-14 sm:pb-16",
-                    wide && "sm:max-w-[90%] sm:pt-20 lg:max-w-[72%]",
+                    page === "home" &&
+                        "gap-5 pb-0 sm:max-w-[60%] sm:gap-5 sm:pt-10 sm:pb-0 lg:pt-12",
                 )}
             >
                 {children}

@@ -15,7 +15,6 @@ import {
     LogInIcon,
     MenuIcon,
     SocialCount,
-    StarIcon,
     TabButton,
 } from "@pollinations/ui";
 import polliLockupBlack from "@pollinations/ui/brand/polli/polli-lockup-horizontal-black.png";
@@ -23,12 +22,12 @@ import polliLockupWhite from "@pollinations/ui/brand/polli/polli-lockup-horizont
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useState } from "react";
 import { useDiscordPresence, useRepoStars } from "../../data/community";
-import { DOCS_URL, SOCIAL } from "./links";
+import { DOCS_URL, MODELS_URL, SOCIAL } from "./links";
 import { useHideOnScroll, useScrolled } from "./useHideOnScroll";
 
 const NAV = [
-    { to: "/", label: "Hello" },
-    { to: "/play", label: "Play" },
+    { to: "/play", label: "Playground" },
+    { href: MODELS_URL, label: "Models & pricing" },
     { to: "/apps", label: "Apps" },
     { to: "/community", label: "Community" },
 ] as const;
@@ -52,18 +51,46 @@ const ACCOUNT_ACTIONS = [
     },
 ] as const;
 
-const isCurrent = (to: string, pathname: string) =>
-    to === "/" ? pathname === "/" : pathname.startsWith(to);
-
-function MenuUtilities({
+function MainLinks({
+    pathname,
     close,
-    displayedRepoStars,
-    discordOnline,
 }: {
-    close: () => void;
-    displayedRepoStars: string | null;
-    discordOnline: number | null;
+    pathname: string;
+    close?: () => void;
 }) {
+    return NAV.map((item) => {
+        const props = {
+            children: item.label,
+            intent: "brand" as const,
+            size: close ? ("lg" as const) : ("md" as const),
+            className: close
+                ? "w-full justify-start px-4"
+                : "px-2! text-sm! whitespace-nowrap",
+            onClick: close,
+        };
+        return "href" in item ? (
+            <TabButton
+                key={item.href}
+                as="a"
+                href={item.href}
+                active={false}
+                {...props}
+            />
+        ) : (
+            <TabButton
+                key={item.to}
+                as={Link}
+                to={item.to}
+                active={pathname.startsWith(item.to)}
+                {...props}
+            />
+        );
+    });
+}
+
+function MenuUtilities({ close }: { close: () => void }) {
+    const { data: repoStars } = useRepoStars();
+    const { data: discordOnline } = useDiscordPresence({ refreshMs: 300_000 });
     return (
         <>
             <DropdownItem
@@ -76,9 +103,9 @@ function MenuUtilities({
             >
                 <GitHubIcon className="h-4 w-4 shrink-0" />
                 <span className="site-drawer-social-label">{GITHUB.label}</span>
-                {displayedRepoStars !== null && (
+                {repoStars !== null && (
                     <Chip intent="neutral" size="sm">
-                        {displayedRepoStars} stars
+                        {formatCount(repoStars)} stars
                     </Chip>
                 )}
             </DropdownItem>
@@ -127,61 +154,16 @@ function MenuUtilities({
     );
 }
 
-function GitHubStarsButton({ stars }: { stars: number | null }) {
-    if (stars === null) return null;
-
-    const displayedStars = formatCount(stars);
-    const label = `Star us on GitHub (${stars.toLocaleString()} stars)`;
-
-    return (
-        <SocialCount
-            network="github"
-            href={GITHUB.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={label}
-            title={label}
-        >
-            <span>{displayedStars}</span>
-            <StarIcon filled className="h-2.5 w-2.5" />
-        </SocialCount>
-    );
-}
-
-function DiscordLiveButton({ online }: { online: number | null }) {
-    if (online === null) return null;
-
-    const label = `Join the Discord (${online.toLocaleString()} users online now)`;
-
-    return (
-        <SocialCount
-            network="discord"
-            href={DISCORD.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={label}
-            title={label}
-        >
-            {formatCount(online)} online
-            <LiveDot />
-        </SocialCount>
-    );
-}
-
 export function SiteHeader() {
     const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
     const [hasFocus, setHasFocus] = useState(false);
-    const { data: repoStars } = useRepoStars();
-    const displayedRepoStars =
-        repoStars === null ? null : formatCount(repoStars);
-    const { data: discordOnline } = useDiscordPresence({
-        refreshMs: 300_000,
-    });
     const scrolled = useScrolled();
     const scrolledAway = useHideOnScroll();
     const pathname = useRouterState({
         select: (state) => state.location.pathname,
     });
+
+    const home = pathname === "/";
 
     // A translated header can still receive keyboard focus. Keep its focused
     // controls visible, just as when the mobile drawer is open.
@@ -194,55 +176,43 @@ export function SiteHeader() {
                 if (!event.currentTarget.contains(event.relatedTarget))
                     setHasFocus(false);
             }}
-            className={`site-header pointer-events-none fixed inset-x-0 top-0 z-30 bg-transparent py-4 transition-transform duration-300 min-[880px]:pointer-events-auto min-[880px]:sticky sm:py-5 motion-reduce:transition-none ${
+            className={`site-header inset-x-0 top-0 z-30 bg-transparent transition-transform duration-300 min-[880px]:py-5 motion-reduce:transition-none ${home ? "sticky py-2" : "pointer-events-none fixed py-4 sm:py-5 min-[880px]:pointer-events-auto min-[880px]:sticky"} ${
                 hidden ? "-translate-y-full" : "translate-y-0"
             }`}
         >
             <div
                 aria-hidden="true"
-                className={`site-header-dissolve pointer-events-none absolute inset-x-0 top-0 hidden h-40 transition-opacity duration-300 min-[880px]:block motion-reduce:transition-none ${
+                className={`site-header-dissolve pointer-events-none absolute inset-x-0 top-0 ${home ? "" : "hidden"} h-40 transition-opacity duration-300 min-[880px]:block motion-reduce:transition-none ${
                     scrolled && !hidden ? "opacity-100" : "opacity-0"
                 }`}
             />
             <div className="site-shell relative z-10">
-                <div className="site-gutter site-header-gutter flex items-center justify-between gap-4 sm:gap-6">
-                    <div className="site-home-nav-group flex min-w-0 items-center gap-6">
+                <div className="site-gutter site-header-gutter flex items-center justify-between gap-3 lg:gap-6">
+                    <div className="flex min-w-0 items-center gap-3 lg:gap-6 xl:gap-10">
                         <Link
                             to="/"
-                            className="site-home-logo hidden items-center rounded-md text-theme-text-strong transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-theme-border min-[880px]:flex motion-reduce:transition-none motion-reduce:hover:translate-y-0"
+                            className={`${home ? "flex" : "hidden"} w-32 shrink-0 items-center rounded-md sm:w-36 xl:w-44 text-theme-text-strong transition-transform duration-200 hover:-translate-y-0.5 active:translate-y-0 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-theme-border min-[880px]:flex motion-reduce:transition-none motion-reduce:hover:translate-y-0`}
                             aria-label="pollinations.ai home"
                         >
-                            <BrandMark className="size-8" />
+                            <img
+                                src={polliLockupBlack}
+                                alt=""
+                                className="w-full [.dark_&]:hidden"
+                            />
+                            <img
+                                src={polliLockupWhite}
+                                alt=""
+                                className="hidden w-full [.dark_&]:block"
+                            />
                         </Link>
                         <nav
                             aria-label="Primary"
-                            className="hidden gap-1.5 min-[880px]:flex"
+                            className="hidden min-[880px]:flex lg:gap-1 xl:gap-3"
                         >
-                            {NAV.map((item) => (
-                                <TabButton
-                                    key={item.to}
-                                    as={Link}
-                                    to={item.to}
-                                    variant="ghost"
-                                    intent="brand"
-                                    active={isCurrent(item.to, pathname)}
-                                    className={
-                                        item.to === "/"
-                                            ? "site-home-nav-button"
-                                            : undefined
-                                    }
-                                >
-                                    {item.label}
-                                </TabButton>
-                            ))}
-                            {/* Its own small group, at the colour toggle's height. */}
-                            <div className="hidden items-center gap-1.5 pl-1 min-[1120px]:flex">
-                                <DiscordLiveButton online={discordOnline} />
-                                <GitHubStarsButton stars={repoStars} />
-                            </div>
+                            <MainLinks pathname={pathname} />
                         </nav>
                     </div>
-                    <div className="pointer-events-auto flex items-center gap-2">
+                    <div className="pointer-events-auto flex shrink-0 items-center gap-2">
                         {ACCOUNT_ACTIONS.map(
                             ({ href, label, Icon, external }) => (
                                 <ExternalLinkButton
@@ -257,7 +227,9 @@ export function SiteHeader() {
                                 </ExternalLinkButton>
                             ),
                         )}
-                        <div className="hidden h-9 items-center min-[880px]:flex">
+                        <div
+                            className={`${home ? "flex" : "hidden"} h-9 items-center min-[880px]:flex`}
+                        >
                             <ColorModeToggle />
                         </div>
                         <Button
@@ -265,9 +237,9 @@ export function SiteHeader() {
                             aria-expanded={mobileMenuOpen}
                             aria-controls="mobile-site-menu"
                             onClick={() => setMobileMenuOpen(true)}
-                            className="mt-2 h-11 min-w-[5.5rem] gap-2 px-3 min-[880px]:hidden [&>svg]:size-6"
+                            className={`${home ? "w-11 min-w-11! px-0!" : "mt-2 min-w-[5.5rem] gap-2 px-3"} h-11 min-[880px]:hidden [&>svg]:size-6`}
                         >
-                            <BrandMark className="size-6.5" />
+                            {!home && <BrandMark className="size-6.5" />}
                             <MenuIcon />
                         </Button>
 
@@ -311,29 +283,12 @@ export function SiteHeader() {
                                                 : ""
                                         }`}
                                     >
-                                        {NAV.map((item) => {
-                                            const active = isCurrent(
-                                                item.to,
-                                                pathname,
-                                            );
-                                            return (
-                                                <TabButton
-                                                    key={item.to}
-                                                    as={Link}
-                                                    to={item.to}
-                                                    variant="ghost"
-                                                    intent="brand"
-                                                    active={active}
-                                                    size="lg"
-                                                    onClick={() =>
-                                                        setMobileMenuOpen(false)
-                                                    }
-                                                    className="w-full justify-start px-4"
-                                                >
-                                                    {item.label}
-                                                </TabButton>
-                                            );
-                                        })}
+                                        <MainLinks
+                                            pathname={pathname}
+                                            close={() =>
+                                                setMobileMenuOpen(false)
+                                            }
+                                        />
                                     </div>
                                     {/* The same white pills as the desktop
                                         header, on the drawer background. */}
@@ -380,10 +335,6 @@ export function SiteHeader() {
                                             close={() =>
                                                 setMobileMenuOpen(false)
                                             }
-                                            displayedRepoStars={
-                                                displayedRepoStars
-                                            }
-                                            discordOnline={discordOnline}
                                         />
                                     </div>
                                     {/* One line signs off the drawer, as on

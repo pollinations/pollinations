@@ -1,13 +1,13 @@
 import { BrandMark, Eyebrow, IconButton, InlineLink } from "@pollinations/ui";
 import { Link } from "@tanstack/react-router";
-import { DOCS_URL, SOCIAL } from "./links";
+import { DOCS_URL, MODELS_URL, SOCIAL } from "./links";
 
 const COLUMNS = [
     {
         heading: "Build",
         links: [
             { href: DOCS_URL, label: "Docs" },
-            { href: "https://enter.pollinations.ai/models", label: "Models" },
+            { href: MODELS_URL, label: "Models & pricing" },
             { href: "https://enter.pollinations.ai", label: "Dashboard" },
             { href: "https://enter.pollinations.ai/help", label: "Help" },
         ],
@@ -15,9 +15,9 @@ const COLUMNS = [
     {
         heading: "Explore",
         links: [
-            { to: "/", label: "Hello" },
+            { to: "/", label: "Home" },
             { to: "/apps", label: "Apps" },
-            { to: "/play", label: "Play" },
+            { to: "/play", label: "Playground" },
             { to: "/community", label: "Community" },
         ],
     },

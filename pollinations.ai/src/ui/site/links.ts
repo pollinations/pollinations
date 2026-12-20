@@ -5,9 +5,12 @@ import {
     LinkedInIcon,
     XSocialIcon,
 } from "@pollinations/ui";
+import { ENTER_URL } from "../../config";
 
 /** Not docs.pollinations.ai — that is the investor data room. */
 export const DOCS_URL = "https://gen.pollinations.ai/docs";
+
+export const MODELS_URL = `${ENTER_URL}/models`;
 
 export const SOCIAL = [
     {

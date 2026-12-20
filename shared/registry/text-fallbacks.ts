@@ -10,7 +10,11 @@ import {
     VERCEL_EXA_SEARCH_BILLING,
 } from "./gemini-billing";
 import type { FallbackMap } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import {
+    PERPLEXITY_WEB_SEARCH_BILLING,
+    vercelSonarCost,
+} from "./perplexity-billing";
+import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import { CHAT_PARAMETERS } from "./text-parameters";
 
 // Public chat-audio voices also accepted by direct OpenAI; amuch/dan are Azure-only.
@@ -79,6 +83,15 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15),
                 completionTextTokens: perMillion(0.6),
+            },
+        },
+    },
+    "perplexity/sonar": {
+        "perplexity/sonar:vercel": {
+            provider: "vercel",
+            billing: {
+                ...PERPLEXITY_WEB_SEARCH_BILLING,
+                resolveTotalCost: vercelSonarCost,
             },
         },
     },
@@ -187,6 +200,20 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "google/gemini-decision-2": {
+        "google/gemini-decision-2:openrouter:vertex-global": {
+            provider: "openrouter",
+            // Includes OpenRouter's 5.5% credit fee. Callers keep the Google quote.
+            cost: {
+                promptAudioTokens: perMillion(0.1) * 1.055,
+                promptImageTokens: perMillion(0.1) * 1.055,
+                promptVideoTokens: perMillion(0.1) * 1.055,
+                promptTextTokens: perMillion(0.1) * 1.055,
+                completionTextTokens: 0,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
+        },
+    },
     "openai/gpt-6-luna-decisions": {
         "openai/gpt-6-luna-decisions:openai": { provider: "openai" },
         // Same OpenAI backend; covers direct-route failures, not OpenAI outages.
@@ -227,18 +254,6 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(1) * 1.055,
                 promptCachedTokens: perMillion(0.1) * 1.055,
                 completionTextTokens: perMillion(2.7) * 1.055,
-            },
-        },
-    },
-    "stepfun/step-5-preview": {
-        // Same StepFun model through Vercel's AI Gateway pinned to DeepInfra
-        // (2026-10-24), without OpenRouter's credit fee.
-        "stepfun/step-5-preview:vercel": {
-            provider: "vercel",
-            cost: {
-                promptTextTokens: perMillion(1),
-                promptCachedTokens: perMillion(0.1),
-                completionTextTokens: perMillion(2.7),
             },
         },
     },
@@ -386,6 +401,18 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.042) * 1.055,
                 completionTextTokens: perMillion(0),
             },
+        },
+    },
+    "typesafe/jev-1.16": {
+        "typesafe/jev-1.16:openrouter:typesafe": {
+            provider: "openrouter",
+            cost: {
+                get promptTextTokens() {
+                    return jev116InputTokenCost() * 1.055;
+                },
+                completionTextTokens: 0,
+            },
+            billing: { resolveTotalCost: reportedTextCost(1.055) },
         },
     },
     "openai/gpt-5.6-luna": {
@@ -839,6 +866,19 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "meta/llama-4-maverick": {
+        "meta/llama-4-maverick:openrouter:parasail-fp8": {
+            provider: "openrouter",
+            contextLength: 524288,
+            maxCompletionTokens: 32768,
+            // Parasail FP8 rates plus OpenRouter's 5.5% credit-purchase fee.
+            cost: {
+                promptTextTokens: perMillion(0.35) * 1.055,
+                promptCachedTokens: perMillion(0.17) * 1.055,
+                completionTextTokens: perMillion(1) * 1.055,
+            },
+        },
+    },
     "mistralai/mistral-large-4": {
         "mistralai/mistral-large-4:mistral": {
             provider: "mistral",
@@ -878,6 +918,21 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "moonshotai/kimi-k3.1-pro-highspeed": {
+        "moonshotai/kimi-k3.1-pro-highspeed:vercel": {
+            provider: "vercel",
+            addedDate: new Date("2026-12-13").getTime(),
+            // Vercel AI Gateway list rates (2026-11-03), no gateway fee.
+            // Moonshot AI is the only endpoint. Vercel reports 5-minute cache
+            // writes in cache_creation_input_tokens at the input rate.
+            cost: {
+                promptTextTokens: perMillion(4),
+                promptCachedTokens: perMillion(0.2),
+                promptCacheWriteTokens: perMillion(4),
+                completionTextTokens: perMillion(20),
+            },
+        },
+    },
     "tencent/hy4-flash": {
         "tencent/hy4-flash:deepinfra": {
             supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
@@ -888,6 +943,21 @@ export const TEXT_FALLBACKS = {
                 promptTextTokens: perMillion(0.07),
                 promptCachedTokens: perMillion(0.003),
                 completionTextTokens: perMillion(0.281),
+            },
+        },
+    },
+    "tencent/hy4": {
+        // Tencent's discount doesn't apply here: this route costs about 1.9x
+        // what the caller pays while the discount lasts.
+        "tencent/hy4:deepinfra": {
+            supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
+            provider: "deepinfra",
+            contextLength: 1048576,
+            // https://deepinfra.com/tencent/Hy4/api
+            cost: {
+                promptTextTokens: perMillion(0.834),
+                promptCachedTokens: perMillion(0.042),
+                completionTextTokens: perMillion(2.501),
             },
         },
     },
@@ -1186,6 +1256,20 @@ export const TEXT_FALLBACKS = {
                 promptCachedTokens: perMillion(0.004) * 1.055,
                 promptCacheWriteTokens: perMillion(0.125) * 1.055,
                 completionTextTokens: perMillion(0.5) * 1.055,
+            },
+        },
+    },
+    "meta/muse-ember-1.1": {
+        "meta/muse-ember-1.1:openrouter": {
+            provider: "openrouter",
+            addedDate: new Date("2026-12-18").getTime(),
+            // OpenRouter list rates (2026-12-18) with the 5.5% credit fee
+            // applied; callers keep the Vercel quote. Cache writes are free.
+            cost: {
+                promptTextTokens: perMillion(0.07) * 1.055,
+                promptCachedTokens: perMillion(0.002) * 1.055,
+                promptCacheWriteTokens: 0,
+                completionTextTokens: perMillion(0.35) * 1.055,
             },
         },
     },

@@ -12,6 +12,7 @@ import { ImageParamsSchema } from "../../src/image/params.ts";
 
 const VIDEO_FRAME_LIMITS = [
     ["google/gemini-omni-1.2-flash", 2],
+    ["google/gemini-omni-1.2-flash:openrouter", 2],
     ["google/veo-3.1-fast", 2],
     ["google/veo-3.1-fast:replicate", 2],
     ["bytedance/seedance-1-pro-fast", 1],
@@ -40,10 +41,12 @@ const VIDEO_FRAME_LIMITS = [
     ["bytedance/seedance-2.5", 2],
     ["bytedance/seedance-2.5-flash", 2],
     ["bytedance/seedance-2.5-flash:openrouter", 2],
+    ["bytedance/seedance-2.6", 2],
+    ["bytedance/seedance-2.6:openrouter", 2],
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],
-    ["kwaivgi/kling-v3.0-pro:azure", 2],
+    ["kwaivgi/kling-v3.0-pro:fal", 2],
     ["kwaivgi/kling-v4.0-flash", 1],
     ["lightricks/ltx-2.5-fast", 2],
     ["lightricks/ltx-2.5-fast:fal", 2],
@@ -58,12 +61,15 @@ const VIDEO_FRAME_LIMITS = [
     ["heygen/heygen-avatar-6-turbo:openrouter", 1],
     ["heygen/heygen-video-1", 1],
     ["heygen/heygen-video-1:openrouter", 1],
+    ["meta/muse-video-2", 1],
+    ["meta/muse-video-2:vercel", 1],
     ["minimax/minimax-h3", 0],
     ["minimax/minimax-h3-max", 2],
     ["minimax/minimax-h3-max-turbo", 2],
     ["prunaai/p-video", 1],
     ["prunaai/p-video:replicate", 1],
     ["prunaai/p-video-2-pro-replace", 0],
+    ["prunaai/p-video-edit", 0],
     ["prunaai/p-video-2-pro-lipsync", 0],
     ["prunaai/p-video-upscale", 0],
     ["kandinskylab/kandinsky-6.0-lite", 1],
@@ -124,6 +130,7 @@ describe("video frame capabilities", () => {
         "bytedance/seedance-2.0",
         "bytedance/seedance-2.5",
         "bytedance/seedance-2.5-flash",
+        "bytedance/seedance-2.6",
         "black-forest-labs/flux-3.1-video",
         "alibaba/wan-2.7",
         "alibaba/wan-3.0",
@@ -197,7 +204,7 @@ describe("video frame capabilities", () => {
     it.each([
         "kwaivgi/kling-v3.0-std",
         "kwaivgi/kling-v3.0-pro",
-        "kwaivgi/kling-v3.0-pro:azure",
+        "kwaivgi/kling-v3.0-pro:fal",
         "kwaivgi/kling-v4.0-flash",
     ])("%s keeps accepting ignored ratios with a start frame", (model) => {
         for (const aspectRatio of ASPECT_RATIOS) {
@@ -218,6 +225,7 @@ describe("video frame capabilities", () => {
         ["kwaivgi/kling-v3.0-pro", ["16:9", "9:16", "1:1"]],
         ["kwaivgi/kling-v4.0-flash", WIDESCREEN],
         ["prunaai/p-video-2-pro-replace", []],
+        ["prunaai/p-video-edit", []],
         ["prunaai/p-video-2-pro-lipsync", []],
         ["prunaai/p-video-upscale", []],
         ["minimax/minimax-h3", ["16:9"]],
@@ -282,6 +290,7 @@ describe("video frame capabilities", () => {
         ["google/veo-3.1-fast", 2],
         ["bytedance/seedance-2.0", 2],
         ["bytedance/seedance-2.5", 2],
+        ["bytedance/seedance-2.6", 2],
     ] as const)(
         "accepts one image per supported frame on %s",
         (model, count) => {

@@ -1,6 +1,6 @@
 DESCRIPTION >
     One row per GitHub login for Enter's quest boards: every claimed reward,
-    dated by its claim, from quest_reward and the d1_user copy (up to 4 hours
+    dated by its claim, from quest_reward and the current_d1_user copy (up to 4 hours
     behind). The board excludes admins by role. Enter supplies the GitHub ID
     to exclude and the top-up quests that count toward supporter status.
     quests: distinct quests claimed; pollen: all claimed credit (all-time
@@ -24,11 +24,10 @@ SQL >
         ) AS yesterday,
         max(ifNull(r.quest_id, '') IN {{ Array(supporter_quest_ids, 'String', required=True) }}) AS supporter
     FROM quest_reward AS r FINAL
-    INNER JOIN d1_user AS u ON u.id = r.user_id
+    INNER JOIN current_d1_user AS u ON u.id = r.user_id
     WHERE r.environment = {{ String(environment, required=True) }}
       AND r.claimed_at <= {{ DateTime(before, required=True) }}
       AND u.github_username IS NOT NULL
-      AND u.synced_at = (SELECT max(synced_at) FROM d1_user)
       AND lower(coalesce(u.role, '')) NOT LIKE '%admin%'
       AND coalesce(u.github_id, 0) != {{ Int64(excluded_github_id, required=True) }}
     GROUP BY githubLogin

@@ -556,6 +556,25 @@ test("HTTP previews SVG and JSON Lines text responses", async (t) => {
     const lines = await probe("https://example.com/events", "GET");
     assert.match(lines.preview.text, /"ok":true/);
 });
+test("HTTP previews YAML and form-encoded text responses", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) =>
+        url.pathname === "/form"
+            ? new Response("a=1&b=2", {
+                  headers: {
+                      "content-type": "application/x-www-form-urlencoded",
+                  },
+              })
+            : new Response("apiVersion: v1\n", {
+                  headers: {
+                      "content-type": "application/yaml; charset=utf-8",
+                  },
+              }),
+    );
+    const yaml = await probe("https://example.com/config", "GET");
+    assert.equal(yaml.preview.text, "apiVersion: v1\n");
+    const form = await probe("https://example.com/form", "GET");
+    assert.equal(form.preview.text, "a=1&b=2");
+});
 test("tool schemas reject oversized inputs before I/O", async (t) => {
     const client = await clientFor(t);
     for (const [name, args] of [

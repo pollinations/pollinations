@@ -13,9 +13,8 @@ SQL >
         id AS user_id,
         assumeNotNull(created_at) AS created_at_ts,
         toStartOfWeek(fromUnixTimestamp(assumeNotNull(created_at)), 1) AS registration_week
-    FROM d1_user
-    WHERE synced_at = (SELECT max(synced_at) FROM d1_user)
-        AND created_at IS NOT NULL
+    FROM current_d1_user
+    WHERE created_at IS NOT NULL
         AND created_at >= {{Int64(min_created_at, 0)}}
 
 NODE first_activity

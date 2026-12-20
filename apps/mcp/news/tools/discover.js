@@ -61,10 +61,7 @@ function rawTextTagAt(html, index, name) {
     if (html.slice(index, end).toLowerCase() !== `<${name}`) return false;
     const next = html[end];
     return (
-        next === undefined ||
-        next === "/" ||
-        next === ">" ||
-        /\s/.test(next)
+        next === undefined || next === "/" || next === ">" || /\s/.test(next)
     );
 }
 
@@ -91,10 +88,7 @@ function pageMarkup(html) {
             closing.lastIndex = openEnd;
             const closeStart = closing.exec(html);
             if (!closeStart) return out;
-            const closeEnd = tagEnd(
-                html,
-                closeStart.index + 2 + raw.length,
-            );
+            const closeEnd = tagEnd(html, closeStart.index + 2 + raw.length);
             if (closeEnd < 0) return out;
             index = closeEnd;
             continue;

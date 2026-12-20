@@ -35,13 +35,10 @@ async function generateSimple(
     if (opts.model) params.set("model", opts.model);
     if (opts.duration) params.set("duration", opts.duration);
     if (opts.instrumental) params.set("instrumental", "true");
-    if (opts.negativePrompt)
+    if (opts.negativePrompt !== undefined)
         params.set("negative_prompt", opts.negativePrompt);
-    if (opts.steps)
-        params.set(
-            "steps",
-            String(numberOption("--steps", opts.steps, 1, 100, true)),
-        );
+    if (opts.steps !== undefined)
+        params.set("steps", String(Number(opts.steps)));
     if (opts.seed) params.set("seed", opts.seed);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
@@ -105,7 +102,7 @@ export function createAudioCommand() {
         )
         .option(
             "--steps <n>",
-            "Sampling steps, 1-100 (Stable Audio models)",
+            "Sampling steps (stability-ai/stable-audio-3-medium 1-100, stability-ai/stable-audio-3 4-8)",
         )
         .option("--seed <n>", "Seed for deterministic output")
         .option("--output <path>", "Save to file")
@@ -119,13 +116,22 @@ export function createAudioCommand() {
                 opts.timestamps &&
                 (opts.duration ||
                     opts.instrumental ||
-                    opts.negativePrompt ||
-                    opts.steps)
+                    opts.negativePrompt !== undefined ||
+                    opts.steps !== undefined)
             ) {
                 printError(
                     "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
+            }
+            if (opts.steps !== undefined) {
+                // Range depends on the model; without --model accept
+                // anything valid for either Stable Audio model.
+                const [min, max] =
+                    opts.model === "stability-ai/stable-audio-3"
+                        ? [4, 8]
+                        : [1, 100];
+                numberOption("--steps", opts.steps, min, max, true);
             }
 
             const isHuman = getOutputMode() === "human";

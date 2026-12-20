@@ -28,6 +28,7 @@ SQL >
         -- One row per request: a fallback attempt is part of a request, not
         -- another one, and it carries no user, price or tokens of its own.
         is_final
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND
         {% if defined(start_date) %}
         start_time >= toDate({{ String(start_date) }})

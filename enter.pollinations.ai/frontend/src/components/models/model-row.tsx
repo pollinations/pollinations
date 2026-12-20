@@ -302,7 +302,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                         {model.requiredSafety?.length ? (
                             <Tooltip
                                 triggerAs="span"
-                                content={`Runs on every request: ${safetyNames(model.requiredSafety).join(", ")}. Priced in the Safety line.`}
+                                content={`Required checks: ${safetyNames(model.requiredSafety).join(", ")}. Priced in the Safety line.`}
                                 ariaLabel="Required safety checks"
                                 displayContents
                             >

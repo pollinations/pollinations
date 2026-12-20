@@ -43,8 +43,9 @@ broader Cloudflare outage can affect both paths.
 - Retire the Quebec RTX 3060 (`61140764`, machine `29155`) after production
   speech and binding checks pass. This removes $0.064444/hr ($46.40 per 720 hours).
 - Cloudflare produced both Alloy MP3 and reference-voice PCM in production.
-  Check the private service before deploying Gen and verify that the active
-  version binds only the Cloudflare service for ZONOS.
+  CI tests both formats inside the image before publishing it, then checks
+  the live service binding when Gen deploys. The image test does not check
+  Cloudflare placement.
 
 ### 2026-11-16 — DreamShaper Austria replacement
 

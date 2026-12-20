@@ -512,7 +512,6 @@ describe("openai/gpt-image-2 Azure routing", () => {
                 errorCode: "content_policy_violation",
             }),
         );
-
     });
 
     it("tries the other region when a 200 response has no image payload", async () => {

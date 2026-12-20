@@ -139,7 +139,7 @@ jobs:
               - 'shared/gpu-registry.ts'
               - '.github/workflows/deploy-cloudflare-production.yml'
 
-      - name: Detect changed MCP applications
+      - name: Detect changed MCP applications and flag R2 lifecycle changes
         id: mcp-apps
         if: github.event_name == 'push'
         env:
@@ -151,6 +151,9 @@ jobs:
           # hold the PR for both. Match dorny/paths-filter and the deploy-post
           # target scan.
           git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+          if grep -Eq '^(gen|media)\.pollinations\.ai/r2-lifecycle\.json$' changed.txt; then
+            echo "::warning::Review and apply the changed R2 lifecycle rules separately. Worker deploys leave bucket settings unchanged."
+          fi
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps --changed=changed.txt)
           MCP_APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => name.endsWith("-mcp"))))' "$APPS")
           echo "MCP applications: $MCP_APPS"
@@ -588,11 +591,6 @@ jobs:
           done
           exit 1
 
-      - name: Apply R2 lifecycle rules
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
-        run: npm run apply-lifecycle:production --workspace pollinations-gen
-
   deploy-media:
     # Media requires signInApp from Enter's key check. For this change,
     # roll back Gen first, then Media, then Enter to avoid 503s on valid keys.
@@ -619,13 +617,6 @@ jobs:
 
       - name: Install workspace dependencies
         run: npm ci
-
-      - name: Apply R2 lifecycle rules
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
-        run: npm run apply-lifecycle:production
-        working-directory: ./media.pollinations.ai
 
       - name: Deploy to Cloudflare
         env:

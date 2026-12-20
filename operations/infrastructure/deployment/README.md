@@ -107,12 +107,22 @@ to Wrangler as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
 | `workers` | `CLOUDFLARE_WORKERS_DEPLOY_TOKEN` | Enter (including reload after Gen deploys), Media, MCP servers, Mama Barbara, Economics, KPI, Infra Watch, ZONOS, website, Portkey and legacy caches |
 | `pages` | `CLOUDFLARE_PAGES_DEPLOY_TOKEN` | Model Monitor |
 | `observability` | `CLOUDFLARE_OBSERVABILITY_DEPLOY_TOKEN` | Observability (Grafana) |
-| Separate Gen workflow | `CLOUDFLARE_GEN_DEPLOY_TOKEN` | Gen deployment, R2 lifecycle rules, ZONOS checks and Gen binding cleanup |
+| Separate Gen workflow | `CLOUDFLARE_GEN_DEPLOY_TOKEN` | Gen and its outbound Worker, queue consumer updates, ZONOS checks and Gen binding cleanup |
 
 `deploy-applications.yml` selects the token from `credentials` in `deploy.json`.
 Omitting it or setting it to `none` passes no Cloudflare credentials in that
 workflow. On production pushes, `deploy-cloudflare-production.yml` deploys
 apps whose names end in `-mcp` with the Workers token directly.
+
+Worker editing is limited to the named deployment targets. Check the token's
+allowlist before adding or renaming a Worker. Gen needs account-wide Queues
+Write because Wrangler updates its media receipts consumer on each deploy.
+
+Worker deploys leave R2 lifecycle rules unchanged. Bucket configuration
+requires account-wide R2 access. Review and apply changes separately, then
+verify the live rules against [Gen](../../../gen.pollinations.ai/r2-lifecycle.json)
+for `pollinations-text-enter` and [Media](../../../media.pollinations.ai/r2-lifecycle.json)
+for `pollinations-media`.
 
 ### Production D1 access
 

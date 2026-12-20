@@ -215,4 +215,35 @@ describe("runFalJob", () => {
             runFalJob({ endpoint: "fal-ai/triposr", input: {} }),
         ).rejects.toMatchObject({ name: "FalError", status: 502 });
     });
+
+    it("throws FalError immediately when queue status is FAILED", async () => {
+        vi.useFakeTimers();
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                Response.json({
+                    request_id: "req_failed",
+                    status_url: "https://queue.fal.run/req_failed/status",
+                    response_url: "https://queue.fal.run/req_failed",
+                }),
+            )
+            .mockResolvedValueOnce(
+                Response.json({
+                    status: "FAILED",
+                    error: "Mesh generation failed",
+                }),
+            );
+
+        const assertion = expect(
+            runFalJob({ endpoint: "fal-ai/triposr", input: {} }),
+        ).rejects.toMatchObject({
+            name: "FalError",
+            status: 502,
+            message: "Mesh generation failed",
+        });
+
+        await vi.advanceTimersByTimeAsync(5_000);
+        await assertion;
+        expect(fetchSpy).toHaveBeenCalledTimes(2);
+    });
 });

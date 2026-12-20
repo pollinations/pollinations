@@ -34,7 +34,8 @@ interface FalQueueSubmitResponse {
 }
 
 interface FalQueueStatusResponse {
-    status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED";
+    status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
+    error?: string;
 }
 
 export interface FalModelMesh {
@@ -90,6 +91,9 @@ export async function runFalJobResponse(
                 method: "GET",
                 url: submission.response_url,
             });
+        }
+        if (status.status === "FAILED") {
+            throw new FalError(status.error || "fal queue job failed", 502);
         }
     }
 }

@@ -406,7 +406,7 @@ export const LastEventsPanel: FC = () => {
                                         <span className="truncate font-medium">
                                             {event.primary}
                                         </span>
-                                        <span className="truncate text-ink-500">
+                                        <span className="truncate text-theme-text-muted">
                                             <span className="tabular-nums @[32rem]:hidden">
                                                 {formatTimestamp(
                                                     event.timestamp,

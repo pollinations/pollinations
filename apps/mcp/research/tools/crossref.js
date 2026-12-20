@@ -68,6 +68,7 @@ export const crossRefTools = [
         {
             query: z
                 .string()
+                .trim()
                 .min(1)
                 .max(500)
                 .describe(
@@ -100,6 +101,7 @@ export const crossRefTools = [
         {
             doi: z
                 .string()
+                .trim()
                 .min(1)
                 .max(200)
                 .describe(
@@ -110,6 +112,10 @@ export const crossRefTools = [
             const normalizedDoi = doi
                 .trim()
                 .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+            if (!normalizedDoi)
+                throw new Error(
+                    "Enter a DOI such as 10.1038/s41586-020-2649-2.",
+                );
             const url = `${API_ROOT}/${encodeURIComponent(normalizedDoi)}?${MAILTO}`;
             const data = await fetchJson(url);
             return {

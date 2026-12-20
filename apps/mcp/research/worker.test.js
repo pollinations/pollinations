@@ -1170,6 +1170,26 @@ test("declared oversized body is rejected before reading", async (t) => {
     assert.equal(result.isError, true);
 });
 
+test("CrossRef rejects blank queries and empty DOIs before fetch", async (t) => {
+    let count = 0;
+    mock.method(globalThis, "fetch", async () => {
+        count++;
+        throw new Error("unexpected");
+    });
+    const c = await client(t);
+    for (const [name, args] of [
+        ["crossref_search", { query: "   " }],
+        ["crossref_work", { doi: "   " }],
+        ["crossref_work", { doi: "https://doi.org/" }],
+    ]) {
+        const result = await call(c, name, args).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(result.isError, true, JSON.stringify(args));
+    }
+    assert.equal(count, 0);
+});
+
 test("CrossRef search and work lookup formats DOIs, authors and citation metrics", async (t) => {
     mock.method(globalThis, "fetch", async (input) => {
         const url = new URL(input);

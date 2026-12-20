@@ -2296,10 +2296,7 @@ test("get_article extracts #text from Europe PMC pubType objects", async (t) => 
                         pmid: "12345",
                         title: "Example paper",
                         pubTypeList: {
-                            pubType: [
-                                "Journal Article",
-                                { "#text": "Review" },
-                            ],
+                            pubType: ["Journal Article", { "#text": "Review" }],
                         },
                     },
                 ],

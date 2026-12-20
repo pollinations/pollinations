@@ -34,10 +34,10 @@ export async function reserveSafetyScan(c: Context<Env>, maximum: number) {
     const paidOnly = listed.every(
         (candidate) => candidate.definition?.paidOnly,
     );
-    // Admission read the wallet for the list's first model. A paid-only one
-    // hid quest credit that another listed model accepts.
+    // Admission read the wallet for the first model in the list it could
+    // afford. A paid-only one hid quest credit another listed model accepts.
     const balance = c.var.balance;
-    if (!paidOnly && listed[0]?.definition?.paidOnly && balance)
+    if (!paidOnly && listed.length > 1 && balance)
         balance.balanceCheckResult = createBalanceCheckResult(
             balanceFromAuthenticatedUser(user) ??
                 (await balance.getBalance(user.id)),

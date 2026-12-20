@@ -857,9 +857,12 @@ test("native catalogs separate video guidance limits from keyframes", async () =
         });
         for (const name of ["alibaba/happywan", "alibaba/happywan-prime"]) {
             expect(
-                models.find((m) => m.name === name)?.frame_conflicts,
+                models.find((m) => m.name === name),
                 name,
-            ).toBe("all");
+            ).toMatchObject({
+                frame_conflicts: "all",
+                video_tasks: ["auto", "reference", "edit", "extend"],
+            });
         }
         const framesOnly = models.find((m) => m.name === "google/veo-3.1-fast");
         expect(framesOnly, path).toBeDefined();
@@ -868,6 +871,7 @@ test("native catalogs separate video guidance limits from keyframes", async () =
             expect.arrayContaining(["start_frame", "end_frame"]),
         );
         expect(framesOnly).not.toHaveProperty("max_reference_images");
+        expect(framesOnly).not.toHaveProperty("video_tasks");
     }
 });
 

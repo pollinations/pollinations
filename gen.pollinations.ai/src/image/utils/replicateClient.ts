@@ -82,6 +82,7 @@ interface ReplicatePrediction<TOutput> {
         billing?: {
             resolution_target?: string;
             video_output_duration_seconds?: number;
+            draft?: boolean;
         };
         image_input_megapixel_count?: number;
         image_output_megapixel_count?: number;
@@ -105,6 +106,7 @@ interface RunResult<TOutput> {
     videoBilling?: {
         resolution_target?: string;
         video_output_duration_seconds?: number;
+        draft?: boolean;
     };
     imageInputMegapixels?: number;
     imageOutputMegapixels?: number;

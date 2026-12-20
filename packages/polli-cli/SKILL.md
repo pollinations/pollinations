@@ -63,7 +63,7 @@ For agent-assisted login, use `polli --json auth login --no-browser`. Read stder
 | Check a model's success rate, listing status, and failures | `polli my-models health <id>` |
 | Update the CLI | `polli update` (global installs only; npx/local get instructions) |
 | Use Pollinations agents in Zed or JetBrains (ACP) | `polli acp [agent]` as the editor's agent server command; editor MCP servers become agent tools |
-| Connect a coding harness to Pollinations | `polli harness <bloom\|claude-code\|codex\|dsh\|hermes\|opencode\|openclaw\|pi\|prime\|tgpt\|vibe> on` (available adapters: `polli harness --help`) |
+| Connect a coding harness to Pollinations | `polli harness <bloom\|claude-code\|codex\|crumb\|dsh\|hermes\|opencode\|openclaw\|pi\|prime\|tgpt\|vibe> on` (available adapters: `polli harness --help`) |
 | Start a Linux sandbox (alpha) | `polli sandbox create` (`--timeout <seconds>` to keep it running without ssh, `0` until you pause or kill it; `pollinations-large` as the template for 4 vCPU and 8 GB; then `list`, `logs <id>`, `timeout <id> <seconds>`, `pause <id>`, `kill <id>`); the default template comes logged in, with the coding harnesses |
 | ssh / scp / rsync into a sandbox | `ssh <sandbox-id>.polli`. Port forwarding (`ssh -L 3000:localhost:3000 <sandbox-id>.polli`) and VS Code Remote-SSH work. An open connection keeps the sandbox running and paid; it pauses 15–20 minutes after the last one closes (5–10 on Windows) |
 | Publish a static site | `polli sites deploy ./dist --name my-app` (prints `https://my-app.pollinations.app`; then `list`, `delete <name>`) |
@@ -160,7 +160,7 @@ For video models that support guidance media, pass public URLs with `--reference
 
 **Flag support varies per model and is not enforced client-side.** `--duration`, `--aspect-ratio`, and `--audio` are forwarded to the server but may be silently ignored — verified on `wan-fast` where duration is locked to 5s, `--aspect-ratio 9:16` still returns 16:9, and `--audio` produces no audio track. Always inspect the output (`file`, `ffprobe`) before trusting a flag worked. Check `polli models --type video --json` for per-model capabilities.
 
-**Video is not tracked by `--stats`.** `polli models --type video --stats` returns empty — the stats pipe only records text/image/audio events. To compare video models, fall back to `polli models --type video --json` and look at price/description fields. The same applies to `--type 3d`.
+**`--stats` covers video and 3D too.** Their requests are recorded as image events, and `polli models --type video --stats` (or `--type 3d`) labels the rows by the catalog category. Price and description fields are in `polli models --type video --json`.
 
 ### Generate a 3D model
 ```bash
@@ -262,7 +262,7 @@ polli agents update <id> --config agent.json
 polli agents sync <id>
 polli agents delete <id>
 ```
-Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; callers connect apps at https://enter.pollinations.ai/account#connectors); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
+Prompt-agent config contains `systemPrompt`, `baseModel`, and optional `mcpServers` (add `composio` to act in the caller's own accounts, such as a GitHub commit; each caller connects their apps for that agent when it asks); create also requires `--name` and `--title`. Code-agent config contains `type: "code_agent"` and a public GitHub `repository` with `agent.ts` at its root; its model ID, title, and description come from GitHub. Use server IDs from the MCP catalog. Updates are partial: send only the fields to change; the rest keep their values. `sync` deploys the latest GitHub revision of a code agent.
 
 Creating an agent also creates its callable model listing. Managed agents are text-only and free, with no fallbacks or per-user RPM. Deleting the agent also deletes its model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md).
 
@@ -308,6 +308,8 @@ polli harness dsh on --model moonshotai/kimi-k2.6 # use the model ID from `polli
 polli harness dsh on --no-mcp       # configure the provider and skill without MCP tools
 polli harness dsh on --expires-in 43200 --budget 1.5 --models text # key limits, as in `polli keys create`
 polli harness dsh off               # restore the config backed up before "on"
+polli harness crumb on              # reuse or create a key in ~/.crumb/pollinations.key
+polli harness crumb off             # undo setup only if the key file is unchanged
 polli harness hermes on             # login if needed, mint key "polli-harness-hermes", add provider + Polli skill
 polli harness hermes on --model deepseek/deepseek-v4-flash # use the model ID from `polli models`
 polli harness hermes off            # restore the config backed up before "on"
@@ -326,13 +328,13 @@ polli harness vibe on               # Mistral Vibe provider, live models, dedica
 polli harness vibe on --model deepseek/deepseek-v4-flash
 polli harness vibe off              # restore Vibe's previous user configuration
 ```
-Each adapter checks that its harness can be launched before login, key creation, or configuration. DSH's official launch uses `npx`, so its adapter checks for `npx`; Bloom, Claude Code, Codex (+ Codex Router), Hermes Agent, OpenCode, OpenClaw, Pi, Prime Agent, tgpt, and Mistral Vibe require their installed commands.
+Each adapter checks that its harness can be launched before login, key creation, or configuration. DSH's official launch uses `npx`, so its adapter checks for `npx`; Bloom, Claude Code, Codex (+ Codex Router), Crumb, Hermes Agent, OpenCode, OpenClaw, Pi, Prime Agent, tgpt, and Mistral Vibe require their installed commands.
 
 `--expires-in`, `--budget` and `--models` limit the key `on` creates (not `--model`, the harness's default model) and always create a new one. `off`, or a later `on` that creates a key, revokes the key polli created before.
 
 Mistral Vibe writes `$VIBE_HOME/config.toml`, `.env`, and `skills/polli/` (default `~/.vibe`), using the native OpenAI-compatible provider. Session titles and smart approval use the selected Pollinations model too. Restart Vibe afterward; project, agent, admin, and environment overrides still take precedence. Setup reformats TOML; `off` restores untouched files or strips only the Pollinations setup after edits. Install with `uv tool install mistral-vibe`.
 
-Bloom already uses Pollinations and only needs a dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`). Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic Messages API and is launched with `claude --settings` so native Claude login stays untouched. Codex goes through Codex Router (`>=0.6.0`): Polli owns a `pollinations` provider and curated model without touching native Codex ChatGPT login. tgpt's existing Pollinations provider is selected in `~/.config/tgpt/config.conf` with a dedicated key and model. The DSH adapter globally configures the Pollinations provider, hosted Pollinations MCP, and this skill under `$DSH_HOME` (default `~/.dsh`). OpenCode adds a `pollinations` provider (read by both 1.x and 2.x) and stores its dedicated key in the provider's options. OpenClaw adds a `pollinations` provider to `~/.openclaw/openclaw.json`, stores a dedicated key in `env.vars`, and installs this skill under `~/.openclaw/skills/polli/`. Pi writes `~/.pi/agent/models.json`, `auth.json`, and `settings.json`, and installs this skill under `~/.pi/agent/skills/polli/`. Guide: `polli docs` section "Coding Harnesses".
+Bloom already uses Pollinations and only needs a dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`). Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic Messages API and is launched with `claude --settings` so native Claude login stays untouched. Codex goes through Codex Router (`>=0.6.0`): Polli owns a `pollinations` provider and curated model without touching native Codex ChatGPT login. Crumb 1.8.0+ reads the owner-only file `~/.crumb/pollinations.key` when `POLLINATIONS_API_KEY` is unset. Its model packs stay unchanged. tgpt's existing Pollinations provider is selected in `~/.config/tgpt/config.conf` with a dedicated key and model. The DSH adapter globally configures the Pollinations provider, hosted Pollinations MCP, and this skill under `$DSH_HOME` (default `~/.dsh`). OpenCode adds a `pollinations` provider (read by both 1.x and 2.x) and stores its dedicated key in the provider's options. OpenClaw adds a `pollinations` provider to `~/.openclaw/openclaw.json`, stores a dedicated key in `env.vars`, and installs this skill under `~/.openclaw/skills/polli/`. Pi writes `~/.pi/agent/models.json`, `auth.json`, and `settings.json`, and installs this skill under `~/.pi/agent/skills/polli/`. Guide: `polli docs` section "Coding Harnesses".
 
 ### Read API docs
 ```bash

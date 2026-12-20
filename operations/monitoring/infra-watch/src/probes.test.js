@@ -21,7 +21,7 @@ test("failures back off across restarts, cap below seven days, and fallback succ
     let now = Date.parse("2026-09-21T00:00:00Z");
     let previous;
     assert.equal(nextProbeAt(previous), 0);
-    for (const hours of [24, 48, 96, 144, 144]) {
+    for (const hours of [48, 96, 144, 144, 144]) {
         previous = JSON.parse(
             JSON.stringify(
                 recordProbe(previous, {
@@ -42,7 +42,7 @@ test("failures back off across restarts, cap below seven days, and fallback succ
         operation: "edit",
     });
     assert.equal(previous.failures, 0);
-    assert.equal(nextProbeAt(previous), now + 12 * HOUR);
+    assert.equal(nextProbeAt(previous), now + 24 * HOUR);
     assert.equal(previous.operation, "edit");
     for (const status of [402, "ERR", "INVALID"]) {
         previous = recordProbe(previous, {
@@ -52,11 +52,11 @@ test("failures back off across restarts, cap below seven days, and fallback succ
             operation: "edit",
         });
         assert.equal(previous.failures, 0);
-        assert.equal(nextProbeAt(previous), now + 12 * HOUR);
+        assert.equal(nextProbeAt(previous), now + 24 * HOUR);
     }
     // A broken stream is a failure, like a 5xx.
     previous = recordProbe(previous, { timestamp: now, status: "PROTOCOL" });
-    assert.equal(nextProbeAt(previous), now + 24 * HOUR);
+    assert.equal(nextProbeAt(previous), now + 48 * HOUR);
 });
 
 const text = (name, health, extra) => ({
@@ -75,7 +75,7 @@ const traffic = (model, ok, errors5xx = 0, errors4xx = 0) => ({
     errors_4xx: errors4xx,
 });
 
-test("probes community text and image proxies at 80% health or less, without real traffic, or at 80% success or less in 4h", () => {
+test("probes community text and image proxies with real traffic in 4h at 80% health or less, or at 80% success or less in 4h", () => {
     const now = Date.parse("2026-11-01T00:00:00Z");
     const catalog = [
         text("community/o/weak", 80),
@@ -85,7 +85,7 @@ test("probes community text and image proxies at 80% health or less, without rea
             ...text("community/o/recovering"),
             health: { success_rate: 83, listed: false },
         },
-        text("community/o/quiet", 100),
+        text("community/o/quiet", 10),
         text("community/o/refused", 100),
         text("community/o/failing", 0),
         // No sample: busy with real traffic, so not due.
@@ -123,13 +123,16 @@ test("probes community text and image proxies at 80% health or less, without rea
             fallback_rescues: 9,
         },
         traffic("community/o/refusing", 5, 0, 20),
+        traffic("community/o/image", 0, 3),
+        traffic("community/o/backoff", 10),
+        traffic("community/o/recent", 10),
         // A route row is not the model's total.
         { ...traffic("community/o/quiet", 10), is_rollup: 0 },
     ];
     const schedule = {
-        "community/o/backoff": { lastAt: now - 23 * HOUR, failures: 1 },
-        "community/o/weak": { lastAt: now - 12 * HOUR, failures: 0 },
-        // Probed 4 hours ago: not due again until 12 hours have passed.
+        "community/o/backoff": { lastAt: now - 47 * HOUR, failures: 1 },
+        "community/o/weak": { lastAt: now - 24 * HOUR, failures: 0 },
+        // Probed 4 hours ago: not due again until 24 hours have passed.
         "community/o/recent": { lastAt: now - 4 * HOUR, failures: 0 },
     };
     assert.deepEqual(
@@ -137,14 +140,20 @@ test("probes community text and image proxies at 80% health or less, without rea
         [
             "community/o/weak",
             "community/o/recovering",
-            "community/o/quiet",
-            "community/o/refused",
             "community/o/failing",
             "community/o/slipping",
             "community/o/edge",
             "community/o/image",
         ],
     );
+    // Without real traffic (none, only refused callers, or only a route
+    // row) a model is never probed, however low its health.
+    for (const name of ["community/o/quiet", "community/o/refused"])
+        assert.ok(
+            !dueProbes(catalog, rows, schedule, now + 7 * 24 * HOUR).some(
+                (m) => m.name === name,
+            ),
+        );
     // An hour later the backed-off model is due again.
     assert.ok(
         dueProbes(catalog, rows, schedule, now + HOUR).some(

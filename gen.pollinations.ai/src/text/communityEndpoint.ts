@@ -141,12 +141,7 @@ async function mintDelegatedToken({
         secret,
         parentApiKeyId,
         parentRequestId,
-        // The managed runtime uses the listing id (also its upstream model) to
-        // select the prompt config. An external agent only needs spend scope.
-        managedAgentId:
-            endpoint.type === "prompt_agent" || endpoint.type === "code_agent"
-                ? endpoint.id
-                : undefined,
+        managedAgentId: endpoint.id,
         agentModelId: endpoint.modelId,
         depth: parentRun ? parentRun.depth + 1 : 1,
         now: issuedAt,

@@ -584,6 +584,48 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    it("records the paid credit just before an overdrawing charge", async () => {
+        await drizzle(env.DB)
+            .update(userTable)
+            .set({ tierBalance: 0, packBalance: 0.0001 })
+            .where(eq(userTable.id, trackingUser.id));
+        const tinybirdRequests: Request[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                tinybirdRequests.push(new Request(input, init));
+                return new Response("ok");
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await createTestApp().fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({
+                    model: "openai/gpt-5.4-nano",
+                    messages: [{ role: "user", content: "test" }],
+                }),
+            }),
+            {
+                DB: env.DB,
+                ENVIRONMENT: "test",
+                BETTER_AUTH_SECRET: "test_secret",
+                TINYBIRD_INGEST_URL:
+                    "https://tinybird.test/v0/events?name=generation_event_v2",
+                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+            } as CloudflareBindings,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+
+        expect(response.status).toBe(200);
+        const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+        expect(event.selectedMeterSlug).toBe("v1:meter:pack");
+        expect(event.totalPrice).toBeGreaterThan(0.0001);
+        expect(event.balances?.["v1:meter:pack"]).toBeCloseTo(0.0001, 8);
+    });
+
     it("records the provider's request ID on the generation event", async () => {
         const tinybirdRequests: Request[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(
@@ -719,6 +761,7 @@ describe("tracking observability", () => {
         await createTestApp(trackingUser, undefined, undefined, {}, undefined, {
             parentApiKeyId: "parent-key-id",
             parentRequestId: "req-parent",
+            managedAgentId: "agent-listing-id",
             depth: 1,
             issuedAt: 0,
             expiresAt: 0,
@@ -4295,6 +4338,50 @@ describe("trackResponse missing usage", () => {
             );
             if (hasUsage) expect(tracking.cost?.totalCost).toBeGreaterThan(0);
             else expect(tracking.cost?.totalCost).toBe(0);
+        },
+    );
+
+    // OpenRouter's Responses skin keeps its typed error class beside `error`.
+    it.each([
+        ["JSON", "refusal", 422],
+        ["SSE", "refusal", 422],
+        ["JSON", "permission_denied", 502],
+        ["SSE", "permission_denied", 502],
+    ])(
+        "records an OpenRouter Responses %s failure typed %s",
+        async (transport, errorType, status) => {
+            const failed = {
+                id: "resp_1",
+                object: "response",
+                status: "failed",
+                output: [],
+                error: {
+                    code: "server_error",
+                    // The type decides, whatever the wording says.
+                    message:
+                        errorType === "refusal"
+                            ? "Provider returned error"
+                            : "Request blocked by the content filter",
+                },
+                error_type: errorType,
+            };
+            const response =
+                transport === "JSON"
+                    ? Response.json(failed, {
+                          headers: { "x-model-used": "openai/gpt-5.4-nano" },
+                      })
+                    : new Response(
+                          `event: response.failed\ndata: ${JSON.stringify({ type: "response.failed", response: failed })}\n\n`,
+                          { headers: { "content-type": "text/event-stream" } },
+                      );
+            const tracking = await trackResponse(
+                "generate.text",
+                requestTrackingFixture(transport === "SSE"),
+                response,
+                candidateFixture(),
+            );
+            expect(tracking.responseStatus).toBe(status);
+            expect(tracking.isBilledUsage).toBe(false);
         },
     );
 

@@ -188,10 +188,11 @@ async function chatThroughHandler(
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
     },
+    tierBalance = 0,
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
-        user: { packBalance: 100 },
+        user: { tierBalance, packBalance: 100 },
     });
     let calls = 0;
     const events: TinybirdEvent[] = [];
@@ -1776,6 +1777,12 @@ it.each([true, false])(
 );
 
 it.each([
+    { upstreamModel: "gpt-6-sol", fallbackAnswer: "", tierBalance: 100 },
+    {
+        upstreamModel: "gpt-6-sol",
+        fallbackAnswer: "Recovered answer",
+        tierBalance: 100,
+    },
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "" },
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "Recovered answer" },
     { upstreamModel: "gpt-5.6-terra", fallbackAnswer: "Recovered answer" },
@@ -1787,8 +1794,8 @@ it.each([
     { upstreamModel: "gpt-6.2-sol", fallbackAnswer: "Recovered answer" },
     { upstreamModel: "gpt-6-luna", fallbackAnswer: "Recovered answer" },
 ])(
-    "tries the third $upstreamModel route after empty Responses completions",
-    async ({ upstreamModel, fallbackAnswer }) => {
+    "tries the third $upstreamModel route after empty Responses completions (Quest $tierBalance, answer $fallbackAnswer)",
+    async ({ upstreamModel, fallbackAnswer, tierBalance = 0 }) => {
         const model = `openai/${upstreamModel}`;
         const { response, text, calls, events, balance } =
             await chatThroughHandler(
@@ -1840,6 +1847,9 @@ it.each([
                         : Response.json(completion);
                 },
                 false,
+                undefined,
+                undefined,
+                tierBalance,
             );
         const status = fallbackAnswer ? 200 : 502;
         expect(response.status, text).toBe(status);
@@ -1878,10 +1888,27 @@ it.each([
             expect(attempt.totalCost).toBeGreaterThan(0);
         if (fallbackAnswer) expect(attempts[2].totalPrice).toBeGreaterThan(0);
         else expect(attempts[2].totalPrice).toBe(0);
-        expect(balance?.packBalance).toBeCloseTo(
-            100 - attempts[2].totalPrice,
-            8,
-        );
+        const spend = await env.DB.prepare(
+            "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
+        ).first<number>("amount");
+        if (tierBalance) {
+            // AWS and OpenAI both report costs. Only the final answer can debit the caller.
+            expect(spend).toBeCloseTo(
+                attempts[1].totalCost + attempts[2].totalCost,
+                8,
+            );
+            expect(balance.tierBalance).toBeCloseTo(
+                tierBalance - attempts[2].totalPrice,
+                8,
+            );
+            expect(balance.packBalance).toBe(100);
+        } else {
+            expect(spend).toBeNull();
+            expect(balance.packBalance).toBeCloseTo(
+                100 - attempts[2].totalPrice,
+                8,
+            );
+        }
     },
 );
 
@@ -1908,6 +1935,34 @@ it("preserves content-filter refusals without treating them as retryable empty o
     expect(response.status, text).toBe(200);
     expect(JSON.parse(text).choices[0].finish_reason).toBe("content_filter");
     expect(calls).toBe(1);
+});
+
+it("returns Vercel's AI SDK content-filter finish as content_filter, not an empty response", async () => {
+    const model = "google/gemini-2.5-flash-lite";
+    const wire = JSON.stringify({
+        id: "blocked-completion",
+        object: "chat.completion",
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "" },
+                finish_reason: "content-filter",
+            },
+        ],
+        usage,
+    });
+    const chat = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        wire,
+        false,
+    );
+    expect(chat.response.status, chat.text).toBe(200);
+    expect(JSON.parse(chat.text).choices[0].finish_reason).toBe(
+        "content_filter",
+    );
+    expect(chat.calls).toBe(1);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {

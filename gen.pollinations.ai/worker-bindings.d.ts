@@ -20,12 +20,14 @@ interface CloudflareBindings {
     KLEIN_VPC?: Fetcher;
     ZONOS3_CONTAINER?: Fetcher;
     BETTER_AUTH_SECRET: string;
+    TINYBIRD_GEN_STATS_READ_TOKEN: string;
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
     ASSEMBLYAI_API_KEY?: string;
     OVHCLOUD_API_KEY: string;
     PLN_ENTER_TOKEN: string;
     PLN_GPU_TOKEN: string;
+    GPU_BACKUP_ROUTES?: Record<string, string>;
     D3_KEY?: string;
     DASHSCOPE_API_KEY: string;
     DEEPINFRA_API_KEY: string;

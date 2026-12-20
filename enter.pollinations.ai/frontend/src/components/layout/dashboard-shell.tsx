@@ -243,6 +243,11 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                     )}
                 >
                     <main className="mx-auto flex max-w-[800px] flex-col gap-3">
+                        {activePage !== "help" && (
+                            <h1 className="sr-only">
+                                {activeNavItem?.label ?? "Dashboard"}
+                            </h1>
+                        )}
                         {children}
                     </main>
                 </ScrollArea>

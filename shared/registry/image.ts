@@ -589,7 +589,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
-        minSideLength: 768, // Azure MAI rejects smaller generations.
     },
     "microsoft/mai-image-2.6": {
         aliases: [],
@@ -613,7 +612,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
-        minSideLength: 768, // Azure MAI rejects smaller generations.
     },
     "microsoft/mai-image-2.7": {
         aliases: [],
@@ -636,7 +634,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
-        minSideLength: 768, // Azure MAI rejects smaller generations.
     },
     "microsoft/mai-image-2.7-flash": {
         aliases: [],
@@ -659,7 +656,6 @@ const IMAGE_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["image"],
         maxReferenceImages: 5, // Azure MAI edits accept 1 to 5 `image` parts.
-        minSideLength: 768, // Azure MAI rejects smaller generations.
     },
     "google/gemini-2.5-flash-image": {
         aliases: ["nanobanana"],

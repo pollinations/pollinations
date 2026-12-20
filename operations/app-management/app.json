@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Pollinations Video Director",
+    "url": null,
+    "description": "Agent that turns one prompt into a finished narrated video: plans shots, generates visuals and voice with Pollinations, composes with code, checks the result and fixes problems itself.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "web",
+    "githubUsername": "adhhart",
+    "githubUserId": "104960549",
+    "repositoryUrl": "https://github.com/adhhart/pollinations-video-director",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-19",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23663",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3d161911-2f6d-4efa-8ed3-3317dd8aad78"
+  },
+  {
     "emoji": "🎮",
     "name": "Tower of Agents",
     "url": "https://tower-of-agents.app.workbuddy.host/?sharecode=QP2CXZXRQ7",

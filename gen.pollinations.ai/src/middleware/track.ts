@@ -18,7 +18,7 @@ import {
     paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
-import { disconnectedAt, noteDisconnect } from "@shared/caller-disconnect.ts";
+import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -207,13 +207,8 @@ export type TrackEnv = {
 };
 
 // Cloudflare stops a request's background work 30 s after the caller leaves.
-// A stream whose usage has not arrived 21 s after that is cut and pays its
-// hold, whenever its headers came. An answer complete before then (buffered
-// JSON or another replay) is read in milliseconds and bills its usage. The
-// last 9 s are for settlement's D1 writes, which retry while D1 is
-// overloaded. A provider still silent when Cloudflare stops the work leaves
-// its hold to expire after 20 minutes: rare, and it never bills wrongly.
-const DISCONNECTED_USAGE_GRACE_MS = 21_000;
+// A stream whose usage has not arrived by then pays its hold instead.
+const DISCONNECTED_USAGE_GRACE_MS = 25_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
 export const track = (eventType: EventType) =>
@@ -353,28 +348,6 @@ export const track = (eventType: EventType) =>
             attempts,
         });
 
-        // The grace counts from when the caller left, as the Worker entry
-        // (withD1DisconnectDeadline) saw it, whether or not the provider has
-        // answered yet. The D1 retry deadline reads the same time.
-        const signal = c.req.raw.signal;
-        let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
-        let billingStarted = false;
-        const deadline = new AbortController();
-        const disconnected = () => {
-            // A cancelled body without an aborted signal is a disconnect too,
-            // and D1 retries during settlement need its time.
-            noteDisconnect(signal);
-            if (billingStarted || disconnectTimer) return;
-            disconnectTimer = setTimeout(
-                () => deadline.abort(),
-                (disconnectedAt(signal) ?? Date.now()) +
-                    DISCONNECTED_USAGE_GRACE_MS -
-                    Date.now(),
-            );
-        };
-        if (signal.aborted) disconnected();
-        else signal.addEventListener("abort", disconnected);
-
         // A caller that disconnects cancels whatever the request still
         // awaits. The handler holds wallet funds while it waits for the
         // provider, so it keeps running until the hold is settled or
@@ -396,6 +369,9 @@ export const track = (eventType: EventType) =>
         // caller only receives that captured result and must not emit it again.
         if (c.var.track.detachedExecutionTracked) return;
 
+        let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+        let disconnectedAt: number | undefined;
+        let billingStarted = false;
         c.executionCtx.waitUntil(
             (async () => {
                 const userId = userTracking.userId;
@@ -426,6 +402,7 @@ export const track = (eventType: EventType) =>
                         ?.includes("text/event-stream") &&
                     response.headers.get("x-cache") !== "HIT"
                 ) {
+                    const deadline = new AbortController();
                     requestTracking.disconnect = {
                         deadline: deadline.signal,
                         // The hold includes an app's markup, which
@@ -437,13 +414,21 @@ export const track = (eventType: EventType) =>
                                 : 1),
                     };
                     // An upstream failure also cancels, but then tracking
-                    // fails first and clears the timer. Other responses are
-                    // not watched: a body-only cancel of plain JSON leaves
-                    // the D1 retries bounded by their count (about 6 s), and
-                    // at worst the hold expires after 20 minutes.
+                    // fails first and clears the timer.
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
-                            cancel: disconnected,
+                            cancel() {
+                                // A body-only cancel leaves the signal
+                                // untouched: record it for the D1 retry
+                                // deadline, settlement's included.
+                                noteDisconnect(c.req.raw.signal);
+                                if (billingStarted) return;
+                                disconnectedAt = Date.now();
+                                disconnectTimer = setTimeout(
+                                    () => deadline.abort(),
+                                    DISCONNECTED_USAGE_GRACE_MS,
+                                );
+                            },
                         }),
                     );
                     c.res = new Response(client, c.res);
@@ -521,12 +506,11 @@ export const track = (eventType: EventType) =>
                 );
                 // How long usage takes after the caller leaves decides whether
                 // the hold fallback is enough.
-                const leftAt = disconnectedAt(signal);
-                if (disconnectTimer && leftAt) {
+                if (disconnectedAt) {
                     log.info(
                         "Stream usage resolved {ms} ms after the caller left, estimated={estimated}",
                         {
-                            ms: Date.now() - leftAt,
+                            ms: Date.now() - disconnectedAt,
                             estimated:
                                 tracked.responseStatus ===
                                 CLIENT_CLOSED_REQUEST,
@@ -1913,64 +1897,57 @@ async function extractUsageAndContentFilterResultsStream(
     const streamEvents: unknown[] = [];
     let doneSeen = false;
 
-    try {
-        for await (const event of extractResponseStream(response, deadline)) {
-            if (event === STREAM_DONE) {
-                doneSeen = true;
-                continue;
-            }
-            const parseResult = EventSchema.safeParse(event);
-            // Optional choice/filter metadata must not invalidate genuine usage.
-            const usageResult = EventSchema.shape.usage.safeParse(
-                (event as { usage?: unknown } | null)?.usage,
-            );
-            streamEvents.push(event);
-
-            const incomingPromptFilterResults =
-                parseResult.data?.prompt_filter_results?.map(
-                    (entry) => entry.content_filter_results,
-                ) || [];
-
-            promptFilterResults = mergeContentFilterResults([
-                ...incomingPromptFilterResults,
-                promptFilterResults,
-            ]);
-
-            const incomingCompletionFilterResults =
-                parseResult.data?.choices[0]?.content_filter_results;
-
-            completionFilterResults = mergeContentFilterResults([
-                incomingCompletionFilterResults || {},
-                completionFilterResults,
-            ]);
-
-            if (usageResult.data) {
-                if (usage) {
-                    log.warn("Multiple usage objects found in event stream");
-                }
-                usage = openaiUsageToUsage(usageResult.data);
-                hasExplicitCacheHit = hasExplicitPromptCacheHit(
-                    usageResult.data,
-                );
-                const eventModel = (event as { model?: unknown } | null)?.model;
-                if (typeof eventModel === "string") model = eventModel;
-            }
-
-            const responsesUsage = getResponsesEventUsage(event);
-            if (responsesUsage) {
-                if (usage) {
-                    log.warn("Multiple usage objects found in event stream");
-                }
-                usage = responsesUsage.usage;
-                hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
-                model = responsesUsage.model ?? model;
-                // A Responses stream ends with its usage event, not [DONE].
-                doneSeen = true;
-            }
+    for await (const event of extractResponseStream(response, deadline)) {
+        if (event === STREAM_DONE) {
+            doneSeen = true;
+            continue;
         }
-    } catch (error) {
-        // A connection lost after the terminal usage still bills it.
-        if (!doneSeen || !usage) throw error;
+        const parseResult = EventSchema.safeParse(event);
+        // Optional choice/filter metadata must not invalidate genuine usage.
+        const usageResult = EventSchema.shape.usage.safeParse(
+            (event as { usage?: unknown } | null)?.usage,
+        );
+        streamEvents.push(event);
+
+        const incomingPromptFilterResults =
+            parseResult.data?.prompt_filter_results?.map(
+                (entry) => entry.content_filter_results,
+            ) || [];
+
+        promptFilterResults = mergeContentFilterResults([
+            ...incomingPromptFilterResults,
+            promptFilterResults,
+        ]);
+
+        const incomingCompletionFilterResults =
+            parseResult.data?.choices[0]?.content_filter_results;
+
+        completionFilterResults = mergeContentFilterResults([
+            incomingCompletionFilterResults || {},
+            completionFilterResults,
+        ]);
+
+        if (usageResult.data) {
+            if (usage) {
+                log.warn("Multiple usage objects found in event stream");
+            }
+            usage = openaiUsageToUsage(usageResult.data);
+            hasExplicitCacheHit = hasExplicitPromptCacheHit(usageResult.data);
+            const eventModel = (event as { model?: unknown } | null)?.model;
+            if (typeof eventModel === "string") model = eventModel;
+        }
+
+        const responsesUsage = getResponsesEventUsage(event);
+        if (responsesUsage) {
+            if (usage) {
+                log.warn("Multiple usage objects found in event stream");
+            }
+            usage = responsesUsage.usage;
+            hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
+            model = responsesUsage.model ?? model;
+            // A Responses stream ends with its usage event, not [DONE].
+            doneSeen = true;
+        }
     }
 
     const contentFilterResults = contentFilterResultsToEventParams({

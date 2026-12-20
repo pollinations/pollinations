@@ -44,7 +44,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
 import * as modelRegistry from "../src/model-registry.ts";
-import * as responsesTracking from "../src/text/responses/tracking.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -1540,26 +1539,17 @@ describe("text requests through the gateway", () => {
                     .then((r) => r.body?.cancel())
                     .catch(() => {});
             },
-            /** Answers with `response`, or with a stream the test writes to. */
-            answer: (response?: Response) =>
+            answer: () =>
                 answer(
-                    response ??
-                        new Response(stream.readable, {
-                            headers: { "content-type": "text/event-stream" },
-                        }),
+                    new Response(stream.readable, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
                 ),
             /** Work handed to waitUntil that has not finished. */
             running: () => handed.filter((promise) => !settled.has(promise)),
             /** Handed promises that turned out to be the request handler's. */
             handlers,
         };
-    }
-
-    /** Whether the hold is gone without letting any more time pass. */
-    async function holdGoneNow(userId: string) {
-        for (let read = 0; read < 50; read++)
-            if ((await heldTotal(userId)) === 0) return true;
-        return false;
     }
 
     const charges = async (userId: string) => ({
@@ -1598,60 +1588,28 @@ describe("text requests through the gateway", () => {
         expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
     });
 
-    it("bills the hold of a stream that starts 10 s after its caller left, 21 s after leaving", async () => {
-        const chat = await leavingChat();
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        try {
-            chat.leave();
-            await vi.advanceTimersByTimeAsync(10_000);
-            chat.answer();
-            await chat.provider.write(
-                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
-            );
-            await vi.advanceTimersByTimeAsync(10_000);
-            // An answer that started is read until 21 s after leaving.
-            expect(await holdGoneNow(chat.userId)).toBe(false);
-            await vi.advanceTimersByTimeAsync(1_000);
-            expect(await holdGoneNow(chat.userId)).toBe(true);
-            chat.provider.close().catch(() => {});
-            await vi.runOnlyPendingTimersAsync();
-        } finally {
-            vi.useRealTimers();
-        }
+    /** Answers in time and checks the request settled once, as charged. */
+    async function settlesOnce(chat: Awaited<ReturnType<typeof leavingChat>>) {
+        chat.answer();
+        chat.provider
+            .write(finished(100))
+            .then(() => chat.provider.close())
+            .catch(() => {});
         await waitOnExecutionContext(chat.ctx);
+        expect(await heldTotal(chat.userId)).toBe(0);
         const { pack, events } = await charges(chat.userId);
-        expect(pack).toBeCloseTo(1 - chat.held, 7);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
         expect(events).toHaveLength(1);
-        expect(events[0]).toMatchObject({
-            responseStatus: 499,
-            errorResponseCode: "client_disconnected",
-        });
-    });
+    }
 
-    it("counts from the start a caller that left before its request reached Gen", async () => {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        try {
-            const caller = new AbortController();
-            caller.abort();
-            const chat = await leavingChat({ caller });
-            chat.leave();
-            await vi.advanceTimersByTimeAsync(10_000);
-            chat.answer();
-            await chat.provider.write(
-                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
-            );
-            await vi.advanceTimersByTimeAsync(11_000);
-            expect(await holdGoneNow(chat.userId)).toBe(true);
-            chat.provider.close().catch(() => {});
-            await vi.runOnlyPendingTimersAsync();
-            vi.useRealTimers();
-            await waitOnExecutionContext(chat.ctx);
-            const { pack, events } = await charges(chat.userId);
-            expect(pack).toBeCloseTo(1 - chat.held, 7);
-            expect(events).toHaveLength(1);
-        } finally {
-            vi.useRealTimers();
-        }
+    it("records a caller that left before its request reached Gen", async () => {
+        const caller = new AbortController();
+        caller.abort();
+        const chat = await leavingChat({ caller });
+        // Recorded before the provider was called, for the D1 retry deadline.
+        expect(disconnectedAt(caller.signal)).toBeTypeOf("number");
+        chat.leave();
+        await settlesOnce(chat);
     });
 
     /** The first call of a step takes 12 s, and the caller leaves as it starts. */
@@ -1683,7 +1641,7 @@ describe("text requests through the gateway", () => {
     }
 
     /** The caller leaves 12 s before the provider is called, during `step`. */
-    async function billsHold21sAfterLeaving(
+    async function recordsLeavingDuring(
         step: (caller: AbortController) => Promise<number>,
         chatOptions: Parameters<typeof leavingChat>[0] = {},
     ) {
@@ -1695,262 +1653,23 @@ describe("text requests through the gateway", () => {
             await stepStarted;
             await vi.advanceTimersByTimeAsync(12_000);
             const chat = await started;
-            // The usage grace and the D1 retry deadline both read this.
+            // The D1 retry deadline counts from this.
             expect(disconnectedAt(caller.signal)).toBe(await stepStarted);
-            chat.leave();
-            chat.answer();
-            await chat.provider.write(
-                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
-            );
-            await vi.advanceTimersByTimeAsync(9_000);
-            expect(await holdGoneNow(chat.userId)).toBe(true);
-            chat.provider.close().catch(() => {});
-            await vi.runOnlyPendingTimersAsync();
             vi.useRealTimers();
-            await waitOnExecutionContext(chat.ctx);
-            const { pack, events } = await charges(chat.userId);
-            expect(pack).toBeCloseTo(1 - chat.held, 7);
-            expect(events).toHaveLength(1);
+            chat.leave();
+            await settlesOnce(chat);
         } finally {
             vi.useRealTimers();
         }
     }
 
-    it("bills the hold 21 s after a client stops reading, though the signal never aborts", async () => {
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-        try {
-            const caller = new AbortController();
-            const chat = await leavingChat({ caller });
-            chat.answer();
-            await chat.provider.write(
-                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
-            );
-            const cancelledAt = Date.now();
-            chat.cancel();
-            await vi.advanceTimersByTimeAsync(21_000);
-            expect(caller.signal.aborted).toBe(false);
-            // The D1 retry deadline reads the same record.
-            expect(disconnectedAt(caller.signal)).toBe(cancelledAt);
-            expect(await holdGoneNow(chat.userId)).toBe(true);
-            chat.provider.close().catch(() => {});
-            await vi.runOnlyPendingTimersAsync();
-            vi.useRealTimers();
-            await waitOnExecutionContext(chat.ctx);
-            const { pack, events } = await charges(chat.userId);
-            expect(pack).toBeCloseTo(1 - chat.held, 7);
-            expect(events).toHaveLength(1);
-        } finally {
-            vi.useRealTimers();
-        }
-    });
-
-    it("records a client that stops reading during settlement, for the D1 retry deadline", async () => {
-        const caller = new AbortController();
-        const chat = await leavingChat({ caller });
-        const deduct = billing.handleBalanceDeduction;
-        let recorded: number | undefined;
-        vi.spyOn(billing, "handleBalanceDeduction").mockImplementation(
-            async (...args) => {
-                chat.cancel();
-                await vi
-                    .waitUntil(() => disconnectedAt(caller.signal), {
-                        timeout: 1_000,
-                    })
-                    .catch(() => {});
-                recorded = disconnectedAt(caller.signal);
-                return deduct(...args);
-            },
-        );
-        chat.answer();
-        // [DONE] settles the request while the client could still read.
-        await chat.provider.write(finished(100));
-        await waitOnExecutionContext(chat.ctx);
-        chat.provider.close().catch(() => {});
-        expect(caller.signal.aborted).toBe(false);
-        expect(recorded).toBeTypeOf("number");
-        const { pack, events } = await charges(chat.userId);
-        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
-        expect(events).toHaveLength(1);
-    });
-
-    it.each([
-        // SystemOne-style: a complete answer replayed as SSE.
-        ["an SSE replay", false],
-        // Upstream answers in JSON, which Gen replays as a stream.
-        ["a buffered JSON answer", true],
-    ])(
-        "bills the usage of %s that arrives 20.5 s after its caller left",
-        async (_, buffered) => {
-            const streaming = definition as { supportsStreaming?: boolean };
-            if (buffered) streaming.supportsStreaming = false;
-            vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-            try {
-                const chat = await leavingChat();
-                chat.leave();
-                await vi.advanceTimersByTimeAsync(20_500);
-                vi.useRealTimers();
-                chat.answer(
-                    buffered
-                        ? completion(100)
-                        : new Response(
-                              chunk({
-                                  choices: [
-                                      { index: 0, delta: { content: "x" } },
-                                  ],
-                              }) + finished(100),
-                              {
-                                  headers: {
-                                      "content-type": "text/event-stream",
-                                  },
-                              },
-                          ),
-                );
-                await waitOnExecutionContext(chat.ctx);
-                expect(await heldTotal(chat.userId)).toBe(0);
-                const { pack, events } = await charges(chat.userId);
-                expect(priceOf(100)).toBeLessThan(chat.held);
-                expect(pack).toBeCloseTo(1 - priceOf(100), 7);
-                expect(events).toHaveLength(1);
-                expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
-            } finally {
-                vi.useRealTimers();
-                delete streaming.supportsStreaming;
-            }
-        },
-    );
-
-    it("cuts at once a stream whose headers come 25 s after its caller left", async () => {
-        const chat = await leavingChat();
-        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
-        try {
-            chat.leave();
-            await vi.advanceTimersByTimeAsync(25_000);
-            chat.answer();
-            chat.provider
-                .write(
-                    chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
-                )
-                .catch(() => {});
-            // Its 21 s have passed: no time passes before the hold is billed.
-            expect(await holdGoneNow(chat.userId)).toBe(true);
-            chat.provider.close().catch(() => {});
-            await vi.runOnlyPendingTimersAsync();
-        } finally {
-            vi.useRealTimers();
-        }
-        await waitOnExecutionContext(chat.ctx);
-        const { pack, events } = await charges(chat.userId);
-        expect(pack).toBeCloseTo(1 - chat.held, 7);
-        expect(events).toHaveLength(1);
-    });
-
-    it("bills the usage of a completed Responses stream whose connection then resets", async () => {
-        const chat = await leavingChat();
-        const usageOf = responsesTracking.getResponsesEventUsage;
-        vi.spyOn(
-            responsesTracking,
-            "getResponsesEventUsage",
-        ).mockImplementation((event) => {
-            const usage = usageOf(event);
-            // The connection resets once tracking has read the usage.
-            if (usage)
-                chat.provider
-                    .abort(new Error("upstream reset"))
-                    .catch(() => {});
-            return usage;
-        });
-        chat.leave();
-        chat.answer();
-        await chat.provider.write(
-            `event: response.completed\ndata: ${JSON.stringify({
-                type: "response.completed",
-                response: {
-                    model: TEXT_MODEL,
-                    usage: {
-                        input_tokens: 10,
-                        output_tokens: 100,
-                        total_tokens: 110,
-                    },
-                },
-            })}\n\n`,
-        );
-        await waitOnExecutionContext(chat.ctx);
-        expect(await heldTotal(chat.userId)).toBe(0);
-        const { pack, events } = await charges(chat.userId);
-        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
-        expect(events).toHaveLength(1);
-        expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
-    });
-
-    it("ends settlement's D1 retries 28 s after a client stops reading a buffered answer", async () => {
-        const streaming = definition as { supportsStreaming?: boolean };
-        streaming.supportsStreaming = false;
-        try {
-            const caller = new AbortController();
-            const chat = await leavingChat({ caller });
-            const deduct = billing.handleBalanceDeduction;
-            let attempts = 0;
-            vi.spyOn(billing, "handleBalanceDeduction").mockImplementation(
-                async (...args) => {
-                    chat.cancel();
-                    await vi
-                        .waitUntil(() => disconnectedAt(caller.signal), {
-                            timeout: 1_000,
-                        })
-                        .catch(() => {});
-                    // A refused D1 call whose first retry would end past
-                    // the deadline.
-                    const refused = {
-                        prepare: () => ({
-                            all: async () => {
-                                attempts++;
-                                throw new Error(
-                                    "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
-                                );
-                            },
-                        }),
-                    } as unknown as D1Database;
-                    vi.useFakeTimers({
-                        toFake: ["setTimeout", "clearTimeout", "Date"],
-                    });
-                    try {
-                        vi.setSystemTime(
-                            (disconnectedAt(caller.signal) ?? Date.now()) +
-                                27_600,
-                        );
-                        withD1Calls(
-                            "gen",
-                            { DB: refused } as never,
-                            chat.ctx,
-                            () => ({ route_path: "/", method: "POST" }),
-                            () => refused.prepare("SELECT 1").all(),
-                        ).catch(() => {});
-                        await vi.advanceTimersByTimeAsync(5_000);
-                    } finally {
-                        vi.useRealTimers();
-                    }
-                    return deduct(...args);
-                },
-            );
-            chat.answer(completion(100));
-            await waitOnExecutionContext(chat.ctx);
-            expect(caller.signal.aborted).toBe(false);
-            expect(attempts).toBe(1);
-            const { pack, events } = await charges(chat.userId);
-            expect(pack).toBeCloseTo(1 - priceOf(100), 7);
-            expect(events).toHaveLength(1);
-        } finally {
-            delete streaming.supportsStreaming;
-        }
-    });
-
-    it("times a caller that left during a 12 s sign-in from when it left", () =>
-        billsHold21sAfterLeaving((caller) =>
+    it("records a caller that left during a 12 s sign-in when it left", () =>
+        recordsLeavingDuring((caller) =>
             leaveDuring(apiKeyAuth, "authenticateApiKeyRequest", caller),
         ));
 
-    it("times a Messages caller that left before its chat request was sent from when it left", () =>
-        billsHold21sAfterLeaving(
+    it("records a Messages caller that left before its chat request was sent when it left", () =>
+        recordsLeavingDuring(
             (caller) =>
                 leaveDuring(
                     modelRegistry,
@@ -1967,6 +1686,57 @@ describe("text requests through the gateway", () => {
                 },
             },
         ));
+
+    it("ends settlement's D1 retries 28 s after a client stops reading, though the signal never aborts", async () => {
+        const caller = new AbortController();
+        const chat = await leavingChat({ caller });
+        const deduct = billing.handleBalanceDeduction;
+        let attempts = 0;
+        vi.spyOn(billing, "handleBalanceDeduction").mockImplementation(
+            async (...args) => {
+                chat.cancel();
+                await vi
+                    .waitUntil(() => disconnectedAt(caller.signal), {
+                        timeout: 1_000,
+                    })
+                    .catch(() => {});
+                // A refused D1 call whose first retry would end past the
+                // deadline.
+                const refused = {
+                    prepare: () => ({
+                        all: async () => {
+                            attempts++;
+                            throw new Error(
+                                "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+                            );
+                        },
+                    }),
+                } as unknown as D1Database;
+                vi.useFakeTimers({
+                    toFake: ["setTimeout", "clearTimeout", "Date"],
+                });
+                try {
+                    vi.setSystemTime(
+                        (disconnectedAt(caller.signal) ?? Date.now()) + 27_600,
+                    );
+                    withD1Calls(
+                        "gen",
+                        { DB: refused } as never,
+                        chat.ctx,
+                        () => ({ route_path: "/", method: "POST" }),
+                        () => refused.prepare("SELECT 1").all(),
+                    ).catch(() => {});
+                    await vi.advanceTimersByTimeAsync(5_000);
+                } finally {
+                    vi.useRealTimers();
+                }
+                return deduct(...args);
+            },
+        );
+        await settlesOnce(chat);
+        expect(caller.signal.aborted).toBe(false);
+        expect(attempts).toBe(1);
+    });
 
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({

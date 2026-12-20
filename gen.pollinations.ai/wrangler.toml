@@ -5,9 +5,8 @@ compatibility_date = "2025-11-01"
 # child request receives its own authentication, billing, and tracking.
 # Defer rejection reporting until all microtasks settle: AI SDK tracing creates
 # handled promise chains that older Workers semantics report as unhandled.
-# request.signal aborts when the caller disconnects (the default from
-# 2026-11-17), so wallet-hold settlement and D1 retries finish within the 30 s
-# Cloudflare allows after that.
+# request.signal fires when the caller disconnects (the default from
+# 2026-11-17); D1 retries stop in time after it.
 compatibility_flags = [
     "nodejs_compat",
     "nodejs_als",

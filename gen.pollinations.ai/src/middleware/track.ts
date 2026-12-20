@@ -1988,9 +1988,6 @@ async function extractUsageAndContentFilterResultsStream(
             !doneSeen &&
             getResponsesEventUsage(event);
         if (responsesUsage) {
-            if (usage) {
-                log.warn("Multiple usage objects found in event stream");
-            }
             usage = responsesUsage.usage;
             hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
             model = responsesUsage.model ?? model;

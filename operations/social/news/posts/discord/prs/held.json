@@ -21,11 +21,6 @@
         "deploy-legacy-caches.yml:deploy (text)"
       ]
     },
-    "23265": {
-      "merge_sha": "230239fb8e6800076709f2a051ec9025de26c0a3",
-      "merged_at": "2026-12-20T10:39:15Z",
-      "required": []
-    },
     "23299": {
       "merge_sha": "476a5547be00c7e52fcf0cd2eee88b306e1de91d",
       "merged_at": "2026-12-20T10:49:45Z",
@@ -153,11 +148,6 @@
         "deploy-cloudflare-production.yml:Deploy apps/computer-mcp"
       ]
     },
-    "23664": {
-      "merge_sha": "269b2386cdf78f118a868deefeb893b4ca6739b8",
-      "merged_at": "2026-12-20T10:55:10Z",
-      "required": []
-    },
     "23676": {
       "merge_sha": "add489ed4050929bb9cff0320557048cca671f7a",
       "merged_at": "2026-12-20T10:45:40Z",
@@ -204,11 +194,6 @@
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
     },
-    "23700": {
-      "merge_sha": "a50f7fd120e327480c4ef3ee3923b2606fa868b4",
-      "merged_at": "2026-12-20T10:35:54Z",
-      "required": []
-    },
     "23701": {
       "merge_sha": "244dd58649ef3c0c3c1987fb6f3abd0cc0e74d7b",
       "merged_at": "2026-12-20T11:19:52Z",
@@ -216,11 +201,6 @@
         "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
-    },
-    "23703": {
-      "merge_sha": "39c7fe7924fcde4f1b678ea9fc898466142655c0",
-      "merged_at": "2026-12-20T11:03:23Z",
-      "required": []
     },
     "23704": {
       "merge_sha": "7dccd9aa7ec241470be1a125ebe2d9117550afec",
@@ -237,11 +217,6 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen"
       ]
-    },
-    "23706": {
-      "merge_sha": "78f175d5dba41351ac7f026dd97079d4ea58cfaa",
-      "merged_at": "2026-12-20T11:05:37Z",
-      "required": []
     },
     "23707": {
       "merge_sha": "2f0078d370d9059abdfe966d582214bb38233c36",
@@ -267,21 +242,6 @@
         "deploy-cloudflare-production.yml:deploy-media",
         "deploy-cloudflare-production.yml:deploy-zonos"
       ]
-    },
-    "23711": {
-      "merge_sha": "d13bc3dad6b4818ce764d33ccf03795b019537b5",
-      "merged_at": "2026-12-20T11:19:34Z",
-      "required": []
-    },
-    "23712": {
-      "merge_sha": "51fe913a8a3977126c1a27cb235915dd707b929c",
-      "merged_at": "2026-12-20T11:31:25Z",
-      "required": []
-    },
-    "23718": {
-      "merge_sha": "08ccf6e734f1fc4337fa4b0ea9478f267cab4f02",
-      "merged_at": "2026-12-20T11:39:32Z",
-      "required": []
     }
   },
   "production": "63ab5802e53d9073cfd92944ca18ec243a987877",

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { usePrefersReducedMotion } from "./usePrefersReducedMotion.ts";
 
 const REVEAL_AT = 120;
 const MIN_DELTA = 6;
@@ -15,9 +16,10 @@ const SCROLLED_AT = 4;
  */
 export function useHideOnScroll(): boolean {
     const [hidden, setHidden] = useState(false);
+    const prefersReducedMotion = usePrefersReducedMotion();
 
     useEffect(() => {
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (prefersReducedMotion) {
             return;
         }
 
@@ -41,7 +43,7 @@ export function useHideOnScroll(): boolean {
             window.removeEventListener("scroll", onScroll);
             if (frame) cancelAnimationFrame(frame);
         };
-    }, []);
+    }, [prefersReducedMotion]);
 
     return hidden;
 }

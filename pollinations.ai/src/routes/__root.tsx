@@ -13,6 +13,7 @@ import { Analytics } from "../ui/site/Analytics";
 import { pageCardClassName } from "../ui/site/PageCard";
 import { SiteFooter } from "../ui/site/SiteFooter";
 import { SiteHeader } from "../ui/site/SiteHeader";
+import { usePrefersReducedMotion } from "../ui/site/usePrefersReducedMotion";
 
 export const Route = createRootRoute({
     head: () => routeHead(),
@@ -74,6 +75,7 @@ function RootLayout() {
         select: (state) => (state.resolvedLocation ?? state.location).pathname,
     });
     const previousPath = useRef(pathname);
+    const prefersReducedMotion = usePrefersReducedMotion();
 
     useLayoutEffect(() => {
         if (previousPath.current === pathname) return;
@@ -87,8 +89,7 @@ function RootLayout() {
             preventScroll: true,
         });
 
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches)
-            return;
+        if (prefersReducedMotion) return;
 
         // Animate the existing surface, never remount the outlet or delay navigation.
         const animation = mainRef.current?.animate(
@@ -96,7 +97,7 @@ function RootLayout() {
             { duration: 180, easing: "ease-out" },
         );
         return () => animation?.cancel();
-    }, [pathname]);
+    }, [pathname, prefersReducedMotion]);
 
     return (
         <div className="flex min-h-dvh flex-col bg-app-bg font-body text-theme-text-base">

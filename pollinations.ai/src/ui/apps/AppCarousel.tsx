@@ -1,6 +1,7 @@
 import { ArrowRightIcon, Button, ScrollArea } from "@pollinations/ui";
 import { useEffect, useRef, useState } from "react";
 import { appIdentity, type DirectoryApp } from "../../data/publicStats";
+import { usePrefersReducedMotion } from "../site/usePrefersReducedMotion";
 import { AppTile, SpotlightTile } from "./cards";
 
 export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
@@ -9,13 +10,10 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
     const [hovered, setHovered] = useState(false);
     const [focusWithin, setFocusWithin] = useState(false);
     const paused = hovered || focusWithin;
+    const prefersReducedMotion = usePrefersReducedMotion();
 
     useEffect(() => {
-        if (
-            paused ||
-            apps.length < 2 ||
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ) {
+        if (paused || apps.length < 2 || prefersReducedMotion) {
             return;
         }
 
@@ -25,7 +23,7 @@ export function SpotlightCarousel({ apps }: { apps: DirectoryApp[] }) {
         }, 5_500);
 
         return () => window.clearInterval(interval);
-    }, [apps.length, paused]);
+    }, [apps.length, paused, prefersReducedMotion]);
 
     const app = apps[activeIndex];
     if (!app) return null;
@@ -90,13 +88,10 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
     } | null>(null);
     const suppressClick = useRef(false);
     const [paused, setPaused] = useState(false);
+    const prefersReducedMotion = usePrefersReducedMotion();
 
     useEffect(() => {
-        if (
-            paused ||
-            apps.length < 2 ||
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches
-        ) {
+        if (paused || apps.length < 2 || prefersReducedMotion) {
             return;
         }
         const container = scroller.current;
@@ -125,7 +120,7 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
         };
         frame = window.requestAnimationFrame(tick);
         return () => window.cancelAnimationFrame(frame);
-    }, [apps.length, paused]);
+    }, [apps.length, paused, prefersReducedMotion]);
 
     return (
         <section

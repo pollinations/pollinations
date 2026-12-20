@@ -17,6 +17,7 @@ import { MoneyMoves } from "../ui/home/MoneyMoves";
 import { StartBuilding } from "../ui/home/StartBuilding";
 import { BottomScene } from "../ui/site/BottomScene";
 import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
+import { usePrefersReducedMotion } from "../ui/site/usePrefersReducedMotion";
 
 export const Route = createFileRoute("/")({
     head: () => routeHead("/"),
@@ -106,10 +107,11 @@ function RequestsLastHour() {
 /** Eases from 0 to `target` over ~1s; jumps straight there under reduced motion. */
 function useCountUp(target: number | null) {
     const [value, setValue] = useState<number | null>(null);
+    const prefersReducedMotion = usePrefersReducedMotion();
 
     useEffect(() => {
         if (target === null) return;
-        if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+        if (prefersReducedMotion) {
             setValue(target);
             return;
         }
@@ -122,7 +124,7 @@ function useCountUp(target: number | null) {
         };
         frame = requestAnimationFrame(tick);
         return () => cancelAnimationFrame(frame);
-    }, [target]);
+    }, [target, prefersReducedMotion]);
 
     return value;
 }

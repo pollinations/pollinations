@@ -1974,8 +1974,13 @@ async function extractUsageAndContentFilterResultsStream(
             if (typeof eventModel === "string") model = eventModel;
         }
 
+        // A Responses stream ends with its usage event, not [DONE]. The first
+        // terminal sets the usage; a later one cannot change it, though a
+        // later failure still stops billing.
         const responsesUsage =
-            protocol === "responses" && getResponsesEventUsage(event);
+            protocol === "responses" &&
+            !doneSeen &&
+            getResponsesEventUsage(event);
         if (responsesUsage) {
             if (usage) {
                 log.warn("Multiple usage objects found in event stream");
@@ -1983,7 +1988,6 @@ async function extractUsageAndContentFilterResultsStream(
             usage = responsesUsage.usage;
             hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
             model = responsesUsage.model ?? model;
-            // A Responses stream ends with its usage event, not [DONE].
             doneSeen = true;
         }
     }

@@ -214,7 +214,10 @@ export function SiteHeader() {
                         >
                             <BrandMark className="size-8" />
                         </Link>
-                        <nav className="hidden gap-1.5 min-[880px]:flex">
+                        <nav
+                            aria-label="Primary"
+                            className="hidden gap-1.5 min-[880px]:flex"
+                        >
                             {NAV.map((item) => (
                                 <TabButton
                                     key={item.to}
@@ -298,6 +301,7 @@ export function SiteHeader() {
                                 </Link>
                                 <nav
                                     id="mobile-site-menu"
+                                    aria-label="Mobile navigation"
                                     className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto"
                                 >
                                     <div

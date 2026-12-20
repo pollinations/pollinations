@@ -1668,26 +1668,42 @@ describe("text requests through the gateway", () => {
             outcome: LARGE,
             disconnect: false,
         });
+        // A terminal that fails validation stays the caller's error.
+        const INVALID = "invalid terminal, CR line ends";
+        cases.push({
+            name: "native responses",
+            outcome: INVALID,
+            disconnect: false,
+        });
         const title = "$name: $outcome, then reset (disconnect=$disconnect)";
         it.each(cases)(title, async ({ name, outcome, disconnect }) => {
             const route = routes[name as keyof typeof routes];
             const events =
-                outcome === LARGE
-                    ? [
+                outcome === INVALID
+                    ? crOnly([
                           outputDelta,
                           responseEvent("response.completed", {
                               model: route.model,
                               status: "completed",
-                              usage: responsesUsage,
-                              instructions: "x".repeat(5 * 1024 * 1024),
+                              usage: { input_tokens: "ten" },
                           }),
-                      ]
-                    : (
-                          streams[route.upstream] as Record<
-                              string,
-                              (model: string) => readonly string[]
-                          >
-                      )[outcome](route.model);
+                      ])
+                    : outcome === LARGE
+                      ? [
+                            outputDelta,
+                            responseEvent("response.completed", {
+                                model: route.model,
+                                status: "completed",
+                                usage: responsesUsage,
+                                instructions: "x".repeat(5 * 1024 * 1024),
+                            }),
+                        ]
+                      : (
+                            streams[route.upstream] as Record<
+                                string,
+                                (model: string) => readonly string[]
+                            >
+                        )[outcome](route.model);
             const gate = disconnect ? Promise.withResolvers<void>() : undefined;
             const { key, userId, id } = await createTestApiKey({
                 user: { packBalance: 1 },
@@ -1763,7 +1779,11 @@ describe("text requests through the gateway", () => {
                 gate.resolve();
                 await cancelled;
             } else {
-                await response.text().catch(() => {});
+                const read = await response.text().then(
+                    () => undefined,
+                    (error: unknown) => error,
+                );
+                if (outcome === INVALID) expect(read).toBeInstanceOf(Error);
             }
             await waitOnExecutionContext(ctx);
 

@@ -95,9 +95,13 @@ export function validatedSSEStream(
                     result = await reader.read();
                 } catch (error) {
                     reader.releaseLock();
+                    // Events completed by the end of input still validate;
+                    // one that fails leaves the stream failed by the reset.
                     try {
                         forward(new Uint8Array(), controller, true);
-                    } catch {}
+                    } catch {
+                        throw error;
+                    }
                     if (!validator.ended) throw error;
                     controller.close();
                     return;

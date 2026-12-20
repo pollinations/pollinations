@@ -6,10 +6,7 @@ export function withInlineGenerationCoordinator(
     bindings: CloudflareBindings,
 ): CloudflareBindings {
     const coordinated = { ...bindings } as CloudflareBindings;
-    const active = new Map<
-        string,
-        { execution: ReturnType<typeof executeGeneration>; ranFor: string }
-    >();
+    const active = new Map<string, ReturnType<typeof executeGeneration>>();
     coordinated.GENERATION_COORDINATOR = {
         getByName(name: string) {
             return {
@@ -17,32 +14,21 @@ export function withInlineGenerationCoordinator(
                     job: GenerationJob,
                     body?: ReadableStream<Uint8Array>,
                 ) {
-                    let run = active.get(name);
-                    if (!run) {
+                    let execution = active.get(name);
+                    if (!execution) {
                         // Register at once, as the real coordinator does,
                         // so concurrent joiners share it.
-                        run = {
-                            execution: executeGeneration(
-                                job,
-                                body,
-                                coordinated,
-                            ),
-                            ranFor: job.requestId,
-                        };
-                        active.set(name, run);
+                        execution = executeGeneration(job, body, coordinated);
+                        active.set(name, execution);
                     } else {
                         await body?.cancel();
                     }
                     try {
-                        const completed = await run.execution;
+                        const completed = await execution;
                         await completed.settlement;
-                        // Like the real coordinator, a failure names whose
-                        // request it ran for.
-                        return completed.result.status === "failed"
-                            ? { ...completed.result, ranFor: run.ranFor }
-                            : completed.result;
+                        return completed.result;
                     } finally {
-                        if (active.get(name) === run) {
+                        if (active.get(name) === execution) {
                             active.delete(name);
                         }
                     }

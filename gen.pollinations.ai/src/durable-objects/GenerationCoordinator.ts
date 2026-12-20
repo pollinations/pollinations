@@ -367,11 +367,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
-            // Waiters learn whose request a failure ran for, so one who only
-            // joined it can tell another account's refusal from its own.
-            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
-                ?.requestId;
-            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
@@ -383,8 +378,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            // All submitters can read this record. Never store a
-                            // link to the key that triggered the fallback refusal.
+                            // Keep key-specific fix links out of stored job status.
                             message: outcome.error.skippedPaidFallback
                                 ? "The provider failed and this model's backup route needs paid credit."
                                 : errorMessage(outcome.error.body),

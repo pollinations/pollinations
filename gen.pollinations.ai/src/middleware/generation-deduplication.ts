@@ -16,8 +16,8 @@ import type {
     GenerationCacheStorage,
 } from "@/middleware/generation-cache.ts";
 import {
-    cacheFailureFields,
     hashGenerationCacheIdentity,
+    readCache,
 } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
 
@@ -27,7 +27,7 @@ export type GenerationErrorSnapshot = {
     body: Uint8Array;
     /** A balance refusal's chat wording; the body holds the API wording, with the key's amounts. */
     chatMessage?: string;
-    /** A provider failure may carry a fix link specific to the first caller's key. */
+    /** Keep the key-specific fix link out of persisted job status. */
     skippedPaidFallback?: boolean;
 };
 
@@ -64,8 +64,6 @@ export type GenerationOutcome =
     | {
           status: "failed";
           error: GenerationErrorSnapshot;
-          /** The request the failed run executed for. */
-          ranFor?: string;
       };
 
 export type AsyncJobRecord = {
@@ -168,15 +166,6 @@ function refusalDetails(error: GenerationErrorSnapshot) {
     }
 }
 
-function isAccountRefusal(error: GenerationErrorSnapshot): boolean {
-    return (
-        error.skippedPaidFallback === true ||
-        error.httpStatus === 402 ||
-        (error.httpStatus === 429 &&
-            refusalDetails(error)?.code === "CONCURRENCY_LIMIT")
-    );
-}
-
 /** Rebuild a balance refusal so the route can present its text notice. */
 function paymentRefusal(
     error: GenerationErrorSnapshot,
@@ -216,40 +205,11 @@ function replayFailedResponse(error: GenerationErrorSnapshot): Response {
 }
 
 /**
- * Waits before each extra read of a finished result. The run already happened
- * and may be billed, so a brief storage error must not cost the caller it.
+ * Runs after generationAccess. Only requests made with the same API key (or
+ * account, without a key) share a running generation, so whatever the run
+ * returns, a refusal included, belongs to every caller that joined it.
+ * Finished results are shared with everyone through the cache.
  */
-export const COMPLETED_READ_RETRY_DELAYS_MS = [200, 600];
-
-async function readCompletedResult(
-    c: Context<DeduplicationEnv>,
-    adapter: GenerationCacheAdapter,
-    key: string,
-): Promise<Response | null> {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            return await adapter.get(
-                c as unknown as Context<GenerationCacheEnv>,
-                key,
-            );
-        } catch (error) {
-            const retryIn = COMPLETED_READ_RETRY_DELAYS_MS[attempt];
-            c.get("log").error(
-                "Error reading completed generation from cache {cause}",
-                {
-                    stage: "completed_read",
-                    attempt: attempt + 1,
-                    willRetry: retryIn !== undefined,
-                    ...cacheFailureFields(error),
-                },
-            );
-            if (retryIn === undefined) throw error;
-            await new Promise((resolve) => setTimeout(resolve, retryIn));
-        }
-    }
-}
-
-/** Runs after generationAccess, so every caller is authorized before joining. */
 export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
     async (c, next) => {
         if (c.var.track?.streamRequested === true) {
@@ -266,9 +226,10 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             });
         }
 
+        const caller = c.var.auth.apiKey?.id ?? c.var.auth.requireUser().id;
         const name = await hashGenerationCacheIdentity(
             cache.adapter.storage,
-            cache.key,
+            `${caller}:${cache.key}`,
         );
         const stub = c.env.GENERATION_COORDINATOR.getByName(name);
         const replay = await createJob(c, cache.adapter, cache.key);
@@ -306,22 +267,10 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         try {
             // A Response body is a byte stream, which RPC streams with flow
             // control instead of serializing it into the 32 MiB-capped call.
-            const run = async (request: typeof replay) =>
-                (await stub.startAndWait(
-                    request.job,
-                    request.body,
-                )) as GenerationOutcome;
-            outcome = await run(replay);
-            // A shared run ends with its first caller's refusal. A caller who
-            // only joined it runs once more, on its own account.
-            if (
-                outcome.status === "failed" &&
-                outcome.ranFor !== job.requestId &&
-                isAccountRefusal(outcome.error)
-            )
-                outcome = await run(
-                    await createJob(c, cache.adapter, cache.key),
-                );
+            outcome = (await stub.startAndWait(
+                job,
+                replay.body,
+            )) as GenerationOutcome;
         } catch (error) {
             const rpcError = error as Error & {
                 durableObjectReset?: boolean;
@@ -345,10 +294,7 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 : ((await c.env.GENERATION_COORDINATOR.getByName(name)
                       .join(job.cache)
                       .catch(() => null)) as GenerationOutcome | null);
-            if (
-                joined &&
-                !(joined.status === "failed" && joined.ranFor !== job.requestId)
-            ) {
+            if (joined) {
                 outcome = joined;
             } else {
                 coordinationError = new HTTPException(503, {
@@ -363,15 +309,6 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         }
         if (outcome?.status === "failed") {
             if (c.var.track) c.var.track.detachedExecutionTracked = true;
-            // Even the retry can join a different caller's run.
-            if (
-                outcome.error.skippedPaidFallback &&
-                outcome.ranFor !== job.requestId
-            )
-                throw new HTTPException(503, {
-                    message:
-                        "The shared request could not use a paid backup. Retry the request.",
-                });
             const refusal = paymentRefusal(outcome.error);
             if (refusal) throw refusal;
             return replayFailedResponse(outcome.error);
@@ -388,7 +325,12 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         // execute another generation here.
         let response: Response | null;
         try {
-            response = await readCompletedResult(c, cache.adapter, cache.key);
+            response = await readCache(
+                c as unknown as Context<GenerationCacheEnv>,
+                cache.adapter,
+                cache.key,
+                "completed_read",
+            );
         } catch (error) {
             throw (
                 coordinationError ??

@@ -1,7 +1,8 @@
 // Failed GitHub Actions runs on main and production, for actions.mjs. Each
-// workflow on each branch is failing or not, judged by its latest run that
-// passed or failed: a card is posted when it starts failing and again when
-// it recovers, never for the failures in between.
+// workflow on each branch is failing or not: a card is posted when it starts
+// failing and again when it recovers, never for the failures in between.
+// Runs are judged in the order they completed, from where the last check
+// stopped, so a failure fixed between two checks still gets both cards.
 
 export const BRANCHES = ["main", "production"];
 // Deploys, crons and publishes; not pull requests, nor bots run per issue.
@@ -16,39 +17,46 @@ const FAILED = new Set(["failure", "timed_out", "startup_failure"]);
 const RED = 0xe24b4a;
 const GREEN = 0x639922;
 
-// `runs` are completed runs from GitHub's list, newest first. Runs from
-// forks (a contributor's own `main`) and other events are left out.
-// Returns the latest deciding run per "<workflow id>:<branch>".
-export function latest(runs, repo) {
-    const found = {};
-    for (const run of runs) {
-        if (run.head_repository?.full_name !== repo) continue;
-        if (!EVENTS.has(run.event)) continue;
-        if (!BRANCHES.includes(run.head_branch)) continue;
-        if (run.conclusion !== "success" && !FAILED.has(run.conclusion))
-            continue;
-        found[`${run.workflow_id}:${run.head_branch}`] ??= run;
-    }
-    return found;
+export const keyOf = (run) => `${run.workflow_id}:${run.head_branch}`;
+
+// `runs` are completed runs from GitHub's list. Keeps the runs from this
+// repo (not a fork's own `main`), on a watched branch and event, that passed
+// or failed, which completed after `state.cursor`, oldest first. The first
+// check, with no cursor, judges only each workflow's newest run.
+export function pending(state, runs, repo) {
+    const deciding = runs.filter(
+        (run) =>
+            run.head_repository?.full_name === repo &&
+            EVENTS.has(run.event) &&
+            BRANCHES.includes(run.head_branch) &&
+            (run.conclusion === "success" || FAILED.has(run.conclusion)),
+    );
+    const newest = (run) =>
+        deciding.every((r) => keyOf(r) !== keyOf(run) || r.id <= run.id);
+    return deciding
+        .filter((run) =>
+            state.cursor ? run.updated_at > state.cursor : newest(run),
+        )
+        .sort((a, b) => a.updated_at.localeCompare(b.updated_at));
 }
 
-// `state.failing` maps a key to the run that opened it. Returns the runs to
-// post as failed and as recovered, and the next state.
-export function step(state, found) {
+// Judges one run: `post` is the run to post, if any, and `state` the next
+// state, its cursor moved past this run. `state.failing` maps a key to the
+// id of the run that opened it. Only that run passing on a rerun, or a newer
+// run passing, recovers it; an older run's rerun does not.
+export function apply(state, run) {
+    const key = keyOf(run);
     const failing = { ...(state.failing ?? {}) };
-    const failed = [];
-    const recovered = [];
-    for (const [key, run] of Object.entries(found)) {
-        const bad = FAILED.has(run.conclusion);
-        if (bad && !failing[key]) {
-            failed.push(run);
-            failing[key] = { runId: run.id };
-        } else if (!bad && failing[key]) {
-            recovered.push(run);
-            delete failing[key];
-        }
+    const bad = FAILED.has(run.conclusion);
+    let post = null;
+    if (bad && !failing[key]) {
+        failing[key] = run.id;
+        post = run;
+    } else if (!bad && failing[key] && run.id >= failing[key]) {
+        delete failing[key];
+        post = run;
     }
-    return { failed, recovered, state: { failing } };
+    return { post, state: { cursor: run.updated_at, failing } };
 }
 
 // One card per run, a line per field, so people and agents can read it.

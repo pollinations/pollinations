@@ -5,7 +5,7 @@
 
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
-import { BRANCHES, card, latest, step } from "./src/actions.js";
+import { apply, BRANCHES, card, keyOf, pending } from "./src/actions.js";
 import { payload, send } from "./src/delivery.js";
 
 const REPO = process.env.GITHUB_REPOSITORY ?? "pollinations/pollinations";
@@ -47,25 +47,30 @@ const failedJob = async (run) => {
     return jobs.find((j) => j.conclusion === "failure")?.name;
 };
 
-const next = step(state, latest(runs, REPO));
-// A card Discord didn't take keeps that workflow's old state, so the next
-// run posts it again.
-for (const run of [...next.failed, ...next.recovered]) {
-    const key = `${run.workflow_id}:${run.head_branch}`;
-    const job = run.conclusion === "success" ? null : await failedJob(run);
-    if (await send(webhook, payload(card(run, job), []))) continue;
-    console.error(`post failed: ${key}`);
-    if (state.failing?.[key]) next.state.failing[key] = state.failing[key];
-    else delete next.state.failing[key];
+// Cards go out in order; the first one Discord doesn't take stops the
+// check, and the state saved stops before it, so the next check posts it
+// again. The job then fails, so a broken webhook shows in Actions.
+let next = state;
+let undelivered = null;
+for (const run of pending(state, runs, REPO)) {
+    const { post, state: after } = apply(next, run);
+    if (post) {
+        const job = post.conclusion === "success" ? null : await failedJob(run);
+        if (!(await send(webhook, payload(card(run, job), [])))) {
+            undelivered = keyOf(run);
+            break;
+        }
+        console.log(`posted ${post.conclusion}: ${keyOf(run)}`);
+    }
+    next = after;
 }
 
 await mkdir(dirname(STATE), { recursive: true });
-await writeFile(STATE, JSON.stringify(next.state));
-const changed = JSON.stringify(next.state) !== JSON.stringify(state);
+await writeFile(STATE, JSON.stringify(next));
+const changed = JSON.stringify(next) !== JSON.stringify(state);
 if (process.env.GITHUB_OUTPUT)
     await writeFile(process.env.GITHUB_OUTPUT, `changed=${changed}\n`, {
         flag: "a",
     });
-console.log(
-    `failed=${next.failed.length} recovered=${next.recovered.length} state=${JSON.stringify(next.state)}`,
-);
+console.log(`state=${JSON.stringify(next)}`);
+if (undelivered) throw new Error(`Discord post failed: ${undelivered}`);

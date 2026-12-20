@@ -83,7 +83,8 @@ jobs:
           DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
           GITHUB_TOKEN: ${{ github.token }}
         run: node operations/monitoring/infra-watch/actions.mjs
-      - if: steps.check.outputs.changed == 'true'
+      # Also after a failed Discord post: the cards before it were delivered.
+      - if: always() && steps.check.outputs.changed == 'true'
         uses: actions/cache/save@v4
         with:
           path: .actions

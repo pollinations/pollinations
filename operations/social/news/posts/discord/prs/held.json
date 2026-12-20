@@ -37,11 +37,6 @@
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
     },
-    "23305": {
-      "merge_sha": "c1062c01dbf6ccc07898b5d6b3f9325b75f0b839",
-      "merged_at": "2026-12-20T11:12:09Z",
-      "required": []
-    },
     "23349": {
       "merge_sha": "3164320827cb588a4955439bcc2f2bd3a75cbb59",
       "merged_at": "2026-12-20T11:26:34Z",
@@ -80,21 +75,6 @@
         "deploy-cloudflare-production.yml:deploy-gen"
       ]
     },
-    "23547": {
-      "merge_sha": "5a5b5b8fbba590bfa371a6e267d4a016f94fd609",
-      "merged_at": "2026-12-20T10:45:40Z",
-      "required": []
-    },
-    "23549": {
-      "merge_sha": "dc003edd3b3e8b4607873b87439f3de6ec55a0e5",
-      "merged_at": "2026-12-20T10:45:40Z",
-      "required": []
-    },
-    "23609": {
-      "merge_sha": "6f6d4ddc2d884f553e14bd074b3b3d1f5b56aabc",
-      "merged_at": "2026-12-20T11:12:09Z",
-      "required": []
-    },
     "23620": {
       "merge_sha": "1bbd4332a472519a394cbceacfcf9c3da8ae04e5",
       "merged_at": "2026-12-20T10:33:45Z",
@@ -132,11 +112,6 @@
       "required": [
         "deploy-cloudflare-production.yml:Deploy apps/computer-mcp"
       ]
-    },
-    "23676": {
-      "merge_sha": "add489ed4050929bb9cff0320557048cca671f7a",
-      "merged_at": "2026-12-20T10:45:40Z",
-      "required": []
     },
     "23677": {
       "merge_sha": "7dedad82713a17013052f23341842dd64951ae51",

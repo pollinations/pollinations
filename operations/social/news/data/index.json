@@ -1,236 +1,7 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-19T06:07:00.931565+00:00",
+  "generated_at": "2026-12-20T06:11:44.070006+00:00",
   "models": [
-    {
-      "id": "2026-11-19:quiverai/arrow-2",
-      "model_id": "quiverai/arrow-2",
-      "title": "Arrow 2",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-19",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 14
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "promptTextTokens": "0.000004",
-            "completionTextTokens": "0.00002"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-19:hotshotco/hotshot-xl",
-      "model_id": "hotshotco/hotshot-xl",
-      "title": "Hotshot-XL",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-19",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-19:ideogram-ai/ideogram-vector-1",
-      "model_id": "ideogram-ai/ideogram-vector-1",
-      "title": "Ideogram Vector 1",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-19",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 5
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionImageTokens": "0.01"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-19:stability-ai/stable-diffusion-3.5-large",
-      "model_id": "stability-ai/stable-diffusion-3.5-large",
-      "title": "Stable Diffusion 3.5 Large",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-19",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text",
-            "image"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 1
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionImageTokens": "0.08"
-          }
-        }
-      }
-    },
-    {
-      "id": "2026-11-19:stability-ai/stable-image-core",
-      "model_id": "stability-ai/stable-image-core",
-      "title": "Stable Image Core",
-      "previous_title": null,
-      "action": "NEW",
-      "category": "image",
-      "date": "2026-11-19",
-      "pricing_units": {
-        "before": null,
-        "after": null
-      },
-      "changes": {
-        "capabilities": {
-          "before": null,
-          "after": []
-        },
-        "input_modalities": {
-          "before": null,
-          "after": [
-            "text"
-          ]
-        },
-        "max_reference_images": {
-          "before": null,
-          "after": 0
-        },
-        "output_modalities": {
-          "before": null,
-          "after": [
-            "image"
-          ]
-        },
-        "paid_only": {
-          "before": null,
-          "after": true
-        },
-        "pricing": {
-          "before": null,
-          "after": {
-            "currency": "pollen",
-            "completionImageTokens": "0.04"
-          }
-        }
-      }
-    },
     {
       "id": "2026-11-20:google/gemini-3.8-live",
       "model_id": "google/gemini-3.8-live",
@@ -6507,6 +6278,101 @@
           ]
         }
       }
+    },
+    {
+      "id": "2026-12-19:prunaai/p-video-edit",
+      "model_id": "prunaai/p-video-edit",
+      "title": "P-Video Edit",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "video",
+      "date": "2026-12-19",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "video"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 4
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "video",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionVideoSeconds": "0.025"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-19:bytedance/seedance-2.6",
+      "model_id": "bytedance/seedance-2.6",
+      "title": "Seedance 2.6",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "video",
+      "date": "2026-12-19",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image",
+            "video",
+            "audio"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "video",
+            "audio"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "completionVideoTokens": "0.0000117"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -6608,6 +6474,66 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-19",
+      "emoji": "🎨",
+      "title": "Seedance 2.6 video",
+      "text": "Generate 4–30 second videos at 720p or 1080p with text, frames and reference media. It requires paid credit. [View Seedance 2.6](https://enter.pollinations.ai/models?q=seedance-2.6).",
+      "prs": [
+        23562
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-19",
+      "emoji": "🎨",
+      "title": "P-Video Edit",
+      "text": "Edit one source clip of up to 15 seconds with a text instruction and up to four reference images. The MP4 keeps source audio by default, and the model requires paid credit. [View P-Video Edit](https://enter.pollinations.ai/models?q=prunaai%2Fp-video-edit).",
+      "prs": [
+        23523
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-19",
+      "emoji": "✨",
+      "title": "UI logic as React hooks",
+      "text": "Import component logic from `@pollinations/ui/hooks` without importing the components. Account and profile hooks have a separate `/hooks/sdk` entry, so the SDK stays optional. [Explore React UI](https://github.com/pollinations/pollinations/tree/main/packages/ui).",
+      "prs": [
+        23350
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-19",
+      "emoji": "🔗",
+      "title": "Optional app keys permission",
+      "text": "Website apps can request the `keys` permission to manage keys, agents and models within their own limits. The permission is unticked by default on the consent screen. [Explore API keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        23524
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-19",
+      "emoji": "🤖",
+      "title": "More MCP text controls",
+      "text": "The MCP `generateText` tool now accepts `system` and prompt-cache fields, including cache mode, retention and an optional 30m TTL. It also accepts `max_tokens: 0`. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        23577
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-19",
+      "emoji": "🎵",
+      "title": "Choose an MCP video task",
+      "text": "The MCP `generateVideo` tool now forwards `task_type`: `auto`, `reference`, `edit` or `extend`. The selected model still has to support the task. [Explore MCP servers](https://gen.pollinations.ai/docs/tag/mcp-servers).",
+      "prs": [
+        23577
+      ],
+      "kind": "api"
+    },
     {
       "date": "2026-12-18",
       "emoji": "🎨",
@@ -8193,96 +8119,6 @@
         20373
       ],
       "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🎨",
-      "title": "Stable Diffusion 3.5 Large",
-      "text": "Generate PNG images in nine aspect ratios, or edit with one reference image. This model requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=stability-ai%2Fstable-diffusion-3.5-large).",
-      "prs": [
-        20336
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🎨",
-      "title": "Stable Image Core",
-      "text": "Generate PNG images in nine aspect ratios with this new paid-only model. [View the model](https://enter.pollinations.ai/models?q=stability-ai%2Fstable-image-core).",
-      "prs": [
-        20336
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "✨",
-      "title": "Sunburst makes animated GIFs",
-      "text": "Request a GIF from GPT Image 2.6 Sunburst with `frame_count` from 2 to 16 and `frame_duration_ms` from 20 to 2000. It works through the image URL and `/v1/images/generations`. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        20351
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "✨",
-      "title": "Hotshot-XL makes short GIFs",
-      "text": "Turn a prompt into an eight-frame, 512×512 GIF with `hotshotco/hotshot-xl` through the image API. It requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=hotshotco%2Fhotshot-xl).",
-      "prs": [
-        20352
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🎨",
-      "title": "Ideogram makes editable SVGs",
-      "text": "Use `ideogram-ai/ideogram-vector-1` to make editable SVG artwork from a prompt or up to five reference images. It requires a paid balance and supports `low`, `medium`, and `high` quality. [View the model](https://enter.pollinations.ai/models?q=ideogram-ai%2Fideogram-vector-1).",
-      "prs": [
-        20363
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🎨",
-      "title": "Arrow 2 makes editable SVGs",
-      "text": "Use `quiverai/arrow-2` for editable SVG illustrations, icons, and diagrams. Edits accept up to 14 reference images, and access requires a paid balance. [View the model](https://enter.pollinations.ai/models?q=quiverai%2Farrow-2).",
-      "prs": [
-        20364
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🎵",
-      "title": "LTX 2.5 Pro video",
-      "text": "Generate video with synchronized audio from text, with optional start and end frames. This paid-only model supports 720p or 1080p and clips of 6, 8, or 10 seconds. [View the model](https://enter.pollinations.ai/models?q=LTX%202.5%20Pro).",
-      "prs": [
-        19671
-      ],
-      "kind": "model"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🤖",
-      "title": "Spot experimental models",
-      "text": "Experimental models now report `alpha: true` on `/v1/models` and `/v1/models/:model`. Stable models omit the field, so agents can check either endpoint without a second catalog request. [Read the API docs](https://gen.pollinations.ai/docs).",
-      "prs": [
-        19595
-      ],
-      "kind": "api"
-    },
-    {
-      "date": "2026-11-19",
-      "emoji": "🔗",
-      "title": "Show down models when needed",
-      "text": "Enter’s model catalog now hides models marked down by default. Use the status link to show them when you need the full list; direct model IDs and the API catalog are unchanged. [Browse models](https://enter.pollinations.ai/models).",
-      "prs": [
-        20341
-      ],
-      "kind": "product"
     }
   ]
 }

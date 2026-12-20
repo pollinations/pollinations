@@ -1524,6 +1524,12 @@ describe("text requests through the gateway", () => {
             { type: "response.output_text.delta", delta: "ok" },
             "response.output_text.delta",
         );
+        const completed = (model: string) =>
+            responseEvent("response.completed", {
+                model,
+                status: "completed",
+                usage: responsesUsage,
+            });
         // What each protocol sends before the connection drops.
         const streams = {
             chat: {
@@ -1559,13 +1565,11 @@ describe("text requests through the gateway", () => {
                 ],
             },
             responses: {
-                terminal: (model: string) => [
+                terminal: (model: string) => [outputDelta, completed(model)],
+                // A reset drops the buffered tail without an SSE blank line.
+                "missing final separator": (model: string) => [
                     outputDelta,
-                    responseEvent("response.completed", {
-                        model,
-                        status: "completed",
-                        usage: responsesUsage,
-                    }),
+                    completed(model).slice(0, -1),
                 ],
                 // Usage on a non-terminal event is not the final count.
                 provisional: (model: string) => [
@@ -1589,11 +1593,15 @@ describe("text requests through the gateway", () => {
         } as const;
 
         /** Sends each event, then drops the connection. */
-        function resetAfter(events: readonly string[]) {
+        function resetAfter(
+            events: readonly string[],
+            disconnected?: Promise<void>,
+        ) {
             const encoder = new TextEncoder();
             let next = 0;
             return new ReadableStream<Uint8Array>({
                 async pull(controller) {
+                    if (next === 1 && disconnected) await disconnected;
                     if (next < events.length) {
                         controller.enqueue(encoder.encode(events[next++]));
                         return;
@@ -1604,13 +1612,18 @@ describe("text requests through the gateway", () => {
             });
         }
 
-        it.each(
-            Object.entries(routes).flatMap(([name, route]) =>
-                Object.keys(streams[route.upstream]).map(
-                    (outcome) => [name, outcome] as const,
-                ),
-            ),
-        )("%s: %s, then reset", async (name, outcome) => {
+        const cases = Object.entries(routes).flatMap(([name, route]) =>
+            Object.keys(streams[route.upstream]).map((outcome) => ({
+                name,
+                outcome,
+                disconnect: false,
+            })),
+        );
+        for (const outcome of ["terminal", "provisional"]) {
+            cases.push({ name: "native responses", outcome, disconnect: true });
+        }
+        const title = "$name: $outcome, then reset (disconnect=$disconnect)";
+        it.each(cases)(title, async ({ name, outcome, disconnect }) => {
             const route = routes[name as keyof typeof routes];
             const events = (
                 streams[route.upstream] as Record<
@@ -1618,6 +1631,7 @@ describe("text requests through the gateway", () => {
                     (model: string) => readonly string[]
                 >
             )[outcome](route.model);
+            const gate = disconnect ? Promise.withResolvers<void>() : undefined;
             const { key, userId, id } = await createTestApiKey({
                 user: { packBalance: 1 },
                 pollenBudget: 1,
@@ -1633,7 +1647,7 @@ describe("text requests through the gateway", () => {
                     )
                         return Response.json({ data: [] });
                     providerPaths.push(path);
-                    return new Response(resetAfter(events), {
+                    return new Response(resetAfter(events, gate?.promise), {
                         headers: { "content-type": "text/event-stream" },
                     });
                 },
@@ -1668,7 +1682,17 @@ describe("text requests through the gateway", () => {
                 ctx,
             );
             expect(response.status).toBe(200);
-            await response.text().catch(() => {});
+            if (gate) {
+                if (!response.body) throw new Error("Missing stream");
+                const reader = response.body.getReader();
+                expect((await reader.read()).done).toBe(false);
+                expect(await heldTotal(userId)).toBeGreaterThan(0);
+                const cancelled = reader.cancel();
+                gate.resolve();
+                await cancelled;
+            } else {
+                await response.text().catch(() => {});
+            }
             await waitOnExecutionContext(ctx);
 
             expect(providerPaths).toHaveLength(1);

@@ -6,12 +6,12 @@ const TEXT_TIMEOUT_MS = 45_000;
 const IMAGE_TIMEOUT_MS = 150_000;
 
 // Retry budget only: this state never decides model visibility or health.
-// A model is probed again 12 hours after its last probe, doubling with each
+// A model is probed again 24 hours after its last probe, doubling with each
 // server or protocol failure up to 6 days.
 export function nextProbeAt(previous) {
     if (!previous) return 0;
     return (
-        previous.lastAt + Math.min(12 * 2 ** previous.failures, 144) * HOUR_MS
+        previous.lastAt + Math.min(24 * 2 ** previous.failures, 144) * HOUR_MS
     );
 }
 
@@ -41,14 +41,15 @@ export function recordProbe(previous, result) {
 }
 
 // The community text and image proxies to probe now: public (gen's catalog
-// lists no private model) and not agents, due by their backoff, and either
-// at 80% catalog health or less or hidden from listings (probes help a
-// hidden model earn its way back), or without real traffic or at 80% final
-// success or less in the last 4 hours. `rows` are gen's status rows for
-// regular traffic over those 4 hours, which leaves the probes out, and
-// legacy-API and other internal traffic too. A model's rollup counts
-// final outcomes, so fallback rescues are successes; final 4xx say nothing
-// of the model and are left out.
+// lists no private model) and not agents, due by their backoff, with real
+// traffic in the last 4 hours, and either at 80% catalog health or less,
+// hidden from listings (probes help a hidden model earn its way back), or
+// at 80% final success or less over those 4 hours. A model nobody calls is
+// never probed: paid probes would only pay its owner. `rows` are gen's
+// status rows for regular traffic over those 4 hours, which leaves the
+// probes out, and legacy-API and other internal traffic too. A model's
+// rollup counts final outcomes, so fallback rescues are successes; final
+// 4xx say nothing of the model and are left out.
 export function dueProbes(catalog, rows, schedule, now) {
     const recent = new Map(
         rows
@@ -64,9 +65,9 @@ export function dueProbes(catalog, rows, schedule, now) {
             !m.agent &&
             ["text", "image"].includes(m.category) &&
             now >= nextProbeAt(schedule[m.name]) &&
+            recent.has(m.name) &&
             ((m.health?.success_rate ?? 100) <= 80 ||
                 m.health?.listed === false ||
-                !recent.has(m.name) ||
                 recent.get(m.name) <= 0.8),
     );
 }

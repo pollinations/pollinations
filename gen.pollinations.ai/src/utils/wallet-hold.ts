@@ -1,11 +1,13 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
     POLLEN_BILLING_PRECISION,
     roundPollenLedgerAmount,
 } from "@shared/billing/precision.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     atRequestLimit,
     type HoldBucket,
@@ -43,7 +45,11 @@ export type WalletHold = {
     id: string;
     bucket: HoldBucket;
     amount: number;
+    /** Only unsized holds can shrink to a smaller balance on a paid backup. */
+    minimum?: number;
     keyReserved?: number;
+    /** What a Quest-funded paid backup set aside from that day's backup cap. */
+    questBackup?: { day: string; amount: number };
 };
 
 // English text averages about four bytes per token. Dense text can run to
@@ -57,10 +63,6 @@ export const ASSUMED_OUTPUT_TOKENS = 16_384;
 export const HELD_SHARE_OF_OUTPUT_LIMIT = 0.25;
 // An attached image bills a bounded number of tokens whatever its file size.
 const IMAGE_TOKENS = 4096;
-// Set aside for a request whose cost is not known before it runs, or all
-// that is left when the balance is smaller. Every request holds something,
-// so a balance bounds how many can run at once.
-export const UNSIZED_HOLD = 0.25;
 const INPUT_UNITS = new Set([
     "promptTextTokens",
     "promptCachedTokens",
@@ -281,6 +283,7 @@ export async function reserveFunds(
         tried = true;
         if (!(await reserveWalletHold(db, { id, userId, ...hold }))) continue;
         const held: WalletHold = { id, ...hold };
+        if (typeof cost !== "number") held.minimum = least;
         try {
             await reserveKeyBudget(
                 c,
@@ -355,7 +358,13 @@ export async function releaseFunds(
     const userId = c.var.auth?.user?.id;
     if (!userId || !hold) return;
     try {
-        await releaseWalletHold(drizzle(c.env.DB), userId, hold.id);
+        const db = drizzle(c.env.DB);
+        const reserved = hold.questBackup;
+        hold.questBackup = undefined;
+        await releaseWalletHold(db, userId, hold.id);
+        // Unbilled, so the backup's estimate goes back to its day's budget.
+        if (reserved)
+            await recordQuestBackupSpend(db, -reserved.amount, reserved.day);
     } catch (error) {
         c.var.log.error("Wallet hold {holdId} not released: {error}", {
             holdId: hold.id,

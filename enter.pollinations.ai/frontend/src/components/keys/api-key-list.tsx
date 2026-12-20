@@ -110,8 +110,23 @@ export const ApiKeyList: FC<
     function renderKeyCard(apiKey: ApiKey) {
         const isApp = isAppKey(apiKey);
         const keyLabel = isApp ? "app key" : "secret key";
-        // An app key's settings are the app's settings.
-        const editLabel = isApp ? "Edit app" : "Edit secret key";
+        // An app key's settings are the app's settings. Names go in the
+        // action labels so cards can be told apart without sight of the
+        // title (button lists, voice control).
+        const keyName = apiKey.name?.trim();
+        const editLabel = keyName
+            ? isApp
+                ? `Edit app ${keyName}`
+                : `Edit secret key ${keyName}`
+            : isApp
+              ? "Edit app"
+              : "Edit secret key";
+        const rotateLabel = keyName
+            ? `Rotate secret key ${keyName}`
+            : "Rotate secret key";
+        const deleteLabel = keyName
+            ? `Delete ${keyLabel} ${keyName}`
+            : `Delete ${keyLabel}`;
         const plaintextKey = apiKey.metadata?.plaintextKey as
             | string
             | undefined;
@@ -156,8 +171,8 @@ export const ApiKeyList: FC<
                             {!isApp && apiKey.enabled !== false && (
                                 <IconButton
                                     intent="info"
-                                    title="Rotate secret key"
-                                    tooltip="Rotate secret key"
+                                    title={rotateLabel}
+                                    tooltip={rotateLabel}
                                     tooltipAlign="center"
                                     tooltipClampToViewport={false}
                                     aria-haspopup="dialog"
@@ -168,8 +183,8 @@ export const ApiKeyList: FC<
                             )}
                             <IconButton
                                 intent="danger"
-                                title={`Delete ${keyLabel}`}
-                                tooltip={`Delete ${keyLabel}`}
+                                title={deleteLabel}
+                                tooltip={deleteLabel}
                                 tooltipAlign="center"
                                 tooltipClampToViewport={false}
                                 aria-haspopup="dialog"

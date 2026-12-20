@@ -17,10 +17,12 @@ polli harness <harness> off
 
 - `on` first checks that the harness can be launched, then connects it to Pollinations.
 - `status` shows whether the harness is ready to use Pollinations.
-- `--expires-in`, `--budget` and `--models` limit the key `on` creates, as in `polli keys create`; with any of them, `on` always creates a new key.
+- `--expires-in`, `--budget` and `--models` limit the key `on` creates, as in `polli keys create`; with any of them, `on` always creates a new key. They need a login that can create keys (below).
 - `off` removes only the Pollinations setup and preserves unrelated configuration, and revokes the key `on` created. A new key from `on` also revokes the one before it.
 
-If a harness cannot be launched, `on` stops before login, key creation, or configuration and shows its official installation command. If Polli is not installed yet, run the first setup through `npx @pollinations/cli@latest`. Login uses the browser device flow by default. Each harness receives its own API key instead of reusing the account key stored by `polli auth login`.
+If a harness cannot be launched, `on` stops before login, key creation, or configuration and shows its official installation command. If Polli is not installed yet, run the first setup through `npx @pollinations/cli@latest`. Login uses the browser device flow by default.
+
+Which key a harness gets depends on how Polli is logged in. `on` creates a dedicated `polli-harness-<harness>` key only when you logged in with `polli auth login --with-token` using a key that has the `keys` permission. A device login (`polli auth login`, the default) can't create keys, so `on` gives the harness the login key itself and refuses `--expires-in`, `--budget` and `--models`. Below, "dedicated key" means whichever key `on` gives the harness.
 
 ## Update a harness
 

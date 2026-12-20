@@ -123,5 +123,6 @@ jobs:
                 '' }}
           CLOUDFLARE_ACCOUNT_ID: ${{ matrix.app.credentials != 'none' && vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID || '' }}
           SOPS_AGE_KEY: ${{ matrix.app.sops == 'economics' && secrets.SOPS_AGE_KEY_ECONOMICS || matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
+          TINYBIRD_KPI_READ_TOKEN: ${{ matrix.app.path == 'operations/dashboards/kpi' && secrets.TINYBIRD_KPI_READ_TOKEN || '' }}
           APP_PATH: ${{ matrix.app.path }}
         run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" deploy

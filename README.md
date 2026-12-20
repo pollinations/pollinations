@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Word Snake](https://word-snake.pollinations.app) | A voice memory game: the snake speaks a growing word list — listen, remember, repeat it back. Pollinations realtime voice judges every round; verdicts land in green ink and red strikes. | [@rizalaslams](https://github.com/rizalaslams) |
 | [💬 PeerLLM Bridge](https://peerllm-bridge.pollinations.app) | A clean Pollinations chat client for the PeerLLM LLooMA2.0 bridge. Connect your account, spend your own balance, pick any catalog text model (LLooMA2.0 when its community listing is live). | [@amerra2867](https://github.com/amerra2867) |
 | [🎬 Polli Dreamreel](https://github.com/hellway803-creator/polli-dreamreel) | Turns a one-line idea into a narrated, illustrated mini-film with consistent frames, narration and a browser player, using Pollinations models and the polli CLI. | [@hellway803-creator](https://github.com/hellway803-creator) |
 | [📚 FlashForge](https://armin-git.github.io/flashforge) | Interactive AI study deck and flashcard generator with topic grouping and card archiving, powered by Pollinations text models and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
@@ -31,7 +32,6 @@
 | [🎬 Table Read for Blender](https://github.com/tomdacatto/pollinations-table-read/releases/tag/v1.0.0) | Write dialogue as NAME: line and get AI voices laid on the Video Sequencer, one track per speaker, timed from the script. Cached lines, markers, subtitles. | [@tomdacatto](https://github.com/tomdacatto) |
 | [🖼️ Pollinations AI for Blender](https://github.com/Dolfijn004/pollinations-blender) | Blender extension that generates textures, reference images and world backgrounds from prompts with Pollinations models; each user signs in and pays from their own balance. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🖼️ Pollen Texture Lab](https://github.com/rekty/pollen-texture-lab) | Prompt to PBR material in Blender: generates seamless textures with your own Pollinations balance and builds base color, normal and roughness maps on the selected mesh. | [@rekty](https://github.com/rekty) |
-| [🎬 Video Director](https://github.com/patbing/video-director) | A hosted Pollinations agent that turns a prompt into a narrated MP4 by writing code: it plans shots, edits with FFmpeg, checks its own frames with a vision model and fixes what fails. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

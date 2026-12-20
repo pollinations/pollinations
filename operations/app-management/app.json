@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Word Snake",
+    "url": "https://word-snake.pollinations.app",
+    "description": "A voice memory game: the snake speaks a growing word list — listen, remember, repeat it back. Pollinations realtime voice judges every round; verdicts land in green ink and red strikes.",
+    "language": "en",
+    "category": "games",
+    "platform": "web",
+    "githubUsername": "rizalaslams",
+    "githubUserId": "75512741",
+    "repositoryUrl": "https://github.com/rizalaslams/word-snake",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23588",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/b6b9ba22-eac1-47d2-88c0-132a3e141f0f"
+  },
+  {
     "emoji": "💬",
     "name": "PeerLLM Bridge",
     "url": "https://peerllm-bridge.pollinations.app",

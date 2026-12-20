@@ -405,10 +405,23 @@ test("a busy or rate-limited gen gets gen's 503 with a retry time; a request the
         error: { message: "gen answered 422" },
     });
 
-    // The VM's cache stored a gen 400 like any status below 401
+    // Unlike the VM's cache, a gen 400 is not stored: a retry reaches gen
     const rejected = await call("/gen:400");
     expect(rejected.response.status).toBe(400);
-    expect(await storedAt("/gen:400")).not.toBeNull();
+    expect(await storedAt("/gen:400")).toBeNull();
+
+    // Nor gen's 200 notice, which answers nothing until the key is fixed
+    for (const [path, method] of [
+        ["/gen:notice", "GET"],
+        ["/openaigen:notice", "POST"],
+    ]) {
+        const notice = await call(path, { method });
+        expect(notice.response.status, path).toBe(200);
+        expect(notice.response.headers.get("cache-control"), path).toBe(
+            "private, no-store",
+        );
+        expect(await storedAt(path, method), path).toBeNull();
+    }
 
     // An error object in gen's 200: a 5xx is busy, no status is our fault
     const inOk = await call("/gen:200-error");

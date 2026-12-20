@@ -706,7 +706,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         const ciphertext = (payload?: string | null) =>
             JSON.parse(payload ?? "{}").bearerTokenCiphertext;
         const before = await stored();
-        expect(ciphertext(before?.payload)).not.toBe(
+        expect(ciphertext(before?.payload)).toBe(
             ciphertext(before?.pendingPayload),
         );
 
@@ -762,5 +762,56 @@ describe("community endpoint 3-hour price-change delay", () => {
         // Renamed just now: its week starts over.
         await enforceCommunityModelHealth(env, Date.now());
         expect(await read()).toMatchObject({ noSuccess: null });
+    });
+
+    test("non-pricing proxy updates stay in pendingPayload without resetting pendingAt", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const created = await postModel(accountToken, "", {
+            name: "queued-token-rotation-model",
+            title: "Queued token rotation model",
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "old-revoked-token",
+            promptTextPrice: 0.000002,
+            perUserRpm: 10,
+            advertised: true,
+        });
+        const id = created.id;
+        const db = drizzle(env.DB, { schema });
+        const stored = () =>
+            db.query.communityEndpoint.findFirst({
+                where: eq(schema.communityEndpoint.id, id),
+            });
+        const ciphertext = (payload?: string | null) =>
+            JSON.parse(payload ?? "{}").bearerTokenCiphertext;
+        const before = await stored();
+        const oldCiphertext = ciphertext(before?.payload);
+
+        await postModel(accountToken, `/${id}/update`, {
+            promptTextPrice: 0.000005,
+        });
+        const queued = await stored();
+        expect(queued?.pendingAt).toBeTruthy();
+
+        await postModel(accountToken, `/${id}/update`, {
+            bearerToken: "new-rotated-token",
+            perUserRpm: 25,
+            advertised: false,
+        });
+        const after = await stored();
+        const activePayload = JSON.parse(after?.payload ?? "{}");
+        const pendingPayload = JSON.parse(after?.pendingPayload ?? "{}");
+
+        expect(after?.pendingAt).toEqual(queued?.pendingAt);
+        expect(activePayload.bearerTokenCiphertext).not.toBe(oldCiphertext);
+        expect(pendingPayload.bearerTokenCiphertext).toBe(
+            activePayload.bearerTokenCiphertext,
+        );
+        expect(pendingPayload.perUserRpm).toBe(25);
+        expect(pendingPayload.advertised).toBe(false);
+        expect(pendingPayload.promptTextPrice).toBe(0.000005);
     });
 });

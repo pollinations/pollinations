@@ -1304,10 +1304,23 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     if (pricingChanged) {
                         pendingAt = new Date();
                     }
-                } else if (queued && input.api !== undefined) {
+                } else if (queued && changesProxyPayload(input)) {
+                    const queuedPolicy = deriveUpdatedProxyPolicy(
+                        queued,
+                        withoutProxyPricingChanges(input),
+                    );
                     pendingPayload = JSON.stringify({
                         ...queued,
-                        api,
+                        bearerTokenCiphertext:
+                            input.bearerToken === undefined
+                                ? queued.bearerTokenCiphertext
+                                : bearerTokenCiphertext,
+                        api: input.api === undefined ? queued.api : api,
+                        ...queuedPolicy,
+                        fallbacks:
+                            input.fallbacks === undefined
+                                ? queued.fallbacks
+                                : fallbacks,
                     } satisfies ProxyListingPayload);
                 }
             }

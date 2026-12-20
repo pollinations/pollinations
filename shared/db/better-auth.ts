@@ -67,6 +67,10 @@ export const user = sqliteTable("user", {
   index("idx_user_created_at").on(table.createdAt),
   // GitHub profile lookup for quest checks and account display.
   uniqueIndex("user_github_id_unique").on(table.githubId),
+  // Community model ids use the handle, so only one account may hold it.
+  uniqueIndex("user_github_username_unique").on(
+    sql`lower(${table.githubUsername})`,
+  ),
 ]);
 
 export const session = sqliteTable("session", {

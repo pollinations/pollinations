@@ -376,9 +376,12 @@ export function paymentsFailing(rows) {
 //   started, under SIGN_IN_MIN_RETURN_SHARE returned. The worst half hour of
 //   16 Nov-16 Dec 2026 was 16% for Google and 11% for GitHub; Google's
 //   deleted client on 16-17 Dec returned 1 of 652.
-// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, under
-//   SIGN_IN_MIN_SHARE got a session; normally about 96% do, and 80% at the
-//   worst half hour of a week.
+// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, less those
+//   `rejected` for a reason on the user's side (a stale link, another
+//   browser), under SIGN_IN_MIN_SHARE got a session; normally about 96% do,
+//   and 80% at the worst half hour of a week. Under SIGN_IN_FLOOR_SHARE of
+//   all returns fails too: broken state handling on our side would show as
+//   user-side reasons. Stale links alone left 31% on 18 Dec 2026.
 // One card covers both providers. It holds for CONFIRM_CHECKS checks before
 // opening.
 const SIGN_IN_PROVIDERS = ["github", "google"];
@@ -386,13 +389,16 @@ const SIGN_IN_MIN_STARTS = 10;
 const SIGN_IN_MIN_RETURN_SHARE = 0.05;
 const SIGN_IN_MIN_RETURNS = 10;
 const SIGN_IN_MIN_SHARE = 0.6;
+const SIGN_IN_FLOOR_SHARE = 0.2;
 export function signInFailing(rows, probe = {}) {
     const providers = SIGN_IN_PROVIDERS.flatMap((provider) => {
         const {
             started = 0,
             returned = 0,
+            rejected = 0,
             completed = 0,
         } = rows.find((r) => r.provider === provider) ?? {};
+        const ours = returned - rejected;
         if (probe[provider])
             return [{ provider, stage: "probe", error: probe[provider] }];
         if (
@@ -401,10 +407,14 @@ export function signInFailing(rows, probe = {}) {
         )
             return [{ provider, stage: "provider", started, returned }];
         if (
-            returned >= SIGN_IN_MIN_RETURNS &&
-            completed < SIGN_IN_MIN_SHARE * returned
+            (ours >= SIGN_IN_MIN_RETURNS &&
+                completed < SIGN_IN_MIN_SHARE * ours) ||
+            (returned >= SIGN_IN_MIN_RETURNS &&
+                completed < SIGN_IN_FLOOR_SHARE * returned)
         )
-            return [{ provider, stage: "callback", returned, completed }];
+            return [
+                { provider, stage: "callback", returned, rejected, completed },
+            ];
         return [];
     });
     return providers.length
@@ -1042,6 +1052,60 @@ const BADGE = {
     [NEUTRAL]: "⚪",
 };
 
+// The D1 total includes reservations, so it can fall as requests settle.
+const backupLevels = [
+    [100, RED],
+    [75, COLOR.DEGRADED],
+    [50, AMBER],
+];
+
+// The standalone heartbeat also imports these rules without the shared tree.
+export function questBackupAlert(
+    amount,
+    sent,
+    { recent, official },
+    { QUEST_BACKUP_DAILY_CAP: cap, UNSIZED_HOLD: minimum },
+) {
+    // Gen can still admit one backup when exactly the minimum hold remains.
+    const level = backupLevels.find(([percent]) =>
+        percent === 100
+            ? amount > cap - minimum
+            : amount >= (cap * percent) / 100,
+    );
+    if (!level || level[0] <= sent) return null;
+    const [percent, color] = level;
+    const text = [
+        `**$${amount.toFixed(2)} of $${cap.toFixed(2)} spent or reserved** today. Resets at midnight UTC.`,
+        percent === 100
+            ? `The $${minimum.toFixed(2)} minimum reservation no longer fits. Paid-only backups require paid credit. Quest-only keys skip them.`
+            : "Check primary providers for failures before the shared budget runs out.",
+    ];
+    // Status rows cover all payment types. D1 has no per-route cost breakdown.
+    const routes = recent
+        .filter(
+            (row) =>
+                !row.is_rollup &&
+                row.fallback_used &&
+                official.has(row.model) &&
+                row.provider !== "private",
+        )
+        .sort((a, b) => b.total_requests - a.total_requests)
+        .slice(0, 3)
+        .map((row) => `${row.model} → ${row.provider} (${row.total_requests})`);
+    if (routes.length)
+        text.push("Backup calls in the last 15 min (all balances)", ...routes);
+    return {
+        percent,
+        title:
+            percent === 100
+                ? `${BADGE[color]} Quest backup budget exhausted`
+                : `${BADGE[color]} Quest backup budget · ${percent}%`,
+        text: text.join("\n"),
+        color,
+        ping: false,
+    };
+}
+
 // While the AI is writing a line, the card ends with this.
 export const CHECKING = "*checking why…*";
 
@@ -1229,6 +1293,9 @@ function openRows(incident) {
                     `${p.completed} of ${p.returned} returns 30m (${pct(p.completed, p.returned)}%)`,
                 ],
                 ["", "back from provider, no session"],
+                ...(p.rejected
+                    ? [["", `${p.rejected} failed on the user's side`]]
+                    : []),
             ];
         });
     if (kind === "ENTER_DOWN")

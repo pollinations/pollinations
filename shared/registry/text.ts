@@ -1995,32 +1995,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
-    "vllm-sr/d3": {
-        supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        aliases: [],
-        provider: "vllm-sr",
-        publisher: "vLLM Semantic Router",
-        category: "decision",
-        addedDate: new Date("2026-10-18").getTime(),
-        priceMultiplier: 1,
-        paidOnly: false,
-        // One shared free key: 16 concurrent requests, 540 per minute.
-        perUserRpm: 30,
-        cost: {
-            promptTextTokens: perMillion(0),
-            completionTextTokens: perMillion(0),
-        },
-        title: "D3",
-        description:
-            "Classify or route text by picking an option, assigning a score, or estimating the chance of a yes answer. Inputs may be logged and used for training.",
-        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: false,
-        reasoning: false,
-        contextLength: 65536,
-        isSpecialized: true,
-    },
     "respan/span-01-lite": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -4452,6 +4426,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
+    "meta/muse-ember-1.1": {
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Meta",
+        category: "text",
+        addedDate: new Date("2026-12-18").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway list rates with no gateway fee (2026-12-18). Only
+        // cache reads are priced; cache writes bill at no charge.
+        cost: {
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.002),
+            promptCacheWriteTokens: 0,
+            completionTextTokens: perMillion(0.35),
+        },
+        title: "Muse Ember 1.1",
+        description:
+            "Run high-volume coding subtasks, routing and document analysis with tool calls and images across a 1M-token context",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
     "meta/muse-glimmer-30b": {
         supportedParameters: CHAT_PARAMETERS.deepinfraReasoning,
         aliases: ["muse-glimmer"],
@@ -5179,7 +5180,8 @@ const TEXT_BASE_SERVICES = {
     },
     "stepfun/step-5": {
         supportedParameters: CHAT_PARAMETERS.step5,
-        aliases: [],
+        // OpenRouter removed Step 5 Preview; keep its ID callable.
+        aliases: ["stepfun/step-5-preview"],
         provider: "vercel",
         publisher: "StepFun",
         category: "text",
@@ -5198,34 +5200,6 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         // Reasoning is mandatory, at low through max effort (default max).
-        reasoning: true,
-        contextLength: 1000000,
-        isSpecialized: false,
-    },
-    "stepfun/step-5-preview": {
-        supportedParameters: CHAT_PARAMETERS.step5,
-        aliases: [],
-        provider: "openrouter",
-        publisher: "StepFun",
-        category: "text",
-        addedDate: new Date("2026-10-08").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1, // Billed at cost, no margin.
-        cost: {
-            // OpenRouter stepfun/fp8 endpoint rates (2026-10-24): prompt
-            // $1.00/M, cache read $0.10/M, completion $2.70/M, plus
-            // OpenRouter's 5.5% credit fee.
-            promptTextTokens: perMillion(1) * 1.055,
-            promptCachedTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(2.7) * 1.055,
-        },
-        title: "Step 5 Preview",
-        description:
-            "Analyze long documents or write code with help from screenshots and tools.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        tools: true,
-        // Reasoning is mandatory, at low, medium or high effort (default medium).
         reasoning: true,
         contextLength: 1000000,
         isSpecialized: false,
@@ -5298,10 +5272,10 @@ const TEXT_BASE_SERVICES = {
         category: "text",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
-        paidOnly: false,
+        paidOnly: true,
         cost: {
-            // OVHcloud lists this moderation endpoint as free (2026-10-12).
-            promptTextTokens: perMillion(0),
+            // OVHcloud Kepler catalog lists USD 0.12/M input, free output (2026-12-18).
+            promptTextTokens: perMillion(0.12),
             completionTextTokens: perMillion(0),
         },
         title: "Qwen3Guard 8B",

@@ -32,7 +32,13 @@ const fetchGateway: typeof fetch = async (input, init) => {
     }
 };
 
-export async function callVercelSeedance25FlashAPI(
+// Gateway sizes for each public resolution; the first is the default.
+const SIZES: Record<string, Record<string, `${number}x${number}`>> = {
+    "bytedance/seedance-2.5-flash": { "480p": "864x480", "720p": "1280x720" },
+    "bytedance/seedance-2.6": { "720p": "1280x720", "1080p": "1920x1080" },
+};
+
+export async function callVercelSeedanceAPI(
     prompt: string,
     params: ImageParams,
 ): Promise<VideoGenerationResult> {
@@ -55,10 +61,12 @@ export async function callVercelSeedance25FlashAPI(
         })),
     ];
     const result = await generateVideo({
-        model: gateway.video("bytedance/seedance-2.5-flash"),
+        model: gateway.video(params.model),
         prompt,
         duration,
-        resolution: params.resolution === "720p" ? "1280x720" : "864x480",
+        resolution:
+            SIZES[params.model][params.resolution ?? ""] ??
+            Object.values(SIZES[params.model])[0],
         // ByteDance derives the output shape from the first keyframe.
         aspectRatio: params.image.length ? undefined : aspectRatio,
         generateAudio: params.audio ?? true,

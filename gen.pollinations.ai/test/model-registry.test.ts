@@ -209,9 +209,7 @@ describe("getGenerationModelRegistry", () => {
             "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
-            "qwen/qwen3guard-gen-8b",
             "respan/span-01-lite",
-            "vllm-sr/d3",
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
             "zyphra/zonos3-mini",
@@ -219,7 +217,7 @@ describe("getGenerationModelRegistry", () => {
         const questModels = [];
         for (const id of getModels()) {
             const definition = getRegistryModelDefinition(id);
-            // Access follows the requested public model, including its internal fallbacks.
+            // Internal backups have their own access requirements.
             if (definition.fallbackOnly) continue;
             if (["azure", "fireworks"].includes(definition.provider)) continue;
             expect(definition.paidOnly, id).toBe(!exceptions.has(id));
@@ -485,7 +483,7 @@ describe("getGenerationModelRegistry", () => {
             expect(entry.info.supported_endpoints).toContain("/v1/messages");
         }
         expect(
-            registry.resolve("vllm-sr/d3")?.info.supported_endpoints,
+            registry.resolve("respan/span-01-lite")?.info.supported_endpoints,
         ).toEqual([
             "/alpha/decisions",
             "/v1/chat/completions",

@@ -378,7 +378,7 @@ binding = "REFUSAL_METRICS"
 dataset = "rate_limit_refusals"
 
 [env.production.vars]
-GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai", "https://flux-vast-04.pollinations.ai" = "https://flux-backup-47389078.myceli.ai" }
+GPU_BACKUP_ROUTES = { klein = "https://klein-backup-47353224.myceli.ai", "https://flux-vast-04.pollinations.ai" = "https://flux-backup-47389078.myceli.ai", "https://moss-r18.myceli.ai" = "https://moss-backup-r18.myceli.ai", "https://ds-east-r18.myceli.ai" = "https://ds-backup-east-r18.myceli.ai", "https://ds-west-r18b.myceli.ai" = "https://ds-backup-west-r18b.myceli.ai", "https://zimage-r18c.myceli.ai" = "https://zimage-backup-r18c.myceli.ai" }
 REFUSAL_SERVICE = "gen"
 ENVIRONMENT = "production"
 BEDROCK_SHIELD_INLINE = "on"
@@ -628,6 +628,7 @@ ENVIRONMENT = "test"
 LOG_LEVEL = "trace"
 LOG_FORMAT = "text"
 BETTER_AUTH_SECRET = "not-a-secret-workers-test-only"
+TINYBIRD_GEN_STATS_READ_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_URL = "http://localhost:7181/v0/events?name=generation_event_v2"
 PORTKEY_GATEWAY_URL = "https://portkey.test"

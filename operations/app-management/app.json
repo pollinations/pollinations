@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "FlashForge",
+    "url": "https://armin-git.github.io/flashforge",
+    "description": "Interactive AI study deck and flashcard generator with topic grouping and card archiving, powered by Pollinations text models and Pollinations Connect.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "armin-git",
+    "githubUserId": "8854504",
+    "repositoryUrl": "https://github.com/armin-git/flashforge",
+    "repositoryStars": null,
+    "discordUsername": "armin2588",
+    "other": null,
+    "submittedDate": "2026-12-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23535",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/cbb39bbb-b6a3-4afe-8529-56c5ea514bd9"
+  },
+  {
     "emoji": "🎮",
     "name": "Echo Dungeon",
     "url": "https://echo-dungeon.pollinations.app",

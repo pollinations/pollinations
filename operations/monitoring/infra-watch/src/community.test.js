@@ -640,8 +640,8 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
     const shared = ["community/a/x", "community/b/y", "community/c/z"];
     const catalog = shared.map((n) => model(n));
     for (const delivered of [true, false]) {
-        // Working a day ago, then broken alike from NOW for 30 hours, each
-        // probed on its own backoff by the half-hourly cycle.
+        // Working a day ago, then broken alike from NOW for 54 hours, each
+        // probed on its own backoff by the half-hourly cycle, again at +48h.
         const schedule = Object.fromEntries(
             shared.map((n) => [
                 n,
@@ -656,7 +656,7 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
         const quiet = {};
         let pending = {};
         const told = [];
-        for (let now = NOW; now <= NOW + 30 * HOUR; now += HOUR / 2) {
+        for (let now = NOW; now <= NOW + 54 * HOUR; now += HOUR / 2) {
             for (const n of shared)
                 if (now >= nextProbeAt(schedule[n]))
                     schedule[n] = recordProbe(schedule[n], {
@@ -673,14 +673,19 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
                 if (delivered) for (const k of i.quiet) quiet[k] = now;
             }
         }
-        // Delivered: told at the start and again a day on. Undelivered: the
-        // maintainers' incident every cycle, with no publisher's at +8h.
+        // Delivered: told at the start and again each day on. Undelivered:
+        // the maintainers' incident every cycle, with no publisher's on the
+        // second broken probe at +48h.
         assert.deepEqual(
             told,
             delivered
-                ? [`+0h shared ${shared}`, `+24h shared ${shared}`]
+                ? [
+                      `+0h shared ${shared}`,
+                      `+24h shared ${shared}`,
+                      `+48h shared ${shared}`,
+                  ]
                 : Array.from(
-                      { length: 61 },
+                      { length: 109 },
                       (_, n) => `+${n / 2}h shared ${shared}`,
                   ),
         );

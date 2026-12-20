@@ -1147,12 +1147,13 @@ export class Watch extends DurableObject {
         const state = (await this.ctx.storage.get("community")) ?? {};
         if (now - (state.at ?? 0) < CYCLE_MS) return;
         state.at = now;
-        // A model gone from the catalog keeps its backoff for a week; a quiet
-        // period lasts a week at most.
         const listed = new Set(catalog.map((m) => m.name));
+        // A probe is kept for a week: idle models are never probed again, so
+        // an older failure would keep telling a broken stream or outage
+        // nobody has seen since. A quiet period lasts a week at most.
         state.schedule = Object.fromEntries(
             Object.entries(state.schedule ?? {}).filter(
-                ([name, s]) => listed.has(name) || now - s.lastAt < FORGET_MS,
+                ([, s]) => now - s.lastAt < FORGET_MS,
             ),
         );
         state.quiet = Object.fromEntries(

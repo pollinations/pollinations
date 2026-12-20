@@ -2151,6 +2151,16 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
     await cycled(stub);
     expect(world.probes).toHaveLength(3);
     expect(world.agentFacts).toHaveLength(2);
+
+    // Then nobody calls it: never probed again, and its old failure is not
+    // told again once its quiet week ends.
+    world.regular = world.regular.filter(
+        (r) => r.model !== "community/o/broken",
+    );
+    await later(stub, HOURS(8 * 24));
+    await cycled(stub);
+    expect(world.probes).toHaveLength(3);
+    expect(world.agentFacts).toHaveLength(2);
 });
 
 it("starts quiet periods only for incidents in a delivered post; the rest stay pending", async () => {
@@ -2450,7 +2460,7 @@ it("compares only fresh probes of listed proxies that answered themselves with a
 // A public registration is stored private with its publication queued; gen
 // lists it once that takes effect three hours on, and the stored row still
 // says private. Gen's catalog decides; infra-watch never reads visibility.
-it("checks a newly published proxy once gen lists it, and tells nothing before", async () => {
+it("checks a newly published proxy once gen lists it and it is called, and tells nothing before", async () => {
     const stub = watch();
     const queued = Date.UTC(2026, 10, 1, 10, 5);
     let clock = queued + HOURS(1);
@@ -2463,9 +2473,15 @@ it("checks a newly published proxy once gen lists it, and tells nothing before",
     await cycled(stub);
     expect(world.probes).toEqual([]);
     expect(await runs(stub)).toEqual({});
-    // Listed from three hours on: two probes in a row, then told.
+    // Listed from three hours on, but nobody calls it: still never probed.
     clock = queued + HOURS(3);
     world.catalog = [community("community/o/new")];
+    world.regular = [];
+    await cycled(stub);
+    expect(world.probes).toEqual([]);
+    // Once it has real traffic: two probes in a row, then told.
+    world.regular = null;
+    clock += 30 * 60_000;
     await cycled(stub);
     clock += HOURS(24);
     await cycled(stub);

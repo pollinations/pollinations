@@ -61,6 +61,10 @@ SQL >
                 if(upstream_status BETWEEN 400 AND 599 AND upstream_status != response_status,
                     concat(' · upstream ', toString(upstream_status)), ''),
                 if(error_message IN (
+                    'gemini_no_image', 'gemini_stop_without_image', 'gemini_max_tokens',
+                    'gemini_image_other', 'gemini_safety', 'gemini_prohibited_content',
+                    'gemini_recitation', 'gemini_content_filter', 'gemini_prompt_blocked',
+                    'gemini_missing_image_unknown', 'gemini_invalid_usage',
                     'rate_limited', 'quota_or_billing', 'content_filtered', 'provider_account_blocked', 'authentication',
                     'timeout', 'overloaded', 'network', 'config', 'upstream_error',
                     'output_limit_too_low', 'unsupported_parameter',

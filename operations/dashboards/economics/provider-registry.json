@@ -1071,7 +1071,8 @@
     "microsoft/mai-image-2.5-flash",
     "google/gemini-omni-1.1-flash",
     "deepseek/deepseek-v4-flash",
-    "deepseek/deepseek-v4.1-flash"
+    "deepseek/deepseek-v4.1-flash",
+    "kandinskylab/kandinsky-6.0-lite"
   ],
   "pollenVendorOverrides": [
     {

@@ -22,6 +22,8 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Pollinations Paint-Over](https://github.com/patbing/pollinations-paintover) | Blender extension that repaints your viewport or camera render as concept art with Pollinations image models. Sign in with Pollinations and pay from your own balance; quest credit works. | [@patbing](https://github.com/patbing) |
+| [✍️ Storybook Studio](https://github.com/measurerain-hash/pollinations-storybook) | Agent skill that turns a theme into a six-spread illustrated children's storybook with read-aloud narration and a page-turn HTML reader, using Pollinations text, image, and TTS. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [🎬 KinoProof](https://kinoproof.vercel.app) | Turns a prompt into a checked MP4: plans shots, generates on Pollinations, edits with FFmpeg, reviews frames and repairs. Includes a live Studio and public viewers. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎬 Video Director Code Agent](https://github.com/Dolfijn004/video-director) | Hosted code agent and skill bundle that turns a prompt into a finished MP4: plans shots, generates stills and voice with Pollinations, edits in FFmpeg code and checks the result. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🛠️ Pollinations for Blender](https://github.com/minecraftgamefz-dev/pollinations-blender) | Blender extension that generates textures, reference images and environment panoramas from a prompt without leaving Blender. Sign in with Pollinations Pay; default models work on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
@@ -30,8 +32,6 @@
 | [🎬 Polli Dreamreel](https://github.com/hellway803-creator/polli-dreamreel) | Turns a one-line idea into a narrated, illustrated mini-film with consistent frames, narration and a browser player, using Pollinations models and the polli CLI. | [@hellway803-creator](https://github.com/hellway803-creator) |
 | [📚 FlashForge](https://armin-git.github.io/flashforge) | Interactive AI study deck and flashcard generator with topic grouping and card archiving, powered by Pollinations text models and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 | [🎮 Echo Dungeon](https://echo-dungeon.pollinations.app) | Voice-controlled AI dungeon adventure hosted on Pollinations Sites, featuring live microphone equalizer, spoken Game Master responses, and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
-| [📚 Oakawol Calorie Tracker](https://calorie.oakawol.online) | AI calorie tracker for Indian meals. GPT 6 Luna through Pollinations reads food photos and typed meals and voice transcripts. Users confirm nutrition before saving. | [@oakawol](https://github.com/oakawol) |
-| [🎬 Video Director](https://github.com/minecraftgamefz-dev/video-director) | Turn a prompt into a narrated MP4 rendered by code it writes itself: shot plan, Pollinations images + voice, ffmpeg/Manim shots, vision self-check. Quest credit by default. Pollinations Pay sign-in. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

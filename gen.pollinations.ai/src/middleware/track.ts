@@ -207,15 +207,13 @@ export type TrackEnv = {
 };
 
 // Cloudflare stops a request's background work 30 s after the caller leaves.
-// A stream whose usage has not arrived 20 s after that pays its hold instead.
-// It is still read for LATE_READ_MS after that, so an answer already complete
-// in memory (buffered JSON or another replay) bills its usage. The last 9 s
-// are for settlement's D1 writes, which retry while D1 is overloaded. A
-// provider still silent when Cloudflare stops the work leaves its hold to
-// expire after 20 minutes: rare, and it never bills wrongly.
-const DISCONNECTED_USAGE_GRACE_MS = 20_000;
-// A complete answer is read in milliseconds; a slow provider is cut 1 s later.
-const LATE_READ_MS = 1_000;
+// A stream whose usage has not arrived 21 s after that is cut and pays its
+// hold, whenever its headers came. An answer complete before then (buffered
+// JSON or another replay) is read in milliseconds and bills its usage. The
+// last 9 s are for settlement's D1 writes, which retry while D1 is
+// overloaded. A provider still silent when Cloudflare stops the work leaves
+// its hold to expire after 20 minutes: rare, and it never bills wrongly.
+const DISCONNECTED_USAGE_GRACE_MS = 21_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
 export const track = (eventType: EventType) =>
@@ -439,7 +437,10 @@ export const track = (eventType: EventType) =>
                                 : 1),
                     };
                     // An upstream failure also cancels, but then tracking
-                    // fails first and clears the timer.
+                    // fails first and clears the timer. Other responses are
+                    // not watched: a body-only cancel of plain JSON leaves
+                    // the D1 retries bounded by their count (about 6 s), and
+                    // at worst the hold expires after 20 minutes.
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
                             cancel: disconnected,
@@ -1532,13 +1533,8 @@ async function* asyncIteratorStream<T>(
 ): AsyncGenerator<T> {
     const reader = stream.getReader();
     const stop = () => void reader.cancel().catch(() => {});
-    // After the deadline, the reader is cancelled only LATE_READ_MS later.
-    let cutoff: ReturnType<typeof setTimeout> | undefined;
-    const stopSoon = () => {
-        cutoff = setTimeout(stop, LATE_READ_MS);
-    };
-    if (deadline?.aborted) stopSoon();
-    else deadline?.addEventListener("abort", stopSoon);
+    if (deadline?.aborted) stop();
+    else deadline?.addEventListener("abort", stop);
     try {
         while (true) {
             const { done, value } = await reader.read();
@@ -1546,8 +1542,7 @@ async function* asyncIteratorStream<T>(
             yield value;
         }
     } finally {
-        clearTimeout(cutoff);
-        deadline?.removeEventListener("abort", stopSoon);
+        deadline?.removeEventListener("abort", stop);
         // Stops the tracking branch if the loop ended before the stream did.
         stop();
         reader.releaseLock();
@@ -1918,57 +1913,64 @@ async function extractUsageAndContentFilterResultsStream(
     const streamEvents: unknown[] = [];
     let doneSeen = false;
 
-    for await (const event of extractResponseStream(response, deadline)) {
-        if (event === STREAM_DONE) {
-            doneSeen = true;
-            continue;
-        }
-        const parseResult = EventSchema.safeParse(event);
-        // Optional choice/filter metadata must not invalidate genuine usage.
-        const usageResult = EventSchema.shape.usage.safeParse(
-            (event as { usage?: unknown } | null)?.usage,
-        );
-        streamEvents.push(event);
-
-        const incomingPromptFilterResults =
-            parseResult.data?.prompt_filter_results?.map(
-                (entry) => entry.content_filter_results,
-            ) || [];
-
-        promptFilterResults = mergeContentFilterResults([
-            ...incomingPromptFilterResults,
-            promptFilterResults,
-        ]);
-
-        const incomingCompletionFilterResults =
-            parseResult.data?.choices[0]?.content_filter_results;
-
-        completionFilterResults = mergeContentFilterResults([
-            incomingCompletionFilterResults || {},
-            completionFilterResults,
-        ]);
-
-        if (usageResult.data) {
-            if (usage) {
-                log.warn("Multiple usage objects found in event stream");
+    try {
+        for await (const event of extractResponseStream(response, deadline)) {
+            if (event === STREAM_DONE) {
+                doneSeen = true;
+                continue;
             }
-            usage = openaiUsageToUsage(usageResult.data);
-            hasExplicitCacheHit = hasExplicitPromptCacheHit(usageResult.data);
-            const eventModel = (event as { model?: unknown } | null)?.model;
-            if (typeof eventModel === "string") model = eventModel;
-        }
+            const parseResult = EventSchema.safeParse(event);
+            // Optional choice/filter metadata must not invalidate genuine usage.
+            const usageResult = EventSchema.shape.usage.safeParse(
+                (event as { usage?: unknown } | null)?.usage,
+            );
+            streamEvents.push(event);
 
-        const responsesUsage = getResponsesEventUsage(event);
-        if (responsesUsage) {
-            if (usage) {
-                log.warn("Multiple usage objects found in event stream");
+            const incomingPromptFilterResults =
+                parseResult.data?.prompt_filter_results?.map(
+                    (entry) => entry.content_filter_results,
+                ) || [];
+
+            promptFilterResults = mergeContentFilterResults([
+                ...incomingPromptFilterResults,
+                promptFilterResults,
+            ]);
+
+            const incomingCompletionFilterResults =
+                parseResult.data?.choices[0]?.content_filter_results;
+
+            completionFilterResults = mergeContentFilterResults([
+                incomingCompletionFilterResults || {},
+                completionFilterResults,
+            ]);
+
+            if (usageResult.data) {
+                if (usage) {
+                    log.warn("Multiple usage objects found in event stream");
+                }
+                usage = openaiUsageToUsage(usageResult.data);
+                hasExplicitCacheHit = hasExplicitPromptCacheHit(
+                    usageResult.data,
+                );
+                const eventModel = (event as { model?: unknown } | null)?.model;
+                if (typeof eventModel === "string") model = eventModel;
             }
-            usage = responsesUsage.usage;
-            hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
-            model = responsesUsage.model ?? model;
-            // A Responses stream ends with its usage event, not [DONE].
-            doneSeen = true;
+
+            const responsesUsage = getResponsesEventUsage(event);
+            if (responsesUsage) {
+                if (usage) {
+                    log.warn("Multiple usage objects found in event stream");
+                }
+                usage = responsesUsage.usage;
+                hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
+                model = responsesUsage.model ?? model;
+                // A Responses stream ends with its usage event, not [DONE].
+                doneSeen = true;
+            }
         }
+    } catch (error) {
+        // A connection lost after the terminal usage still bills it.
+        if (!doneSeen || !usage) throw error;
     }
 
     const contentFilterResults = contentFilterResultsToEventParams({

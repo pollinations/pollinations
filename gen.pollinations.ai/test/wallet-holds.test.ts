@@ -44,6 +44,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
 import * as modelRegistry from "../src/model-registry.ts";
+import * as responsesTracking from "../src/text/responses/tracking.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -1597,7 +1598,7 @@ describe("text requests through the gateway", () => {
         expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
     });
 
-    it("bills the hold of a stream that starts 10 s after its caller left, 1 s after its 20 s deadline", async () => {
+    it("bills the hold of a stream that starts 10 s after its caller left, 21 s after leaving", async () => {
         const chat = await leavingChat();
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
         try {
@@ -1608,7 +1609,7 @@ describe("text requests through the gateway", () => {
                 chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
             );
             await vi.advanceTimersByTimeAsync(10_000);
-            // Past the deadline, what has arrived is still read for 1 s.
+            // An answer that started is read until 21 s after leaving.
             expect(await holdGoneNow(chat.userId)).toBe(false);
             await vi.advanceTimersByTimeAsync(1_000);
             expect(await holdGoneNow(chat.userId)).toBe(true);
@@ -1778,7 +1779,7 @@ describe("text requests through the gateway", () => {
         // Upstream answers in JSON, which Gen replays as a stream.
         ["a buffered JSON answer", true],
     ])(
-        "bills the usage of %s that arrives 22 s after its caller left",
+        "bills the usage of %s that arrives 20.5 s after its caller left",
         async (_, buffered) => {
             const streaming = definition as { supportsStreaming?: boolean };
             if (buffered) streaming.supportsStreaming = false;
@@ -1786,7 +1787,7 @@ describe("text requests through the gateway", () => {
             try {
                 const chat = await leavingChat();
                 chat.leave();
-                await vi.advanceTimersByTimeAsync(22_000);
+                await vi.advanceTimersByTimeAsync(20_500);
                 vi.useRealTimers();
                 chat.answer(
                     buffered
@@ -1817,6 +1818,69 @@ describe("text requests through the gateway", () => {
             }
         },
     );
+
+    it("cuts at once a stream whose headers come 25 s after its caller left", async () => {
+        const chat = await leavingChat();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            chat.leave();
+            await vi.advanceTimersByTimeAsync(25_000);
+            chat.answer();
+            chat.provider
+                .write(
+                    chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
+                )
+                .catch(() => {});
+            // Its 21 s have passed: no time passes before the hold is billed.
+            expect(await holdGoneNow(chat.userId)).toBe(true);
+            chat.provider.close().catch(() => {});
+            await vi.runOnlyPendingTimersAsync();
+        } finally {
+            vi.useRealTimers();
+        }
+        await waitOnExecutionContext(chat.ctx);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - chat.held, 7);
+        expect(events).toHaveLength(1);
+    });
+
+    it("bills the usage of a completed Responses stream whose connection then resets", async () => {
+        const chat = await leavingChat();
+        const usageOf = responsesTracking.getResponsesEventUsage;
+        vi.spyOn(
+            responsesTracking,
+            "getResponsesEventUsage",
+        ).mockImplementation((event) => {
+            const usage = usageOf(event);
+            // The connection resets once tracking has read the usage.
+            if (usage)
+                chat.provider
+                    .abort(new Error("upstream reset"))
+                    .catch(() => {});
+            return usage;
+        });
+        chat.leave();
+        chat.answer();
+        await chat.provider.write(
+            `event: response.completed\ndata: ${JSON.stringify({
+                type: "response.completed",
+                response: {
+                    model: TEXT_MODEL,
+                    usage: {
+                        input_tokens: 10,
+                        output_tokens: 100,
+                        total_tokens: 110,
+                    },
+                },
+            })}\n\n`,
+        );
+        await waitOnExecutionContext(chat.ctx);
+        expect(await heldTotal(chat.userId)).toBe(0);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+        expect(events).toHaveLength(1);
+        expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
+    });
 
     it("ends settlement's D1 retries 28 s after a client stops reading a buffered answer", async () => {
         const streaming = definition as { supportsStreaming?: boolean };

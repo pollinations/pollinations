@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { getLogger } from "@logtape/logtape";
 import { createMiddleware } from "hono/factory";
 import { routePath } from "hono/route";
+import { disconnectedAt, watchDisconnect } from "./caller-disconnect.ts";
 import { getTinybirdDatasourceIngestUrl } from "./events.ts";
 
 // Records every D1 call in d1_call_event so a D1 stall can be traced to what
@@ -199,18 +200,16 @@ const AFTER_DISCONNECT_MS = 28_000;
 /**
  * Runs `run`, a request's whole handling, with its D1 retries ending in time
  * if the caller disconnects: before the provider answers, mid-stream, or
- * before `run` starts.
+ * before `run` starts. It starts watching for the disconnect, which every
+ * other deadline after one reads from the same record.
  */
 export function withD1DisconnectDeadline<T>(request: Request, run: () => T): T {
-    let leftAt = request.signal.aborted ? Date.now() : Infinity;
-    request.signal.addEventListener(
-        "abort",
-        () => {
-            leftAt = Date.now();
-        },
-        { once: true },
+    watchDisconnect(request.signal);
+    return deadline.run(
+        () =>
+            (disconnectedAt(request.signal) ?? Infinity) + AFTER_DISCONNECT_MS,
+        run,
     );
-    return deadline.run(() => leftAt + AFTER_DISCONNECT_MS, run);
 }
 
 /**

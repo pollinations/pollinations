@@ -3,6 +3,7 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import * as apiKeyAuth from "@shared/auth/api-key.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import {
     QUEST_BACKUP_DAILY_CAP,
@@ -26,6 +27,8 @@ import {
     settleWalletHold,
     UNPAID_REQUESTS_AT_ONCE,
 } from "@shared/billing/wallet-holds.ts";
+import { disconnectedAt } from "@shared/caller-disconnect.ts";
+import { withD1Calls } from "@shared/d1-calls.ts";
 import { user as userTable } from "@shared/db/better-auth.ts";
 import {
     getPriceDefinitionForModel,
@@ -36,9 +39,11 @@ import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
 import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
+import type { Context } from "hono";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { FallbackCandidate } from "../src/fallback.ts";
 import worker from "../src/index.ts";
+import * as modelRegistry from "../src/model-registry.ts";
 import { requireAccountFunds } from "../src/utils/generation-access.ts";
 import {
     ASSUMED_OUTPUT_TOKENS,
@@ -1465,6 +1470,309 @@ describe("text requests through the gateway", () => {
         },
     );
 
+    /**
+     * Starts a stream whose caller can leave, as Cloudflare reports it: the
+     * request's signal aborts and the response body is cancelled.
+     */
+    async function leavingChat({
+        caller = new AbortController(),
+        path = "/v1/chat/completions",
+        body = request({ stream: true }) as Record<string, unknown>,
+    } = {}) {
+        const { key, userId } = await account({ pack: 1 });
+        let answer: (response: Response) => void = () => {};
+        let called: () => void = () => {};
+        const providerCalled = new Promise<void>((resolve) => {
+            called = resolve;
+        });
+        mockProvider(
+            () =>
+                new Promise<Response>((resolve) => {
+                    answer = resolve;
+                    called();
+                }),
+        );
+        const stream = new TextEncoderStream();
+        const ctx = createExecutionContext();
+        const settled = new Set<Promise<unknown>>();
+        const handed: Promise<unknown>[] = [];
+        const handlers: Promise<unknown>[] = [];
+        const waitUntil = ctx.waitUntil.bind(ctx);
+        vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
+            const done = () => settled.add(promise);
+            handed.push(promise);
+            promise.then((value) => {
+                // Hono's next() resolves to the request's context, so only
+                // the handler's own promise ends with this request's signal.
+                const raw = (value as Context | undefined)?.req?.raw;
+                if (raw?.signal === caller.signal) handlers.push(promise);
+                done();
+            }, done);
+            waitUntil(promise);
+        });
+        // Never awaited by a caller: once it leaves, Cloudflare waits only
+        // for the work handed to waitUntil.
+        const response = worker.fetch(
+            new Request(`https://gen.pollinations.ai${path}`, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+                signal: caller.signal,
+            }),
+            holdEnv(),
+            ctx,
+        );
+        await providerCalled;
+        return {
+            userId,
+            ctx,
+            provider: stream.writable.getWriter(),
+            held: await heldTotal(userId),
+            leave() {
+                caller.abort();
+                this.cancel();
+            },
+            /** Cancels only the response body, as a client that stops reading. */
+            cancel() {
+                Promise.resolve(response)
+                    .then((r) => r.body?.cancel())
+                    .catch(() => {});
+            },
+            answer: () =>
+                answer(
+                    new Response(stream.readable, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+                ),
+            /** Work handed to waitUntil that has not finished. */
+            running: () => handed.filter((promise) => !settled.has(promise)),
+            /** Handed promises that turned out to be the request handler's. */
+            handlers,
+        };
+    }
+
+    const charges = async (userId: string) => ({
+        pack: (await getUserBalance(db, userId)).packBalance,
+        events: vi
+            .mocked(fetch)
+            .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
+            .map(([, init]) => JSON.parse(String(init?.body))),
+    });
+    const rates = getPriceDefinitionForModel(definition);
+    const priceOf = (completionTokens: number) =>
+        10 * (rates.promptTextTokens ?? 0) +
+        completionTokens * (rates.completionTextTokens ?? 0);
+    const finished = (completionTokens: number) =>
+        chunk({ choices: [], usage: usage(completionTokens) }) +
+        "data: [DONE]\n\n";
+
+    it("keeps a request running after its caller leaves, and settles it once", async () => {
+        const chat = await leavingChat();
+        chat.leave();
+        // A disconnect cancels all work not handed to waitUntil, so the
+        // request waiting on its provider must be there.
+        const waiting = chat.running();
+        chat.answer();
+        chat.provider
+            .write(finished(100))
+            .then(() => chat.provider.close())
+            .catch(() => {});
+        await waitOnExecutionContext(chat.ctx);
+        expect(chat.handlers).toHaveLength(1);
+        expect(waiting).toContain(chat.handlers[0]);
+        expect(await heldTotal(chat.userId)).toBe(0);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+        expect(events).toHaveLength(1);
+        expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
+    });
+
+    /** Answers in time and checks the request settled once, as charged. */
+    async function settlesOnce(chat: Awaited<ReturnType<typeof leavingChat>>) {
+        chat.answer();
+        chat.provider
+            .write(finished(100))
+            .then(() => chat.provider.close())
+            .catch(() => {});
+        await waitOnExecutionContext(chat.ctx);
+        expect(await heldTotal(chat.userId)).toBe(0);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+        expect(events).toHaveLength(1);
+    }
+
+    /** The first call of a step takes 12 s, and the caller leaves as it starts. */
+    function leaveDuring<T extends object>(
+        module: T,
+        name: keyof T & string,
+        caller: AbortController,
+    ) {
+        const original = module[name] as (...args: unknown[]) => unknown;
+        let begin: () => void = () => {};
+        const started = new Promise<void>((resolve) => {
+            begin = resolve;
+        });
+        let first = true;
+        let leftAt = 0;
+        vi.spyOn(module, name as never).mockImplementation((async (
+            ...args: unknown[]
+        ) => {
+            if (first) {
+                first = false;
+                caller.abort();
+                leftAt = Date.now();
+                begin();
+                await new Promise((resolve) => setTimeout(resolve, 12_000));
+            }
+            return original(...args);
+        }) as never);
+        return started.then(() => leftAt);
+    }
+
+    /**
+     * Sends a chat whose caller leaves before any provider is tried, during
+     * `step` when given: no provider is asked, nothing is charged and no hold
+     * is left, and one row records it.
+     */
+    async function leavesBeforeAnyProvider({
+        caller = new AbortController(),
+        step,
+        path = "/v1/chat/completions",
+        body = request({ stream: true }) as Record<string, unknown>,
+    }: {
+        caller?: AbortController;
+        step?: (caller: AbortController) => Promise<number>;
+        path?: string;
+        body?: Record<string, unknown>;
+    }) {
+        const { key, userId } = await account({ pack: 1 });
+        const dispatched = mockProvider(async () =>
+            Response.json(completion(100)),
+        );
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        try {
+            const stepStarted = step?.(caller);
+            const ctx = createExecutionContext();
+            const response = worker.fetch(
+                new Request(`https://gen.pollinations.ai${path}`, {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify(body),
+                    signal: caller.signal,
+                }),
+                holdEnv(),
+                ctx,
+            );
+            const leftAt = await stepStarted;
+            await vi.advanceTimersByTimeAsync(12_000);
+            await Promise.resolve(response).catch(() => {});
+            vi.useRealTimers();
+            await waitOnExecutionContext(ctx);
+            // The D1 retry deadline counts from this.
+            if (leftAt === undefined)
+                expect(disconnectedAt(caller.signal)).toBeTypeOf("number");
+            else expect(disconnectedAt(caller.signal)).toBe(leftAt);
+            expect(dispatched).toHaveLength(0);
+            expect(await heldTotal(userId)).toBe(0);
+            const { pack, events } = await charges(userId);
+            expect(pack).toBe(1);
+            expect(events).toHaveLength(1);
+            expect(events[0]).toMatchObject({
+                responseStatus: 499,
+                isBilledUsage: false,
+                totalPrice: 0,
+            });
+        } finally {
+            vi.useRealTimers();
+        }
+    }
+
+    it("records a caller that left before its request reached Gen", () => {
+        const caller = new AbortController();
+        caller.abort();
+        return leavesBeforeAnyProvider({ caller });
+    });
+
+    it("records a caller that left during a 12 s sign-in when it left", () =>
+        leavesBeforeAnyProvider({
+            step: (caller) =>
+                leaveDuring(apiKeyAuth, "authenticateApiKeyRequest", caller),
+        }));
+
+    it("records a Messages caller that left before its chat request was sent when it left", () =>
+        leavesBeforeAnyProvider({
+            step: (caller) =>
+                leaveDuring(
+                    modelRegistry,
+                    "getGenerationModelRegistry",
+                    caller,
+                ),
+            path: "/v1/messages",
+            body: {
+                model: TEXT_MODEL,
+                max_tokens: 1000,
+                stream: true,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            },
+        }));
+
+    it("ends settlement's D1 retries 28 s after a client stops reading, though the signal never aborts", async () => {
+        const caller = new AbortController();
+        const chat = await leavingChat({ caller });
+        const deduct = billing.handleBalanceDeduction;
+        let attempts = 0;
+        vi.spyOn(billing, "handleBalanceDeduction").mockImplementation(
+            async (...args) => {
+                chat.cancel();
+                await vi
+                    .waitUntil(() => disconnectedAt(caller.signal), {
+                        timeout: 1_000,
+                    })
+                    .catch(() => {});
+                // A refused D1 call whose first retry would end past the
+                // deadline.
+                const refused = {
+                    prepare: () => ({
+                        all: async () => {
+                            attempts++;
+                            throw new Error(
+                                "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+                            );
+                        },
+                    }),
+                } as unknown as D1Database;
+                vi.useFakeTimers({
+                    toFake: ["setTimeout", "clearTimeout", "Date"],
+                });
+                try {
+                    vi.setSystemTime(
+                        (disconnectedAt(caller.signal) ?? Date.now()) + 27_600,
+                    );
+                    withD1Calls(
+                        "gen",
+                        { DB: refused } as never,
+                        chat.ctx,
+                        () => ({ route_path: "/", method: "POST" }),
+                        () => refused.prepare("SELECT 1").all(),
+                    ).catch(() => {});
+                    await vi.advanceTimersByTimeAsync(5_000);
+                } finally {
+                    vi.useRealTimers();
+                }
+                return deduct(...args);
+            },
+        );
+        await settlesOnce(chat);
+        expect(caller.signal.aborted).toBe(false);
+        expect(attempts).toBe(1);
+    });
+
     describe("a provider stream that resets right after its last events", () => {
         // A chat-only Azure deployment: /v1/responses adapts it through Chat.
         const ADAPTED_MODEL = "mistralai/mistral-large-4";
@@ -1536,16 +1844,25 @@ describe("text requests through the gateway", () => {
                 status: "completed",
                 usage: responsesUsage,
             });
+        const chatTerminal = (model: string) => [
+            text(model),
+            stop(model),
+            chatChunk(model, { choices: [], usage: usage(100) }),
+            "data: [DONE]\n\n",
+        ];
+        const responsesTerminal = (model: string) => [
+            outputDelta,
+            completed(model),
+        ];
+        const crOnly = (events: string[]) =>
+            events.map((event) => event.replaceAll("\n", "\r"));
         // What each protocol sends before the connection drops.
         const streams = {
             chat: {
                 // [DONE] is Chat's terminal; usage before it is provisional.
-                terminal: (model: string) => [
-                    text(model),
-                    stop(model),
-                    chatChunk(model, { choices: [], usage: usage(100) }),
-                    "data: [DONE]\n\n",
-                ],
+                terminal: chatTerminal,
+                "terminal, CR line ends": (model: string) =>
+                    crOnly(chatTerminal(model)),
                 provisional: (model: string) => [
                     text(model),
                     stop(model),
@@ -1571,7 +1888,18 @@ describe("text requests through the gateway", () => {
                 ],
             },
             responses: {
-                terminal: (model: string) => [outputDelta, completed(model)],
+                terminal: responsesTerminal,
+                "terminal, CR line ends": (model: string) =>
+                    crOnly(responsesTerminal(model)),
+                // Only the finished terminal counts, not a cut-off copy.
+                "terminal, then an unfinished duplicate": (model: string) => [
+                    ...responsesTerminal(model),
+                    responseEvent("response.completed", {
+                        model,
+                        status: "completed",
+                        usage: { ...responsesUsage, output_tokens: 999 },
+                    }).slice(0, -1),
+                ],
                 // A reset drops the buffered tail without an SSE blank line.
                 "missing final separator": (model: string) => [
                     outputDelta,
@@ -1585,6 +1913,16 @@ describe("text requests through the gateway", () => {
                         usage: responsesUsage,
                     }),
                     outputDelta,
+                ],
+                // Only the first terminal counts, not a second one.
+                "terminal, then a second terminal": (model: string) => [
+                    outputDelta,
+                    completed(model),
+                    responseEvent("response.completed", {
+                        model,
+                        status: "completed",
+                        usage: { ...responsesUsage, output_tokens: 999 },
+                    }),
                 ],
                 failed: (model: string) => [
                     outputDelta,
@@ -1606,11 +1944,18 @@ describe("text requests through the gateway", () => {
         function resetAfter(
             events: readonly string[],
             disconnected?: Promise<void>,
+            fragment = 0,
         ) {
             const encoder = new TextEncoder();
+            const whole = events.join("");
             const chunks = disconnected
                 ? [events[0], events.slice(1).join("")]
-                : [events.join("")];
+                : fragment
+                  ? Array.from(
+                        { length: Math.ceil(whole.length / fragment) },
+                        (_, i) => whole.slice(i * fragment, (i + 1) * fragment),
+                    )
+                  : [whole];
             let next = 0;
             return new ReadableStream<Uint8Array>({
                 async pull(controller) {
@@ -1634,15 +1979,49 @@ describe("text requests through the gateway", () => {
         for (const outcome of ["terminal", "provisional"]) {
             cases.push({ name: "native responses", outcome, disconnect: true });
         }
+        // The converter's input has no event size limit.
+        const LARGE = "terminal over 4 MiB, in fragments";
+        cases.push({
+            name: "chat via responses",
+            outcome: LARGE,
+            disconnect: false,
+        });
+        // A terminal that fails validation stays the caller's error.
+        const INVALID = "invalid terminal, CR line ends";
+        cases.push({
+            name: "native responses",
+            outcome: INVALID,
+            disconnect: false,
+        });
         const title = "$name: $outcome, then reset (disconnect=$disconnect)";
         it.each(cases)(title, async ({ name, outcome, disconnect }) => {
             const route = routes[name as keyof typeof routes];
-            const events = (
-                streams[route.upstream] as Record<
-                    string,
-                    (model: string) => readonly string[]
-                >
-            )[outcome](route.model);
+            const events =
+                outcome === INVALID
+                    ? crOnly([
+                          outputDelta,
+                          responseEvent("response.completed", {
+                              model: route.model,
+                              status: "completed",
+                              usage: { input_tokens: "ten" },
+                          }),
+                      ])
+                    : outcome === LARGE
+                      ? [
+                            outputDelta,
+                            responseEvent("response.completed", {
+                                model: route.model,
+                                status: "completed",
+                                usage: responsesUsage,
+                                instructions: "x".repeat(5 * 1024 * 1024),
+                            }),
+                        ]
+                      : (
+                            streams[route.upstream] as Record<
+                                string,
+                                (model: string) => readonly string[]
+                            >
+                        )[outcome](route.model);
             const gate = disconnect ? Promise.withResolvers<void>() : undefined;
             const { key, userId, id } = await createTestApiKey({
                 user: { packBalance: 1 },
@@ -1659,18 +2038,33 @@ describe("text requests through the gateway", () => {
                     )
                         return Response.json({ data: [] });
                     providerPaths.push(path);
-                    return new Response(resetAfter(events, gate?.promise), {
-                        headers: { "content-type": "text/event-stream" },
-                    });
+                    return new Response(
+                        resetAfter(
+                            events,
+                            gate?.promise,
+                            outcome === LARGE ? 64 * 1024 : 0,
+                        ),
+                        {
+                            headers: {
+                                "content-type": "text/event-stream",
+                            },
+                        },
+                    );
                 },
             );
             const body =
                 route.path === "/v1/responses"
-                    ? { input: crypto.randomUUID(), max_output_tokens: 1000 }
+                    ? {
+                          input: crypto.randomUUID(),
+                          max_output_tokens: 1000,
+                      }
                     : {
                           max_tokens: 1000,
                           messages: [
-                              { role: "user", content: crypto.randomUUID() },
+                              {
+                                  role: "user",
+                                  content: crypto.randomUUID(),
+                              },
                           ],
                       };
             const ctx = createExecutionContext();
@@ -1703,7 +2097,11 @@ describe("text requests through the gateway", () => {
                 gate.resolve();
                 await cancelled;
             } else {
-                await response.text().catch(() => {});
+                const read = await response.text().then(
+                    () => undefined,
+                    (error: unknown) => error,
+                );
+                if (outcome === INVALID) expect(read).toBeInstanceOf(Error);
             }
             await waitOnExecutionContext(ctx);
 
@@ -1713,7 +2111,7 @@ describe("text requests through the gateway", () => {
                     ? /\/responses$/
                     : /\/chat\/completions$/,
             );
-            const billed = outcome === "terminal";
+            const billed = outcome.startsWith("terminal");
             const rates = getPriceDefinitionForModel(
                 getRegistryModelDefinition(route.model),
             );
@@ -1759,6 +2157,51 @@ describe("text requests through the gateway", () => {
                 });
             }
         });
+    });
+
+    it("tries no other provider once the caller has left", async () => {
+        const { key, userId } = await account({ pack: 1 });
+        const caller = new AbortController();
+        const providers: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (!req.url.includes("/chat/completions"))
+                    return Response.json({ data: [] });
+                providers.push(new URL(req.url).hostname);
+                // The caller leaves while the first provider fails.
+                caller.abort();
+                return Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                );
+            },
+        );
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(
+                    request({ model: "openai/gpt-4o-mini", stream: true }),
+                ),
+                signal: caller.signal,
+            }),
+            {
+                ...holdEnv(),
+                OPENAI_API_KEY: "test-openai",
+                OPENROUTER_API_KEY: "test-openrouter",
+            },
+            ctx,
+        );
+        await response.text();
+        await waitOnExecutionContext(ctx);
+        expect(providers).toEqual(["api.openai.com"]);
+        expect(await heldTotal(userId)).toBe(0);
+        expect((await getUserBalance(db, userId)).packBalance).toBe(1);
     });
 
     it("lets the Quest balance pay for a question about an image", async () => {

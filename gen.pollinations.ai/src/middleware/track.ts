@@ -18,6 +18,7 @@ import {
     paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
+import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import {
     getRealClientIp,
     hashIp,
@@ -363,7 +364,14 @@ export const track = (eventType: EventType) =>
             attempts,
         });
 
-        await next();
+        // A caller that disconnects cancels whatever the request still
+        // awaits. The handler holds wallet funds while it waits for the
+        // provider, so it keeps running until the hold is settled or
+        // released below; otherwise the hold blocks the account until it
+        // expires.
+        const handled = next();
+        c.executionCtx.waitUntil(handled.catch(() => {}));
+        await handled;
 
         // Audio and embeddings handlers return only a Response, so they pass
         // the provider's ID on an internal header.
@@ -426,6 +434,10 @@ export const track = (eventType: EventType) =>
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
                             cancel() {
+                                // A body-only cancel leaves the signal
+                                // untouched: record it for the D1 retry
+                                // deadline, settlement's included.
+                                noteDisconnect(c.req.raw.signal);
                                 if (billingStarted) return;
                                 disconnectedAt = Date.now();
                                 disconnectTimer = setTimeout(
@@ -1070,7 +1082,7 @@ export async function trackResponse(
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
-                output,
+                output: modelUsage?.output ?? output,
                 input: billingInput,
             }),
             modelUsed,
@@ -1925,6 +1937,9 @@ async function extractUsageAndContentFilterResultsStream(
     // Every chunk is kept: billing rules scan them all (Gemini grounding
     // metadata can sit on any chunk); only the error log is trimmed.
     const streamEvents: unknown[] = [];
+    // What billing reads: the stream up to its first terminal. Failure
+    // detection still reads every event.
+    let billingOutput: unknown;
     let doneSeen = false;
     let upstreamReset = false;
 
@@ -1944,6 +1959,9 @@ async function extractUsageAndContentFilterResultsStream(
         const usageResult = EventSchema.shape.usage.safeParse(
             (event as { usage?: unknown } | null)?.usage,
         );
+        if (doneSeen) {
+            billingOutput ??= { streamEvents: streamEvents.slice(), doneSeen };
+        }
         streamEvents.push(event);
 
         const incomingPromptFilterResults =
@@ -1974,16 +1992,17 @@ async function extractUsageAndContentFilterResultsStream(
             if (typeof eventModel === "string") model = eventModel;
         }
 
+        // A Responses stream ends with its usage event, not [DONE]. The first
+        // terminal sets the usage; a later one cannot change it, though a
+        // later failure still stops billing.
         const responsesUsage =
-            protocol === "responses" && getResponsesEventUsage(event);
+            protocol === "responses" &&
+            !doneSeen &&
+            getResponsesEventUsage(event);
         if (responsesUsage) {
-            if (usage) {
-                log.warn("Multiple usage objects found in event stream");
-            }
             usage = responsesUsage.usage;
             hasExplicitCacheHit = responsesUsage.hasExplicitCacheHit;
             model = responsesUsage.model ?? model;
-            // A Responses stream ends with its usage event, not [DONE].
             doneSeen = true;
         }
     }
@@ -2016,7 +2035,7 @@ async function extractUsageAndContentFilterResultsStream(
         modelUsage: {
             model: servedModel,
             usage,
-            output,
+            output: billingOutput ?? output,
             pricingInput: { hasExplicitCacheHit },
         },
         output,

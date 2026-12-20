@@ -116,13 +116,19 @@ Refresh a complete UTC month, or the current month through now, with
 `node operations/dashboards/economics/ingest/stripe-sync.mjs pollen 2026-10-01 now --write`.
 For Pollen writes, supply `STRIPE_API_KEY`, `TINYBIRD_STRIPE_IDENTITY_READ_TOKEN`
 and the staging writer `TINYBIRD_STRIPE_SYNC_TOKEN` in the process environment.
-Use `tinybird_economics_stripe_read` from `pollinations_enter` for the reader.
+The reader in [Economics ingest SOPS](ingest/secrets/env.json) is
+`tinybird_economics_stripe_read` from `pollinations_enter`.
 It can only call `economics_stripe_identities`, which returns successful payment
 identities and a row count. The collector stops on a missing reader or incomplete
 response. Ko-fi and runs without `--write` do not need this reader.
 
-The collector verifies the Stripe account and both workspaces before mirroring. Run one
-collector at a time: refresh atomically replaces the deduplicated financial
+To verify a reader without writing, check `/v1/workspace` for `pollinations_enter`
+and call `/v0/pipes/economics_stripe_identities.json` with `start` (inclusive)
+and `end` (exclusive) in UTC Unix seconds. Compare a nonempty result's length
+with the first row's `expected` count. Never use `--write` for a credential check.
+
+The collector verifies the Stripe account and both workspaces before mirroring.
+Run one collector at a time. A refresh atomically replaces the deduplicated financial
 source, preserving other months and accounts. A repeated import is idempotent.
 Ko-fi uses its separate Stripe account; browser exports can be passed to the
 same validated `sync` function without creating an API credential.

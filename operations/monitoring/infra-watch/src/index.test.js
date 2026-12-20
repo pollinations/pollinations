@@ -244,13 +244,7 @@ async function fake(input, init = {}) {
     throw new Error(`unexpected fetch ${url}`);
 }
 
-beforeAll(async () => {
-    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-    // Standalone Infra Watch CI also runs before #23376 adds migration 0109.
-    await env.DB.exec(
-        "CREATE TABLE IF NOT EXISTS quest_backup_spend (day TEXT PRIMARY KEY NOT NULL, amount REAL NOT NULL DEFAULT 0)",
-    );
-});
+beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS));
 
 const gpuHeartbeat = (pool, id, at = Date.now(), environment = "production") =>
     env.GEN_KV.put(
@@ -421,9 +415,16 @@ describe("Quest backup budget", () => {
                 fallback_used: 1,
             },
         ];
-        for (const amount of [
-            12.49, 12.5, 18.749, 18.75, 12.5, 24.99, 25, 26,
-        ]) {
+        for (const amount of [12.49, 12.5, 18.749, 18.75, 12.5, 24.75]) {
+            await setBackupSpend(amount);
+            await stub.check();
+        }
+        // Exactly $0.25 left still admits a minimum hold.
+        expect(posted()).toHaveLength(2);
+        await setBackupSpend(24.75000001);
+        await stub.check();
+        expect(posted()).toHaveLength(3);
+        for (const amount of [24.75, 24.8, 25, 26]) {
             await setBackupSpend(amount);
             await stub.check();
         }
@@ -431,7 +432,7 @@ describe("Quest backup budget", () => {
         expect(cards.map((c) => c.title)).toEqual([
             "🟡 Quest backup budget · 50%",
             "🟠 Quest backup budget · 75%",
-            "🔴 Quest backup budget · 100%",
+            "🔴 Quest backup budget exhausted",
         ]);
         expect(cards.map((c) => c.color)).toEqual([
             0xef9f27, 0xd85a30, 0xe24b4a,
@@ -440,6 +441,7 @@ describe("Quest backup budget", () => {
         expect(cards[0].text).toContain("a/model → aws");
         expect(cards[0].text).not.toContain("other/model");
         expect(cards[1].text).toContain("$18.75");
+        expect(cards[2].text).toContain("$0.25 minimum");
         expect(cards[2].text).toContain("paid credit");
         expect(
             world.appends.map((a) => JSON.parse(a.init.body).severity),
@@ -458,7 +460,7 @@ describe("Quest backup budget", () => {
         world.fails = () => false;
         await checks(stub, 2);
         expect(posted()).toHaveLength(1);
-        expect(posted()[0].title).toContain("100%");
+        expect(posted()[0].title).toContain("budget exhausted");
         await runInDurableObject(stub, (_, state) =>
             state.storage.put("questBackup", {
                 day: "2000-01-01",
@@ -468,7 +470,7 @@ describe("Quest backup budget", () => {
         await setBackupSpend(12.5);
         await stub.check();
         expect(posted().map((c) => c.title)).toEqual([
-            "🔴 Quest backup budget · 100%",
+            "🔴 Quest backup budget exhausted",
             "🟡 Quest backup budget · 50%",
         ]);
     });

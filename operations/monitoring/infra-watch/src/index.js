@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import * as holdLimits from "../../../../shared/billing/hold-limits.ts";
 import {
     gpuBackupKey,
     readGpuServers,
@@ -882,7 +883,7 @@ export class Watch extends DurableObject {
             if (!row) return;
             const last = await this.ctx.storage.get("questBackup");
             const sent = last?.day === row.day ? last.percent : 0;
-            const card = questBackupAlert(row.amount, sent, data);
+            const card = questBackupAlert(row.amount, sent, data, holdLimits);
             if (!card) return;
             const receipt = await this.writes(() => post(this.env, card));
             if (!receipt) return;

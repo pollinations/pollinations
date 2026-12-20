@@ -710,11 +710,6 @@ const models: ModelDefinition[] = [
         transform: stripReasoning,
     },
     {
-        name: "stepfun/step-3.5-flash",
-        config: portkeyConfig["stepfun/step-3.5-flash"],
-        transform: mandatoryReasoning,
-    },
-    {
         name: "stepfun/step-3.7-flash",
         config: portkeyConfig["stepfun/step-3.7-flash"],
         transform: mandatoryReasoning,
@@ -1521,16 +1516,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "poolside/laguna-s-2.1",
-        config: portkeyConfig["poolside/laguna-s-2.1"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
-        name: "meituan/longcat-2.0",
-        config: portkeyConfig["meituan/longcat-2.0"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
         name: "reflection/beam-1.0",
         config: portkeyConfig["reflection/beam-1.0"],
     },
@@ -1606,10 +1591,6 @@ const models: ModelDefinition[] = [
         name: "nvidia/nemotron-3.5-super-vl:openrouter:together",
         config: portkeyConfig["nemotron-3.5-super-vl-openrouter-together"],
         transform: fireworksThinking,
-    },
-    {
-        name: "xiaomi/mimo-v2.5",
-        config: portkeyConfig["xiaomi/mimo-v2.5"],
     },
     {
         name: "xiaomi/mimo-v2.6-flash",

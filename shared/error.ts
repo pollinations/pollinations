@@ -38,6 +38,13 @@ export type UpstreamHeaders = Record<string, string>;
 // Only these diagnostics can reach telemetry. Keep the two Infra Watch
 // endpoint allowlists in sync when adding a label.
 const UPSTREAM_DIAGNOSTICS = [
+    "chat_empty_stop",
+    "chat_empty_length",
+    "chat_empty_tool_calls",
+    "chat_empty_invalid_tool_call",
+    "chat_empty_filtered",
+    "chat_empty_recitation",
+    "chat_empty_unknown",
     "gemini_no_image",
     "gemini_stop_without_image",
     "gemini_max_tokens",

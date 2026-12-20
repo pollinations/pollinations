@@ -92,6 +92,7 @@ export const COMMUNITY_MODEL_ALLOWED_GITHUB_IDS = [
     286565108, // baimoyan2005
     239371501, // fcfngor-ui
     259797980, // tubby864
+    18340669, // madindzai
 ] as const;
 
 const COMMUNITY_MODEL_ALLOWED_GITHUB_ID_SET = new Set<number>(

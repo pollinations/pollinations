@@ -9,11 +9,13 @@ import {
     lt,
     or,
     type SQL,
+    sql,
 } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { alias } from "drizzle-orm/sqlite-core";
 import { HTTPException } from "hono/http-exception";
 import { byopClientAllowsMarkup } from "../billing/markup.ts";
+import { clientBucket } from "../client-ip.ts";
 import * as schema from "../db/better-auth.ts";
 import {
     AGENT_RUN_TOKEN_PREFIX,
@@ -300,8 +302,10 @@ export async function authenticateApiKeyRequest(opts: {
         if (result) return result;
     }
 
-    // Internal calls between Workers carry no client address and are not counted.
-    const ip = opts.request.headers.get("cf-connecting-ip");
+    // Internal calls between Workers carry no client address and are not
+    // counted. Other people's Workers share one Cloudflare address, so each
+    // is counted by its own domain.
+    const ip = clientBucket(opts.request.headers);
     const guessingKey = new Request(
         new URL(
             `/__key-guessing/${encodeURIComponent(ip ?? "")}`,
@@ -617,6 +621,12 @@ async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
     const db = drizzle(env.DB, { schema });
     const byopClientKey = alias(schema.apikey, "byop_client_key");
     const byopOwner = alias(schema.user, "byop_owner");
+    const appKey = alias(schema.apikey, "app_key");
+    const appOwner = alias(schema.user, "app_owner");
+    // The App Key signInApp() names, in its order, so a key is banned with
+    // the app it acts for. json_valid skips unparsable metadata.
+    const metadata = schema.apikey.metadata;
+    const appKeyId = sql`coalesce(case when json_valid(${metadata}) then coalesce(json_extract(${metadata}, '$.signInApp'), json_extract(${metadata}, '$.originAppKeyId')) end, ${schema.apikey.byopClientKeyId})`;
     return db
         .select({
             apiKey: getTableColumns(schema.apikey),
@@ -625,6 +635,10 @@ async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
             byopOwner: {
                 banned: byopOwner.banned,
                 banExpires: byopOwner.banExpires,
+            },
+            appOwner: {
+                banned: appOwner.banned,
+                banExpires: appOwner.banExpires,
             },
             byopClientUserId: byopClientKey.referenceId,
             byopClientPrefix: byopClientKey.prefix,
@@ -640,6 +654,8 @@ async function selectApiKeyRow(env: ApiKeyAuthBindings, where: SQL) {
         )
         .where(where)
         .leftJoin(byopOwner, eq(byopOwner.id, byopClientKey.referenceId))
+        .leftJoin(appKey, eq(appKey.id, appKeyId))
+        .leftJoin(appOwner, eq(appOwner.id, appKey.referenceId))
         .get();
 }
 
@@ -657,6 +673,7 @@ function toActiveAuthResult(
 
     assertNotBanned(row.user);
     if (row.byopOwner) assertNotBanned(row.byopOwner);
+    if (row.appOwner) assertNotBanned(row.appOwner);
     assertStagingAccess(env, row.user);
 
     return {

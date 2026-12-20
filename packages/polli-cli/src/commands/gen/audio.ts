@@ -1,6 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { Command } from "commander";
 import { exitWithError, fetchGen } from "../../lib/errors.js";
+import { numberOption } from "../../lib/number-option.js";
 import {
     ExitSignal,
     fail,
@@ -19,6 +20,8 @@ interface AudioOptions {
     model?: string;
     duration?: string;
     instrumental?: boolean;
+    negativePrompt?: string;
+    steps?: string;
     seed?: string;
 }
 
@@ -32,6 +35,10 @@ async function generateSimple(
     if (opts.model) params.set("model", opts.model);
     if (opts.duration) params.set("duration", opts.duration);
     if (opts.instrumental) params.set("instrumental", "true");
+    if (opts.negativePrompt !== undefined)
+        params.set("negative_prompt", opts.negativePrompt);
+    if (opts.steps !== undefined)
+        params.set("steps", String(Number(opts.steps)));
     if (opts.seed) params.set("seed", opts.seed);
 
     return fetchGen(`/audio/${encodeURIComponent(text)}?${params}`);
@@ -89,6 +96,14 @@ export function createAudioCommand() {
         .option("--model <model>", "Audio model")
         .option("--duration <n>", "Music duration in seconds (elevenmusic)")
         .option("--instrumental", "Instrumental only (elevenmusic)")
+        .option(
+            "--negative-prompt <text>",
+            "What to avoid (stability-ai/stable-audio-3)",
+        )
+        .option(
+            "--steps <n>",
+            "Sampling steps (stability-ai/stable-audio-3-medium 1-100, stability-ai/stable-audio-3 4-8)",
+        )
         .option("--seed <n>", "Seed for deterministic output")
         .option("--output <path>", "Save to file")
         .option("--play", "Play the audio after saving (platform player)")
@@ -97,11 +112,26 @@ export function createAudioCommand() {
             "Also save character-level timing as JSON next to the audio",
         )
         .action(async (textArg, opts) => {
-            if (opts.timestamps && (opts.duration || opts.instrumental)) {
+            if (
+                opts.timestamps &&
+                (opts.duration ||
+                    opts.instrumental ||
+                    opts.negativePrompt !== undefined ||
+                    opts.steps !== undefined)
+            ) {
                 printError(
-                    "--timestamps cannot be combined with --duration or --instrumental (timestamps are only available for speech models)",
+                    "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps (timestamps are only available for speech models)",
                 );
                 throw new ExitSignal(1);
+            }
+            if (opts.steps !== undefined) {
+                // Range depends on the model; without --model accept
+                // anything valid for either Stable Audio model.
+                const [min, max] =
+                    opts.model === "stability-ai/stable-audio-3"
+                        ? [4, 8]
+                        : [1, 100];
+                numberOption("--steps", opts.steps, min, max, true);
             }
 
             const isHuman = getOutputMode() === "human";

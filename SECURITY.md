@@ -26,6 +26,8 @@ Report concrete security impact, such as:
 
 Unexpected or unsafe model output alone, moderation complaints, self-XSS without impact on others, and ordinary rate-limit responses are not security vulnerabilities under this policy. Report third-party issues to their maintainers unless the vulnerability arises from our integration.
 
+Accepted risk: anyone can start a device-code login for the polli CLI and send the code to someone else. If that person approves it, the device gets the same access as their own CLI login, including their Connectors and Computer. GitHub's CLI device login works the same way. Approving a code you did not start yourself is phishing, not a vulnerability, so reports of this are closed without a reward ([GHSA-h2m7](https://github.com/pollinations/pollinations/security/advisories/GHSA-h2m7-qm24-3q74)).
+
 Sign-in without an App Key (`/authorize` or `<polli-connect>` without a `client_id`) may redirect to a plain `http://` website. This is by design: the consent screen shows the target host and the user decides. Registered App Keys must use `https://`, except loopback addresses for local apps. Please don't report plain `http://` keyless redirects as vulnerabilities.
 
 ## Testing boundaries

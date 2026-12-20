@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [📚 FlashForge](https://armin-git.github.io/flashforge) | Interactive AI study deck and flashcard generator with topic grouping and card archiving, powered by Pollinations text models and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 | [🎮 Echo Dungeon](https://echo-dungeon.pollinations.app) | Voice-controlled AI dungeon adventure hosted on Pollinations Sites, featuring live microphone equalizer, spoken Game Master responses, and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 | [📚 Oakawol Calorie Tracker](https://calorie.oakawol.online) | AI calorie tracker for Indian meals. GPT 6 Luna through Pollinations reads food photos and typed meals and voice transcripts. Users confirm nutrition before saving. | [@oakawol](https://github.com/oakawol) |
 | [🎬 Video Director](https://github.com/minecraftgamefz-dev/video-director) | Turn a prompt into a narrated MP4 rendered by code it writes itself: shot plan, Pollinations images + voice, ffmpeg/Manim shots, vision self-check. Quest credit by default. Pollinations Pay sign-in. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
@@ -31,7 +32,6 @@
 | [🎬 Video Director](https://github.com/patbing/video-director) | A hosted Pollinations agent that turns a prompt into a narrated MP4 by writing code: it plans shots, edits with FFmpeg, checks its own frames with a vision model and fixes what fails. | [@patbing](https://github.com/patbing) |
 | [🎮 Night Market](https://night-market-haggle.pollinations.app) | Haggle by voice with three stall keepers (an owl, a badger, a frog) before your 40 coins run out. Prices come from code; the realtime voice model only acts them out. | [@tomdacatto](https://github.com/tomdacatto) |
 | [🎮 Echo Vault](https://echo-vault.pollinations.app) | A riddle game you play by speaking: the keeper reads riddles aloud over Pollinations realtime voice, you answer out loud to open five vault doors. Runs on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
-| [🎮 Readback](https://readback.pollinations.app) | Run an airport tower by voice. Pilots repeat every instruction and some get it wrong: catch them. Built on Pollinations realtime voice; players sign in and use their own balance. | [@patbing](https://github.com/patbing) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

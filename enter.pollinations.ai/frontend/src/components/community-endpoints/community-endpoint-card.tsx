@@ -57,6 +57,7 @@ export function CommunityEndpointCard({
     const rpm = effectiveEndpointRpm(endpoint);
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
+    const endpointLabel = endpoint.title.trim() || endpoint.modelId;
     const filteredByReliability = isPublic && health?.listed === false;
     const hasUpstreamEndpoint =
         endpoint.type === "proxy" || endpoint.type === "endpoint_agent";
@@ -122,6 +123,7 @@ export function CommunityEndpointCard({
                             <IconButton
                                 intent="info"
                                 title={isAgent ? "Edit agent" : "Edit model"}
+                                aria-label={`${isAgent ? "Edit agent" : "Edit model"} ${endpointLabel}`}
                                 onClick={onEdit}
                             >
                                 <PencilIcon className="h-4 w-4" />
@@ -130,6 +132,7 @@ export function CommunityEndpointCard({
                         <IconButton
                             intent="danger"
                             title={isAgent ? "Delete agent" : "Delete model"}
+                            aria-label={`${isAgent ? "Delete agent" : "Delete model"} ${endpointLabel}`}
                             onClick={onDelete}
                         >
                             <XIcon className="h-4 w-4" />
@@ -192,14 +195,14 @@ export function CommunityEndpointCard({
                     icon={<TokensIcon className="h-3.5 w-3.5" />}
                     label="Model ID"
                     value={endpoint.modelId}
-                    copyLabel="Copy model id"
+                    copyLabel={`Copy model id for ${endpointLabel}`}
                 />
                 {agent?.type === "code_agent" && (
                     <CommunityDetailRow
                         icon={<GitHubIcon className="h-3.5 w-3.5" />}
                         label="Source"
                         value={`${agent.repository}/agent.ts @ ${agent.deployedCommitSha.slice(0, 7)}`}
-                        copyLabel="Copy source"
+                        copyLabel={`Copy source for ${endpointLabel}`}
                     />
                 )}
                 {hasUpstreamEndpoint && (
@@ -212,7 +215,7 @@ export function CommunityEndpointCard({
                                 ? endpoint.url
                                 : endpoint.baseUrl
                         }
-                        copyLabel="Copy endpoint"
+                        copyLabel={`Copy endpoint for ${endpointLabel}`}
                     />
                 )}
                 {hasUpstreamEndpoint && (

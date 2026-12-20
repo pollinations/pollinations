@@ -2113,7 +2113,7 @@ const IMAGE_BASE_SERVICES = {
         resolutions: ["480p", "720p", "1080p"],
         title: "HappyWan Prime",
         description:
-            "Faster sound-synced clips up to 30 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
+            "Faster sound-synced clips up to 45 seconds from text, frames, or references; edit a clip at its own length or extend it (extend returns only the new part).",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [
@@ -2126,7 +2126,7 @@ const IMAGE_BASE_SERVICES = {
         ],
         frameConflicts: "all",
         minDuration: 2,
-        maxDuration: 30,
+        maxDuration: 45,
         defaultDuration: 5,
         // Reference and source videos add billed seconds the options cannot predict.
         billedSecondsFollowReference: true,

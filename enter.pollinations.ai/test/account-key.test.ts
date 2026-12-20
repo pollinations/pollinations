@@ -124,6 +124,35 @@ test("an address that keeps sending made-up keys is refused before D1", async ()
     }
 });
 
+test("one Worker sending made-up keys does not block other Workers on Cloudflare's shared address", async () => {
+    const pending: Promise<unknown>[] = [];
+    const guess = (worker: string, key: string) =>
+        authenticateApiKeyRequest({
+            ctx: { waitUntil: (promise) => void pending.push(promise) },
+            request: new Request("https://enter.test/", {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "CF-Connecting-IP": "2a06:98c0:3600::103",
+                    "CF-Worker": worker,
+                },
+            }),
+            env: {
+                ...env,
+                INVALID_KEY_RATE_LIMITER: {
+                    limit: async ({ key }: { key: string }) => ({
+                        success: !key.includes("flood.example"),
+                    }),
+                },
+            },
+        });
+    expect(await guess("flood.example", "sk_made_up_three")).toBeNull();
+    await Promise.all(pending);
+    await expect(
+        guess("flood.example", "sk_made_up_four"),
+    ).rejects.toMatchObject({ status: 429 });
+    expect(await guess("other.example", "sk_made_up_five")).toBeNull();
+});
+
 test("a remembered key repeats without D1, and only where it is asked for", {
     timeout: 30000,
 }, async ({ accountToken, mocks }) => {
@@ -522,6 +551,94 @@ test("GET /api/account/key - returns byopApp null for non-BYOP key", {
 
     const data = await response.json();
     expect(data.byopApp).toBeNull();
+});
+
+test("GET /api/account/key - one sign-in app for app, keyless and child keys", {
+    timeout: 30000,
+}, async ({ accountToken, mocks }) => {
+    await mocks.enable("tinybird");
+    const signInAppOf = async (key: string) => {
+        const response = await SELF.fetch(`http://localhost:3000${endpoint}`, {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+        expect(response.status).toBe(200);
+        return ((await response.json()) as { signInApp: string | null })
+            .signInApp;
+    };
+
+    const owner = await createApiKeyViaApi(accountToken, { name: "owner" });
+    expect(await signInAppOf(owner.key)).toBeNull();
+
+    // A sign-in without an App Key acts for its web host.
+    const keyless = await createApiKeyViaApi(accountToken, { name: "keyless" });
+    await updateKey(keyless.id, {
+        metadata: JSON.stringify({
+            createdVia: "redirect-auth",
+            redirectOrigin: "https://keyless.example",
+        }),
+    });
+    expect(await signInAppOf(keyless.key)).toBe("keyless.example");
+
+    // An app's sign-in key, and a key it creates, act for that app and are
+    // banned with the app's developer.
+    const app = await createApiKeyViaApi(accountToken, {
+        name: "app",
+        type: "publishable",
+    });
+    const signIn = await createApiKeyViaApi(accountToken, {
+        name: "app-sign-in",
+        accountPermissions: ["keys"],
+    });
+    await updateKey(signIn.id, { byopClientKeyId: app.id });
+    const childResponse = await SELF.fetch(
+        "http://localhost:3000/api/account/keys",
+        {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${signIn.key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify({ name: "app-child" }),
+        },
+    );
+    expect(childResponse.status).toBe(200);
+    const child = (await childResponse.json()) as { key: string };
+    expect(await signInAppOf(signIn.key)).toBe(app.id);
+    expect(await signInAppOf(child.key)).toBe(app.id);
+
+    const db = drizzle(env.DB);
+    await db.insert(schema.user).values({
+        id: "app-developer",
+        name: "Developer",
+        email: "developer@example.test",
+        banned: true,
+        banReason: "Test ban",
+    });
+    const banned = { name: "BannedAccountError" };
+    // A key billed to another app is also refused with that app.
+    const other = await createApiKeyViaApi(accountToken, {
+        name: "other-app",
+        type: "publishable",
+    });
+    await updateKey(other.id, { referenceId: "app-developer" });
+    const billedElsewhere = await createApiKeyViaApi(accountToken, {
+        name: "billed-elsewhere",
+    });
+    await updateKey(billedElsewhere.id, {
+        byopClientKeyId: other.id,
+        metadata: JSON.stringify({ signInApp: app.id }),
+    });
+    await expect(authenticateKey(billedElsewhere.key)).rejects.toMatchObject(
+        banned,
+    );
+    expect(await signInAppOf(child.key)).toBe(app.id);
+
+    await updateKey(app.id, { referenceId: "app-developer" });
+    await expect(authenticateKey(child.key)).rejects.toMatchObject(banned);
+    // Unparsable metadata still falls back to the key's App Key.
+    await updateKey(signIn.id, { metadata: "not json" });
+    await expect(authenticateKey(signIn.key)).rejects.toMatchObject(banned);
+    expect(await signInAppOf(owner.key)).toBeNull();
 });
 
 test("GET /api/account/key - works with query parameter", {

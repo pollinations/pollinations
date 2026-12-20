@@ -413,6 +413,10 @@ export async function withModelFallback<
     let refusal: unknown;
     let failure: FallbackAttempt | undefined;
     for (const [index, candidate] of candidates.entries()) {
+        // Internal routes share the primary's wallet hold. Only an upstream
+        // failure can trigger one. Caller-listed alternatives have their own holds.
+        if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+            continue;
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {
             const status =

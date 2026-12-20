@@ -33,22 +33,21 @@ export type MockGithubState = {
         user: { login: string; databaseId?: number | null } | null;
         assignees?: { login: string; databaseId?: number | null }[];
         labels?: Array<{ name: string }>;
+        originalTitle?: string;
         closedByPullRequestsReferences?: Array<{
             number: number;
             mergedAt: string | null;
             repository?: string;
             headRefName?: string;
+            closedByMerge?: boolean;
+            connected?: boolean;
+            disconnected?: boolean;
             baseRefName?: string;
             author: {
                 __typename?: string;
                 login?: string;
                 databaseId?: number | null;
             } | null;
-        }>;
-        crossReferencedPullRequests?: Array<{
-            mergedAt: string | null;
-            willCloseTarget: boolean;
-            repository?: string;
         }>;
     }>;
     mergedPullRequests: Array<{
@@ -115,16 +114,18 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         labels: {
             nodes: (pr.labels ?? []).map((name) => ({ name })),
         },
-        closingIssuesReferences: {
-            nodes: (pr.closingIssues ?? []).map((issue) =>
-                typeof issue === "number"
-                    ? { number: issue, repository: { nameWithOwner: REPO } }
-                    : {
-                          number: issue.number,
-                          repository: { nameWithOwner: issue.repository },
-                      },
-            ),
-        },
+    });
+
+    const closerNode = (
+        pr: NonNullable<
+            MockGithubState["questIssues"][number]["closedByPullRequestsReferences"]
+        >[number],
+    ) => ({
+        ...pr,
+        title: `PR ${pr.number}`,
+        url: `https://github.com/${REPO}/pull/${pr.number}`,
+        baseRefName: pr.baseRefName ?? "main",
+        repository: { nameWithOwner: pr.repository ?? REPO },
     });
 
     const githubAuth = createMiddleware(async (c, next) => {
@@ -198,6 +199,29 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                     after?: string | null;
                 };
             };
+            const links = [
+                ...(body.query ?? "").matchAll(/link(\d+):pullRequest/g),
+            ];
+            if (links.length) {
+                const repository = Object.fromEntries(
+                    links.map(([, number]) => {
+                        const pr = state.mergedPullRequests.find(
+                            (pr) => pr.number === Number(number),
+                        );
+                        return [
+                            `link${number}`,
+                            pr
+                                ? {
+                                      ...pullRequestNode(pr),
+                                      baseRefName: pr.base ?? "main",
+                                      repository: { nameWithOwner: REPO },
+                                  }
+                                : null,
+                        ];
+                    }),
+                );
+                return c.json({ data: { repository } });
+            }
             // Commit authors arrive as one query with a `pr<number>:` alias
             // per pull request.
             const prNumbers = [
@@ -329,31 +353,46 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 },
                 labels: { nodes: issue.labels ?? [] },
                 closedByPullRequestsReferences: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
                     nodes: (issue.closedByPullRequestsReferences ?? []).map(
-                        (pr) => ({
-                            ...pr,
-                            title: `PR ${pr.number}`,
-                            url: `https://github.com/${REPO}/pull/${pr.number}`,
-                            baseRefName: pr.baseRefName ?? "main",
-                            repository: {
-                                nameWithOwner: pr.repository ?? REPO,
-                            },
-                        }),
+                        closerNode,
                     ),
                 },
                 timelineItems: {
-                    nodes: (issue.crossReferencedPullRequests ?? []).map(
-                        (pullRequest) => ({
-                            willCloseTarget: pullRequest.willCloseTarget,
-                            source: {
-                                mergedAt: pullRequest.mergedAt,
-                                repository: {
-                                    nameWithOwner:
-                                        pullRequest.repository ?? REPO,
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                        ...(issue.closedByPullRequestsReferences ?? [])
+                            .filter((pr) => pr.connected)
+                            .map((pr) => ({
+                                __typename: "ConnectedEvent",
+                                subject: closerNode(pr),
+                            })),
+                        ...(issue.closedByPullRequestsReferences ?? [])
+                            .filter((pr) => pr.disconnected)
+                            .map((pr) => ({
+                                __typename: "DisconnectedEvent",
+                                subject: closerNode(pr),
+                            })),
+                        ...(issue.closedByPullRequestsReferences ?? [])
+                            .filter((pr) => pr.closedByMerge !== false)
+                            .map((pr) => ({ closer: closerNode(pr) })),
+                        ...state.mergedPullRequests
+                            .filter((pr) =>
+                                pr.closingIssues?.includes(issue.number),
+                            )
+                            .map((pr) => ({
+                                closer: {
+                                    ...pullRequestNode(pr),
+                                    baseRefName: pr.base ?? "main",
+                                    repository: { nameWithOwner: REPO },
                                 },
-                            },
-                        }),
-                    ),
+                            })),
+                    ],
+                },
+                renames: {
+                    nodes: issue.originalTitle
+                        ? [{ previousTitle: issue.originalTitle }]
+                        : [],
                 },
             }));
             const next = start + nodes.length;

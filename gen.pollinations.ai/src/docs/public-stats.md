@@ -20,5 +20,5 @@ column. `/stats/*` responses are cached for 5 minutes.
 curl "https://gen.pollinations.ai/stats/app_top_weekly?limit=5"
 ```
 
-Calling these pipes directly on Tinybird (`api.europe-west2.gcp.tinybird.co`)
-is deprecated and stops working on 2026-12-30. Use the endpoints above.
+The shared public Tinybird token has been retired. Use the endpoints above
+without a token. For model route health, use `/models/status?minutes=5`.

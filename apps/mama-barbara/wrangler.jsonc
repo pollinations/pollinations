@@ -18,6 +18,11 @@
       "pattern": "mama-barbara.myceli.ai",
       "zone_name": "myceli.ai",
       "custom_domain": true
+    },
+    {
+      "pattern": "mama-barbara.pollinations.app",
+      "zone_name": "pollinations.app",
+      "custom_domain": true
     }
   ]
 }

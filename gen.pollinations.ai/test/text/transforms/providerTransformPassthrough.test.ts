@@ -120,6 +120,8 @@ describe("stop parameter support", () => {
         "openai/gpt-6.3-astra",
         "openai/gpt-5.4-nano:openai",
         "openai/gpt-5.5:aws",
+        "openai/gpt-audio-mini",
+        "openai/gpt-audio-1.5",
         "pollinations/midijourney",
         "pollinations/midijourney-large",
         "x-ai/grok-4.6",

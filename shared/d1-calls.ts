@@ -69,7 +69,8 @@ type Scope = {
 };
 
 const scope = new AsyncLocalStorage<Scope>();
-const noRetry = new AsyncLocalStorage<true>();
+// When a refused call must stop waiting to retry, as a time in ms.
+const retryDeadline = new AsyncLocalStorage<() => number>();
 const timedDatabases = new WeakSet<D1Database>();
 const statements = new WeakMap<
     D1PreparedStatement,
@@ -176,11 +177,11 @@ function timedStatement(
 
 // D1 refuses calls from its queue while another database on its machine
 // stalls it (Cloudflare case 02474206), before the query runs, so a retry
-// cannot repeat a write. Only these two refusals are retried: any other
-// overload ("Too many resources consumed" adds load) or error, such as a lost
-// connection, may have run the query or would add load.
+// cannot repeat a write. Only these two refusals, in D1's exact wording, are
+// retried: any other overload ("Too many resources consumed" adds load) or
+// error, such as a lost connection, may have run the query or would add load.
 const QUEUE_REFUSAL =
-    /^(D1_ERROR|D1 DB)\b.*\b(Requests queued for too long|Too many requests queued)\b/i;
+    /^(D1_ERROR: )?D1 DB is overloaded\. (Requests queued for too long|Too many requests queued)\./;
 // In production the refusals come in bursts of 5–7 s and a retry only gets
 // through once its burst is over: the key lookup's single retry 1–3 s later
 // recovered 30%. Two retries, about 1 s and 3 s apart with ±50% jitter so
@@ -190,19 +191,23 @@ const QUEUE_REFUSAL =
 const RETRY_DELAYS_MS = [1000, 3000];
 
 /**
- * Runs `call` with its D1 refusals failing at once, for callers that must not
- * wait, such as a realtime session that keeps spending while it is funded.
+ * Runs `call` with its D1 refusals failing instead of waiting past
+ * `deadline()`, for work Cloudflare stops at a known time.
  */
-export function withoutD1Retry<T>(call: () => T): T {
-    return noRetry.run(true, call);
+export function withD1RetryDeadline<T>(
+    deadline: () => number,
+    call: () => T,
+): T {
+    return retryDeadline.run(deadline, call);
 }
 
-function retryable(error: unknown): boolean {
-    return (
-        !noRetry.getStore() &&
-        error instanceof Error &&
-        QUEUE_REFUSAL.test(error.message)
-    );
+/**
+ * Runs `call` with its D1 refusals failing at once, for callers that must not
+ * wait, such as a realtime session that keeps spending while it is funded.
+ * A lazy query (Drizzle's) must be awaited inside `call`.
+ */
+export function withoutD1Retry<T>(call: () => T): T {
+    return withD1RetryDeadline(() => 0, call);
 }
 
 async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
@@ -215,10 +220,16 @@ async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
         } catch (error) {
             record(sql, attempt > 0, startedAt, undefined, error);
             const delay = RETRY_DELAYS_MS[attempt];
-            if (delay === undefined || !retryable(error)) throw error;
-            await new Promise((resolve) =>
-                setTimeout(resolve, delay * (0.5 + Math.random())),
-            );
+            if (
+                delay === undefined ||
+                !(error instanceof Error) ||
+                !QUEUE_REFUSAL.test(error.message)
+            )
+                throw error;
+            const wait = delay * (0.5 + Math.random());
+            const deadline = retryDeadline.getStore()?.() ?? Infinity;
+            if (Date.now() + wait > deadline) throw error;
+            await new Promise((resolve) => setTimeout(resolve, wait));
         }
     }
 }

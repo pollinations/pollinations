@@ -3,7 +3,11 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { withD1Calls, withoutD1Retry } from "@shared/d1-calls.ts";
+import {
+    withD1Calls,
+    withD1RetryDeadline,
+    withoutD1Retry,
+} from "@shared/d1-calls.ts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 // Only the deployed Workers record, in 10 s batches; the clock is ours, so
@@ -346,6 +350,8 @@ describe("D1 overload retries", () => {
         "D1 DB is overloaded.",
         "Network connection lost.",
         "no such table: missing",
+        // SQLite's own error naming a table that reads like a refusal.
+        "no such table: overloaded. Too many requests queued.",
     ])("does not retry a write that failed with %s", async (error) => {
         captureIngest();
         const { db, attempts } = refusingDb([error]);
@@ -366,6 +372,22 @@ describe("D1 overload retries", () => {
             ),
         ).rejects.toThrow("overloaded");
         expect(attempts).toHaveLength(1);
+    });
+
+    it("retries only while the wait ends before the deadline", async () => {
+        captureIngest();
+        const { db, attempts } = refusingDb([OVERLOADED, OVERLOADED]);
+        const start = Date.now();
+        // The first retry waits 0.5–1.5 s, the second 1.5–4.5 s more.
+        await expect(
+            onDb(db, (db) =>
+                withD1RetryDeadline(
+                    () => start + 1999,
+                    () => db.prepare("SELECT 1").all(),
+                ),
+            ),
+        ).rejects.toThrow("overloaded");
+        expect(attempts).toHaveLength(2);
     });
 
     it("gives up after two retries, each counted", async () => {

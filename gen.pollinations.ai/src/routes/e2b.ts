@@ -15,6 +15,7 @@ import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
+import { withoutD1Retry } from "@shared/d1-calls.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
 import { handleError } from "@shared/error.ts";
@@ -1387,7 +1388,11 @@ async function cachedSharedPort(
     const known = portShares.get(key);
     if (known && known.until > Date.now()) return known.share;
     const until = Date.now() + SHARE_CACHE_MS;
-    const share = await findSharedPort(env, sandboxID, port);
+    // A Discord interaction must be answered within 3 s, so a refused
+    // lookup fails at once instead of waiting to retry.
+    const share = await withoutD1Retry(
+        async () => await findSharedPort(env, sandboxID, port),
+    );
     if (portShares.size > 10_000) portShares.clear();
     portShares.set(key, { share, until });
     return share;

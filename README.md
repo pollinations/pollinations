@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎬 KinoProof](https://kinoproof.vercel.app) | Turns a prompt into a checked MP4: plans shots, generates on Pollinations, edits with FFmpeg, reviews frames and repairs. Includes a live Studio and public viewers. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎬 Video Director Code Agent](https://github.com/Dolfijn004/video-director) | Hosted code agent and skill bundle that turns a prompt into a finished MP4: plans shots, generates stills and voice with Pollinations, edits in FFmpeg code and checks the result. | [@Dolfijn004](https://github.com/Dolfijn004) |
 | [🛠️ Pollinations for Blender](https://github.com/minecraftgamefz-dev/pollinations-blender) | Blender extension that generates textures, reference images and environment panoramas from a prompt without leaving Blender. Sign in with Pollinations Pay; default models work on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
 | [🎮 Word Snake](https://word-snake.pollinations.app) | A voice memory game: the snake speaks a growing word list — listen, remember, repeat it back. Pollinations realtime voice judges every round; verdicts land in green ink and red strikes. | [@rizalaslams](https://github.com/rizalaslams) |
@@ -31,7 +32,6 @@
 | [🎮 Echo Dungeon](https://echo-dungeon.pollinations.app) | Voice-controlled AI dungeon adventure hosted on Pollinations Sites, featuring live microphone equalizer, spoken Game Master responses, and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 | [📚 Oakawol Calorie Tracker](https://calorie.oakawol.online) | AI calorie tracker for Indian meals. GPT 6 Luna through Pollinations reads food photos and typed meals and voice transcripts. Users confirm nutrition before saving. | [@oakawol](https://github.com/oakawol) |
 | [🎬 Video Director](https://github.com/minecraftgamefz-dev/video-director) | Turn a prompt into a narrated MP4 rendered by code it writes itself: shot plan, Pollinations images + voice, ffmpeg/Manim shots, vision self-check. Quest credit by default. Pollinations Pay sign-in. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
-| [🎬 Table Read for Blender](https://github.com/tomdacatto/pollinations-table-read/releases/tag/v1.0.0) | Write dialogue as NAME: line and get AI voices laid on the Video Sequencer, one track per speaker, timed from the script. Cached lines, markers, subtitles. | [@tomdacatto](https://github.com/tomdacatto) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

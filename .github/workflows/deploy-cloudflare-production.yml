@@ -97,7 +97,7 @@ jobs:
               - '.github/scripts/production-d1-schema.py'
             zonos:
               - 'operations/infrastructure/gpu/zonos/**'
-            # Probe-only fixes use the already deployed private service.
+            # Probe-only fixes test the image without publishing it.
             zonos_image:
               - 'operations/infrastructure/gpu/zonos/{Dockerfile,weights.sha256,start.sh,decode-reference.sh,speech.mjs,worker.js,wrangler.jsonc}'
             gen:
@@ -139,7 +139,7 @@ jobs:
               - 'shared/gpu-registry.ts'
               - '.github/workflows/deploy-cloudflare-production.yml'
 
-      - name: Detect changed MCP applications
+      - name: Detect changed MCP applications and flag R2 lifecycle changes
         id: mcp-apps
         if: github.event_name == 'push'
         env:
@@ -151,6 +151,9 @@ jobs:
           # hold the PR for both. Match dorny/paths-filter and the deploy-post
           # target scan.
           git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+          if grep -Eq '^(gen|media)\.pollinations\.ai/r2-lifecycle\.json$' changed.txt; then
+            echo "::warning::Review and apply the changed R2 lifecycle rules separately. Worker deploys leave bucket settings unchanged."
+          fi
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps --changed=changed.txt)
           MCP_APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => name.endsWith("-mcp"))))' "$APPS")
           echo "MCP applications: $MCP_APPS"
@@ -208,12 +211,12 @@ jobs:
       # Preserve the existing deployed secrets; this job changes code only.
       - name: Deploy infra-watch
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npx wrangler deploy
 
       - name: Verify production GPU registry binding
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           version_id="$(npx wrangler deployments list --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
@@ -298,7 +301,7 @@ jobs:
         id: schema
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: python3 .github/scripts/production-d1-schema.py
 
   # Only an unproven schema needs the protected D1 environment. Recheck after
@@ -358,7 +361,7 @@ jobs:
       - name: Run database migrations
         if: steps.schema.outputs.migrate == 'true'
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_D1_MIGRATIONS }}
         run: npm run migrate:production --workspace pollinations-enter
 
@@ -395,7 +398,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
     steps:
       - *require-current-migration
 
@@ -413,7 +416,7 @@ jobs:
 
       - name: Build and deploy to Cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npm run deploy:production --workspace pollinations-enter
 
       - name: Setup SOPS
@@ -426,7 +429,7 @@ jobs:
       - name: Push enter secrets
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npm run push-secrets:production --workspace pollinations-enter
 
   # Refresh the code agents after Gen's rollout (or its skip), so the call
@@ -469,20 +472,19 @@ jobs:
           node-version: '24'
       - run: npm ci
       - name: Build ZONOS without deployment credentials
-        if: needs.changes.outputs.zonos_image == 'true'
         run: docker build --provenance=false -t "pollinations-zonos:$GITHUB_SHA" operations/infrastructure/gpu/zonos
+      - name: Verify ZONOS speech in the isolated image
+        timeout-minutes: 5
+        run: |
+          container=$(docker run --detach --rm --network none "pollinations-zonos:$GITHUB_SHA")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          docker exec -i "$container" node --input-type=module < operations/infrastructure/gpu/zonos/check.mjs
       - name: Publish private ZONOS
         if: needs.changes.outputs.zonos_image == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: bash operations/infrastructure/gpu/zonos/deploy.sh
-
-      - name: Verify private Cloudflare speech before Gen
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
-        run: node operations/infrastructure/gpu/zonos/check.mjs
 
   deploy-gen:
     # Gen calls Enter through a service binding. Publish the target first
@@ -502,7 +504,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
     steps:
       - *require-current-migration
 
@@ -534,13 +536,13 @@ jobs:
       # the few seconds between deploy and push, which self-heals.
       - name: Deploy to Cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: npm run deploy:production --workspace pollinations-gen
 
       - name: Push generation secrets
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: npm run push-secrets:production --workspace pollinations-gen
 
       # A Gen deploy can leave Enter answering Cloudflare 1105 (Worker never
@@ -552,7 +554,7 @@ jobs:
       # Gen deploys stop warning here.
       - name: Reload Enter after Gen's deploy
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           # The unplug follows the deploy by about a second. The probe only
@@ -569,7 +571,7 @@ jobs:
 
       - name: Verify production GPU and ZONOS service bindings
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           version_id="$(./node_modules/.bin/wrangler deployments list --config gen.pollinations.ai/wrangler.toml --env production --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
@@ -587,11 +589,6 @@ jobs:
             sleep 5
           done
           exit 1
-
-      - name: Apply R2 lifecycle rules
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
-        run: npm run apply-lifecycle:production --workspace pollinations-gen
 
   deploy-media:
     # Media requires signInApp from Enter's key check. For this change,
@@ -620,17 +617,10 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
-      - name: Apply R2 lifecycle rules
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
-        run: npm run apply-lifecycle:production
-        working-directory: ./media.pollinations.ai
-
       - name: Deploy to Cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: npm run deploy:production
         working-directory: ./media.pollinations.ai
 
@@ -643,8 +633,8 @@ jobs:
       - name: Push media secrets
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: npm run push-secrets:production
         working-directory: ./media.pollinations.ai
 
@@ -697,8 +687,8 @@ jobs:
 
       - name: Deploy ${{ matrix.app.deploymentId }}
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
           SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
           APP_PATH: ${{ matrix.app.path }}
         run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" deploy

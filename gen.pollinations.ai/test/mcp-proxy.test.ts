@@ -975,6 +975,65 @@ test.for([...MCP_SERVERS.map(({ id }) => id), "unknown"])(
     },
 );
 
+// The proxy forwards request.body for every method except GET/HEAD
+// (requestForMcp), so the body cap must cover those methods too — not only
+// POST. Otherwise an oversized PUT/PATCH/DELETE is streamed to the backend
+// unbounded.
+test.for(["PUT", "PATCH", "DELETE"])(
+    "rejects oversized streamed %s requests before forwarding",
+    async (method) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/composio",
+            {
+                method,
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: new Blob([
+                    new Uint8Array(MCP_MAX_BODY_BYTES + 1),
+                ]).stream(),
+            },
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: { code: "PAYLOAD_TOO_LARGE" },
+        });
+    },
+);
+
+test("routes a small non-POST body through the cap unchanged", async () => {
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const payload = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_sandboxes", arguments: {} },
+    };
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/machines",
+        {
+            method: "PUT",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+        },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        pathname: "/",
+        authorization: `Bearer ${key}`,
+        cookie: null,
+        payload,
+    });
+});
+
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1, githubId: 583231, githubUsername: "octocat" },
@@ -1441,6 +1500,8 @@ test("bills a two-action Connectors call at today's price and records its estima
     ]);
     expect(tinybird.state.events[0].totalCost).toBeCloseTo(2 * 0.002, 8);
     expect(tinybird.state.events[0].totalPrice).toBeCloseTo(0.0004, 8);
+    // Paid credit just before the charge, for quest sums.
+    expect(tinybird.state.events[0].balances).toEqual({ "v1:meter:pack": 1 });
 });
 
 test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {

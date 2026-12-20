@@ -649,16 +649,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
-    // Own resource: abuse from anonymous Classic traffic can't suspend the
-    // paid models on myceli-prod-eastus (Azure notice 3ZFT-Q10)
-    "gpt-6-luna-classic": () =>
-        createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY"),
-            "https://myceli-classic-eastus2.openai.azure.com/openai/deployments/gpt-6-luna-classic/chat/completions?api-version=2025-04-01-preview",
-            // Flex: half price, no latency SLA; Azure answers 429 (unbilled)
-            // when it has no Flex capacity, which Classic shows as busy
-            { ...azureOpenAIParameters, serviceTier: "flex" },
-        ),
 
     // -- AWS Bedrock fallback (GPT-6) ---------------------------------------
     "gpt-6-sol-bedrock": () =>
@@ -768,10 +758,6 @@ export const portkeyConfig: PortkeyConfigMap = {
     "cohere/command-a-plus": createPinnedOpenRouterConfig(
         "cohere/command-a-plus",
         "Cohere",
-    ),
-    "xiaomi/mimo-v2.5": createPinnedOpenRouterConfig(
-        "xiaomi/mimo-v2.5",
-        "xiaomi/fp8",
     ),
     "minimax/minimax-m2.7": createPinnedOpenRouterConfig(
         "minimax/minimax-m2.7",
@@ -992,16 +978,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             responsesDisableReasoningForForcedTools: true,
             defaultOptions: { max_tokens: 64000 },
         }),
-    "poolside/laguna-s-2.1": () =>
-        createOpenRouterModelConfig({
-            model: "poolside/laguna-s-2.1",
-            defaultOptions: {
-                provider: {
-                    only: ["Poolside"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
     "accounts/fireworks/models/hy4-flash": () =>
         createFireworksModelConfig({
             model: "accounts/fireworks/models/hy4-flash",
@@ -1016,16 +992,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                 max_tokens: 64000,
                 provider: {
                     only: ["tencent/fp4"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
-    "meituan/longcat-2.0": () =>
-        createOpenRouterModelConfig({
-            model: "meituan/longcat-2.0",
-            defaultOptions: {
-                provider: {
-                    only: ["atlas-cloud/fp8"],
                     allow_fallbacks: false,
                 },
             },
@@ -1832,10 +1798,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- OpenRouter (StepFun) -------------------------------------------------
-    "stepfun/step-3.5-flash": () =>
-        createOpenRouterModelConfig({
-            model: "stepfun/step-3.5-flash",
-        }),
     "stepfun/step-5": () =>
         createVercelAIGatewayModelConfig({
             model: "stepfun/step-5",

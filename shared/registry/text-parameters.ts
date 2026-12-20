@@ -265,20 +265,6 @@ export const CHAT_PARAMETERS = {
         "search_domain_filter",
         "search_recency_filter",
     ],
-    laguna: [...CHAT, ...TOOLS, ...OPENROUTER_REASONING, "temperature"],
-    longcat: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
-        "stop",
-        "logit_bias",
-    ],
     // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
     solarMini45: [
         ...TOOL_CHAT,
@@ -621,14 +607,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
-    step35: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "frequency_penalty",
-    ],
     // OpenRouter's Step 5 Preview endpoint lists these parameters (2026-10-08).
     step5: [
         ...CHAT,

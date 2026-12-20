@@ -1,5 +1,6 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
+import type { ModelCategory } from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
 
 export type ModelAccess = "paid" | "quest" | "free";
@@ -403,4 +404,52 @@ export function matchesModelQuery(
 
     const searchableText = getSearchableText(model);
     return query.terms.every((term) => searchableText.includes(term));
+}
+
+/** For an empty tab, prefer keeping the source, then keeping the category. */
+export function suggestModelSearch(
+    models: ModelPrice[],
+    query: string,
+    category: ModelCategory,
+) {
+    const [sourceToken, extraSource] = getModelQueryFilterTokens(query, [
+        "source",
+    ]);
+    if (extraSource) return;
+    const source = sourceToken?.filter.value;
+    const remaining = parseModelQuery(
+        sourceToken
+            ? removeModelQueryFilterToken(query, sourceToken.index)
+            : query,
+        MODEL_PAGE_QUERY_FILTER_KEYS,
+    );
+    let sameSource = 0;
+    let otherSource = 0;
+    let sameCategory = 0;
+    for (const model of models) {
+        if (model.agent || !matchesModelQuery(model, remaining)) continue;
+        if (!source || Boolean(model.community) === (source === "community")) {
+            sameSource++;
+        } else {
+            otherSource++;
+            if (model.type === category) sameCategory++;
+        }
+    }
+
+    if (sameSource && category !== "all")
+        return { count: sameSource, category: "all" as const, q: query };
+    if (!otherSource || !sourceToken) return;
+
+    const target = source === "official" ? "community" : "official";
+    const q = replaceModelQueryFilterToken(
+        query,
+        sourceToken.index,
+        `source:${target}`,
+    );
+    return {
+        count: sameCategory || otherSource,
+        category: sameCategory ? category : ("all" as const),
+        source: target,
+        q,
+    };
 }

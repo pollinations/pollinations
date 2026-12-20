@@ -5,11 +5,14 @@ compatibility_date = "2025-11-01"
 # child request receives its own authentication, billing, and tracking.
 # Defer rejection reporting until all microtasks settle: AI SDK tracing creates
 # handled promise chains that older Workers semantics report as unhandled.
+# request.signal fires when the caller disconnects (the default from
+# 2026-11-17); D1 retries stop in time after it.
 compatibility_flags = [
     "nodejs_compat",
     "nodejs_als",
     "global_fetch_strictly_public",
-    "unhandled_rejection_after_microtask_checkpoint"
+    "unhandled_rejection_after_microtask_checkpoint",
+    "enable_request_signal"
 ]
 account_id = "b6ec751c0862027ba269faf7029b2501"
 
@@ -628,6 +631,7 @@ ENVIRONMENT = "test"
 LOG_LEVEL = "trace"
 LOG_FORMAT = "text"
 BETTER_AUTH_SECRET = "not-a-secret-workers-test-only"
+TINYBIRD_GEN_STATS_READ_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_TOKEN = "not-a-secret-workers-test-only"
 TINYBIRD_INGEST_URL = "http://localhost:7181/v0/events?name=generation_event_v2"
 PORTKEY_GATEWAY_URL = "https://portkey.test"

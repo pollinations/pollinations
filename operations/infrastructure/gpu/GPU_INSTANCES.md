@@ -43,8 +43,9 @@ broader Cloudflare outage can affect both paths.
 - Retire the Quebec RTX 3060 (`61140764`, machine `29155`) after production
   speech and binding checks pass. This removes $0.064444/hr ($46.40 per 720 hours).
 - Cloudflare produced both Alloy MP3 and reference-voice PCM in production.
-  Check the private service before deploying Gen and verify that the active
-  version binds only the Cloudflare service for ZONOS.
+  CI tests both formats inside the image before publishing it, then checks
+  the live service binding when Gen deploys. The image test does not check
+  Cloudflare placement.
 
 ### 2026-11-16 — DreamShaper Austria replacement
 
@@ -987,9 +988,9 @@ GPU workers send heartbeats to the gen worker registry:
 
 ## SSH Keys
 
-GPU worker SSH keys are stored in SOPS (`enter.pollinations.ai/secrets/{dev,staging,prod}.vars.json`).
-
-Extract for use: `sops -d enter.pollinations.ai/secrets/prod.vars.json | jq -r '.KEY_NAME' > /tmp/key && chmod 600 /tmp/key`
+The SSH keys below are in `enter.pollinations.ai/secrets/dev.vars.json`.
+Extract only the required key into a private temporary file and remove it
+after use. Keep SSH keys out of Enter's production Worker.
 
 | SOPS key | Provider | Instances |
 |----------|----------|-----------|

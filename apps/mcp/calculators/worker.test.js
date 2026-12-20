@@ -2405,12 +2405,26 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     );
 
     for (const color of [
+        "hsl(180deg, 100%, 50%)",
+        "hsl(200grad, 100%, 50%)",
+        "hsl(.5turn, 100%, 50%)",
+        "hsl(3.141592653589793rad, 100%, 50%)",
+    ]) {
+        assert.equal(
+            (await call(client, "convert_color", { color })).hex,
+            "#00ffff",
+            color,
+        );
+    }
+
+    for (const color of [
         "#12",
         "#fffff",
         "rgb(256, 0, 0)",
         "rgb(0, 0)",
         "hsl(0, 101%, 50%)",
         "hsl(0, 50%, 101%)",
+        "hsl(180px, 100%, 50%)",
         "blue",
     ]) {
         assert.equal(
@@ -3491,4 +3505,27 @@ test("text stats counts characters, words, lines and sentences", async (t) => {
         ).isError,
         true,
     );
+});
+
+test("text stats counts Unicode line separators and NEL whitespace", async (t) => {
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "text_stats", {
+            text: "a\u0085b\u2028c\u2029d\r\ne",
+        }),
+        {
+            characters: 10,
+            charactersNoWhitespace: 5,
+            words: 5,
+            lines: 5,
+            sentences: 1,
+        },
+    );
+    assert.deepEqual(await call(client, "text_stats", { text: "\u0085" }), {
+        characters: 1,
+        charactersNoWhitespace: 0,
+        words: 0,
+        lines: 2,
+        sentences: 0,
+    });
 });

@@ -188,10 +188,11 @@ async function chatThroughHandler(
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
     },
+    tierBalance = 0,
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
-        user: { packBalance: 100 },
+        user: { tierBalance, packBalance: 100 },
     });
     let calls = 0;
     const events: TinybirdEvent[] = [];
@@ -949,8 +950,64 @@ it("keeps a stop-truncated empty answer as a 200 completion", async () => {
     });
 });
 
+const deepSeekFlash = {
+    model: "deepseek/deepseek-v4.1-flash-1017",
+    host: "myceli-prod-swedencentral.openai.azure.com",
+    limit: 16,
+} as const;
+const deepSeekRetry =
+    "during reasoning before producing an answer. Raise max_tokens or set reasoning_effort=none";
+
+it("keeps reasoning off and avoids blaming it when DeepSeek reports no reasoning tokens", async () => {
+    const prompt = `Short answer ${crypto.randomUUID()}`;
+    const { response, text, calls } = await chatThroughHandler(
+        "deepseek",
+        deepSeekFlash.host,
+        async (request) => {
+            expect(await request.json()).toMatchObject({
+                max_tokens: 16,
+                reasoning_effort: "none",
+            });
+            return Response.json({
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: "" },
+                        finish_reason: "length",
+                    },
+                ],
+                usage: {
+                    prompt_tokens: 50,
+                    completion_tokens: 16,
+                    total_tokens: 66,
+                },
+            });
+        },
+        false,
+        prompt,
+        {
+            path: "/v1/chat/completions",
+            body: {
+                model: "deepseek",
+                messages: [{ role: "user", content: prompt }],
+                max_tokens: 16,
+                reasoning_effort: "none",
+            },
+        },
+    );
+    expect(calls).toBe(1);
+    expect(response.status, text).toBe(400);
+    expect(JSON.parse(text).error.code).toBe("output_token_limit_exceeded");
+    expect(text).not.toContain("during reasoning");
+});
+
 it.each([
     ...chatProtocolCases,
+    {
+        ...deepSeekFlash,
+        path: "/v1/chat/completions",
+        limitField: "max_tokens",
+    },
     { ...chatProtocolCases[0], limitField: "max_completion_tokens" },
 ])(
     "reports exhausted reasoning budgets on $path ($limitField=$limit) without fallback or caching, retaining usage and error metrics",
@@ -990,7 +1047,10 @@ it.each([
                         expect(
                             body.max_completion_tokens ?? body.max_tokens,
                         ).toBe(completionTokens);
-                        expect(body).not.toHaveProperty("reasoning_effort");
+                        if (model === deepSeekFlash.model)
+                            expect(body.reasoning_effort).toBe("high");
+                        else
+                            expect(body).not.toHaveProperty("reasoning_effort");
                         return new Response(wire, {
                             headers: { "content-type": "application/json" },
                         });
@@ -1018,7 +1078,11 @@ it.each([
                 ...(path === "/v1/messages"
                     ? { type: "invalid_request_error" }
                     : { code: "output_token_limit_exceeded" }),
-                message: expect.stringContaining("Increase the token limit"),
+                message: expect.stringContaining(
+                    model === deepSeekFlash.model
+                        ? deepSeekRetry
+                        : "Increase the token limit",
+                ),
             });
             expect(calls).toBe(1);
             expect(response.headers.get("x-cache")).not.toBe("HIT");
@@ -1063,6 +1127,12 @@ it.each<{
     visible?: boolean;
     exclude?: boolean;
 }>([
+    { ...deepSeekFlash, name: "DeepSeek Flash with hidden reasoning" },
+    {
+        ...deepSeekFlash,
+        name: "DeepSeek Flash provider default",
+        limit: undefined,
+    },
     {
         ...kimiStream,
         name: "reasoning_content",
@@ -1173,12 +1243,18 @@ it.each<{
                 ? {
                       status: 502,
                       code: "empty_response",
-                      message: "Retry the request",
+                      message:
+                          model === deepSeekFlash.model
+                              ? deepSeekRetry
+                              : "Retry the request",
                   }
                 : {
                       status: 400,
                       code: "output_token_limit_exceeded",
-                      message: "Increase the token limit",
+                      message:
+                          model === deepSeekFlash.model
+                              ? deepSeekRetry
+                              : "Increase the token limit",
                   };
         const prompt = `Chat stream limit ${crypto.randomUUID()}`;
         const receipt = {
@@ -1776,6 +1852,12 @@ it.each([true, false])(
 );
 
 it.each([
+    { upstreamModel: "gpt-6-sol", fallbackAnswer: "", tierBalance: 100 },
+    {
+        upstreamModel: "gpt-6-sol",
+        fallbackAnswer: "Recovered answer",
+        tierBalance: 100,
+    },
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "" },
     { upstreamModel: "gpt-6-sol", fallbackAnswer: "Recovered answer" },
     { upstreamModel: "gpt-5.6-terra", fallbackAnswer: "Recovered answer" },
@@ -1787,8 +1869,8 @@ it.each([
     { upstreamModel: "gpt-6.2-sol", fallbackAnswer: "Recovered answer" },
     { upstreamModel: "gpt-6-luna", fallbackAnswer: "Recovered answer" },
 ])(
-    "tries the third $upstreamModel route after empty Responses completions",
-    async ({ upstreamModel, fallbackAnswer }) => {
+    "tries the third $upstreamModel route after empty Responses completions (Quest $tierBalance, answer $fallbackAnswer)",
+    async ({ upstreamModel, fallbackAnswer, tierBalance = 0 }) => {
         const model = `openai/${upstreamModel}`;
         const { response, text, calls, events, balance } =
             await chatThroughHandler(
@@ -1840,6 +1922,9 @@ it.each([
                         : Response.json(completion);
                 },
                 false,
+                undefined,
+                undefined,
+                tierBalance,
             );
         const status = fallbackAnswer ? 200 : 502;
         expect(response.status, text).toBe(status);
@@ -1878,10 +1963,27 @@ it.each([
             expect(attempt.totalCost).toBeGreaterThan(0);
         if (fallbackAnswer) expect(attempts[2].totalPrice).toBeGreaterThan(0);
         else expect(attempts[2].totalPrice).toBe(0);
-        expect(balance?.packBalance).toBeCloseTo(
-            100 - attempts[2].totalPrice,
-            8,
-        );
+        const spend = await env.DB.prepare(
+            "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
+        ).first<number>("amount");
+        if (tierBalance) {
+            // AWS and OpenAI both report costs. Only the final answer can debit the caller.
+            expect(spend).toBeCloseTo(
+                attempts[1].totalCost + attempts[2].totalCost,
+                8,
+            );
+            expect(balance.tierBalance).toBeCloseTo(
+                tierBalance - attempts[2].totalPrice,
+                8,
+            );
+            expect(balance.packBalance).toBe(100);
+        } else {
+            expect(spend).toBeNull();
+            expect(balance.packBalance).toBeCloseTo(
+                100 - attempts[2].totalPrice,
+                8,
+            );
+        }
     },
 );
 
@@ -1908,6 +2010,34 @@ it("preserves content-filter refusals without treating them as retryable empty o
     expect(response.status, text).toBe(200);
     expect(JSON.parse(text).choices[0].finish_reason).toBe("content_filter");
     expect(calls).toBe(1);
+});
+
+it("returns Vercel's AI SDK content-filter finish as content_filter, not an empty response", async () => {
+    const model = "google/gemini-2.5-flash-lite";
+    const wire = JSON.stringify({
+        id: "blocked-completion",
+        object: "chat.completion",
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "" },
+                finish_reason: "content-filter",
+            },
+        ],
+        usage,
+    });
+    const chat = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        wire,
+        false,
+    );
+    expect(chat.response.status, chat.text).toBe(200);
+    expect(JSON.parse(chat.text).choices[0].finish_reason).toBe(
+        "content_filter",
+    );
+    expect(chat.calls).toBe(1);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {

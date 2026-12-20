@@ -21,6 +21,7 @@ import { getRoutePath } from "./util.ts";
 
 export type ErrorVariables = {
     error?: Error;
+    skippedPaidFallback?: PaymentRequiredError;
 };
 
 type ErrorHandlerEnv = {
@@ -34,7 +35,24 @@ type ErrorHandlerEnv = {
 
 export type UpstreamHeaders = Record<string, string>;
 
+// Only these diagnostics can reach telemetry. Keep the two Infra Watch
+// endpoint allowlists in sync when adding a label.
+const UPSTREAM_DIAGNOSTICS = [
+    "gemini_no_image",
+    "gemini_stop_without_image",
+    "gemini_max_tokens",
+    "gemini_image_other",
+    "gemini_safety",
+    "gemini_prohibited_content",
+    "gemini_recitation",
+    "gemini_content_filter",
+    "gemini_prompt_blocked",
+    "gemini_missing_image_unknown",
+    "gemini_invalid_usage",
+] as const;
+
 type UpstreamErrorOptions = {
+    diagnostic?: (typeof UPSTREAM_DIAGNOSTICS)[number];
     res?: Response;
     message?: string;
     cause?: unknown;
@@ -66,6 +84,7 @@ type UpstreamErrorOptions = {
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
 export class UpstreamError extends HTTPException {
     public override readonly name: string = "UpstreamError";
+    public readonly diagnostic?: UpstreamErrorOptions["diagnostic"];
     public readonly requestUrl?: URL;
     public readonly requestBody?: unknown;
     public readonly upstreamStatus?: number;
@@ -78,6 +97,7 @@ export class UpstreamError extends HTTPException {
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
+        this.diagnostic = options?.diagnostic;
         this.requestUrl = options?.requestUrl;
         this.requestBody = options?.requestBody;
         this.upstreamStatus = options?.upstreamStatus;
@@ -362,7 +382,12 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
             if (retryAfter) c.header("Retry-After", retryAfter);
         }
         return c.json(
-            createUpstreamErrorResponse(err, status, timestamp),
+            createUpstreamErrorResponse(
+                err,
+                status,
+                timestamp,
+                c.var.skippedPaidFallback,
+            ),
             status,
         );
     }
@@ -376,6 +401,7 @@ export async function handleError<TEnv extends ErrorHandlerEnv>(
         }
         return c.json(
             createErrorResponse(err, status, timestamp, {
+                skipped: c.var.skippedPaidFallback,
                 code:
                     err instanceof PaymentRequiredError
                         ? err.errorCode
@@ -421,21 +447,25 @@ function createErrorResponse(
         code,
         fixUrl,
         message,
+        skipped,
     }: {
         details?: Record<string, unknown>;
         code?: OverrideErrorCode;
         fixUrl?: string;
         message?: string;
+        skipped?: PaymentRequiredError;
     } = {},
 ): ErrorResponse {
+    const reason = message ?? publicErrorMessage(error, status);
+    const link = fixUrl ?? skipped?.fixUrl;
     return {
         success: false,
         error: {
-            message: message ?? publicErrorMessage(error, status),
+            message: skipped ? `${reason} ${skipped.message}` : reason,
             code: code ?? getErrorCode(status),
             timestamp,
             ...(details && { details }),
-            ...(fixUrl && { fixUrl }),
+            ...(link && { fixUrl: link }),
         },
         status,
     };
@@ -502,8 +532,10 @@ function createUpstreamErrorResponse(
     error: UpstreamError,
     status: ContentfulStatusCode,
     timestamp: string,
+    skipped?: PaymentRequiredError,
 ): ErrorResponse {
     return createErrorResponse(error, status, timestamp, {
+        skipped,
         details: {
             name: error.name,
             upstreamStatus: error.upstreamStatus,
@@ -516,7 +548,11 @@ function createUpstreamErrorResponse(
                 ? "The input exceeds the model’s context window. Shorten it before retrying."
                 : error.errorCode === "provider_rate_limit"
                   ? "The model provider is temporarily rate limited. Space out requests and retry with backoff."
-                  : undefined,
+                  : // Provider wording varies and can name a parameter the caller never sent.
+                    error.errorCode === "output_token_limit_exceeded" &&
+                      error.upstreamStatus !== undefined
+                    ? "The output token limit is too low for this model. Increase the output token limit before retrying."
+                    : undefined,
     });
 }
 
@@ -676,9 +712,19 @@ function isGpuQueueFull(body: string | undefined): boolean {
     }
 }
 
+/** Provider text for a max_tokens below the route minimum or too small to finish the answer. */
+export const OUTPUT_LIMIT_TOO_LOW =
+    /max_output_tokens'?: integer below minimum|max_tokens must be at least \d+(?!.*at most)|output token limit of at least|max_tokens or model output limit was reached/i;
+
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
+    if (
+        error instanceof UpstreamError &&
+        error.diagnostic &&
+        UPSTREAM_DIAGNOSTICS.includes(error.diagnostic)
+    )
+        return error.diagnostic;
     const cause = error.cause instanceof Error ? error.cause.message : "";
     const detail = `${error.message} ${cause}`;
     if (
@@ -757,12 +803,7 @@ export function errorCategory(error: Error): string {
         const providerText = [error.message, cause, responseBody]
             .map(providerErrorText)
             .join(" ");
-        // A max_tokens below the route minimum or too small to finish the answer.
-        if (
-            /max_output_tokens'?: integer below minimum|max_tokens must be at least|output token limit of at least|max_tokens or model output limit was reached/i.test(
-                providerText,
-            )
-        )
+        if (OUTPUT_LIMIT_TOO_LOW.test(providerText))
             return "output_limit_too_low";
         if (/unsupported (parameter|value)/i.test(providerText))
             return "unsupported_parameter";

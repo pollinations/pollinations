@@ -299,6 +299,10 @@ test("signing in records the request to GitHub and the resulting session", async
         "sign_in_completed",
     ]);
     expect(signIn[0]?.user_id).toBe("");
+    expect(signIn[0]?.flow_id).toBeUndefined();
+    expect(signIn[1]?.flow_id).toEqual(expect.any(String));
+    expect(signIn[1]?.flow_id).not.toBe(state);
+    expect(signIn[2]?.flow_id).toBeUndefined();
     expect(signIn[2]?.user_id).toEqual(expect.any(String));
     expect(signIn[2]?.user_id).not.toBe("");
     // The start carries the page it came from, so the funnel can divide it by
@@ -323,27 +327,38 @@ test("signing in records the request to GitHub and the resulting session", async
     expect(signIn.every((row) => row.email_domain === undefined)).toBe(true);
 });
 
-test("a stale callback records why it failed, so Infra Watch can tell it from ours", async ({
+test("stale callbacks keep one opaque tag per attempt across returns and failures", async ({
     mocks,
 }) => {
     await mocks.enable("github", "tinybird");
-    // A refreshed or replayed callback: its state was already used.
-    const callback = await SELF.fetch(
-        "http://localhost:3000/api/auth/callback/github?code=test-code&state=used",
-        { redirect: "manual" },
-    );
-    expect(callback.status).toBe(302);
-    expect(callback.headers.get("Location")).toContain("error=state_mismatch");
-    await callback.text();
-
-    const signIn = mocks.tinybird.state.productEvents.filter((row) =>
-        String(row.event).startsWith("sign_in_"),
-    );
-    expect(signIn.map((row) => [row.event, row.reason])).toEqual([
-        ["sign_in_returned", undefined],
-        ["sign_in_failed", "state_mismatch"],
-    ]);
-    expect(signIn[1]?.provider).toBe("github");
+    const attempt = async (state: string) => {
+        const events = mocks.tinybird.state.productEvents;
+        const start = events.length;
+        const callback = await SELF.fetch(
+            `http://localhost:3000/api/auth/callback/github?code=test-code&state=${state}`,
+            { redirect: "manual" },
+        );
+        expect(callback.status).toBe(302);
+        expect(callback.headers.get("Location")).toContain(
+            "error=state_mismatch",
+        );
+        await callback.text();
+        const signIn = events
+            .slice(start)
+            .filter((row) => String(row.event).startsWith("sign_in_"));
+        expect(signIn.map((row) => [row.event, row.reason])).toEqual([
+            ["sign_in_returned", undefined],
+            ["sign_in_failed", "state_mismatch"],
+        ]);
+        expect(signIn[1]?.provider).toBe("github");
+        const tag = signIn[0]?.flow_id;
+        expect(tag).toMatch(/^[a-f0-9]{64}$/);
+        expect(signIn[1]?.flow_id).toBe(tag);
+        return tag;
+    };
+    const first = await attempt("used");
+    expect(await attempt("used")).toBe(first);
+    expect(await attempt("different")).not.toBe(first);
 });
 
 test("a callback from a start the browser already replaced is not a return", async ({

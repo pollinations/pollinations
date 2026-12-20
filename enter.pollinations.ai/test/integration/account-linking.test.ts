@@ -420,6 +420,36 @@ test("connects one GitHub account to a Google account", async ({ mocks }) => {
     ]);
 });
 
+test("a GitHub sign-up takes its handle from an account that still holds it", async ({
+    mocks,
+}) => {
+    await mocks.enable("github", "tinybird");
+    const db = drizzle(env.DB);
+    const { login } = mocks.github.state.user;
+    await db.insert(userTable).values({
+        id: "stale-handle-holder",
+        name: "Renamed",
+        email: "renamed@example.com",
+        githubId: mocks.github.state.user.id + 1,
+        githubUsername: login.toUpperCase(),
+    });
+
+    await signIn("github");
+
+    const holders = await db
+        .select({ id: userTable.id, githubId: userTable.githubId })
+        .from(userTable)
+        .where(eq(userTable.githubUsername, login));
+    expect(holders).toEqual([
+        { id: expect.any(String), githubId: mocks.github.state.user.id },
+    ]);
+    const [stale] = await db
+        .select({ githubUsername: userTable.githubUsername })
+        .from(userTable)
+        .where(eq(userTable.id, "stale-handle-holder"));
+    expect(stale?.githubUsername).toBeNull();
+});
+
 test("GitHub opens the Google account with the same verified email", async ({
     mocks,
 }) => {

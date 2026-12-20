@@ -1049,6 +1049,60 @@ const BADGE = {
     [NEUTRAL]: "⚪",
 };
 
+// The D1 total includes reservations, so it can fall as requests settle.
+const backupLevels = [
+    [100, RED],
+    [75, COLOR.DEGRADED],
+    [50, AMBER],
+];
+
+// The standalone heartbeat also imports these rules without the shared tree.
+export function questBackupAlert(
+    amount,
+    sent,
+    { recent, official },
+    { QUEST_BACKUP_DAILY_CAP: cap, UNSIZED_HOLD: minimum },
+) {
+    // Gen can still admit one backup when exactly the minimum hold remains.
+    const level = backupLevels.find(([percent]) =>
+        percent === 100
+            ? amount > cap - minimum
+            : amount >= (cap * percent) / 100,
+    );
+    if (!level || level[0] <= sent) return null;
+    const [percent, color] = level;
+    const text = [
+        `**$${amount.toFixed(2)} of $${cap.toFixed(2)} spent or reserved** today. Resets at midnight UTC.`,
+        percent === 100
+            ? `The $${minimum.toFixed(2)} minimum reservation no longer fits. Paid-only backups require paid credit. Quest-only keys skip them.`
+            : "Check primary providers for failures before the shared budget runs out.",
+    ];
+    // Status rows cover all payment types. D1 has no per-route cost breakdown.
+    const routes = recent
+        .filter(
+            (row) =>
+                !row.is_rollup &&
+                row.fallback_used &&
+                official.has(row.model) &&
+                row.provider !== "private",
+        )
+        .sort((a, b) => b.total_requests - a.total_requests)
+        .slice(0, 3)
+        .map((row) => `${row.model} → ${row.provider} (${row.total_requests})`);
+    if (routes.length)
+        text.push("Backup calls in the last 15 min (all balances)", ...routes);
+    return {
+        percent,
+        title:
+            percent === 100
+                ? `${BADGE[color]} Quest backup budget exhausted`
+                : `${BADGE[color]} Quest backup budget · ${percent}%`,
+        text: text.join("\n"),
+        color,
+        ping: false,
+    };
+}
+
 // While the AI is writing a line, the card ends with this.
 export const CHECKING = "*checking why…*";
 

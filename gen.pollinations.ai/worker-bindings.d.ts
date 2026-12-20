@@ -20,6 +20,7 @@ interface CloudflareBindings {
     KLEIN_VPC?: Fetcher;
     ZONOS3_CONTAINER?: Fetcher;
     BETTER_AUTH_SECRET: string;
+    TINYBIRD_GEN_STATS_READ_TOKEN: string;
     TINYBIRD_INGEST_TOKEN: string;
     ELEVENLABS_API_KEY: string;
     ASSEMBLYAI_API_KEY?: string;

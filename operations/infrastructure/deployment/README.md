@@ -76,7 +76,7 @@ credentials out of repository secrets.
 | Environment | Allowed branch | Environment secrets |
 | --- | --- | --- |
 | `staging` | Any branch with a required reviewer | `CLOUDFLARE_API_TOKEN_ISOLATED_STAGING`, `STAGING_SMOKE_API_KEY` |
-| `production` | `production` | `SOPS_AGE_KEY` for Cloudflare and Applications, `SOPS_AGE_KEY_ECONOMICS` for Economics in Applications, `E2B_API_KEY` for E2B templates |
+| `production` | `production` | `SOPS_AGE_KEY` for Cloudflare and Applications, `SOPS_AGE_KEY_ECONOMICS` for Economics, `TINYBIRD_KPI_READ_TOKEN` for KPI, `E2B_API_KEY` for E2B templates, and the [Cloudflare deployment tokens](#cloudflare-deployment-tokens) |
 | `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` (D1 Edit) |
 | `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` (D1 Read), `STRIPE_FRAUD_READ_KEY` |
 | `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` (D1 Edit), `TINYBIRD_USERNAMES_READ_TOKEN` |
@@ -93,6 +93,36 @@ credentials out of repository secrets.
 Before rotating the webhooks, evals key or Polli credentials, check the
 matching SOPS entries in Infra Watch, model evals or Polli. Updating GitHub
 leaves those copies unchanged.
+
+### Cloudflare deployment tokens
+
+Set `CLOUDFLARE_PRODUCTION_ACCOUNT_ID` as a GitHub repository variable. The
+account ID is public in Wrangler configuration. Fraud review, username sync
+and AI Search also use it from `main`. Store the tokens below in the
+`production` environment. Workflows pass the selected token and account
+to Wrangler as `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`.
+
+| Application `credentials` | Production secret | Consumers |
+| --- | --- | --- |
+| `workers` | `CLOUDFLARE_WORKERS_DEPLOY_TOKEN` | Enter (including reload after Gen deploys), Media, MCP servers, Mama Barbara, Economics, KPI, Infra Watch, ZONOS, website, Portkey and legacy caches |
+| `pages` | `CLOUDFLARE_PAGES_DEPLOY_TOKEN` | Model Monitor |
+| `observability` | `CLOUDFLARE_OBSERVABILITY_DEPLOY_TOKEN` | Observability (Grafana) |
+| Separate Gen workflow | `CLOUDFLARE_GEN_DEPLOY_TOKEN` | Gen and its outbound Worker, queue consumer updates, ZONOS checks and Gen binding cleanup |
+
+`deploy-applications.yml` selects the token from `credentials` in `deploy.json`.
+Omitting it or setting it to `none` passes no Cloudflare credentials in that
+workflow. On production pushes, `deploy-cloudflare-production.yml` deploys
+apps whose names end in `-mcp` with the Workers token directly.
+
+Worker editing is limited to the named deployment targets. Check the token's
+allowlist before adding or renaming a Worker. Gen needs account-wide Queues
+Write because Wrangler updates its media receipts consumer on each deploy.
+
+Worker deploys leave R2 lifecycle rules unchanged. Bucket configuration
+requires account-wide R2 access. Review and apply changes separately, then
+verify the live rules against [Gen](../../../gen.pollinations.ai/r2-lifecycle.json)
+for `pollinations-text-enter` and [Media](../../../media.pollinations.ai/r2-lifecycle.json)
+for `pollinations-media`.
 
 ### Production D1 access
 

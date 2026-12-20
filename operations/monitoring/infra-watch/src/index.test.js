@@ -5,7 +5,15 @@ import {
     runInDurableObject,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 import { gpuBackupKey } from "../../../../shared/gpu-registry.ts";
 import {
     getModels,
@@ -41,6 +49,12 @@ const row = (ok, total, model = "a/model") => ({
     fallback_rescues: 0,
 });
 const BAD = [row(10, 40)];
+// One failed real call for each community model in the catalog, so each is
+// in use and due for its probe.
+const usedModels = () =>
+    (world.catalog ?? [])
+        .filter((m) => m.community)
+        .map((m) => ({ ...row(0, 1, m.name), errors_5xx: 1 }));
 const OK = [row(40, 40)];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -119,7 +133,9 @@ async function fake(input, init = {}) {
         if (world.statusDown)
             return new Response("unavailable", { status: 503 });
         const regular = url.searchParams.get("traffic") === "regular";
-        return Response.json({ data: regular ? world.regular : world.rows });
+        return Response.json({
+            data: regular ? (world.regular ?? usedModels()) : world.rows,
+        });
     }
     // The full catalog, or the default listing without filtered models.
     if (url.pathname === "/models")
@@ -257,7 +273,8 @@ const healthyGpuPools = () =>
 beforeEach(async () => {
     world = {
         rows: [],
-        regular: [],
+        // Unset: every community model has real traffic (usedModels).
+        regular: null,
         probes: [],
         agentFacts: [],
         agentKeys: [],
@@ -381,6 +398,91 @@ it("shows excluded responses separately, retaining the number of the attempted f
         { id: first, attempts: 0, excluded: 0 },
         { id: second, attempts: 0, excluded: 7 },
     ]);
+});
+
+describe("Quest backup budget", () => {
+    afterEach(async () => {
+        await env.DB.exec("DELETE FROM quest_backup_spend");
+    });
+
+    const setBackupSpend = (amount) =>
+        env.DB.prepare(
+            "INSERT OR REPLACE INTO quest_backup_spend (day, amount) VALUES (date('now'), ?)",
+        )
+            .bind(amount)
+            .run();
+
+    it("alerts once at each Quest backup threshold, even if reservations shrink", async () => {
+        const stub = watch();
+        await enableLogging(stub);
+        world.rows = [
+            { ...row(17, 18), is_rollup: 0, provider: "aws", fallback_used: 1 },
+            {
+                ...row(70, 70, "other/model"),
+                is_rollup: 0,
+                provider: "private",
+                fallback_used: 1,
+            },
+        ];
+        for (const amount of [12.49, 12.5, 18.749, 18.75, 12.5, 24.75]) {
+            await setBackupSpend(amount);
+            await stub.check();
+        }
+        // Exactly $0.25 left still admits a minimum hold.
+        expect(posted()).toHaveLength(2);
+        await setBackupSpend(24.75000001);
+        await stub.check();
+        expect(posted()).toHaveLength(3);
+        for (const amount of [24.75, 24.8, 25, 26]) {
+            await setBackupSpend(amount);
+            await stub.check();
+        }
+        const cards = posted();
+        expect(cards.map((c) => c.title)).toEqual([
+            "🟡 Quest backup budget · 50%",
+            "🟠 Quest backup budget · 75%",
+            "🔴 Quest backup budget exhausted",
+        ]);
+        expect(cards.map((c) => c.color)).toEqual([
+            0xef9f27, 0xd85a30, 0xe24b4a,
+        ]);
+        expect(cards[0].text).toContain("$12.50 of $25.00 spent or reserved");
+        expect(cards[0].text).toContain("a/model → aws");
+        expect(cards[0].text).not.toContain("other/model");
+        expect(cards[1].text).toContain("$18.75");
+        expect(cards[2].text).toContain("$0.25 minimum");
+        expect(cards[2].text).toContain("paid credit");
+        expect(
+            world.appends.map((a) => JSON.parse(a.init.body).severity),
+        ).toEqual(["warning", "degraded", "critical"]);
+    });
+
+    it("retries the highest Quest alert after Discord fails and resets on the next UTC day", async () => {
+        const stub = watch();
+        await stub.check();
+        expect(posted()).toHaveLength(0);
+        await setBackupSpend(25.1);
+        world.failStatus = 400;
+        world.fails = () => true;
+        await stub.check();
+        expect(posted()).toHaveLength(0);
+        world.fails = () => false;
+        await checks(stub, 2);
+        expect(posted()).toHaveLength(1);
+        expect(posted()[0].title).toContain("budget exhausted");
+        await runInDurableObject(stub, (_, state) =>
+            state.storage.put("questBackup", {
+                day: "2000-01-01",
+                percent: 100,
+            }),
+        );
+        await setBackupSpend(12.5);
+        await stub.check();
+        expect(posted().map((c) => c.title)).toEqual([
+            "🔴 Quest backup budget exhausted",
+            "🟡 Quest backup budget · 50%",
+        ]);
+    });
 });
 
 it("reads a fixed UTC day and preserves the daily card across delivery retries", async () => {
@@ -1035,14 +1137,18 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 1}, 1)`,
     ).run();
     const queries = [];
-    await runInDurableObject(stub, (instance) => {
-        const prepare = instance.env.DB.prepare.bind(instance.env.DB);
-        vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            // The community cycle's reads are not the sweep's.
-            if (!sql.includes("community_endpoint")) queries.push(sql);
-            return prepare(sql);
+    let budgetReads = 0;
+    const traceQueries = () =>
+        runInDurableObject(stub, (instance) => {
+            const prepare = instance.env.DB.prepare.bind(instance.env.DB);
+            vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
+                // The daily budget is read once per check, independently of the sweep.
+                if (sql.includes("FROM quest_backup_spend")) budgetReads++;
+                else if (!sql.includes("community_endpoint")) queries.push(sql);
+                return prepare(sql);
+            });
         });
-    });
+    await traceQueries();
     const before = Date.now();
     await stub.check();
     // A second domain cannot start reading while the first is still updating.
@@ -1063,6 +1169,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         before + 120_000,
     );
     await checks(stub, 3);
+    expect(budgetReads).toBe(4);
     expect(queries).toHaveLength(5);
     expect(
         await env.DB.prepare(
@@ -1084,14 +1191,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     vi.restoreAllMocks();
     await evictDurableObject(stub);
     queries.length = 0;
-    await runInDurableObject(stub, (instance) => {
-        const prepare = instance.env.DB.prepare.bind(instance.env.DB);
-        vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            // The community cycle's reads are not the sweep's.
-            if (!sql.includes("community_endpoint")) queries.push(sql);
-            return prepare(sql);
-        });
-    });
+    await traceQueries();
     // The rolling window now starts later; the follow-up keeps the saved start.
     world.signups = [
         { domain: "sweep-a.test", accounts: 201, since: SINCE + 3600 },
@@ -2005,7 +2105,7 @@ it("counts a cycle whose post Discord rejects as failed, and says so", async () 
     world.failStatus = 404;
     await cycled(stub);
     // Its second broken probe, after the doubled backoff, makes it due.
-    clock += HOURS(24);
+    clock += HOURS(48);
     // Each cycle tries it, and Discord rejects it three times.
     for (let i = 0; i < 3; i++) {
         await cycled(stub);
@@ -2025,8 +2125,8 @@ it("tells nothing for a slow, healthy cycle right after a pause", async () => {
     world.catalog = [community("community/o/m")];
     world.probe = answers(() => false, "x");
     await cycled(stub);
-    // Thirteen hours of pause, then a probe still answering a minute on.
-    clock += HOURS(13);
+    // A day and an hour of pause, then a probe still answering a minute on.
+    clock += HOURS(25);
     let answer;
     world.probe = (path, body) =>
         new Promise((resolve) => {
@@ -2120,6 +2220,8 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
         community("community/o/agent", { agent: true }),
     ];
     world.regular = [
+        // Used and failing: due.
+        { ...row(0, 1, "community/o/broken"), errors_5xx: 1 },
         {
             model: "community/p/busy",
             is_rollup: 1,
@@ -2137,7 +2239,7 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
     expect(world.agentFacts).toHaveLength(0);
 
     // The second in a row, after the backoff: one incident for its owner.
-    await later(stub, HOURS(24));
+    await later(stub, HOURS(48));
     await cycled(stub);
     expect(world.agentKeys).toEqual(["Bearer agent-test"]);
     expect(world.agentFacts[0].incidents).toEqual([
@@ -2155,14 +2257,28 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
         /^```ansi\n┌─ .*COMMUNITY MODEL BROKEN: PUBLISHER'S ENDPOINT[\s\S]*│ MODEL {3}o\/broken +│[\s\S]*\n```\ncommunity: 1\n\nPublishers see .*My Models/,
     );
 
-    // Told: its next probe waits out the doubled backoff, 48 hours, past
-    // the quiet day, so nothing is probed or told within the day and the
-    // probe after it tells it again.
+    // Told: its next probe waits out the doubled backoff, 96 hours, past
+    // the quiet day, so nothing is probed or told within the day, nor once
+    // the quiet day is over, and the probe after it tells it again.
     await later(stub, HOURS(23));
     await cycled(stub);
     expect(world.probes).toHaveLength(2);
     expect(world.agentFacts).toHaveLength(1);
     await later(stub, HOURS(25));
+    await cycled(stub);
+    expect(world.probes).toHaveLength(2);
+    expect(world.agentFacts).toHaveLength(1);
+    await later(stub, HOURS(48));
+    await cycled(stub);
+    expect(world.probes).toHaveLength(3);
+    expect(world.agentFacts).toHaveLength(2);
+
+    // Then nobody calls it: never probed again, and its old failure is not
+    // told again once its quiet week ends.
+    world.regular = world.regular.filter(
+        (r) => r.model !== "community/o/broken",
+    );
+    await later(stub, HOURS(8 * 24));
     await cycled(stub);
     expect(world.probes).toHaveLength(3);
     expect(world.agentFacts).toHaveLength(2);
@@ -2173,7 +2289,7 @@ it("starts quiet periods only for incidents in a delivered post; the rest stay p
     world.catalog = [community("community/o/a"), community("community/p/b")];
     world.probe = answers(() => true);
     await cycled(stub);
-    await later(stub, HOURS(24));
+    await later(stub, HOURS(48));
     // Both broke twice; an answer leaving p/b out posts nothing.
     world.agent = tells((i) => i.model === "community/o/a");
     await cycled(stub);
@@ -2214,7 +2330,7 @@ it("posts each community incident as its own message, pinging only its owner", a
     world.probe = answers(() => true);
     world.agent = tells();
     await cycled(stub);
-    await later(stub, HOURS(24));
+    await later(stub, HOURS(48));
     const told = () =>
         posts(COMMUNITY).map((p) => [
             p.content,
@@ -2241,9 +2357,10 @@ it("sends a stream broken for three owners' working models at once to the mainta
     world.probe = answers(() => false);
     world.agent = tells();
     await cycled(stub);
-    // Working, then 12 hours on all three break the same way.
+    // Working, then eight days on all three break the same way: a probe
+    // that worked is kept past a week.
     world.probe = answers(() => true);
-    await later(stub, HOURS(12));
+    await later(stub, HOURS(8 * 24));
     await cycled(stub);
     expect(world.agentFacts[0].incidents).toEqual([
         {
@@ -2323,7 +2440,7 @@ it("keeps a shared failure the maintainers didn't get as gen's, past 4 hours and
     await cycled(stub);
     world.probe = answers(() => true);
     world.fails = (w) => w.path === INFRA;
-    await later(stub, HOURS(12));
+    await later(stub, HOURS(24));
     await cycled(stub);
     // 5 hours on, before their backoff ends: still one incident for the
     // maintainers, none for the owners.
@@ -2400,7 +2517,7 @@ it("pings an owner by the Discord account linked on Enter ahead of the list, and
     // The second broken stream in a row is told.
     const told = async (stub) => {
         await cycled(stub);
-        await later(stub, HOURS(24));
+        await later(stub, HOURS(48));
         await cycled(stub);
         return posts(COMMUNITY).at(-1);
     };
@@ -2457,7 +2574,7 @@ it("compares only fresh probes of listed proxies that answered themselves with a
     clock += 30 * 60_000;
     await cycled(stub);
     expect((await runs(stub))["community/o/m"].streak).toBe(1);
-    clock += HOURS(12);
+    clock += HOURS(24);
     await cycled(stub);
     expect((await runs(stub))["community/o/m"].streak).toBe(2);
 });
@@ -2465,7 +2582,7 @@ it("compares only fresh probes of listed proxies that answered themselves with a
 // A public registration is stored private with its publication queued; gen
 // lists it once that takes effect three hours on, and the stored row still
 // says private. Gen's catalog decides; infra-watch never reads visibility.
-it("checks a newly published proxy once gen lists it, and tells nothing before", async () => {
+it("checks a newly published proxy once gen lists it and it is called, and tells nothing before", async () => {
     const stub = watch();
     const queued = Date.UTC(2026, 10, 1, 10, 5);
     let clock = queued + HOURS(1);
@@ -2478,11 +2595,17 @@ it("checks a newly published proxy once gen lists it, and tells nothing before",
     await cycled(stub);
     expect(world.probes).toEqual([]);
     expect(await runs(stub)).toEqual({});
-    // Listed from three hours on: two probes in a row, then told.
+    // Listed from three hours on, but nobody calls it: still never probed.
     clock = queued + HOURS(3);
     world.catalog = [community("community/o/new")];
+    world.regular = [];
     await cycled(stub);
-    clock += HOURS(12);
+    expect(world.probes).toEqual([]);
+    // Once it has real traffic: two probes in a row, then told.
+    world.regular = null;
+    clock += 30 * 60_000;
+    await cycled(stub);
+    clock += HOURS(24);
     await cycled(stub);
     expect(world.probes).toEqual([
         "/v1/chat/completions community/o/new",
@@ -2502,7 +2625,7 @@ it("tells a served-model mismatch to the maintainers once due, however long deli
     // Two probes in a row report another name while Discord is down.
     world.fails = () => true;
     await cycled(stub);
-    clock += HOURS(12);
+    clock += HOURS(24);
     await cycled(stub);
     expect(posts(INFRA)).toHaveLength(0);
     // Eight days on, busy and healthy so never probed since, it is still
@@ -2526,7 +2649,8 @@ it("tells a served-model mismatch to the maintainers once due, however long deli
     clock += HOURS(8 * 24);
     await cycled(stub);
     expect(posts(INFRA)).toHaveLength(1);
-    world.regular = [];
+    // Failing real traffic makes it due again.
+    world.regular = null;
     clock += HOURS(1);
     await cycled(stub);
     expect(posts(INFRA)).toHaveLength(2);

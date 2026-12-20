@@ -943,6 +943,19 @@ describe("error observability", () => {
             "400 Bad Request: azure-openai error: Could not finish the message because max_tokens or model output limit was reached. Please try again with higher max_tokens.",
             "output_limit_too_low",
         ],
+        // A limit above the maximum is not too low.
+        [
+            "max_tokens must be at least 1 and at most 4096, got 8192",
+            "upstream_error",
+        ],
+        [
+            "max_tokens must be at least 16, and at most 4096, got 8192",
+            "upstream_error",
+        ],
+        [
+            "max_tokens must be at least 16 (and at most 4096), got 8192",
+            "upstream_error",
+        ],
         [
             "Unsupported parameter: 'stop' is not supported with this model.",
             "unsupported_parameter",
@@ -980,6 +993,14 @@ describe("error observability", () => {
             requestUrl: new URL("https://flux.example.test/generate"),
         });
         expect(errorCategory(error)).toBe(label);
+    });
+
+    it("discards unrecognized diagnostics even from an untyped caller", () => {
+        const error = UpstreamError.fromProvider(
+            502,
+            JSON.parse('{"diagnostic":"gemini_private-output"}'),
+        );
+        expect(errorCategory(error)).toBe("upstream_error");
     });
 
     it("keeps an empty GPU pool an outage, not a full queue", () => {
@@ -1164,6 +1185,19 @@ describe("error observability", () => {
             code: "context_length_exceeded",
             retryAfter: null,
         },
+        {
+            providerStatus: 400,
+            providerError: {
+                message:
+                    "azure-openai error: max_tokens must be at least 2 for this deployment.",
+            },
+            status: 400,
+            code: "output_token_limit_exceeded",
+            message:
+                "The output token limit is too low for this model. Increase the output token limit before retrying.",
+            maxTokens: 1,
+            retryAfter: null,
+        },
     ])(
         "returns $code and appropriate retry guidance through chat",
         async ({
@@ -1172,6 +1206,8 @@ describe("error observability", () => {
             providerHeaders,
             status,
             code,
+            message,
+            maxTokens,
             retryAfter,
         }) => {
             vi.spyOn(globalThis, "fetch").mockImplementation(async () =>
@@ -1191,6 +1227,7 @@ describe("error observability", () => {
                     body: JSON.stringify({
                         model: "openai/gpt-5-nano",
                         messages: [{ role: "user", content: "test" }],
+                        ...(maxTokens && { max_tokens: maxTokens }),
                     }),
                 }),
                 {
@@ -1204,7 +1241,11 @@ describe("error observability", () => {
             expect(response.status).toBe(status);
             expect(response.headers.get("retry-after")).toBe(retryAfter);
             await expect(response.json()).resolves.toMatchObject({
-                error: { code, details: { upstreamStatus: providerStatus } },
+                error: {
+                    code,
+                    ...(message && { message }),
+                    details: { upstreamStatus: providerStatus },
+                },
             });
         },
     );

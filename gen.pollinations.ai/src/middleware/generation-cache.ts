@@ -226,13 +226,48 @@ function replaceCapturedResponse(
     c.res = captured;
 }
 
+/**
+ * Waits before each extra cache read. A brief storage error must not fail a
+ * request with 503, nor cost a caller a run that already finished and billed.
+ */
+export const CACHE_READ_RETRY_DELAYS_MS = [200, 600];
+
+/** Reads a cache entry, retrying failed reads. It only reads, never generates. */
+export async function readCache(
+    c: Context<GenerationCacheEnv>,
+    adapter: GenerationCacheAdapter,
+    key: string,
+    stage: string,
+    retryDelaysMs = CACHE_READ_RETRY_DELAYS_MS,
+): Promise<Response | null> {
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await adapter.get(c, key);
+        } catch (error) {
+            const retryIn = retryDelaysMs[attempt];
+            c.get("log")
+                .getChild(adapter.label)
+                .error("Error reading cached response {cause}", {
+                    stage,
+                    attempt: attempt + 1,
+                    willRetry: retryIn !== undefined,
+                    ...cacheFailureFields(error),
+                });
+            if (retryIn === undefined) throw error;
+            await new Promise((resolve) => setTimeout(resolve, retryIn));
+        }
+    }
+}
+
 async function lookup(
     c: Context<GenerationCacheEnv>,
     adapter: GenerationCacheAdapter,
     cacheKey: string,
+    stage: string,
+    retryDelaysMs?: number[],
 ): Promise<Response | null> {
     const log = c.get("log").getChild(adapter.label);
-    const cached = await adapter.get(c, cacheKey);
+    const cached = await readCache(c, adapter, cacheKey, stage, retryDelaysMs);
     if (cached) {
         log.info("Cache HIT");
     } else {
@@ -283,13 +318,17 @@ export function createGenerationCache(adapter: GenerationCacheAdapter) {
         const coordinate = track?.streamRequested !== true;
 
         try {
-            const cached = await lookup(c, adapter, cacheKey);
+            // A streamed request generates uncached when the read fails, so
+            // only a request that would get a 503 waits for retries.
+            const cached = await lookup(
+                c,
+                adapter,
+                cacheKey,
+                "lookup",
+                coordinate ? undefined : [],
+            );
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response {cause}", {
-                stage: "lookup",
-                ...cacheFailureFields(error),
-            });
             if (coordinate) {
                 throw new HTTPException(503, {
                     message: "Generation cache is temporarily unavailable",
@@ -323,20 +362,20 @@ export function createGenerationExecutionCache(
     adapter: GenerationCacheAdapter,
 ) {
     return createMiddleware<GenerationCacheEnv>(async (c, next) => {
-        const log = c.get("log").getChild(adapter.label);
         const execution = c.var.generationExecution;
         if (!execution)
             throw new Error("Generation execution context is missing");
         const cacheKey = execution.cacheKey;
 
         try {
-            const cached = await lookup(c, adapter, cacheKey);
+            const cached = await lookup(
+                c,
+                adapter,
+                cacheKey,
+                "execution_lookup",
+            );
             if (cached) return cached;
         } catch (error) {
-            log.error("Error retrieving cached response {cause}", {
-                stage: "execution_lookup",
-                ...cacheFailureFields(error),
-            });
             throw new HTTPException(503, {
                 message: "Generation cache is temporarily unavailable",
                 cause: error,

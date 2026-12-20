@@ -16,6 +16,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
 import {
+    CACHE_READ_RETRY_DELAYS_MS,
     cacheFailureFields,
     createGenerationCache,
     type GenerationCacheAdapter,
@@ -23,7 +24,6 @@ import {
     prepareGenerationRequest,
 } from "@/middleware/generation-cache.ts";
 import {
-    COMPLETED_READ_RETRY_DELAYS_MS,
     deduplicateGeneration,
     type GenerationJob,
 } from "@/middleware/generation-deduplication.ts";
@@ -85,6 +85,7 @@ function createApp(
     adapter: GenerationCacheAdapter,
     stream = false,
     executorBody?: string,
+    apiKeyId = "key-1",
 ) {
     let preflights = 0;
     let originHits = 0;
@@ -107,7 +108,7 @@ function createApp(
             if (executorBody) c.set("generationRequestBody", executorBody);
             c.set("auth", {
                 user: { id: "user-1", tier: "seed" } as never,
-                apiKey: { id: "key-1", rawKey: "pk-secret" },
+                apiKey: { id: apiKeyId, rawKey: "pk-secret" },
                 requireUser: () => ({ id: "user-1", tier: "seed" }) as never,
                 requireModelAccess: () => {},
             });
@@ -387,7 +388,27 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(1);
     });
 
-    it("replays all multipart fields, again after a joiner's refusal, while excluding credentials from cache identity", async () => {
+    it("generates a stream uncached without retrying a failed lookup", async () => {
+        const adapter = createAdapter(new Map());
+        const get = vi
+            .spyOn(adapter, "get")
+            .mockRejectedValue(
+                new Error("get: We encountered an internal error. (10001)"),
+            );
+        const generation = createApp(adapter, true);
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            {} as CloudflareBindings,
+            executionContext(),
+        );
+
+        expect(await response.text()).toBe("origin");
+        expect(get).toHaveBeenCalledTimes(1);
+        expect(generation.originHits).toBe(1);
+    });
+
+    it("replays all multipart fields while excluding credentials from cache identity", async () => {
         const cache = new Map<string, string>();
         const jobs: ReceivedJob[] = [];
         const adapter = createAdapter(cache);
@@ -408,18 +429,6 @@ describe("generation request deduplication", () => {
                     ) => {
                         const job = { ...head, body };
                         jobs.push(job);
-                        // The shared run first ends with its owner's refusal,
-                        // so this caller runs once more on its own account.
-                        if (jobs.length === 1)
-                            return {
-                                status: "failed" as const,
-                                ranFor: "another-request",
-                                error: {
-                                    httpStatus: 402,
-                                    headers: [],
-                                    body: new Uint8Array(),
-                                },
-                            };
                         cache.set(job.cache.key, "generated");
                         return { status: "cached" as const };
                     },
@@ -446,38 +455,64 @@ describe("generation request deduplication", () => {
         );
 
         expect(await response.text()).toBe("generated");
-        expect(jobs).toHaveLength(2);
-        // Each run encodes the form again, under its own boundary.
-        for (const job of jobs) {
-            const contentType = new Headers(job.request.headers).get(
-                "content-type",
+        expect(jobs).toHaveLength(1);
+        const [job] = jobs;
+        const contentType = new Headers(job.request.headers).get(
+            "content-type",
+        );
+        expect(contentType).toContain("multipart/form-data; boundary=");
+        const replayed = await new Request(job.request.url, {
+            ...job.request,
+            body: job.body,
+        }).formData();
+        expect(replayed.get("key")).toBe("body-secret");
+        // Cache identity: each file's SHA-256, name and type, without the key.
+        expect(job.cache.key).toBe(
+            stableStringify({
+                model: ["voice-transform"],
+                audio: [
+                    {
+                        file: "voice.wav",
+                        type: "audio/wav",
+                        hash: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+                    },
+                ],
+            }),
+        );
+        expect(replayed.get("model")).toBe("voice-transform");
+        const audio = replayed.get("audio");
+        expect(audio).toBeInstanceOf(File);
+        expect(new Uint8Array(await (audio as File).arrayBuffer())).toEqual(
+            new Uint8Array([1, 2, 3]),
+        );
+    });
+
+    it("shares a running generation only between requests with the same key", async () => {
+        const names: string[] = [];
+        const bindings = {
+            GENERATION_COORDINATOR: {
+                getByName: (name: string) => {
+                    names.push(name);
+                    return {
+                        startAndWait: async () => ({
+                            status: "uncached" as const,
+                            body: "generated",
+                            headers: [],
+                        }),
+                    };
+                },
+            },
+        } as unknown as CloudflareBindings;
+        const adapter = createAdapter(new Map());
+        for (const keyId of ["key-1", "key-1", "key-2"])
+            await createApp(adapter, false, undefined, keyId).app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                bindings,
+                executionContext(),
             );
-            expect(contentType).toContain("multipart/form-data; boundary=");
-            const replayed = await new Request(job.request.url, {
-                ...job.request,
-                body: job.body,
-            }).formData();
-            expect(replayed.get("key")).toBe("body-secret");
-            // Cache identity: each file's SHA-256, name and type, without the key.
-            expect(job.cache.key).toBe(
-                stableStringify({
-                    model: ["voice-transform"],
-                    audio: [
-                        {
-                            file: "voice.wav",
-                            type: "audio/wav",
-                            hash: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
-                        },
-                    ],
-                }),
-            );
-            expect(replayed.get("model")).toBe("voice-transform");
-            const audio = replayed.get("audio");
-            expect(audio).toBeInstanceOf(File);
-            expect(new Uint8Array(await (audio as File).arrayBuffer())).toEqual(
-                new Uint8Array([1, 2, 3]),
-            );
-        }
+
+        expect(names[0]).toBe(names[1]);
+        expect(names[2]).not.toBe(names[0]);
     });
 
     it("fails closed when the coordinator binding is missing", async () => {
@@ -497,19 +532,26 @@ describe("generation request deduplication", () => {
     });
 
     it.each([
+        [402, "INSUFFICIENT_BALANCE"],
         [422, "content_policy_violation"],
         [429, "community_model_rate_limit"],
         [429, "rate_limit_exceeded"],
+        [502, "upstream_error"],
     ])(
         "replays a joined %s %s without another execution",
         async (status, code) => {
             const generation = createApp(createAdapter(new Map()));
-            const payload = { error: { code } };
+            const payload = {
+                error: {
+                    code,
+                    ...(status === 502 && { fixUrl: "/edit-key?id=own-key" }),
+                },
+            };
             const startAndWait = vi.fn(async () => ({
                 status: "failed",
-                ranFor: "another-request",
                 error: {
                     httpStatus: status,
+                    skippedPaidFallback: status === 502,
                     headers: [
                         ["content-type", "application/json"],
                         ["retry-after", "30"],
@@ -547,9 +589,8 @@ describe("generation request deduplication", () => {
                 fixUrl: "https://enter.pollinations.ai",
             },
         };
-        const startAndWait = vi.fn(async (job: GenerationJob) => ({
+        const startAndWait = vi.fn(async (_job: GenerationJob) => ({
             status: "failed",
-            ranFor: job.requestId,
             error: {
                 httpStatus: 402,
                 headers: [
@@ -724,10 +765,10 @@ describe("generation request deduplication", () => {
             );
             expect(get).toHaveBeenCalledTimes(
                 failure === "initial-cache"
-                    ? 1
+                    ? 1 + CACHE_READ_RETRY_DELAYS_MS.length
                     : failure === "rpc"
                       ? 2
-                      : 2 + COMPLETED_READ_RETRY_DELAYS_MS.length,
+                      : 2 + CACHE_READ_RETRY_DELAYS_MS.length,
             );
             expect(generation.originHits).toBe(0);
         },
@@ -772,42 +813,51 @@ describe("generation request deduplication", () => {
         });
     });
 
-    it("retries a failed read of a finished generation instead of failing a billed request", async () => {
-        const cache = new Map<string, string>();
-        const adapter = createAdapter(cache);
-        const read = adapter.get.bind(adapter);
-        const get = vi
-            .spyOn(adapter, "get")
-            .mockImplementation(async (c, key) => {
-                // Initial lookup misses; the first read after the run fails.
-                if (get.mock.calls.length === 2) {
-                    throw new Error(
-                        "get: We encountered an internal error. Please try again. (10001)",
-                    );
-                }
-                return read(c, key);
+    it.each([
+        ["the initial lookup", 1],
+        ["a finished generation", 2],
+    ])(
+        "retries a failed read of %s instead of failing with 503",
+        async (_, failingCall) => {
+            const cache = new Map<string, string>();
+            const adapter = createAdapter(cache);
+            const read = adapter.get.bind(adapter);
+            const get = vi
+                .spyOn(adapter, "get")
+                .mockImplementation(async (c, key) => {
+                    // One read fails once: the lookup, or the read after the run.
+                    if (get.mock.calls.length === failingCall) {
+                        throw new Error(
+                            "get: We encountered an internal error. Please try again. (10001)",
+                        );
+                    }
+                    return read(c, key);
+                });
+            const startAndWait = vi.fn(async () => {
+                cache.set("same-request", "generated-once");
+                return { status: "generated" };
             });
-        const startAndWait = vi.fn(async () => {
-            cache.set("same-request", "generated-once");
-            return { status: "generated" };
-        });
-        const generation = createApp(adapter);
-        const response = await generation.app.fetch(
-            new Request("https://gen.pollinations.ai/generate"),
-            {
-                GENERATION_COORDINATOR: {
-                    getByName: () => ({ startAndWait, join: async () => null }),
-                },
-            } as unknown as CloudflareBindings,
-            executionContext(),
-        );
-        expect(response.status).toBe(200);
-        expect(await response.text()).toBe("generated-once");
-        expect(response.headers.get("X-Cache")).toBe("MISS");
-        expect(startAndWait).toHaveBeenCalledTimes(1);
-        expect(get).toHaveBeenCalledTimes(3);
-        expect(generation.originHits).toBe(0);
-    });
+            const generation = createApp(adapter);
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: {
+                        getByName: () => ({
+                            startAndWait,
+                            join: async () => null,
+                        }),
+                    },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+            expect(response.status).toBe(200);
+            expect(await response.text()).toBe("generated-once");
+            expect(response.headers.get("X-Cache")).toBe("MISS");
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(get).toHaveBeenCalledTimes(3);
+            expect(generation.originHits).toBe(0);
+        },
+    );
 
     it("reads a saved result once after an RPC failure without restarting generation", async () => {
         const cache = new Map<string, string>();

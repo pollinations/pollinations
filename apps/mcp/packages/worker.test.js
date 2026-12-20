@@ -95,6 +95,31 @@ test("nuget_package reports both the newest and the newest stable version", asyn
     assert.equal(urls.length, 1);
 });
 
+test("nuget_package keeps text and array tags", async (t) => {
+    let tags;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            totalHits: 1,
+            data: [{ id: "Example.Package", version: "1.0.0", tags }],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const [input, expected] of [
+        ["  json   serialization .NET  ", ["json", "serialization", ".NET"]],
+        [
+            ["json", "serialization"],
+            ["json", "serialization"],
+        ],
+        [undefined, []],
+    ]) {
+        tags = input;
+        const result = await call(client, "nuget_package", {
+            id: "Example.Package",
+        });
+        assert.deepEqual(result.tags, expected);
+    }
+});
+
 test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {
     const versions = [
         { version: "1.0.0" },
@@ -1620,5 +1645,52 @@ test("Hex.pm invalid package names fail with zero upstream calls", async (t) => 
             lookup({ ecosystem: "hex", name }),
             /Invalid hex package name/,
         );
+    }
+});
+
+test("nuget_package matches NuGet-normalized versions", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            data: [
+                {
+                    id: "Newtonsoft.Json",
+                    version: "13.0.3",
+                    versions: [
+                        { version: "5.0.1.1" },
+                        { version: "13.0.3-beta.1" },
+                        { version: "13.0.3", downloads: 42 },
+                    ],
+                },
+            ],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const version of ["13.0.3.0", "13.00.3", "13.0.3+build.9"]) {
+        const data = await call(client, "nuget_package", {
+            id: "Newtonsoft.Json",
+            version,
+        });
+        assert.deepEqual(data.requestedVersion, {
+            version: "13.0.3",
+            downloads: 42,
+            isPrerelease: false,
+        });
+    }
+    const preview = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "13.0.3-BETA.1",
+    });
+    assert.equal(preview.requestedVersion.version, "13.0.3-beta.1");
+    const revised = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "5.0.1.1",
+    });
+    assert.equal(revised.requestedVersion.version, "5.0.1.1");
+    for (const version of ["13.0.4", "5.0.1", "13.0.3+"]) {
+        const failure = await client.callTool({
+            name: "nuget_package",
+            arguments: { id: "Newtonsoft.Json", version },
+        });
+        assert.equal(failure.isError, true);
     }
 });

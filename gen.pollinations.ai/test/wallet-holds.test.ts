@@ -2036,6 +2036,51 @@ describe("text requests through the gateway", () => {
         });
     });
 
+    it("tries no other provider once the caller has left", async () => {
+        const { key, userId } = await account({ pack: 1 });
+        const caller = new AbortController();
+        const providers: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (!req.url.includes("/chat/completions"))
+                    return Response.json({ data: [] });
+                providers.push(new URL(req.url).hostname);
+                // The caller leaves while the first provider fails.
+                caller.abort();
+                return Response.json(
+                    { error: { message: "Unavailable" } },
+                    { status: 503 },
+                );
+            },
+        );
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${key}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(
+                    request({ model: "openai/gpt-4o-mini", stream: true }),
+                ),
+                signal: caller.signal,
+            }),
+            {
+                ...holdEnv(),
+                OPENAI_API_KEY: "test-openai",
+                OPENROUTER_API_KEY: "test-openrouter",
+            },
+            ctx,
+        );
+        await response.text();
+        await waitOnExecutionContext(ctx);
+        expect(providers).toEqual(["api.openai.com"]);
+        expect(await heldTotal(userId)).toBe(0);
+        expect((await getUserBalance(db, userId)).packBalance).toBe(1);
+    });
+
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({
             messages: [

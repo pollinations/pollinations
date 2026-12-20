@@ -27,12 +27,17 @@ export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
     capability: "Capability",
 };
 
-const formatFilterValue = (filter: ModelQueryFilter): string =>
-    filter.key === "id" || filter.key === "publisher"
-        ? filter.value
-        : filter.value.replaceAll("-", " ");
+function formatFilterValue(key: ModelQueryFilter["key"], value: string) {
+    if (key === "status" && value === "unknown") return "No data";
+    return key === "id" || key === "publisher"
+        ? value
+        : value.replaceAll("-", " ");
+}
 
 type ModelFilterTokensProps = {
+    scopeOptions?: (
+        key: "source" | "status",
+    ) => { value: string; disabled: boolean }[];
     tokens: ModelQueryFilterToken[];
     draft?: ModelQueryDraftFilter;
     pendingRemovalIndex?: number;
@@ -42,6 +47,11 @@ type ModelFilterTokensProps = {
 
 export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
     tokens,
+    scopeOptions = (key) =>
+        getModelQuerySuggestions(`${key}:`, []).map((option) => ({
+            value: getModelQueryDraftSuggestionValue(option).trim(),
+            disabled: false,
+        })),
     draft,
     pendingRemovalIndex,
     onEdit,
@@ -54,12 +64,10 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                 className="pointer-events-none ml-1 mr-0.5 h-4 w-4 shrink-0 text-theme-text-muted"
             />
             {tokens.map((token) => {
-                const label = MODEL_FILTER_LABELS[token.filter.key];
-                const value = formatFilterValue(token.filter);
-                if (
-                    token.filter.key === "source" ||
-                    token.filter.key === "status"
-                ) {
+                const { key, value: current } = token.filter;
+                const label = MODEL_FILTER_LABELS[key];
+                const value = formatFilterValue(key, current);
+                if (key === "source" || key === "status") {
                     return (
                         <Dropdown
                             key={`${token.index}:${token.filter.key}`}
@@ -68,7 +76,11 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                                 <EditableComboboxToken
                                     label={label}
                                     value={value}
-                                    className="catalog-filter-trigger capitalize"
+                                    className={
+                                        current === "unknown"
+                                            ? "catalog-filter-trigger"
+                                            : "catalog-filter-trigger capitalize"
+                                    }
                                     highlighted={
                                         pendingRemovalIndex === token.index
                                     }
@@ -77,35 +89,33 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                             )}
                         >
                             {(close) =>
-                                getModelQuerySuggestions(
-                                    `${token.filter.key}:`,
-                                    [],
-                                ).map((option) => {
-                                    const nextValue =
-                                        getModelQueryDraftSuggestionValue(
-                                            option,
-                                        ).trim();
-                                    return (
-                                        <DropdownItem
-                                            key={nextValue}
-                                            type="button"
-                                            aria-pressed={
-                                                token.filter.value === nextValue
-                                            }
-                                            onClick={() => {
-                                                onChange(token, nextValue);
-                                                close();
-                                            }}
-                                            className="catalog-filter-option capitalize"
-                                        >
-                                            {nextValue}
-                                            <CheckIcon
-                                                aria-hidden="true"
-                                                className={`ml-auto h-3.5 w-3.5 shrink-0 ${token.filter.value === nextValue ? "" : "invisible"}`}
-                                            />
-                                        </DropdownItem>
-                                    );
-                                })
+                                scopeOptions(key).map(
+                                    ({ value: nextValue, disabled }) => {
+                                        const selected = current === nextValue;
+                                        return (
+                                            <DropdownItem
+                                                key={nextValue}
+                                                type="button"
+                                                disabled={disabled && !selected}
+                                                aria-pressed={selected}
+                                                onClick={() => {
+                                                    onChange(token, nextValue);
+                                                    close();
+                                                }}
+                                                className={`catalog-filter-option disabled:cursor-not-allowed! disabled:opacity-50 ${nextValue === "unknown" ? "" : "capitalize"}`}
+                                            >
+                                                {formatFilterValue(
+                                                    key,
+                                                    nextValue,
+                                                )}
+                                                <CheckIcon
+                                                    aria-hidden="true"
+                                                    className={`ml-auto h-3.5 w-3.5 shrink-0 ${selected ? "" : "invisible"}`}
+                                                />
+                                            </DropdownItem>
+                                        );
+                                    },
+                                )
                             }
                         </Dropdown>
                     );

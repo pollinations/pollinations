@@ -1,11 +1,12 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
+import type { ModelHealth } from "@shared/registry/model-info.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
 import type { ModelCategory } from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
 
 export type ModelAccess = "paid" | "quest" | "free";
 export type ModelSource = "official" | "community";
-export type ModelStatus = "all" | "healthy" | "reliable";
+export type ModelStatus = "all" | "reliable" | ModelHealth["status"];
 
 export type ModelQueryFilter =
     | { key: "access"; value: ModelAccess }
@@ -36,6 +37,12 @@ export type ModelQueryDraftFilter = {
 
 const ACCESS_VALUES: readonly ModelAccess[] = ["paid", "quest", "free"];
 const SOURCE_VALUES: readonly ModelSource[] = ["official", "community"];
+const HEALTH_STATES = [
+    "healthy",
+    "degraded",
+    "down",
+    "unknown",
+] as const satisfies readonly ModelHealth["status"][];
 const STATUS_VALUES: readonly ModelStatus[] = ["all", "reliable", "healthy"];
 export const MODEL_QUERY_FILTER_KEYS = [
     "access",
@@ -85,9 +92,9 @@ function parseModelQueryFilter(
             return isModelSource(value) ? { key, value } : undefined;
         case "status":
             return value === "all" ||
-                value === "healthy" ||
-                value === "reliable"
-                ? { key, value }
+                value === "reliable" ||
+                HEALTH_STATES.some((state) => state === value)
+                ? { key, value: value as ModelStatus }
                 : undefined;
         case "success": {
             const minimum = Number(value);
@@ -136,6 +143,20 @@ export function getExplicitModelQuerySource(
     query: ParsedModelQuery,
 ): ModelSource | undefined {
     return query.filters.find((filter) => filter.key === "source")?.value;
+}
+
+/** A typed source or status replaces the corresponding dropdown value. */
+export function commitCatalogScope(query: string) {
+    const seen = new Set<string>();
+    return getModelQueryFilterTokens(query, ["source", "status"]).reduceRight(
+        (text, { filter, index }) => {
+            if (seen.has(filter.key))
+                return removeModelQueryFilterToken(text, index);
+            seen.add(filter.key);
+            return text;
+        },
+        query,
+    );
 }
 
 /** Make default catalog filters visible and editable in the search bar. */
@@ -274,7 +295,54 @@ function getModelPublisher(model: ModelPrice): string | null {
     return model.publisher?.trim().toLowerCase().replace(/\s+/g, "-") ?? null;
 }
 
-function getFilterValues(key: string, models: ModelPrice[]): string[] {
+/** Scope dropdowns replace their own token. All other constraints still apply. */
+export function catalogScopeOptions(
+    key: "source" | "status",
+    models: ModelPrice[],
+    query: ParsedModelQuery,
+) {
+    const remaining = {
+        ...query,
+        filters: query.filters.filter((filter) => filter.key !== key),
+    };
+    const matching = models.filter((model) =>
+        matchesModelQuery(model, remaining),
+    );
+    const choices: ModelQueryFilter[] =
+        key === "source"
+            ? SOURCE_VALUES.map((value) => ({ key, value }))
+            : [
+                  { key, value: "all" },
+                  ...HEALTH_STATES.map((value) => ({ key, value })),
+              ];
+    return choices.map((choice) => ({
+        value: choice.value,
+        disabled:
+            choice.value !== "all" &&
+            !matching.some((model) => matchesFilter(model, choice)),
+    }));
+}
+
+function getHealthStatus(model: ModelPrice) {
+    return model.health?.success_rate == null ? "unknown" : model.health.status;
+}
+
+function getFilterValues(
+    key: string,
+    models: ModelPrice[],
+    catalogQuery?: ParsedModelQuery,
+): string[] {
+    if (catalogQuery) {
+        if (key === "source" || key === "status") {
+            return catalogScopeOptions(key, models, catalogQuery)
+                .filter((option) => !option.disabled)
+                .map((option) => option.value);
+        }
+        models = models.filter((model) =>
+            matchesModelQuery(model, catalogQuery),
+        );
+        if (key === "access") return models.map(getModelAccess);
+    }
     switch (key) {
         case "access":
             return [...ACCESS_VALUES];
@@ -306,6 +374,7 @@ export function getModelQuerySuggestions(
     query: string,
     models: ModelPrice[],
     supportedKeys: readonly ModelQueryFilterKey[] = MODEL_QUERY_FILTER_KEYS,
+    catalogQuery?: ParsedModelQuery,
 ): string[] {
     const tokenStart = query.lastIndexOf(" ") + 1;
     const prefix = query.slice(0, tokenStart);
@@ -320,7 +389,7 @@ export function getModelQuerySuggestions(
             : supportedKeys.includes(
                     token.slice(0, separator) as ModelQueryFilterKey,
                 )
-              ? getFilterValues(token.slice(0, separator), models)
+              ? getFilterValues(token.slice(0, separator), models, catalogQuery)
                     .filter((value) =>
                         value.startsWith(token.slice(separator + 1)),
                     )
@@ -341,9 +410,12 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
             return Boolean(model.community) === (filter.value === "community");
         case "status":
             if (filter.value === "all") return true;
-            if (filter.value === "reliable" && model.community)
-                return model.health?.listed !== false;
-            return model.health?.status === "healthy";
+            // Preserve the listing rule in existing status:reliable links.
+            if (filter.value === "reliable")
+                return model.community
+                    ? model.health?.listed !== false
+                    : model.health?.status === "healthy";
+            return getHealthStatus(model) === filter.value;
         case "success": {
             // Match the API: the cutoff applies to community models and
             // agents; official models stay visible.

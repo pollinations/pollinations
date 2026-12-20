@@ -111,7 +111,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
-import { releaseRequestHold } from "../utils/wallet-hold.ts";
+import { releaseFunds, releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
     model: string;
@@ -193,8 +193,10 @@ export type TrackEnv = {
 };
 
 // Cloudflare stops a request's background work 30 s after the caller leaves.
-// A stream whose usage has not arrived by then pays its hold instead.
-const DISCONNECTED_USAGE_GRACE_MS = 25_000;
+// A stream whose usage has not arrived 20 s after that pays its hold instead,
+// and a provider that has not answered by then has its hold released. The
+// last 10 s are for those D1 writes, which retry while D1 is overloaded.
+const DISCONNECTED_USAGE_GRACE_MS = 20_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
 export const track = (eventType: EventType) =>
@@ -331,6 +333,31 @@ export const track = (eventType: EventType) =>
             attempts,
         });
 
+        // Cloudflare's 30 s after a disconnect count from when the caller
+        // left, whether or not the provider has answered yet.
+        let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
+        let disconnectedAt: number | undefined;
+        let billingStarted = false;
+        let handlerDone = false;
+        const deadline = new AbortController();
+        const disconnected = () => {
+            if (billingStarted || disconnectedAt) return;
+            disconnectedAt = Date.now();
+            disconnectTimer = setTimeout(
+                () => deadline.abort(),
+                DISCONNECTED_USAGE_GRACE_MS,
+            );
+        };
+        c.req.raw.signal.addEventListener("abort", disconnected);
+        // A provider that has not answered by the deadline may answer too late
+        // to settle, so its hold is released while there is time.
+        deadline.signal.addEventListener("abort", () => {
+            if (handlerDone) return;
+            const hold = c.var.walletHold;
+            c.set("walletHold", undefined);
+            c.executionCtx.waitUntil(releaseFunds(c, hold));
+        });
+
         // A caller that disconnects cancels whatever the request still
         // awaits. The handler holds wallet funds while it waits for the
         // provider, so it keeps running until the hold is settled or
@@ -339,6 +366,7 @@ export const track = (eventType: EventType) =>
         const handled = next();
         c.executionCtx.waitUntil(handled.catch(() => {}));
         await handled;
+        handlerDone = true;
 
         // Audio and embeddings handlers return only a Response, so they pass
         // the provider's ID on an internal header.
@@ -352,9 +380,6 @@ export const track = (eventType: EventType) =>
         // caller only receives that captured result and must not emit it again.
         if (c.var.track.detachedExecutionTracked) return;
 
-        let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
-        let disconnectedAt: number | undefined;
-        let billingStarted = false;
         c.executionCtx.waitUntil(
             (async () => {
                 const userId = userTracking.userId;
@@ -385,7 +410,6 @@ export const track = (eventType: EventType) =>
                         ?.includes("text/event-stream") &&
                     response.headers.get("x-cache") !== "HIT"
                 ) {
-                    const deadline = new AbortController();
                     requestTracking.disconnect = {
                         deadline: deadline.signal,
                         // The hold includes an app's markup, which
@@ -400,14 +424,7 @@ export const track = (eventType: EventType) =>
                     // fails first and clears the timer.
                     const client = c.res.body.pipeThrough(
                         new TransformStream<Uint8Array, Uint8Array>({
-                            cancel() {
-                                if (billingStarted) return;
-                                disconnectedAt = Date.now();
-                                disconnectTimer = setTimeout(
-                                    () => deadline.abort(),
-                                    DISCONNECTED_USAGE_GRACE_MS,
-                                );
-                            },
+                            cancel: disconnected,
                         }),
                     );
                     c.res = new Response(client, c.res);

@@ -1344,7 +1344,11 @@ describe("text requests through the gateway", () => {
         },
     );
 
-    it("keeps a request running after its caller leaves, until its hold settles", async () => {
+    /**
+     * Starts a stream whose caller can leave, as Cloudflare reports it: the
+     * request's signal aborts and the response body is cancelled.
+     */
+    async function leavingChat() {
         const { key, userId } = await account({ pack: 1 });
         let answer: (response: Response) => void = () => {};
         mockProvider(
@@ -1353,14 +1357,19 @@ describe("text requests through the gateway", () => {
                     answer = resolve;
                 }),
         );
+        const stream = new TextEncoderStream();
+        const caller = new AbortController();
         const ctx = createExecutionContext();
-        const pending = new Set<Promise<unknown>>();
+        const settled = new Set<Promise<unknown>>();
+        const handed: Promise<unknown>[] = [];
         const waitUntil = ctx.waitUntil.bind(ctx);
         vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
-            pending.add(promise);
-            promise.finally(() => pending.delete(promise));
+            handed.push(promise);
+            promise.finally(() => settled.add(promise)).catch(() => {});
             waitUntil(promise);
         });
+        // Never awaited by a caller: once it leaves, Cloudflare waits only
+        // for the work handed to waitUntil.
         const response = worker.fetch(
             new Request("https://gen.pollinations.ai/v1/chat/completions", {
                 method: "POST",
@@ -1368,20 +1377,125 @@ describe("text requests through the gateway", () => {
                     authorization: `Bearer ${key}`,
                     "content-type": "application/json",
                 },
-                body: JSON.stringify(request()),
+                body: JSON.stringify(request({ stream: true })),
+                signal: caller.signal,
             }),
             holdEnv(),
             ctx,
         );
         await vi.waitUntil(async () => (await heldTotal(userId)) > 0);
-        await new Promise((resolve) => setTimeout(resolve, 50));
+        return {
+            userId,
+            ctx,
+            provider: stream.writable.getWriter(),
+            held: await heldTotal(userId),
+            leave() {
+                caller.abort();
+                response.then((r) => r.body?.cancel()).catch(() => {});
+            },
+            answer: () =>
+                answer(
+                    new Response(stream.readable, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+                ),
+            /** Work handed to waitUntil that has not finished. */
+            running: () => handed.filter((promise) => !settled.has(promise)),
+            settled: (promise: Promise<unknown>) => settled.has(promise),
+        };
+    }
+
+    /** Whether the hold is gone without letting any more time pass. */
+    async function holdGoneNow(userId: string) {
+        for (let read = 0; read < 50; read++)
+            if ((await heldTotal(userId)) === 0) return true;
+        return false;
+    }
+
+    const charges = async (userId: string) => ({
+        pack: (await getUserBalance(db, userId)).packBalance,
+        events: vi
+            .mocked(fetch)
+            .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
+            .map(([, init]) => JSON.parse(String(init?.body))),
+    });
+    const rates = getPriceDefinitionForModel(definition);
+    const priceOf = (completionTokens: number) =>
+        10 * (rates.promptTextTokens ?? 0) +
+        completionTokens * (rates.completionTextTokens ?? 0);
+    const finished = (completionTokens: number) =>
+        chunk({ choices: [], usage: usage(completionTokens) }) +
+        "data: [DONE]\n\n";
+
+    it("keeps a request running after its caller leaves, and settles it once", async () => {
+        const chat = await leavingChat();
+        chat.leave();
+        const running = chat.running();
+        chat.answer();
+        chat.provider
+            .write(finished(100))
+            .then(() => chat.provider.close())
+            .catch(() => {});
+        await vi.waitUntil(async () => (await heldTotal(chat.userId)) === 0);
         // A disconnect cancels all work not handed to waitUntil, so the
-        // request waiting on its provider must be there while it holds funds.
-        expect(pending.size).toBeGreaterThan(0);
-        answer(completion(10));
-        await response;
-        await waitOnExecutionContext(ctx);
-        expect(await heldTotal(userId)).toBe(0);
+        // request waiting on its provider must have been there.
+        expect(running.some(chat.settled)).toBe(true);
+        await waitOnExecutionContext(chat.ctx);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+        expect(events).toHaveLength(1);
+        expect(events[0].totalPrice).toBeCloseTo(priceOf(100), 7);
+    });
+
+    it("bills the hold of a stream that starts 10 s after its caller left, 20 s after leaving", async () => {
+        const chat = await leavingChat();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            chat.leave();
+            await vi.advanceTimersByTimeAsync(10_000);
+            chat.answer();
+            await chat.provider.write(
+                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
+            );
+            await vi.advanceTimersByTimeAsync(10_000);
+            expect(await holdGoneNow(chat.userId)).toBe(true);
+            chat.provider.close().catch(() => {});
+            await vi.runOnlyPendingTimersAsync();
+        } finally {
+            vi.useRealTimers();
+        }
+        await waitOnExecutionContext(chat.ctx);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - chat.held, 7);
+        expect(events).toHaveLength(1);
+        expect(events[0]).toMatchObject({
+            responseStatus: 499,
+            errorResponseCode: "client_disconnected",
+        });
+    });
+
+    it("releases the hold when the provider has not answered 20 s after its caller left", async () => {
+        const chat = await leavingChat();
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+        try {
+            chat.leave();
+            await vi.advanceTimersByTimeAsync(20_000);
+            expect(await holdGoneNow(chat.userId)).toBe(true);
+            // A provider that still answers in time is charged once.
+            chat.answer();
+            chat.provider
+                .write(finished(100))
+                .then(() => chat.provider.close())
+                .catch(() => {});
+            await vi.runOnlyPendingTimersAsync();
+        } finally {
+            vi.useRealTimers();
+        }
+        await waitOnExecutionContext(chat.ctx);
+        expect(await heldTotal(chat.userId)).toBe(0);
+        const { pack, events } = await charges(chat.userId);
+        expect(pack).toBeCloseTo(1 - priceOf(100), 7);
+        expect(events).toHaveLength(1);
     });
 
     it("lets the Quest balance pay for a question about an image", async () => {

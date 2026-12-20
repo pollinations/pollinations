@@ -8,13 +8,19 @@ import { config } from "../../config.ts";
 
 export type ModelStats = Record<
     string,
-    { avgCost: number; requestCount: number; userCount?: number }
+    {
+        avgCost: number;
+        requestCount: number;
+        userCount?: number;
+        avgResponseMs?: number | null;
+    }
 >;
 
 type TinybirdResponse = {
     data?: Array<{
         model: string;
         avg_cost_usd: number;
+        avg_response_ms?: number | null;
         request_count?: number;
         priced_success_count?: number;
         user_count?: number;
@@ -50,6 +56,7 @@ export function useModelStats(): {
                 for (const row of data.data || []) {
                     statsMap[row.model] = {
                         avgCost: row.avg_cost_usd,
+                        avgResponseMs: row.avg_response_ms,
                         requestCount:
                             row.request_count ?? row.priced_success_count ?? 0,
                         userCount: row.user_count,

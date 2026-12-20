@@ -1,5 +1,5 @@
 import type { DecisionQuestion } from "@pollinations/sdk";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
+import { playgroundModelOverride } from "../../../../shared/playground-model-overrides";
 import type { PlaySearch } from "../../routes/-play-search";
 
 export const URGENCY_EXAMPLE =

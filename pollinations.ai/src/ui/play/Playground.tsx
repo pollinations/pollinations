@@ -56,7 +56,6 @@ import {
     modalityBgVar,
     modalityTextColor,
 } from "@pollinations/ui/gen";
-import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     Fragment,
@@ -69,6 +68,21 @@ import {
     useState,
 } from "react";
 import {
+    audioEndpoint,
+    audioTaskForModel,
+    audioTaskIds,
+} from "../../../../shared/audio-endpoint";
+import { ModelFilterTabs } from "../../../../shared/model-filter-tabs";
+import {
+    acceptsFramePair,
+    fastModelsByTime,
+    imageFilters,
+    type ModelRunStat,
+    matchesModelFilter,
+    modelFiltersForCategory,
+    videoFilters,
+} from "../../../../shared/model-filters";
+import {
     calculatePerPollen,
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
@@ -77,12 +91,10 @@ import { mediaInputs } from "../../../../shared/registry/media-inputs";
 import { hasFreePricing } from "../../../../shared/registry/public-pricing";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
 import { AgentChat, NewChatButton } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { agentExampleInput } from "./agent-turn";
-import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
@@ -123,9 +135,7 @@ import {
 import {
     audioConstraintError,
     audioFilesForModelSwitch,
-    audioGroupForModel,
     audioInputError,
-    audioTaskForModel,
     generatePlaygroundAudio,
     isVideo,
     supportsAudioLength,
@@ -135,12 +145,7 @@ import {
 import { RunAnnouncement } from "./RunAnnouncement";
 import { RunStatBadge } from "./RunStatBadge";
 import { isConnectionDropped } from "./reconnect";
-import {
-    fastModelsByTime,
-    formatRunCost,
-    formatRunTime,
-    type ModelRunStat,
-} from "./run-stats";
+import { formatRunCost, formatRunTime } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
 import { useAgentChat } from "./use-agent-chat";
@@ -605,58 +610,8 @@ function VoicePicker({
     );
 }
 
-const imageFilters = { edit: "Edit", gif: "GIF", svg: "SVG", "4k": "4K" };
-const videoFilters = {
-    end_frame: "First + last frames",
-    reference_videos: "Reference video",
-    audio_output: "With sound",
-    "4k": "4K",
-};
 const image4KDimensions = { width: "3840", height: "2160" };
 const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
-
-const imageFilterOptions = ["All", ...Object.values(imageFilters)];
-const audioFilters = ["All", ...new Set(Object.values(audioTaskGroups))];
-
-function acceptsFramePair(model: PlaygroundModel) {
-    return (
-        model.videoCapabilities.includes("start_frame") &&
-        model.videoCapabilities.includes("end_frame")
-    );
-}
-
-function matchesModelFilter(model: PlaygroundModel, filter: string) {
-    if (filter === "All") return true;
-    if (model.agent) return matchesAgentFilter(model, filter);
-    if (model.category === "audio") return audioGroupForModel(model) === filter;
-    if (model.category === "video") {
-        if (filter === videoFilters.end_frame) return acceptsFramePair(model);
-        if (filter === videoFilters["4k"])
-            return model.resolutions.some(
-                (size) => size.toLowerCase() === "4k",
-            );
-        if (filter === videoFilters.reference_videos)
-            return model.videoCapabilities.includes("reference_videos");
-        if (filter === videoFilters.audio_output)
-            return model.videoCapabilities.includes("audio_output");
-        return false;
-    }
-    switch (filter) {
-        case imageFilters.edit:
-            return (
-                model.inputModalities.includes("image") &&
-                (model.maxReferenceImages ?? 0) > 0
-            );
-        case imageFilters.gif:
-            return !!model.outputFormats?.gif;
-        case imageFilters.svg:
-            return model.outputFormats?.svg?.mode === "native";
-        case imageFilters["4k"]:
-            return model.resolutions.length
-                ? model.resolutions.some((size) => size.toLowerCase() === "4k")
-                : !!playgroundModelOverride(model.id)?.supports4K;
-    }
-}
 
 function estimatePerDollar(model: PlaygroundModel, medianCost?: number | null) {
     const count = calculatePerPollen({
@@ -697,26 +652,20 @@ function ModelPicker({
     }, [models, stats]);
     function matches(model: PlaygroundModel, value: string) {
         if (value === "Fast") return fastModels.has(model.id);
+        if (model.agent && value !== "All")
+            return matchesAgentFilter(model, value);
         return matchesModelFilter(model, value);
     }
     const filterOptions = models[0]?.agent
         ? agentFilters
-        : category === "video"
-          ? ["All", ...Object.values(videoFilters)]
-          : imageModels
-            ? imageFilterOptions
-            : category === "audio"
-              ? audioFilters
-              : [];
+        : modelFiltersForCategory(category);
     const [questOnly, setQuestOnly] = useState(false);
     const eligibleModels = questOnly
         ? models.filter((model) => !model.paidOnly)
         : models;
-    const filters = [
-        "All",
-        "Fast",
-        ...filterOptions.filter((value) => value !== "All"),
-    ].filter((value) => models.some((model) => matches(model, value)));
+    const filters = ["All", "Fast", ...filterOptions].filter((value) =>
+        models.some((model) => matches(model, value)),
+    );
     const activeFilter = filters.includes(filter) ? filter : "All";
     const visible = eligibleModels.filter((model) =>
         matches(model, activeFilter),
@@ -851,71 +800,27 @@ function ModelPicker({
                                 ref={modelMenu}
                                 className="max-h-[min(26rem,60dvh)] overscroll-y-contain"
                             >
-                                {filters.length > 1 && (
-                                    <fieldset
-                                        aria-label={`Filter ${category} models`}
-                                        className="sticky top-0 z-10 mb-1 flex flex-wrap gap-1 border-b border-theme-text-muted/20 bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))] pt-1 pr-px pb-2 pl-1"
-                                    >
-                                        {filters.map((value) => (
-                                            <TabButton
-                                                key={value}
-                                                active={value === activeFilter}
-                                                title={
-                                                    value === "Fast"
-                                                        ? "Fastest quarter by measured response time"
-                                                        : undefined
-                                                }
-                                                className="max-sm:px-2 max-sm:text-xs"
-                                                size="sm"
-                                                disabled={
-                                                    questOnly &&
-                                                    !eligibleModels.some(
-                                                        (model) =>
-                                                            matches(
-                                                                model,
-                                                                value,
-                                                            ),
-                                                    )
-                                                }
-                                                onClick={() => {
-                                                    setFilter(value);
-                                                    modelMenu.current?.scrollTo(
-                                                        0,
-                                                        0,
-                                                    );
-                                                }}
-                                            >
-                                                {value}
-                                            </TabButton>
-                                        ))}
-                                        <TabButton
-                                            active={questOnly}
-                                            size="sm"
-                                            intent="green"
-                                            ariaLabel="Quests"
-                                            className="ml-auto size-9 shrink-0 p-0"
-                                            title="Show models that accept Quest balance"
-                                            disabled={
-                                                !questOnly &&
-                                                !visible.some(
-                                                    (model) => !model.paidOnly,
-                                                )
-                                            }
-                                            onClick={() => {
-                                                setQuestOnly(!questOnly);
-                                                modelMenu.current?.scrollTo(
-                                                    0,
-                                                    0,
-                                                );
-                                            }}
-                                        >
-                                            <WalletKindIcon
-                                                kind="tier"
-                                                className="size-4"
-                                            />
-                                        </TabButton>
-                                    </fieldset>
-                                )}
+                                <ModelFilterTabs
+                                    category={category}
+                                    filters={filters}
+                                    activeFilter={activeFilter}
+                                    questOnly={questOnly}
+                                    canUseQuest={(value) =>
+                                        models.some(
+                                            (model) =>
+                                                !model.paidOnly &&
+                                                matches(model, value),
+                                        )
+                                    }
+                                    onFilter={(value) => {
+                                        setFilter(value);
+                                        modelMenu.current?.scrollTo(0, 0);
+                                    }}
+                                    onToggleQuest={() => {
+                                        setQuestOnly(!questOnly);
+                                        modelMenu.current?.scrollTo(0, 0);
+                                    }}
+                                />
                                 <div className="flex flex-col gap-1">
                                     {visible.map((model, index) => (
                                         <Fragment key={model.id}>

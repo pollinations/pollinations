@@ -1,4 +1,10 @@
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
+import {
+    fastModelsByTime,
+    type ModelRunStat,
+    matchesModelFilter,
+    modelFiltersForCategory,
+} from "@shared/model-filters.ts";
 import type { ModelInfo } from "@shared/registry/model-info.ts";
 import { hasFreePricing } from "@shared/registry/public-pricing.ts";
 import { trackedFetch } from "../../lib/outage.ts";
@@ -278,6 +284,21 @@ function modelPriceFromCatalog(model: ApiModelInfo): ModelPrice | null {
     const basePrice = modelPriceFromPricing(model);
     if (!basePrice) return null;
 
+    const metadata = {
+        id: basePrice.name,
+        category: basePrice.type,
+        inputModalities: model.input_modalities ?? [],
+        supportedEndpoints: model.supported_endpoints ?? [],
+        outputFormats: model.output_formats,
+        maxReferenceImages: model.max_reference_images,
+        resolutions: model.resolutions ?? [],
+        videoCapabilities: model.video_capabilities ?? [],
+    };
+    if (!model.agent)
+        basePrice.playFilters = modelFiltersForCategory(basePrice.type).filter(
+            (filter) => matchesModelFilter(metadata, filter),
+        );
+
     const priceVariants = model.pricing_variants?.flatMap((variant) => {
         const variantPrice = modelPriceFromPricing({
             ...model,
@@ -316,7 +337,21 @@ export function getModelPricesFromCatalog(
 
     if (!modelStats) return prices;
 
+    // Compare peers before applying text, publisher or wallet filters.
+    const timings = new Map<string, ModelRunStat[]>();
+    for (const price of prices) {
+        const ms = modelStats[price.name]?.avgResponseMs;
+        if (price.agent || ms == null) continue;
+        const key = price.type + (price.community ? ":community" : ":official");
+        const group = timings.get(key) ?? [];
+        group.push({ model: price.name, avg_response_ms: ms });
+        timings.set(key, group);
+    }
+    const fast = new Set(
+        [...timings.values()].flatMap((group) => [...fastModelsByTime(group)]),
+    );
     return prices.map((price) => {
+        if (fast.has(price.name)) price.playFilters?.push("Fast");
         const stats = modelStats[price.name];
         if (!stats) return price;
         return {

@@ -11,6 +11,7 @@ import {
     modelFilterOptions,
     modelQueryAfterToggle,
     parseModelQuery,
+    playFilterOptions,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
 } from "../frontend/src/components/models/model-query.ts";
@@ -534,6 +535,63 @@ describe("clickable model filters", () => {
                 ],
             },
         ]);
+    });
+});
+
+describe("Play shortcuts", () => {
+    const models = [
+        model({
+            type: "video",
+            paidOnly: true,
+            playFilters: ["With sound", "Fast"],
+        }),
+        model({
+            type: "video",
+            free: true,
+            playFilters: ["First + last frames"],
+        }),
+    ];
+
+    it("replaces only the category shortcut and lets All reset it", () => {
+        const base = "fox publisher:studio capability:reasoning";
+        const menu = playFilterOptions(
+            models,
+            "video",
+            `${base} capability:with_sound`,
+        );
+        expect(menu.filters).toEqual([
+            "All",
+            "Fast",
+            "First + last frames",
+            "With sound",
+        ]);
+        expect(menu.activeFilter).toBe("With sound");
+        expect(menu.select("All")).toBe(base);
+        expect(menu.select("Fast")).toBe(`${base} capability:fast`);
+        const frames = playFilterOptions(models, "video", "").select(
+            "First + last frames",
+        );
+        expect(matches(models[0], frames)).toBe(false);
+        expect(matches(models[1], frames)).toBe(true);
+    });
+
+    it("includes free models under the wallet without changing access:quest", () => {
+        const query = modelQueryAfterToggle(
+            "access:paid",
+            "access",
+            "quest-eligible",
+        );
+        const menu = playFilterOptions(models, "video", query);
+        expect(menu.questOnly).toBe(true);
+        expect(menu.canUseQuest("Fast")).toBe(false);
+        expect(menu.canUseQuest("First + last frames")).toBe(true);
+        expect(models.filter((model) => matches(model, query))).toEqual([
+            models[1],
+        ]);
+        expect(matches(models[1], "access:quest")).toBe(false);
+        expect(modelQueryAfterToggle(query, "access", "quest-eligible")).toBe(
+            "",
+        );
     });
 });
 

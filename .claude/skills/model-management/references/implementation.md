@@ -1,6 +1,6 @@
 # Model implementation
 
-Check the [website’s Playground overrides](../../../../pollinations.ai/src/data/playground-model-overrides.json) on every model change. Play reads the public catalog first. Put verified model-specific UI rules that the catalog cannot express in this JSON under the exact canonical ID, with a short reason and source. Add missing entries in the same model PR, update affected entries on changes or renames, and delete obsolete entries on removal. Models that work from catalog data alone need no entry. Review recurring rules monthly for possible registry fields. Discuss any public API addition before promoting it, then remove the duplicate rule.
+Check the [website’s Playground overrides](../../../../shared/playground-model-overrides.json) on every model change. Play reads the public catalog first. Put verified model-specific UI rules that the catalog cannot express in this JSON under the exact canonical ID, with a short reason and source. Add missing entries in the same model PR, update affected entries on changes or renames, and delete obsolete entries on removal. Models that work from catalog data alone need no entry. Review recurring rules monthly for possible registry fields. Discuss any public API addition before promoting it, then remove the duplicate rule.
 
 ## Public model and route IDs
 

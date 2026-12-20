@@ -1,6 +1,6 @@
 import type { ModelInfo } from "@pollinations/sdk";
+import { playgroundModelOverride } from "../../../../shared/playground-model-overrides";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
 
 export function videoReferenceOptions(
     model?: Pick<

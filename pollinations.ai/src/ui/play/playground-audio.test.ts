@@ -1,13 +1,15 @@
 import { Pollinations } from "@pollinations/sdk";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+    audioEndpoint,
+    audioGroupForModel,
+    audioTaskForModel,
+} from "../../../../shared/audio-endpoint";
 import { getAudioModelsInfo } from "../../../../shared/registry/model-info";
-import { audioEndpoint } from "./audio-endpoint";
 import {
     audioConstraintError,
     audioFilesForModelSwitch,
-    audioGroupForModel,
     audioInputError,
-    audioTaskForModel,
     generatePlaygroundAudio,
     type ReferenceUploads,
     supportsAudioLength,

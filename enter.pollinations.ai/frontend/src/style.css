@@ -1,4 +1,5 @@
 @import "@pollinations/ui/app.css";
+@source "../../../shared/model-filter-tabs.tsx";
 
 /* Expanding a form should not move its controls around the screen. */
 .resource-dialog {

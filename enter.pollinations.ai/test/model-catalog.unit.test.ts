@@ -262,3 +262,60 @@ it("preserves a community author's capabilities description when its separator d
         "Multilingual translation - preserves formatting and tone",
     );
 });
+
+it("derives Play options from the catalog, including native formats and paired frames", () => {
+    const [image, video, audio] = getModelPricesFromCatalog([
+        {
+            name: "sample/image",
+            category: "image",
+            input_modalities: ["image"],
+            max_reference_images: 1,
+            resolutions: ["4K"],
+            output_formats: {
+                gif: { mode: "selectable", input_modalities: ["text"] },
+                svg: { mode: "selectable", input_modalities: ["text"] },
+            },
+        },
+        {
+            name: "sample/video",
+            category: "video",
+            video_capabilities: [
+                "end_frame",
+                "audio_output",
+                "reference_videos",
+            ],
+        },
+        {
+            name: "sample/audio",
+            category: "audio",
+            supported_endpoints: [
+                "/v1/audio/speech",
+                "/v1/audio/transcriptions",
+            ],
+        },
+    ]);
+    expect(image.playFilters).toEqual(["Edit", "GIF", "4K"]);
+    expect(video.playFilters).toEqual(["Reference video", "With sound"]);
+    expect(audio.playFilters).toEqual(["Transcribe"]);
+});
+
+it("ranks measured peers in the same category and source for Fast", () => {
+    const models = getModelPricesFromCatalog(
+        [0, 1, 2, 3, 4, 5].map((i) => ({
+            name: String(i),
+            category: i === 4 ? "video" : "image",
+            community: i === 5,
+        })),
+        Object.fromEntries(
+            [100, 300, 400, 600, 10, 20].map((avgResponseMs, i) => [
+                String(i),
+                { avgResponseMs, avgCost: 0, requestCount: 1 },
+            ]),
+        ),
+    );
+    expect(
+        models
+            .filter((model) => model.playFilters?.includes("Fast"))
+            .map((model) => model.name),
+    ).toEqual(["0"]);
+});

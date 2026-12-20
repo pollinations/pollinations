@@ -587,6 +587,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                         />
                                         {kind === "models" && (
                                             <ModelFilterMenu
+                                                category={activeTab}
                                                 models={activeTabModels}
                                                 query={query}
                                                 onChange={applyFilters}

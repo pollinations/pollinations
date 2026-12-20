@@ -1,3 +1,4 @@
+import { playgroundModelOverride } from "./playground-model-overrides";
 export const audioTaskGroups = {
     "speech-generation": "Speech",
     transcription: "Transcribe",
@@ -30,4 +31,28 @@ export function audioEndpoint(model: {
     supportedEndpoints: readonly string[];
 }) {
     return audioRoute(model)?.[0];
+}
+
+type AudioListing = { id: string; supportedEndpoints: readonly string[] };
+
+export function audioTaskForModel(model: AudioListing) {
+    const task = audioRoute(model)?.[1];
+    // Music and effects share the speech endpoint. Specialist routes take priority.
+    if (
+        task === "speech-generation" &&
+        playgroundModelOverride(model.id)?.audioTask
+    )
+        return "music-and-sound-effects";
+    return task;
+}
+
+export function audioGroupForModel(model: AudioListing) {
+    const task = audioTaskForModel(model);
+    if (!task) return undefined;
+    if (
+        task === "music-and-sound-effects" &&
+        playgroundModelOverride(model.id)?.audioTask === "sound-effects"
+    )
+        return "Tools";
+    return audioTaskGroups[task];
 }

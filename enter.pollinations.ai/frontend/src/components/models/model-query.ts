@@ -1,8 +1,9 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
+import { modelFiltersForCategory } from "@shared/model-filters.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
 import type { ModelPrice } from "./types.ts";
 
-export type ModelAccess = "paid" | "quest" | "free";
+export type ModelAccess = "paid" | "quest" | "free" | "quest-eligible";
 export type ModelSource = "official" | "community";
 export type ModelStatus = "all" | "healthy" | "reliable";
 
@@ -61,7 +62,7 @@ export const MODEL_PAGE_QUERY_FILTER_KEYS = [
 ] as const satisfies readonly ModelQueryFilterKey[];
 
 const isModelAccess = (value: string): value is ModelAccess =>
-    ACCESS_VALUES.includes(value as ModelAccess);
+    value === "quest-eligible" || ACCESS_VALUES.includes(value as ModelAccess);
 
 const isModelSource = (value: string): value is ModelSource =>
     SOURCE_VALUES.includes(value as ModelSource);
@@ -281,7 +282,9 @@ function getModelPublisher(model: ModelPrice): string | null {
 function getFilterValues(key: string, models: ModelPrice[]): string[] {
     switch (key) {
         case "access":
-            return [...ACCESS_VALUES];
+            return models.some((model) => model.free)
+                ? [...ACCESS_VALUES, "quest-eligible"]
+                : [...ACCESS_VALUES];
         case "source":
             return [...SOURCE_VALUES];
         case "status":
@@ -298,16 +301,75 @@ function getFilterValues(key: string, models: ModelPrice[]): string[] {
             return models.map((model) => (model.agent ? "agent" : model.type));
         case "capability":
             return models
-                .flatMap(getSearchableCapabilities)
+                .flatMap((model) => [
+                    ...getSearchableCapabilities(model),
+                    ...(model.playFilters ?? []).map(filterToken),
+                ])
                 .map((value) => value.replaceAll("_", "-"));
         default:
             return [];
     }
 }
 
+const filterToken = (label: string) =>
+    label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+// Play shortcuts are exclusive. Leave unrelated typed capabilities intact.
+export function playFilterOptions(
+    models: ModelPrice[],
+    category: string,
+    query: string,
+) {
+    const labels = ["Fast", ...modelFiltersForCategory(category)];
+    const tokens = getModelQueryFilterTokens(query, ["capability", "access"]);
+    const shortcuts = new Map(
+        labels.map((label) => [filterToken(label), label]),
+    );
+    const selected = tokens.flatMap(({ filter, index }) => {
+        if (filter.key !== "capability") return [];
+        const label = shortcuts.get(filter.value.replaceAll("_", "-"));
+        return label ? [{ label, index }] : [];
+    });
+    const filters = [
+        "All",
+        ...labels.filter((label) =>
+            models.some((model) => model.playFilters?.includes(label)),
+        ),
+    ];
+    const activeFilter =
+        selected.find(({ label }) => filters.includes(label))?.label ?? "All";
+    return {
+        filters,
+        activeFilter,
+        questOnly: tokens.some(
+            ({ filter }) =>
+                filter.key === "access" && filter.value === "quest-eligible",
+        ),
+        canUseQuest: (label: string) =>
+            models.some(
+                (model) =>
+                    !model.paidOnly &&
+                    (label === "All" || model.playFilters?.includes(label)),
+            ),
+        select: (label: string) => {
+            const rest = selected.reduceRight(
+                (text, { index }) => removeModelQueryFilterToken(text, index),
+                query,
+            );
+            return label === "All"
+                ? rest
+                : `${rest} capability:${filterToken(label)}`.trim();
+        },
+    };
+}
+
 const CLICKABLE_FILTERS = ["access", "capability", "publisher"] as const;
 
-export function modelFilterOptions(models: ModelPrice[], query: string) {
+export function modelFilterOptions(
+    models: ModelPrice[],
+    query: string,
+    shortcuts: string[] = [],
+) {
     const tokens = getModelQueryFilterTokens(query, CLICKABLE_FILTERS);
     const publishers = new Map<string, string>();
     for (const model of models) {
@@ -316,7 +378,9 @@ export function modelFilterOptions(models: ModelPrice[], query: string) {
     }
     const available = {
         access: models.map(getModelAccess),
-        capability: getFilterValues("capability", models),
+        capability: models
+            .flatMap(getSearchableCapabilities)
+            .map((value) => value.replaceAll("_", "-")),
         publisher: publishers.keys(),
     };
     return CLICKABLE_FILTERS.map((key) => {
@@ -327,7 +391,19 @@ export function modelFilterOptions(models: ModelPrice[], query: string) {
                     ? filter.value.replaceAll("_", "-")
                     : filter.value,
             );
-        const values = [...new Set([...available[key], ...selected])].sort();
+        const values = [...new Set([...available[key], ...selected])]
+            .filter((value) => {
+                if (key === "capability")
+                    return !shortcuts.some(
+                        (label) => filterToken(label) === value,
+                    );
+                return (
+                    key !== "access" ||
+                    value !== "quest-eligible" ||
+                    shortcuts.length < 2
+                );
+            })
+            .sort();
         const options = values.map((value) => ({
             value,
             active: selected.includes(value),
@@ -396,6 +472,7 @@ export function getModelQuerySuggestions(
 function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
     switch (filter.key) {
         case "access":
+            if (filter.value === "quest-eligible") return !model.paidOnly;
             return getModelAccess(model) === filter.value;
         case "source":
             return Boolean(model.community) === (filter.value === "community");
@@ -429,8 +506,15 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
         case "type":
             return (model.agent ? "agent" : model.type) === filter.value;
         case "capability":
-            return getSearchableCapabilities(model).includes(
-                normalizeCapability(filter.value),
+            return (
+                getSearchableCapabilities(model).includes(
+                    normalizeCapability(filter.value),
+                ) ||
+                !!model.playFilters?.some(
+                    (label) =>
+                        filterToken(label) ===
+                        filter.value.replaceAll("_", "-"),
+                )
             );
     }
 }

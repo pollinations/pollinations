@@ -78,6 +78,7 @@ export type ModelPrice = {
     outputModalities?: string[];
     supportedEndpoints?: string[];
     capabilities: ModelCapability[];
+    playFilters?: string[];
     paidOnly?: boolean;
     free?: boolean;
     alpha?: boolean;

@@ -1,12 +1,12 @@
 import { expect, it } from "vitest";
+import { playgroundModelOverride } from "../../../shared/playground-model-overrides";
+import inventory from "../../../shared/playground-model-overrides.json";
 import {
     getAudioModelsInfo,
     getImageModelsInfo,
     getTextModelsInfo,
 } from "../../../shared/registry/model-info";
 import { decisionForm } from "../ui/play/decision";
-import { playgroundModelOverride } from "./playground-model-overrides";
-import inventory from "./playground-model-overrides.json";
 
 it("keeps model overrides aligned with public registry entries", () => {
     const models = new Map(

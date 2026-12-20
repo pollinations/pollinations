@@ -1232,9 +1232,7 @@ function specialCardStatus({ kind, info, closedAt }) {
 function openRows(incident) {
     const { info, kind } = incident;
     if (kind === "GEN_DOWN")
-        return [
-            ["WHY", "gen.pollinations.ai not responding"],
-        ];
+        return [["WHY", "gen.pollinations.ai not responding"]];
     if (kind === "ENTER_THROTTLED")
         return [
             ["WHY", "Enter key check rate-limited"],

@@ -458,11 +458,7 @@ for (const [app, clientId] of [
         googleSessionToken: sessionToken,
     }) => {
         const redirectUri = `https://${app}.pollinations.ai/auth/callback`;
-        const response = await authorize(
-            sessionToken,
-            redirectUri,
-            clientId,
-        );
+        const response = await authorize(sessionToken, redirectUri, clientId);
         const callback = await confirmDashboardAccount(
             response,
             `better-auth.session_token=${sessionToken}`,

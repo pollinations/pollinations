@@ -67,6 +67,7 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { audioUploadCost } from "../audio/stem-separation.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
@@ -4676,7 +4677,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleVoiceChanger,
     )
@@ -4731,7 +4732,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleVoiceIsolator,
     )
@@ -5148,7 +5149,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         textCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleTranscription,
     );

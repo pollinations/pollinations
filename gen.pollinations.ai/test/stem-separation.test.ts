@@ -481,3 +481,79 @@ test("sizes stem-separation holds from input audio duration and variation before
             .packBalance,
     ).toBe(0);
 });
+
+test("sizes voice and transcription holds from the uploaded audio's duration", async () => {
+    let calls = 0;
+    const provider = async () => {
+        calls++;
+        return new Response(new Uint8Array([255, 251]), {
+            headers: { "content-type": "audio/mpeg", "character-cost": "12" },
+        });
+    };
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        providers: {
+            state: {},
+            reset() {},
+            handlerMap: {
+                "api.elevenlabs.io": provider,
+                "oai.endpoints.kepler.ai.cloud.ovh.net": provider,
+            },
+        },
+    });
+    await mocks.enable("providers", "tinybird");
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        ELEVENLABS_API_KEY: "test",
+    });
+    const send = async (path: string, key: string, file: File) => {
+        const form = new FormData();
+        form.set("file", file);
+        // Only stem separation reads this field; it must not switch off the
+        // estimate elsewhere.
+        form.set("stem_variation_id", "invalid");
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai${path}`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${key}` },
+                body: form,
+            }),
+            bindings,
+            ctx,
+        );
+        await response.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+        return response.status;
+    };
+
+    // An hour lists at $7.20 for voice tools and $0.163 for Whisper, all above
+    // a $0.15 balance, so none reaches the provider.
+    for (const [path, model] of [
+        ["/v1/audio/voice-isolator", "elevenlabs/voice-isolator"],
+        ["/v1/audio/voice-changer", "elevenlabs/eleven-multilingual-sts-v2"],
+        ["/v1/audio/transcriptions", "openai/whisper-large-v3"],
+    ]) {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 0.15 },
+            allowedModels: [model],
+        });
+        expect(await send(path, key, silentWav(3600)), path).toBe(402);
+    }
+    expect(calls).toBe(0);
+
+    // A file without a readable duration is never refused for lacking an
+    // estimate: it keeps the usual unsized hold.
+    const { key } = await createTestApiKey({
+        user: { packBalance: 0.15 },
+        allowedModels: ["elevenlabs/voice-isolator"],
+    });
+    expect(
+        await send(
+            "/v1/audio/voice-isolator",
+            key,
+            new File(["not audio"], "clip.mp4", { type: "video/mp4" }),
+        ),
+    ).toBe(200);
+    expect(calls).toBe(1);
+});

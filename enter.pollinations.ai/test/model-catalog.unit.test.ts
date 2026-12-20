@@ -294,9 +294,9 @@ it("derives Play options from the catalog, including native formats and paired f
             ],
         },
     ]);
-    expect(image.playFilters).toEqual(["Edit", "GIF", "4K"]);
-    expect(video.playFilters).toEqual(["Reference video", "With sound"]);
-    expect(audio.playFilters).toEqual(["Transcribe"]);
+    expect(image.shortcuts).toEqual(["edit", "gif", "4k"]);
+    expect(video.shortcuts).toEqual(["reference_videos", "audio_output"]);
+    expect(audio.shortcuts).toEqual(["transcribe"]);
 });
 
 it("ranks measured peers in the same category and source for Fast", () => {
@@ -315,7 +315,35 @@ it("ranks measured peers in the same category and source for Fast", () => {
     );
     expect(
         models
-            .filter((model) => model.playFilters?.includes("Fast"))
+            .filter((model) => model.shortcuts?.includes("fast"))
             .map((model) => model.name),
     ).toEqual(["0"]);
+});
+
+it("allows edits with unspecified image limits but respects explicit zero and text-only models", () => {
+    const [unspecified, zero, textOnly] = getModelPricesFromCatalog([
+        {
+            name: "community/editor",
+            community: true,
+            category: "image",
+            input_modalities: ["image"],
+        },
+        {
+            name: "community/disabled",
+            community: true,
+            category: "image",
+            input_modalities: ["image"],
+            max_reference_images: 0,
+        },
+        {
+            name: "community/generator",
+            community: true,
+            category: "image",
+            input_modalities: ["text"],
+            max_reference_images: 1,
+        },
+    ]);
+    expect(unspecified.shortcuts).toContain("edit");
+    expect(zero.shortcuts).not.toContain("edit");
+    expect(textOnly.shortcuts).not.toContain("edit");
 });

@@ -53,9 +53,11 @@ import {
 import { AppUserMenu } from "@pollinations/ui/app-user-menu/sdk";
 import {
     ModalityTab,
+    ModelFilterTabs,
     modalityBgVar,
     modalityTextColor,
 } from "@pollinations/ui/gen";
+import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import {
     Fragment,
@@ -73,15 +75,14 @@ import {
     audioTaskIds,
     directUploadLimitMiB,
 } from "../../../../shared/audio-endpoint";
-import { ModelFilterTabs } from "../../../../shared/model-filter-tabs";
 import {
     acceptsFramePair,
     fastModelsByTime,
-    imageFilters,
+    imageReferenceLimit,
     type ModelRunStat,
     matchesModelFilter,
+    modelFilterLabels,
     modelFiltersForCategory,
-    videoFilters,
 } from "../../../../shared/model-filters";
 import {
     calculatePerPollen,
@@ -290,9 +291,14 @@ function playgroundModel(
         durationStep: model.duration_step,
         maxReferenceImages: model.agent
             ? (model.max_reference_images ?? AGENT_MAX_IMAGES)
-            : model.category === "image" || model.category === "3d"
-              ? model.max_reference_images
-              : undefined,
+            : model.category === "image"
+              ? imageReferenceLimit(
+                    model.input_modalities ?? [],
+                    model.max_reference_images,
+                )
+              : model.category === "3d"
+                ? model.max_reference_images
+                : undefined,
         voices: model.voices ?? [],
         // Gen treats a missing flag as not paid-only.
         paidOnly: model.paid_only ?? false,
@@ -642,7 +648,7 @@ function ModelPicker({
     isLoading: boolean;
     onSelectModel: (model: PlaygroundModel, filter?: string) => void;
 }) {
-    const [filter, setFilter] = useState("All");
+    const [filter, setFilter] = useState("all");
     const modelMenu = useRef<HTMLDivElement>(null);
     const category = models[0]?.category;
     const imageModels = category === "image";
@@ -652,8 +658,8 @@ function ModelPicker({
         return fastModelsByTime(measured);
     }, [models, stats]);
     function matches(model: PlaygroundModel, value: string) {
-        if (value === "Fast") return fastModels.has(model.id);
-        if (model.agent && value !== "All")
+        if (value === "fast") return fastModels.has(model.id);
+        if (model.agent && value !== "all")
             return matchesAgentFilter(model, value);
         return matchesModelFilter(model, value);
     }
@@ -664,10 +670,10 @@ function ModelPicker({
     const eligibleModels = questOnly
         ? models.filter((model) => !model.paidOnly)
         : models;
-    const filters = ["All", "Fast", ...filterOptions].filter((value) =>
+    const filters = ["all", "fast", ...filterOptions].filter((value) =>
         models.some((model) => matches(model, value)),
     );
-    const activeFilter = filters.includes(filter) ? filter : "All";
+    const activeFilter = filters.includes(filter) ? filter : "all";
     const visible = eligibleModels.filter((model) =>
         matches(model, activeFilter),
     );
@@ -709,7 +715,7 @@ function ModelPicker({
                         portalled={false}
                         onOpenChange={(open) => {
                             if (!open) {
-                                setFilter("All");
+                                setFilter("all");
                                 setQuestOnly(false);
                             }
                         }}
@@ -803,25 +809,47 @@ function ModelPicker({
                             >
                                 <ModelFilterTabs
                                     category={category}
-                                    filters={filters}
-                                    activeFilter={activeFilter}
-                                    questOnly={questOnly}
-                                    canUseQuest={(value) =>
-                                        models.some(
-                                            (model) =>
-                                                !model.paidOnly &&
+                                    filters={filters.map((value) => ({
+                                        value,
+                                        label:
+                                            modelFilterLabels[value] ?? value,
+                                        active: value === activeFilter,
+                                        disabled:
+                                            questOnly &&
+                                            !eligibleModels.some((model) =>
                                                 matches(model, value),
-                                        )
-                                    }
+                                            ),
+                                    }))}
                                     onFilter={(value) => {
                                         setFilter(value);
                                         modelMenu.current?.scrollTo(0, 0);
                                     }}
-                                    onToggleQuest={() => {
-                                        setQuestOnly(!questOnly);
-                                        modelMenu.current?.scrollTo(0, 0);
-                                    }}
-                                />
+                                >
+                                    <TabButton
+                                        active={questOnly}
+                                        size="sm"
+                                        intent="green"
+                                        ariaLabel="Quests"
+                                        className="ml-auto min-h-9 gap-1 max-sm:px-2 max-sm:text-xs"
+                                        title="Show models that accept Quest balance"
+                                        disabled={
+                                            !questOnly &&
+                                            !visible.some(
+                                                (model) => !model.paidOnly,
+                                            )
+                                        }
+                                        onClick={() => {
+                                            setQuestOnly(!questOnly);
+                                            modelMenu.current?.scrollTo(0, 0);
+                                        }}
+                                    >
+                                        <WalletKindIcon
+                                            kind="tier"
+                                            className="size-4"
+                                        />{" "}
+                                        Quest
+                                    </TabButton>
+                                </ModelFilterTabs>
                                 <div className="flex flex-col gap-1">
                                     {visible.map((model, index) => (
                                         <Fragment key={model.id}>
@@ -851,9 +879,9 @@ function ModelPicker({
                                                     onSelectModel(
                                                         model,
                                                         activeFilter !==
-                                                            "All" &&
+                                                            "all" &&
                                                             activeFilter !==
-                                                                "Fast" &&
+                                                                "fast" &&
                                                             (imageModels ||
                                                                 category ===
                                                                     "video")
@@ -1869,24 +1897,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
     function selectModel(model: PlaygroundModel, filter?: string) {
         const outputFormat =
-            filter === imageFilters.gif
-                ? "gif"
-                : filter === imageFilters.svg
-                  ? "svg"
-                  : undefined;
+            filter === "gif" || filter === "svg" ? filter : undefined;
         const selection: PlaySearch = { format: outputFormat };
         if (
             model.category === "video" &&
-            filter === videoFilters.audio_output &&
+            filter === "audio_output" &&
             videoOptions(model.id, model.videoCapabilities).sound === "optional"
         )
             selection.sound = "on";
-        if (
-            filter ===
-            (model.category === "video"
-                ? videoFilters["4k"]
-                : imageFilters["4k"])
-        ) {
+        if (filter === "4k") {
             const size = model.resolutions.find(
                 (size) => size.toLowerCase() === "4k",
             );

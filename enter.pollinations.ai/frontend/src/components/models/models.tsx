@@ -38,6 +38,7 @@ import {
     ModelFilterTokens,
 } from "./model-filter-tokens.tsx";
 import {
+    clearModelShortcuts,
     ensureModelQueryDefaults,
     getExplicitModelQuerySource,
     getModelQueryDraftFilter,
@@ -482,7 +483,11 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             to: ".",
             search: (previous) => ({
                 ...previous,
-                q: q ?? previous.q,
+                q:
+                    q ??
+                    (category === activeTab
+                        ? query
+                        : clearModelShortcuts(query)),
                 category: category === "all" ? undefined : category,
             }),
         });
@@ -545,76 +550,68 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         </div>
                     </div>
                 )}
-                <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1 basis-full sm:basis-[240px]">
-                        <div>
-                            <EditableCombobox
-                                search
-                                value={visibleSearch}
-                                options={searchOptions}
-                                onChange={setVisibleSearch}
-                                open={searchOpen}
-                                onOpenChange={setSearchOpen}
-                                onClick={() =>
-                                    setPendingRemovalIndex(undefined)
-                                }
-                                onKeyDown={handleSearchKeyDown}
-                                onBlur={() => {
-                                    const normalizedSearch =
-                                        draftFilter && !draftFilter.value
-                                            ? getCancelledDraftSearch()
-                                            : search.trim();
-                                    setDraftFilter(undefined);
-                                    setEditingFilterToken(undefined);
-                                    setSearch(normalizedSearch);
-                                    pushSearch(normalizedSearch);
-                                }}
-                                placeholder={
-                                    renderedDraftFilter
-                                        ? `${MODEL_FILTER_LABELS[renderedDraftFilter.key]} value…`
-                                        : `Search ${searchTarget}…`
-                                }
-                                aria-label={`Search ${searchTarget}`}
-                                autoComplete="off"
-                                contentClassName="catalog-search-panel"
-                                startContent={
-                                    <>
-                                        <ModelFilterTokens
-                                            tokens={renderedFilterTokens}
-                                            draft={renderedDraftFilter}
-                                            pendingRemovalIndex={
-                                                pendingRemovalIndex
-                                            }
-                                            onEdit={editFilter}
-                                            onChange={(token, value) => {
-                                                applyFilters(
-                                                    replaceModelQueryFilterToken(
-                                                        getCancelledDraftSearch(),
-                                                        token.index,
-                                                        `${token.filter.key}:${value}`,
-                                                    ),
-                                                );
-                                            }}
-                                        />
-                                        {kind === "models" && (
-                                            <ModelFilterMenu
-                                                category={activeTab}
-                                                models={activeTabModels}
-                                                query={query}
-                                                onChange={applyFilters}
-                                            />
-                                        )}
-                                    </>
-                                }
-                            />
-                        </div>
+                <div className="flex w-full items-start gap-2">
+                    <div className="min-w-0 flex-1">
+                        <EditableCombobox
+                            search
+                            value={visibleSearch}
+                            options={searchOptions}
+                            onChange={setVisibleSearch}
+                            open={searchOpen}
+                            onOpenChange={setSearchOpen}
+                            onClick={() => setPendingRemovalIndex(undefined)}
+                            onKeyDown={handleSearchKeyDown}
+                            onBlur={() => {
+                                const normalizedSearch =
+                                    draftFilter && !draftFilter.value
+                                        ? getCancelledDraftSearch()
+                                        : search.trim();
+                                setDraftFilter(undefined);
+                                setEditingFilterToken(undefined);
+                                setSearch(normalizedSearch);
+                                pushSearch(normalizedSearch);
+                            }}
+                            placeholder={
+                                renderedDraftFilter
+                                    ? `${MODEL_FILTER_LABELS[renderedDraftFilter.key]} value…`
+                                    : `Search ${searchTarget}…`
+                            }
+                            aria-label={`Search ${searchTarget}`}
+                            autoComplete="off"
+                            contentClassName="catalog-search-panel"
+                            startContent={
+                                <ModelFilterTokens
+                                    tokens={renderedFilterTokens}
+                                    draft={renderedDraftFilter}
+                                    pendingRemovalIndex={pendingRemovalIndex}
+                                    onEdit={editFilter}
+                                    onChange={(token, value) => {
+                                        applyFilters(
+                                            replaceModelQueryFilterToken(
+                                                getCancelledDraftSearch(),
+                                                token.index,
+                                                `${token.filter.key}:${value}`,
+                                            ),
+                                        );
+                                    }}
+                                />
+                            }
+                        />
                     </div>
                     {activeTab !== "mcp" && (
-                        <div className="flex flex-wrap items-center gap-2">
+                        <div className="flex flex-col gap-1 sm:flex-row sm:gap-2">
                             <ModelSortMenu
                                 value={activeSort}
                                 onChange={setActiveSort}
                             />
+                            {kind === "models" && (
+                                <ModelFilterMenu
+                                    category={activeTab}
+                                    models={activeTabModels}
+                                    query={query}
+                                    onChange={applyFilters}
+                                />
+                            )}
                         </div>
                     )}
                 </div>

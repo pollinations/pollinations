@@ -9,7 +9,6 @@
    here produces classes that exist only if a package component happens to use
    the same utility. Site source writes plain `flex`, `gap-4`, `text-sm`. */
 @import "@pollinations/ui/app.css";
-@source "../../shared/model-filter-tabs.tsx";
 
 /* Elastic overscroll (macOS, iOS) shows the root background: keep it the
    desk, not the browser's white or black. */

@@ -1,5 +1,5 @@
-import { audioGroupForModel, audioTaskGroups } from "./audio-endpoint";
-import { playgroundModelOverride } from "./playground-model-overrides";
+import { audioFilters, audioGroupForModel } from "./audio-endpoint";
+import { modelUiOverride } from "./model-ui-overrides";
 
 type FilterModel = {
     id: string;
@@ -12,13 +12,13 @@ type FilterModel = {
     videoCapabilities: readonly string[];
 };
 
-export const imageFilters = {
+const imageFilters = {
     edit: "Edit",
     gif: "GIF",
     svg: "SVG",
     "4k": "4K",
 };
-export const videoFilters = {
+const videoFilters = {
     end_frame: "First + last frames",
     reference_videos: "Reference video",
     audio_output: "With sound",
@@ -26,13 +26,29 @@ export const videoFilters = {
 };
 
 const categoryFilters: Record<string, string[]> = {
-    image: Object.values(imageFilters),
-    video: Object.values(videoFilters),
-    audio: [...new Set(Object.values(audioTaskGroups))],
+    image: Object.keys(imageFilters),
+    video: Object.keys(videoFilters),
+    audio: Object.keys(audioFilters),
+};
+
+export const modelFilterLabels: Record<string, string> = {
+    all: "All",
+    fast: "Fast",
+    ...imageFilters,
+    ...videoFilters,
+    ...audioFilters,
 };
 
 export function modelFiltersForCategory(category: string) {
     return categoryFilters[category] ?? [];
+}
+
+// An omitted limit means unspecified. Offer one input when the model accepts images.
+export function imageReferenceLimit(
+    modalities: readonly string[],
+    maximum?: number,
+) {
+    return modalities.includes("image") ? (maximum ?? 1) : 0;
 }
 
 export function acceptsFramePair(
@@ -48,35 +64,41 @@ export function matchesModelFilter(
     model: FilterModel,
     filter: string,
 ): boolean {
-    if (filter === "All") return true;
-    if (model.category === "audio") return audioGroupForModel(model) === filter;
+    if (filter === "all") return true;
+    if (model.category === "audio")
+        return (
+            categoryFilters.audio.includes(filter) &&
+            audioGroupForModel(model) === modelFilterLabels[filter]
+        );
     if (model.category === "video") {
-        if (filter === videoFilters.end_frame) return acceptsFramePair(model);
-        if (filter === videoFilters["4k"])
+        if (filter === "end_frame") return acceptsFramePair(model);
+        if (filter === "4k")
             return model.resolutions.some(
                 (size) => size.toLowerCase() === "4k",
             );
-        if (filter === videoFilters.reference_videos)
+        if (filter === "reference_videos")
             return model.videoCapabilities.includes("reference_videos");
-        if (filter === videoFilters.audio_output)
+        if (filter === "audio_output")
             return model.videoCapabilities.includes("audio_output");
         return false;
     }
     if (model.category !== "image") return false;
     switch (filter) {
-        case imageFilters.edit:
+        case "edit":
             return (
-                model.inputModalities.includes("image") &&
-                (model.maxReferenceImages ?? 0) > 0
+                imageReferenceLimit(
+                    model.inputModalities,
+                    model.maxReferenceImages,
+                ) > 0
             );
-        case imageFilters.gif:
+        case "gif":
             return !!model.outputFormats?.gif;
-        case imageFilters.svg:
+        case "svg":
             return model.outputFormats?.svg?.mode === "native";
-        case imageFilters["4k"]:
+        case "4k":
             return model.resolutions.length
                 ? model.resolutions.some((size) => size.toLowerCase() === "4k")
-                : !!playgroundModelOverride(model.id)?.supports4K;
+                : !!modelUiOverride(model.id)?.supports4K;
     }
     return false;
 }

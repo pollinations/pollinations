@@ -1,10 +1,13 @@
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
-import { modelFiltersForCategory } from "@shared/model-filters.ts";
+import {
+    modelFilterLabels,
+    modelFiltersForCategory,
+} from "@shared/model-filters.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
 import type { ModelCategory } from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
 
-export type ModelAccess = "paid" | "quest" | "free" | "quest-eligible";
+export type ModelAccess = "paid" | "quest" | "free";
 export type ModelSource = "official" | "community";
 export type ModelStatus = "all" | "healthy" | "reliable";
 
@@ -63,7 +66,7 @@ export const MODEL_PAGE_QUERY_FILTER_KEYS = [
 ] as const satisfies readonly ModelQueryFilterKey[];
 
 const isModelAccess = (value: string): value is ModelAccess =>
-    value === "quest-eligible" || ACCESS_VALUES.includes(value as ModelAccess);
+    ACCESS_VALUES.includes(value as ModelAccess);
 
 const isModelSource = (value: string): value is ModelSource =>
     SOURCE_VALUES.includes(value as ModelSource);
@@ -283,9 +286,7 @@ function getModelPublisher(model: ModelPrice): string | null {
 function getFilterValues(key: string, models: ModelPrice[]): string[] {
     switch (key) {
         case "access":
-            return models.some((model) => model.free)
-                ? [...ACCESS_VALUES, "quest-eligible"]
-                : [...ACCESS_VALUES];
+            return [...ACCESS_VALUES];
         case "source":
             return [...SOURCE_VALUES];
         case "status":
@@ -304,7 +305,7 @@ function getFilterValues(key: string, models: ModelPrice[]): string[] {
             return models
                 .flatMap((model) => [
                     ...getSearchableCapabilities(model),
-                    ...(model.playFilters ?? []).map(filterToken),
+                    ...(model.shortcuts ?? []),
                 ])
                 .map((value) => value.replaceAll("_", "-"));
         default:
@@ -312,102 +313,119 @@ function getFilterValues(key: string, models: ModelPrice[]): string[] {
     }
 }
 
-const filterToken = (label: string) =>
-    label.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+function isShortcut(filter: ModelQueryFilter) {
+    return (
+        filter.key === "capability" &&
+        filter.value !== "all" &&
+        Object.hasOwn(modelFilterLabels, normalizeCapability(filter.value))
+    );
+}
 
-// Play shortcuts are exclusive. Leave unrelated typed capabilities intact.
-export function playFilterOptions(
+export function clearModelShortcuts(query: string) {
+    return getModelQueryFilterTokens(query, ["capability"])
+        .filter(({ filter }) => isShortcut(filter))
+        .reduceRight(
+            (text, { index }) => removeModelQueryFilterToken(text, index),
+            query,
+        );
+}
+
+export function modelShortcutOptions(
     models: ModelPrice[],
     category: string,
     query: string,
 ) {
-    const labels = ["Fast", ...modelFiltersForCategory(category)];
-    const tokens = getModelQueryFilterTokens(query, ["capability", "access"]);
-    const shortcuts = new Map(
-        labels.map((label) => [filterToken(label), label]),
+    const { filters } = parseModelQuery(query);
+    const constraints = filters.filter(
+        ({ key }) => key === "access" || key === "publisher",
     );
-    const selected = tokens.flatMap(({ filter, index }) => {
-        if (filter.key !== "capability") return [];
-        const label = shortcuts.get(filter.value.replaceAll("_", "-"));
-        return label ? [{ label, index }] : [];
-    });
-    const filters = [
-        "All",
-        ...labels.filter((label) =>
-            models.some((model) => model.playFilters?.includes(label)),
-        ),
-    ];
-    const activeFilter =
-        selected.find(({ label }) => filters.includes(label))?.label ?? "All";
-    return {
-        filters,
-        activeFilter,
-        questOnly: tokens.some(
-            ({ filter }) =>
-                filter.key === "access" && filter.value === "quest-eligible",
-        ),
-        canUseQuest: (label: string) =>
-            models.some(
-                (model) =>
-                    !model.paidOnly &&
-                    (label === "All" || model.playFilters?.includes(label)),
-            ),
-        select: (label: string) => {
-            const rest = selected.reduceRight(
-                (text, { index }) => removeModelQueryFilterToken(text, index),
-                query,
-            );
-            return label === "All"
-                ? rest
-                : `${rest} capability:${filterToken(label)}`.trim();
-        },
-    };
+    const eligible = new Set(
+        models
+            .filter((model) =>
+                constraints.every((filter) => matchesFilter(model, filter)),
+            )
+            .flatMap((model) => model.shortcuts ?? []),
+    );
+    const selected = filters
+        .filter(isShortcut)
+        .map(({ value }) => normalizeCapability(value));
+    const values = new Set([
+        "all",
+        "fast",
+        ...modelFiltersForCategory(category),
+        ...selected,
+    ]);
+    return [...values]
+        .filter(
+            (value) =>
+                value === "all" ||
+                selected.includes(value) ||
+                models.some((model) => model.shortcuts?.includes(value)),
+        )
+        .map((value) => ({
+            value,
+            label: modelFilterLabels[value],
+            disabled:
+                value !== "all" &&
+                !selected.includes(value) &&
+                !eligible.has(value),
+            active:
+                value === "all"
+                    ? selected.length === 0
+                    : selected.includes(value),
+        }));
+}
+
+export function selectModelShortcut(query: string, value: string) {
+    const rest = clearModelShortcuts(query);
+    return value === "all"
+        ? rest
+        : `${rest} capability:${value.replaceAll("_", "-")}`.trim();
 }
 
 const CLICKABLE_FILTERS = ["access", "capability", "publisher"] as const;
 
-export function modelFilterOptions(
-    models: ModelPrice[],
-    query: string,
-    shortcuts: string[] = [],
-) {
+export function modelFilterOptions(models: ModelPrice[], query: string) {
     const tokens = getModelQueryFilterTokens(query, CLICKABLE_FILTERS);
+    const shortcuts = tokens.filter(({ filter }) => isShortcut(filter));
+    const matching = shortcuts.length
+        ? models.filter((model) =>
+              shortcuts.every(({ filter }) => matchesFilter(model, filter)),
+          )
+        : models;
     const publishers = new Map<string, string>();
     for (const model of models) {
         const name = publisherName(model);
         if (name) publishers.set(publisherKey(name), name);
     }
-    const available = {
-        access: models.map(getModelAccess),
-        capability: models
-            .flatMap(getSearchableCapabilities)
-            .map((value) => value.replaceAll("_", "-")),
-        publisher: publishers.keys(),
-    };
+    // Disable unavailable options in place so a menu above its trigger doesn't jump.
+    function valuesFor(
+        pool: ModelPrice[],
+    ): Record<(typeof CLICKABLE_FILTERS)[number], string[]> {
+        return {
+            access: pool.map(getModelAccess),
+            capability: pool
+                .flatMap(getSearchableCapabilities)
+                .map((value) => value.replaceAll("_", "-")),
+            publisher: getFilterValues("publisher", pool),
+        };
+    }
+    const available = valuesFor(models);
+    const allowed = matching === models ? available : valuesFor(matching);
     return CLICKABLE_FILTERS.map((key) => {
         const selected = tokens
-            .filter(({ filter }) => filter.key === key)
+            .filter(({ filter }) => filter.key === key && !isShortcut(filter))
             .map(({ filter }) =>
                 key === "capability"
                     ? filter.value.replaceAll("_", "-")
                     : filter.value,
             );
-        const values = [...new Set([...available[key], ...selected])]
-            .filter((value) => {
-                if (key === "capability")
-                    return !shortcuts.some(
-                        (label) => filterToken(label) === value,
-                    );
-                return (
-                    key !== "access" ||
-                    value !== "quest-eligible" ||
-                    shortcuts.length < 2
-                );
-            })
-            .sort();
+        const values = [...new Set([...available[key], ...selected])].sort();
         const options = values.map((value) => ({
             value,
             active: selected.includes(value),
+            disabled:
+                !selected.includes(value) && !allowed[key].includes(value),
             label:
                 key === "publisher"
                     ? (publishers.get(value) ?? value)
@@ -473,7 +491,6 @@ export function getModelQuerySuggestions(
 function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
     switch (filter.key) {
         case "access":
-            if (filter.value === "quest-eligible") return !model.paidOnly;
             return getModelAccess(model) === filter.value;
         case "source":
             return Boolean(model.community) === (filter.value === "community");
@@ -511,11 +528,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
                 getSearchableCapabilities(model).includes(
                     normalizeCapability(filter.value),
                 ) ||
-                !!model.playFilters?.some(
-                    (label) =>
-                        filterToken(label) ===
-                        filter.value.replaceAll("_", "-"),
-                )
+                !!model.shortcuts?.includes(normalizeCapability(filter.value))
             );
     }
 }

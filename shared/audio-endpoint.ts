@@ -1,11 +1,18 @@
-import { playgroundModelOverride } from "./playground-model-overrides";
-export const audioTaskGroups = {
-    "speech-generation": "Speech",
-    transcription: "Transcribe",
-    "music-and-sound-effects": "Music",
-    "voice-changer": "Tools",
-    "voice-isolator": "Tools",
-    "stem-separation": "Tools",
+import { modelUiOverride } from "./model-ui-overrides";
+export const audioFilters = {
+    speech: "Speech",
+    transcribe: "Transcribe",
+    music: "Music",
+    tools: "Tools",
+} as const;
+
+const audioTaskGroups = {
+    "speech-generation": audioFilters.speech,
+    transcription: audioFilters.transcribe,
+    "music-and-sound-effects": audioFilters.music,
+    "voice-changer": audioFilters.tools,
+    "voice-isolator": audioFilters.tools,
+    "stem-separation": audioFilters.tools,
 } as const;
 
 type AudioTaskId = keyof typeof audioTaskGroups;
@@ -38,10 +45,7 @@ type AudioListing = { id: string; supportedEndpoints: readonly string[] };
 export function audioTaskForModel(model: AudioListing) {
     const task = audioRoute(model)?.[1];
     // Music and effects share the speech endpoint. Specialist routes take priority.
-    if (
-        task === "speech-generation" &&
-        playgroundModelOverride(model.id)?.audioTask
-    )
+    if (task === "speech-generation" && modelUiOverride(model.id)?.audioTask)
         return "music-and-sound-effects";
     return task;
 }
@@ -51,9 +55,9 @@ export function audioGroupForModel(model: AudioListing) {
     if (!task) return undefined;
     if (
         task === "music-and-sound-effects" &&
-        playgroundModelOverride(model.id)?.audioTask === "sound-effects"
+        modelUiOverride(model.id)?.audioTask === "sound-effects"
     )
-        return "Tools";
+        return audioFilters.tools;
     return audioTaskGroups[task];
 }
 

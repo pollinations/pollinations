@@ -1,5 +1,5 @@
 import type { ModelInfo } from "@pollinations/sdk";
-import { playgroundModelOverride } from "../../../../shared/playground-model-overrides";
+import { modelUiOverride } from "../../../../shared/model-ui-overrides";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
 
 export function videoReferenceOptions(
@@ -45,7 +45,7 @@ export function videoOptions(
     capabilities: readonly string[],
     aspectRatios?: readonly string[],
 ) {
-    const rules = playgroundModelOverride(id);
+    const rules = modelUiOverride(id);
     const choices = aspectRatios ?? [];
     // Source-controlled and fixed ratios need no choice.
     const ratios = choices.length > 1 ? ["", ...choices] : choices;

@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import { playgroundModelOverride } from "../../../shared/playground-model-overrides";
-import inventory from "../../../shared/playground-model-overrides.json";
+import { modelUiOverride } from "../../../shared/model-ui-overrides";
+import inventory from "../../../shared/model-ui-overrides.json";
 import {
     getAudioModelsInfo,
     getImageModelsInfo,
@@ -18,7 +18,7 @@ it("keeps model overrides aligned with public registry entries", () => {
     );
     for (const id of Object.keys(inventory)) {
         const model = models.get(id);
-        const override = playgroundModelOverride(id);
+        const override = modelUiOverride(id);
         expect(model, id).toBeDefined();
         expect(override?.reason.trim(), id).toBeTruthy();
         expect(override?.source.trim(), id).toBeTruthy();

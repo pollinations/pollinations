@@ -295,7 +295,7 @@ function modelPriceFromCatalog(model: ApiModelInfo): ModelPrice | null {
         videoCapabilities: model.video_capabilities ?? [],
     };
     if (!model.agent)
-        basePrice.playFilters = modelFiltersForCategory(basePrice.type).filter(
+        basePrice.shortcuts = modelFiltersForCategory(basePrice.type).filter(
             (filter) => matchesModelFilter(metadata, filter),
         );
 
@@ -351,11 +351,13 @@ export function getModelPricesFromCatalog(
         [...timings.values()].flatMap((group) => [...fastModelsByTime(group)]),
     );
     return prices.map((price) => {
-        if (fast.has(price.name)) price.playFilters?.push("Fast");
         const stats = modelStats[price.name];
         if (!stats) return price;
         return {
             ...price,
+            ...(fast.has(price.name)
+                ? { shortcuts: ["fast", ...(price.shortcuts ?? [])] }
+                : {}),
             ...(!price.free && stats.avgCost > 0
                 ? { realAvgCost: stats.avgCost }
                 : {}),

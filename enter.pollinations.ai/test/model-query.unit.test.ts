@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    clearModelShortcuts,
     ensureModelQueryDefaults,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
@@ -10,10 +11,11 @@ import {
     matchesModelQuery,
     modelFilterOptions,
     modelQueryAfterToggle,
+    modelShortcutOptions,
     parseModelQuery,
-    playFilterOptions,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    selectModelShortcut,
     suggestModelSearch,
 } from "../frontend/src/components/models/model-query.ts";
 import type { ModelPrice } from "../frontend/src/components/models/types.ts";
@@ -561,14 +563,29 @@ describe("clickable model filters", () => {
             {
                 key: "access",
                 options: [
-                    { value: "paid", active: true, label: "Paid" },
-                    { value: "quest", active: false, label: "Quest" },
+                    {
+                        value: "paid",
+                        active: true,
+                        disabled: false,
+                        label: "Paid",
+                    },
+                    {
+                        value: "quest",
+                        active: false,
+                        disabled: false,
+                        label: "Quest",
+                    },
                 ],
             },
             {
                 key: "capability",
                 options: [
-                    { value: "web-search", active: true, label: "Web search" },
+                    {
+                        value: "web-search",
+                        active: true,
+                        disabled: false,
+                        label: "Web search",
+                    },
                 ],
             },
             {
@@ -577,6 +594,7 @@ describe("clickable model filters", () => {
                     {
                         value: "black-forest-labs",
                         active: false,
+                        disabled: false,
                         label: "Black Forest Labs",
                     },
                 ],
@@ -585,60 +603,92 @@ describe("clickable model filters", () => {
     });
 });
 
-describe("Play shortcuts", () => {
+describe("category shortcuts", () => {
     const models = [
         model({
             type: "video",
+            publisher: "Studio",
             paidOnly: true,
-            playFilters: ["With sound", "Fast"],
+            shortcuts: ["audio_output", "fast"],
         }),
         model({
             type: "video",
+            publisher: "Other",
             free: true,
-            playFilters: ["First + last frames"],
+            shortcuts: ["end_frame"],
         }),
     ];
 
-    it("replaces only the category shortcut and lets All reset it", () => {
+    it("uses stable URL keys and replaces only the shortcut", () => {
         const base = "fox publisher:studio capability:reasoning";
-        const menu = playFilterOptions(
-            models,
-            "video",
-            `${base} capability:with_sound`,
-        );
-        expect(menu.filters).toEqual([
-            "All",
-            "Fast",
-            "First + last frames",
-            "With sound",
+        const query = selectModelShortcut(base, "audio_output");
+        expect(query).toBe(`${base} capability:audio-output`);
+        expect(
+            modelShortcutOptions(models, "video", query).filter(
+                (option) => option.active,
+            ),
+        ).toEqual([
+            {
+                value: "audio_output",
+                label: "With sound",
+                active: true,
+                disabled: false,
+            },
         ]);
-        expect(menu.activeFilter).toBe("With sound");
-        expect(menu.select("All")).toBe(base);
-        expect(menu.select("Fast")).toBe(`${base} capability:fast`);
-        const frames = playFilterOptions(models, "video", "").select(
-            "First + last frames",
+        expect(selectModelShortcut(query, "fast")).toBe(
+            `${base} capability:fast`,
         );
+        expect(selectModelShortcut(query, "all")).toBe(base);
+        const frames = selectModelShortcut("", "end_frame");
         expect(matches(models[0], frames)).toBe(false);
         expect(matches(models[1], frames)).toBe(true);
     });
 
-    it("includes free models under the wallet without changing access:quest", () => {
-        const query = modelQueryAfterToggle(
-            "access:paid",
-            "access",
-            "quest-eligible",
+    it("clears every shortcut on a category change and on All, even on a different tab", () => {
+        const base =
+            "source:community status:healthy fox access:paid publisher:studio capability:web-search";
+        const query = `${base} capability:edit capability:4k`;
+        expect(clearModelShortcuts(query)).toBe(base);
+        expect(selectModelShortcut(query, "all")).toBe(base);
+        expect(
+            modelShortcutOptions(models, "video", query)
+                .filter((option) => option.active)
+                .map((option) => option.value),
+        ).toEqual(["4k", "edit"]);
+    });
+
+    it("only offers matching access and publishers while keeping selected filters removable", () => {
+        const [access, capabilities, publishers] = modelFilterOptions(
+            models,
+            "capability:audio_output",
         );
-        const menu = playFilterOptions(models, "video", query);
-        expect(menu.questOnly).toBe(true);
-        expect(menu.canUseQuest("Fast")).toBe(false);
-        expect(menu.canUseQuest("First + last frames")).toBe(true);
-        expect(models.filter((model) => matches(model, query))).toEqual([
-            models[1],
-        ]);
+        expect(
+            access.options
+                .filter((option) => !option.disabled)
+                .map((option) => option.value),
+        ).toEqual(["paid"]);
+        expect(capabilities.options).toEqual([]);
+        expect(
+            modelShortcutOptions(models, "video", "publisher:other").find(
+                (option) => option.value === "audio_output",
+            )?.disabled,
+        ).toBe(true);
+        expect(
+            publishers.options
+                .filter((option) => !option.disabled)
+                .map((option) => option.label),
+        ).toEqual(["Studio"]);
+        expect(
+            modelFilterOptions(models, "capability:end-frame access:paid")[0]
+                .options,
+        ).toContainEqual({
+            value: "paid",
+            active: true,
+            disabled: false,
+            label: "Paid",
+        });
         expect(matches(models[1], "access:quest")).toBe(false);
-        expect(modelQueryAfterToggle(query, "access", "quest-eligible")).toBe(
-            "",
-        );
+        expect(matches(models[1], "access:free")).toBe(true);
     });
 });
 

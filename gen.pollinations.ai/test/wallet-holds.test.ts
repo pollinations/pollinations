@@ -1375,7 +1375,9 @@ describe("text requests through the gateway", () => {
             const held = await heldTotal(userId);
             expect(held).toBeGreaterThan(0);
             const expires =
-                outcome === "timeout" || outcome === "provisional usage";
+                outcome === "timeout" ||
+                outcome === "provisional usage" ||
+                outcome === "Responses usage";
             vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
             try {
                 const cancelled = reader.cancel();
@@ -1392,8 +1394,8 @@ describe("text requests through the gateway", () => {
                             "data: [DONE]\n\n",
                     );
                 }
-                // A Responses stream ends with this event, not [DONE]: at the
-                // deadline it bills the usage, not the hold.
+                // A Chat stream ends with [DONE]: a Responses event on it is
+                // no terminal, so at the deadline it pays the hold.
                 if (outcome === "Responses usage") {
                     await provider.write(
                         `event: response.completed\ndata: ${JSON.stringify({
@@ -1408,27 +1410,22 @@ describe("text requests through the gateway", () => {
                             },
                         })}\n\n`,
                     );
-                    await vi.advanceTimersByTimeAsync(20_000);
                 }
                 if (expires) {
                     await vi.advanceTimersByTimeAsync(20_000);
                     // The provider is no longer read once the hold is billed.
                     await expect(provider.write(first)).rejects.toThrow();
                 } else if (outcome === "abort") {
-                    // The provider's connection resets mid-answer.
+                    // The provider's connection resets mid-answer: a failure,
+                    // not silence, so nothing is billed.
                     await provider
                         .abort(new Error("upstream reset"))
                         .catch(() => {});
-                } else if (outcome !== "Responses usage") {
+                } else {
                     await provider.close();
                 }
                 await cancelled;
-                // A provider failure fails tracking: nothing is billed.
-                if (outcome === "abort")
-                    await expect(waitOnExecutionContext(ctx)).rejects.toThrow(
-                        "upstream reset",
-                    );
-                else await waitOnExecutionContext(ctx);
+                await waitOnExecutionContext(ctx);
                 await vi.advanceTimersByTimeAsync(30_000);
             } finally {
                 vi.useRealTimers();
@@ -1450,10 +1447,15 @@ describe("text requests through the gateway", () => {
             const events = vi
                 .mocked(fetch)
                 .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL);
-            expect(events).toHaveLength(outcome === "abort" ? 0 : 1);
-            if (outcome === "abort") return;
+            expect(events).toHaveLength(1);
             const event = JSON.parse(String(events[0][1]?.body));
             expect(event.totalPrice).toBeCloseTo(charge, 8);
+            if (outcome === "abort")
+                expect(event).toMatchObject({
+                    responseStatus: 502,
+                    errorResponseCode: "upstream_stream_error",
+                    isBilledUsage: false,
+                });
             if (expires)
                 expect(event).toMatchObject({
                     responseStatus: 499,
@@ -1462,6 +1464,266 @@ describe("text requests through the gateway", () => {
                 });
         },
     );
+
+    describe("a provider stream that resets after its last event", () => {
+        // A chat-only Azure deployment: /v1/responses adapts it through Chat.
+        const ADAPTED_MODEL = "mistralai/mistral-large-4";
+        const routes = {
+            chat: {
+                path: "/v1/chat/completions",
+                model: TEXT_MODEL,
+                upstream: "chat",
+            },
+            messages: {
+                path: "/v1/messages",
+                model: TEXT_MODEL,
+                upstream: "chat",
+            },
+            "adapted responses": {
+                path: "/v1/responses",
+                model: ADAPTED_MODEL,
+                upstream: "chat",
+            },
+            "native responses": {
+                path: "/v1/responses",
+                model: TEXT_MODEL,
+                upstream: "responses",
+            },
+        } as const;
+        const sse = (data: Record<string, unknown>, event?: string) =>
+            `${event ? `event: ${event}\n` : ""}data: ${JSON.stringify(data)}\n\n`;
+        const chatChunk = (model: string, data: Record<string, unknown>) =>
+            sse({
+                id: "reset",
+                object: "chat.completion.chunk",
+                model,
+                ...data,
+            });
+        const responsesUsage = {
+            input_tokens: 10,
+            output_tokens: 100,
+            total_tokens: 110,
+        };
+        const responseEvent = (type: string, response: object) =>
+            sse({ type, response }, type);
+        const text = (model: string) =>
+            chatChunk(model, {
+                choices: [
+                    {
+                        index: 0,
+                        delta: { role: "assistant", content: "ok" },
+                        finish_reason: null,
+                    },
+                ],
+            });
+        const stop = (model: string) =>
+            chatChunk(model, {
+                choices: [{ index: 0, delta: {}, finish_reason: "stop" }],
+            });
+        const outputDelta = sse(
+            { type: "response.output_text.delta", delta: "ok" },
+            "response.output_text.delta",
+        );
+        // What each protocol sends before the connection drops.
+        const streams = {
+            chat: {
+                // [DONE] is Chat's terminal; usage before it is provisional.
+                terminal: (model: string) => [
+                    text(model),
+                    stop(model),
+                    chatChunk(model, { choices: [], usage: usage(100) }),
+                    "data: [DONE]\n\n",
+                ],
+                provisional: (model: string) => [
+                    text(model),
+                    stop(model),
+                    chatChunk(model, { choices: [], usage: usage(100) }),
+                ],
+                failed: (model: string) => [
+                    text(model),
+                    chatChunk(model, {
+                        choices: [],
+                        usage: usage(100),
+                        error: { message: "overloaded", code: 500 },
+                    }),
+                ],
+                // Only native Responses streams end with this event.
+                "Responses-shaped": (model: string) => [
+                    text(model),
+                    stop(model),
+                    responseEvent("response.completed", {
+                        model,
+                        status: "completed",
+                        usage: responsesUsage,
+                    }),
+                ],
+            },
+            responses: {
+                terminal: (model: string) => [
+                    outputDelta,
+                    responseEvent("response.completed", {
+                        model,
+                        status: "completed",
+                        usage: responsesUsage,
+                    }),
+                ],
+                // Usage on a non-terminal event is not the final count.
+                provisional: (model: string) => [
+                    responseEvent("response.in_progress", {
+                        model,
+                        status: "in_progress",
+                        usage: responsesUsage,
+                    }),
+                    outputDelta,
+                ],
+                failed: (model: string) => [
+                    outputDelta,
+                    responseEvent("response.failed", {
+                        model,
+                        status: "failed",
+                        error: { code: "server_error", message: "overloaded" },
+                        usage: responsesUsage,
+                    }),
+                ],
+            },
+        } as const;
+
+        /** Sends each event, then drops the connection. */
+        function resetAfter(events: readonly string[]) {
+            const encoder = new TextEncoder();
+            let next = 0;
+            return new ReadableStream<Uint8Array>({
+                async pull(controller) {
+                    if (next < events.length) {
+                        controller.enqueue(encoder.encode(events[next++]));
+                        return;
+                    }
+                    await new Promise((resolve) => setTimeout(resolve, 10));
+                    controller.error(new Error("upstream reset"));
+                },
+            });
+        }
+
+        it.each(
+            Object.entries(routes).flatMap(([name, route]) =>
+                Object.keys(streams[route.upstream]).map(
+                    (outcome) => [name, outcome] as const,
+                ),
+            ),
+        )("%s: %s, then reset", async (name, outcome) => {
+            const route = routes[name as keyof typeof routes];
+            const events = (
+                streams[route.upstream] as Record<
+                    string,
+                    (model: string) => readonly string[]
+                >
+            )[outcome](route.model);
+            const { key, userId, id } = await createTestApiKey({
+                user: { packBalance: 1 },
+                pollenBudget: 1,
+            });
+            const providerPaths: string[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const request = new Request(input, init);
+                    const path = new URL(request.url).pathname;
+                    if (
+                        !path.endsWith("/chat/completions") &&
+                        !path.endsWith("/responses")
+                    )
+                        return Response.json({ data: [] });
+                    providerPaths.push(path);
+                    return new Response(resetAfter(events), {
+                        headers: { "content-type": "text/event-stream" },
+                    });
+                },
+            );
+            const body =
+                route.path === "/v1/responses"
+                    ? { input: crypto.randomUUID(), max_output_tokens: 1000 }
+                    : {
+                          max_tokens: 1000,
+                          messages: [
+                              { role: "user", content: crypto.randomUUID() },
+                          ],
+                      };
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`https://gen.pollinations.ai${route.path}`, {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: route.model,
+                        stream: true,
+                        ...body,
+                    }),
+                }),
+                {
+                    ...holdEnv(),
+                    AZURE_MYCELI_PROD_EASTUS_B_API_KEY: "test_azure_key",
+                },
+                ctx,
+            );
+            expect(response.status).toBe(200);
+            await response.text().catch(() => {});
+            await waitOnExecutionContext(ctx);
+
+            expect(providerPaths).toHaveLength(1);
+            expect(providerPaths[0]).toMatch(
+                route.upstream === "responses"
+                    ? /\/responses$/
+                    : /\/chat\/completions$/,
+            );
+            const billed = outcome === "terminal";
+            const rates = getPriceDefinitionForModel(
+                getRegistryModelDefinition(route.model),
+            );
+            const charge = billed
+                ? 10 * (rates.promptTextTokens ?? 0) +
+                  100 * (rates.completionTextTokens ?? 0)
+                : 0;
+            if (billed) expect(charge).toBeGreaterThan(0);
+            expect(await heldTotal(userId)).toBe(0);
+            expect((await getUserBalance(db, userId)).packBalance).toBeCloseTo(
+                1 - charge,
+                8,
+            );
+            const budget = await db.get<{ remaining: number }>(sql`
+                SELECT pollen_balance AS remaining FROM apikey WHERE id = ${id}`);
+            expect(budget?.remaining).toBeCloseTo(1 - charge, 8);
+            const rows = vi
+                .mocked(fetch)
+                .mock.calls.filter(([url]) => url === env.TINYBIRD_INGEST_URL)
+                .map(([, init]) => JSON.parse(String(init?.body)));
+            expect(rows).toHaveLength(1);
+            const [row] = rows;
+            expect(row.totalPrice).toBeCloseTo(charge, 8);
+            if (billed) {
+                expect(row).toMatchObject({
+                    responseStatus: 200,
+                    isBilledUsage: true,
+                    tokenCountPromptText: 10,
+                    tokenCountCompletionText: 100,
+                });
+            } else if (outcome === "failed") {
+                // The provider's own failure, with the usage it reported.
+                expect(row.isBilledUsage).toBe(false);
+                expect(row.responseStatus).toBeGreaterThanOrEqual(500);
+                expect(row.errorResponseCode).not.toBe("upstream_stream_error");
+            } else {
+                expect(row).toMatchObject({
+                    responseStatus: 502,
+                    errorResponseCode: "upstream_stream_error",
+                    isBilledUsage: false,
+                    tokenCountPromptText: 0,
+                    tokenCountCompletionText: 0,
+                });
+            }
+        });
+    });
 
     it("lets the Quest balance pay for a question about an image", async () => {
         const body = request({

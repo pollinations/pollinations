@@ -5,7 +5,6 @@ DESCRIPTION >
     Rows written before the regular-only filter are kept as migrated.
 
 TOKEN "tinybird_read" READ
-TOKEN "tinybird_grafana_read" READ
 
 SCHEMA >
     `day` Date,

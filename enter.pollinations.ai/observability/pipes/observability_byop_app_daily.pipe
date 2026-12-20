@@ -1,0 +1,16 @@
+TOKEN tinybird_grafana_read READ
+
+DESCRIPTION >
+    The Nov 29–Dec 4 incident was classified after ingestion (#21839, #22072).
+    Replace only that interval with the same rollup over classified events.
+    The two ranges stay disjoint even if the historical states are rebuilt.
+
+NODE reporting_byop_app_daily
+SQL >
+    SELECT *
+    FROM byop_app_daily
+    WHERE day < toDate('2026-11-29') OR day >= toDate('2026-12-05')
+    UNION ALL
+    SELECT *
+    FROM byop_app_daily_rollup
+    WHERE day >= toDate('2026-11-29') AND day < toDate('2026-12-05')

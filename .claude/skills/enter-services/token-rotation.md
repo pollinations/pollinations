@@ -15,10 +15,10 @@ before changing an Actions secret. Matching names alone don't prove two values a
 |---|---|
 | `PLN_ENTER_TOKEN` | Enter and Gen SOPS, general Enter admin routes |
 | `D1_EXPORT_TOKEN` | `production-d1-export` and the [D1 export](#d1-export) hash in Enter |
-| `PLN_GPU_TOKEN` | Gen and Enter SOPS and the [GPU workers](#gpu-workers) |
+| `PLN_GPU_TOKEN` | Gen SOPS and the [GPU workers](#gpu-workers). Enter's dev and staging SOPS files also hold copies. |
 | `TINYBIRD_INGEST_TOKEN` | Enter, Gen and Media SOPS |
 | `TINYBIRD_READ_TOKEN` | Enter dev and staging use `tinybird_enter_read` (14 endpoints). Production Enter and Observability still use `tinybird_read`. KPI uses its own reader below. |
-| `TINYBIRD_PROD_SQL_READ_TOKEN` | Local `tb-prod.sh` only. Supply a developer read-only token for `pollinations_enter` from your secret manager. Keep it out of Worker bindings. |
+| `TINYBIRD_PROD_SQL_READ_TOKEN` | Supply `tinybird_developer_read` for `pollinations_enter` from your secret manager to `tb-prod.sh`. READ only on `generation_event_v2` and `generation_usage_hourly`. Keep it out of Worker bindings. |
 
 For the two internal `PLN_*` tokens, generate a fresh 32-byte random value
 privately. Coordinate both sides so receivers accept the new value before
@@ -164,7 +164,7 @@ have caused a real regression here before.
 | AssemblyAI | `ASSEMBLYAI_API_KEY` | gen worker (speech-to-text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | ByteDance | `BYTEDANCE_API_KEY` | image (SeedEdit, Seedream) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | Pruna | `PRUNA_API_KEY` | image (Pruna-optimised models) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| OVHcloud | `OVHCLOUD_API_KEY` | text (OVH AI) + enter worker (audio fallback) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, `enter.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
+| OVHcloud | `OVHCLOUD_API_KEY` | Gen text and audio | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, unused copy in `enter.pollinations.ai/secrets/dev.vars.json` |
 
 Create and verify the replacement in the provider dashboard, then follow
 [Deploy production Worker secrets](#deploy-production-worker-secrets).

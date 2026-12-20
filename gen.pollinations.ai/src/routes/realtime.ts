@@ -22,6 +22,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
+import { withoutD1Retry } from "@shared/d1-calls.ts";
 import {
     ensureUpstreamOk,
     UpstreamError,
@@ -991,17 +992,23 @@ async function fundSession(
                     hold.amount,
                     roundPollenLedgerAmount(spent + UNSIZED_HOLD),
                 );
-                const raised = await raiseWalletHold(drizzle(c.env.DB), {
-                    ...hold,
-                    userId: tracking.identity.userId,
-                    amount,
-                });
+                // The session keeps forwarding while it is funded: a D1
+                // refusal ends it now instead of after the retries' wait.
+                const raised = await withoutD1Retry(() =>
+                    raiseWalletHold(drizzle(c.env.DB), {
+                        ...hold,
+                        userId: tracking.identity.userId,
+                        amount,
+                    }),
+                );
                 if (!raised) return stopSession(tracking);
                 hold.amount = amount;
                 hold.renewedAt = Date.now();
             }
             if (keyShort) {
-                await reserveKeyBudget(c, hold, hold.amount, spent);
+                await withoutD1Retry(() =>
+                    reserveKeyBudget(c, hold, hold.amount, spent),
+                );
             }
         }
     } catch (error) {

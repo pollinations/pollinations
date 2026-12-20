@@ -21,9 +21,12 @@ function statsCache(seconds: number) {
 export async function fetchHealthRows(
     token: string,
     pipe: "model_catalog_health" | "model_health_24h",
+    displayOnly = false,
 ): Promise<ModelHealthRow[]> {
     const upstream = await fetchStatsPipe(token, pipe, {
-        cf: statsCache(60),
+        // A separate URL keeps the longer cache out of listing decisions.
+        params: displayOnly ? new URLSearchParams({ display: "1" }) : undefined,
+        cf: statsCache(displayOnly ? 300 : 60),
         signal: AbortSignal.timeout(5_000),
     });
     if (!upstream.ok) {

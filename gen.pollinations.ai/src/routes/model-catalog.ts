@@ -89,13 +89,26 @@ const isFreeEntry = ({ definition, info }: GenerationModelEntry) =>
 export async function getModelHealthLookup(
     env: HealthEnv,
     entries: GenerationModelEntry[],
+    minSuccessRate?: number,
 ): Promise<HealthLookup> {
     const token = env.TINYBIRD_GEN_STATS_READ_TOKEN;
     const community = entries.some(isCommunity);
     const official = entries.some((entry) => !isCommunity(entry));
+    const listing = (
+        community ? readHiddenModels(env) : Promise.resolve(null)
+    ).catch((error) => {
+        console.warn("Community listing memory unavailable", error);
+        return null;
+    });
     const [catalogRows, officialRows, hiddenModels] = await Promise.all([
         (community
-            ? fetchHealthRows(token, "model_catalog_health")
+            ? listing.then((hidden) =>
+                  fetchHealthRows(
+                      token,
+                      "model_catalog_health",
+                      hidden !== null && minSuccessRate === undefined,
+                  ),
+              )
             : Promise.resolve([])
         ).catch((error) => {
             console.warn("Community catalog health unavailable", error);
@@ -108,12 +121,7 @@ export async function getModelHealthLookup(
             console.warn("Official model health unavailable", error);
             return [];
         }),
-        (community ? readHiddenModels(env) : Promise.resolve(null)).catch(
-            (error) => {
-                console.warn("Community listing memory unavailable", error);
-                return null;
-            },
-        ),
+        listing,
     ]);
     const communityHealth = modelHealthLookup(catalogRows);
     const officialHealth = modelHealthLookup(officialRows);
@@ -200,7 +208,11 @@ export async function filterCatalogEntries(
         return words.every((word) => text.includes(word));
     });
 
-    const lookup = await getModelHealthLookup(c.env, filtered);
+    const lookup = await getModelHealthLookup(
+        c.env,
+        filtered,
+        query.min_success_rate,
+    );
     const reliability =
         query.reliability ??
         headers["pollinations-model-reliability"] ??

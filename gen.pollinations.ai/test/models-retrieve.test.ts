@@ -465,7 +465,7 @@ test("a hidden community model is listed again only above 85%", async () => {
         );
     await resetGenerationModelRegistryCache(env);
     const id = (name: string) => `community/${owner}/${name}`;
-    mockCatalogHealth(
+    const healthFetch = mockCatalogHealth(
         names.map((name) => {
             const percent = Number(name.split("-")[1]);
             return {
@@ -501,6 +501,20 @@ test("a hidden community model is listed again only above 85%", async () => {
 
     // The cron keeps 83% hidden, relists 86% and hides 79%.
     await updateHiddenCommunityModels(env);
+    await fetchWorker("/models?source=community&min_success_rate=0");
+    const reads = healthFetch.mock.calls
+        .filter(([url]) => String(url).includes("/model_catalog_health.json"))
+        .map(([url, init]) => [
+            new URL(String(url)).search,
+            init?.cf?.cacheTtlByStatus,
+        ]);
+    const fresh = ["", { "200-299": 60, "300-599": -1 }];
+    expect(reads).toEqual([
+        fresh, // missing listing memory
+        ["?display=1", { "200-299": 300, "300-599": -1 }],
+        fresh, // listing cron
+        fresh, // explicit cutoff
+    ]);
     expect(await env.KV.get(HIDDEN_COMMUNITY_MODELS_KEY, "json")).toEqual(
         [id("hidden-83"), id("listed-79")].sort(),
     );

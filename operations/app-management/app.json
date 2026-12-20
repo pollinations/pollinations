@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🛠️",
+    "name": "Pollinations for Blender",
+    "url": null,
+    "description": "Blender extension that generates textures, reference images and environment panoramas from a prompt without leaving Blender. Sign in with Pollinations Pay; default models work on quest credit.",
+    "language": "en",
+    "category": "build",
+    "platform": "desktop",
+    "githubUsername": "minecraftgamefz-dev",
+    "githubUserId": "277225734",
+    "repositoryUrl": "https://github.com/minecraftgamefz-dev/pollinations-blender",
+    "repositoryStars": null,
+    "discordUsername": "V0idStic",
+    "other": null,
+    "submittedDate": "2026-12-19",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23632",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f2f0de1d-8bc4-4461-81ab-3bbc8e2ae496"
+  },
+  {
     "emoji": "🎮",
     "name": "Word Snake",
     "url": "https://word-snake.pollinations.app",

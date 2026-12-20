@@ -522,11 +522,13 @@ export async function getCachedResponse(env, key, method, ctx) {
         // Get the cached object from R2
         const cachedObject = await env.TEXT_BUCKET.get(key);
 
-        // HEAD misses used to store empty objects; treat them as misses so
-        // the next GET replaces them with the real response.
+        // HEAD misses used to store empty objects, and errors used to be
+        // stored as answers; treat them as misses so the next GET replaces
+        // them with the real response.
         if (
             !cachedObject ||
             cachedObject.size === 0 ||
+            Number(cachedObject.customMetadata?.status) >= 300 ||
             isR2ObjectExpired(cachedObject)
         ) {
             await cachedObject?.body?.cancel();

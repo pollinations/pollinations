@@ -4,7 +4,6 @@
       "merge_sha": "b402d292fc593bcfc8a4cb154c0ef615fd40dc19",
       "merged_at": "2026-12-14T22:49:57Z",
       "required": [
-        "deploy-legacy-caches.yml:deploy (image)",
         "deploy-legacy-caches.yml:deploy (text)"
       ]
     },
@@ -12,7 +11,6 @@
       "merge_sha": "ef869edf051ee47a76833584f77a192b9c3e37e5",
       "merged_at": "2026-12-14T22:53:58Z",
       "required": [
-        "deploy-legacy-caches.yml:deploy (image)",
         "deploy-legacy-caches.yml:deploy (text)"
       ]
     },
@@ -27,12 +25,6 @@
       "merge_sha": "3a5831bb00914abcd4755ad1a48c48e827a95aee",
       "merged_at": "2026-12-20T10:22:49Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mama-barbara",
-        "deploy-applications.yml:Deploy apps/mcp",
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/calculators-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/code-mode-mcp",
@@ -50,9 +42,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-portkey-cloudflare.yml:deploy",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "23675": {

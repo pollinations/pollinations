@@ -67,6 +67,7 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { stemInputSeconds } from "../audio/stem-separation.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
@@ -1721,6 +1722,22 @@ function isNestedTooDeeply(value: unknown, depth = 0): boolean {
     );
 }
 
+// The upload's rejection body is undocumented; ElevenLabs' other music
+// copyright rejections are 4xx JSON naming it under `detail`.
+function isCopyrightRejection({
+    upstreamStatus = 0,
+    responseBody,
+}: UpstreamError) {
+    if (upstreamStatus < 400 || upstreamStatus >= 500) return false;
+    try {
+        return /copyright/i.test(
+            JSON.stringify(JSON.parse(responseBody ?? "").detail) ?? "",
+        );
+    } catch {
+        return false;
+    }
+}
+
 async function uploadMusicReference(opts: {
     file: File;
     modelId: (typeof ELEVENLABS_MUSIC_MODEL_IDS)[ElevenLabsMusicModelName];
@@ -1752,7 +1769,23 @@ async function uploadMusicReference(opts: {
         headers: { "xi-api-key": opts.apiKey },
         body: formData,
     });
-    const response = await ensureUpstreamOk(rawResponse, uploadUrl);
+    const response = await ensureUpstreamOk(rawResponse, uploadUrl).catch(
+        async (error: UpstreamError) => {
+            if (!isCopyrightRejection(error)) throw error;
+            // ElevenLabs keeps half the upload price for a copyright rejection,
+            // which reports no duration. An unreadable file bills nothing.
+            const seconds = await stemInputSeconds(opts.file).catch(() => 0);
+            throw UpstreamError.fromProvider(error.upstreamStatus ?? 400, {
+                message: error.message,
+                requestUrl: error.requestUrl,
+                responseBody: error.responseBody,
+                upstreamHeaders: error.upstreamHeaders,
+                billedUsage: seconds
+                    ? createAudioSecondsUsage(seconds / 2)
+                    : undefined,
+            });
+        },
+    );
     return (await response.json()) as {
         song_id?: string;
         composition_plan?: { chunks?: { duration_ms?: unknown }[] };

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "✍️",
+    "name": "Storybook Studio",
+    "url": null,
+    "description": "Agent skill that turns a theme into a six-spread illustrated children's storybook with read-aloud narration and a page-turn HTML reader, using Pollinations text, image, and TTS.",
+    "language": "en",
+    "category": "writing",
+    "platform": "cli",
+    "githubUsername": "measurerain-hash",
+    "githubUserId": "356748801",
+    "repositoryUrl": "https://github.com/measurerain-hash/pollinations-storybook",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-04",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21276",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/4a8ade39-7818-46ec-88f8-f2b58a6b4d47"
+  },
+  {
     "emoji": "🎬",
     "name": "KinoProof",
     "url": "https://kinoproof.vercel.app",

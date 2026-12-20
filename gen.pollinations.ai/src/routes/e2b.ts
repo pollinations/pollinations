@@ -13,7 +13,10 @@ import {
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
@@ -46,7 +49,7 @@ import {
     priceToEventParams,
     usageToEventParams,
 } from "@shared/schemas/generation-event.ts";
-import { and, eq, gt, inArray, lte } from "drizzle-orm";
+import { and, eq, gt, inArray, isNull, lte } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { type Context, Hono, type MiddlewareHandler, type Next } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -473,6 +476,7 @@ async function charge(
     }
     // Whatever the charge didn't settle goes back.
     await releaseFunds(c, hold);
+    const paidBefore = paidBalanceBeforeCharge(deduction);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(
@@ -490,6 +494,9 @@ async function charge(
                 ...(deduction.payerBucket
                     ? payerBucketToMeter(deduction.payerBucket)
                     : {}),
+                ...(paidBefore != null && {
+                    balances: { "v1:meter:pack": paidBefore },
+                }),
                 modelRequested: "sandbox",
                 resolvedModelRequested: "sandbox",
                 modelUsed: "sandbox",
@@ -1164,7 +1171,8 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                 discordPublicKey: discordPublicKey?.toLowerCase() ?? null,
             };
             if (azure) await protectAzurePort(c.env, sandboxID, port);
-            wokenPorts.delete(`${port}-${sandboxID}`);
+            const key = `${port}-${sandboxID}`;
+            wokenPorts.delete(key);
             await drizzle(c.env.DB)
                 .insert(sandboxPort)
                 .values({ sandboxId: sandboxID, port, ...share })
@@ -1172,6 +1180,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
                     target: [sandboxPort.sandboxId, sandboxPort.port],
                     set: share,
                 });
+            portShares.delete(key);
             return c.json({
                 url: `https://${port}-${publicSandboxId(c.env, sandboxID)}.${domain}`,
             });
@@ -1360,10 +1369,36 @@ export type SharedPort = typeof sandboxPort.$inferSelect;
 type WokenPort = { origin: string; token?: string; until: number };
 
 // ponytail: a per-isolate cache of paid leases, so requests inside one make no
-// enter or E2B call; the share itself is read from D1 on every request. Wakes
-// run one at a time in the sandbox's AzurePortWake Durable Object, so
-// simultaneous first requests to a paused sandbox buy one lease.
+// enter or E2B call. Wakes run one at a time in the sandbox's AzurePortWake
+// Durable Object, so simultaneous first requests to a paused sandbox buy one
+// lease.
 const wokenPorts = new Map<string, WokenPort>();
+
+// A port page reads its share, or its absence, from D1 at most once per
+// SHARE_CACHE_MS in each isolate. Sharing or unsharing updates the isolate
+// that handles it at once; other isolates, and a read already in flight here,
+// keep the old share, its secret and payer, for up to SHARE_CACHE_MS. The
+// Discord delivery path reads D1 itself, uncached.
+const SHARE_CACHE_MS = 30_000;
+const portShares = new Map<
+    string,
+    { share: SharedPort | undefined; until: number }
+>();
+
+async function cachedSharedPort(
+    env: CloudflareBindings,
+    sandboxID: string,
+    port: number,
+) {
+    const key = `${port}-${sandboxID}`;
+    const known = portShares.get(key);
+    if (known && known.until > Date.now()) return known.share;
+    const until = Date.now() + SHARE_CACHE_MS;
+    const share = await findSharedPort(env, sandboxID, port);
+    if (portShares.size > 10_000) portShares.clear();
+    portShares.set(key, { share, until });
+    return share;
+}
 
 export function findSharedPort(
     env: CloudflareBindings,
@@ -1386,16 +1421,25 @@ async function unsharePort(
     env: CloudflareBindings,
     sandboxID: string,
     port: number,
+    // Only the share this payer made; any share when left out.
+    apiKeyId?: string | null,
 ) {
-    wokenPorts.delete(`${port}-${sandboxID}`);
+    const key = `${port}-${sandboxID}`;
+    wokenPorts.delete(key);
     await drizzle(env.DB)
         .delete(sandboxPort)
         .where(
             and(
                 eq(sandboxPort.sandboxId, sandboxID),
                 eq(sandboxPort.port, port),
+                apiKeyId === undefined
+                    ? undefined
+                    : apiKeyId === null
+                      ? isNull(sandboxPort.apiKeyId)
+                      : eq(sandboxPort.apiKeyId, apiKeyId),
             ),
         );
+    portShares.delete(key);
 }
 
 const portRefusal = (status: number, message: string) =>
@@ -1535,7 +1579,8 @@ export async function wakePort(
         !payer ||
         (azure && !hasAccountPermission(payer.apiKey, "machines"))
     ) {
-        await unsharePort(env, sandboxID, port);
+        // A cached share may be older than D1's: a reshare by another payer stays.
+        await unsharePort(env, sandboxID, port, apiKeyId);
         return notShared();
     }
     if (azure && paidUntil - now >= WAKE_MARGIN_MS) {
@@ -1777,7 +1822,7 @@ async function forwardPort(
         }
         return response;
     }
-    const shared = await findSharedPort(env, sandboxID, port);
+    const shared = await cachedSharedPort(env, sandboxID, port);
     if (!shared) {
         const gens = await madeByGen(env, sandboxID);
         if (!gens) {
@@ -1910,7 +1955,10 @@ async function lastActive(env: CloudflareBindings, sandbox: SandboxDetail) {
  * failed resume, E2B's own pause) is resumed, as the owner's own pause has
  * ended its keep. With an idle timeout, a sandbox without activity for that
  * long is paused instead, and stays paused until a wake. The keep ends when
- * the sandbox is gone, or the key is or can no longer pay.
+ * the sandbox is gone, or the key is gone or may no longer run sandboxes. A
+ * payer that cannot pay keeps the keep: the sandbox pauses when its lease
+ * runs out (with autoPause off, E2B ends it, and the keep with it), and the
+ * first run after the payer can pay again resumes it.
  */
 export async function keepSandboxes(
     env: CloudflareBindings,
@@ -1955,8 +2003,8 @@ export async function keepSandboxes(
             !nativeIdle &&
             (await lastActive(env, sandbox)) <= now - idleTimeout * 1000;
         // Paused while quiet, it waits for a request to a shared port or a
-        // connect to wake it. Paused otherwise (a failed restart, a missed
-        // renewal), it is resumed.
+        // connect to wake it. Paused otherwise (a failed restart, a missed or
+        // unpaid renewal), it is resumed.
         if (paused && quiet) return;
         // Without metrics, a job may still run: check again next time.
         const idle = !paused && quiet && measured;
@@ -1985,11 +2033,10 @@ export async function keepSandboxes(
         if (!failed) return;
         await failed.body?.cancel().catch(() => {});
         const why = `HTTP ${failed.status}`;
-        // A key that cannot pay, or may no longer run sandboxes, ends the
-        // keep. Anything else is tried again next time.
-        if (failed.status === 402 || failed.status === 403) {
-            return end(sandboxID, why);
-        }
+        // A key that may no longer run sandboxes ends the keep. Anything else,
+        // such as a payer out of credit (402), is tried again every run until
+        // the keep ends.
+        if (failed.status === 403) return end(sandboxID, why);
         log.info("Not renewing sandbox {sandboxID}: {why}", { sandboxID, why });
     };
     const kept = await db.select().from(sandboxKeep);

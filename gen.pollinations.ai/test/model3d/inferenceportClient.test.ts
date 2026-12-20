@@ -5,6 +5,8 @@ import {
     InferenceportError,
     runInferenceport,
 } from "../../src/model3d/models/inferenceportClient.ts";
+import { callSf3d } from "../../src/model3d/models/sf3dModel.ts";
+import { callTripoSr } from "../../src/model3d/models/triposrModel.ts";
 import { toUpstreamError } from "../../src/model3d/modelUtils.ts";
 
 beforeEach(() => {
@@ -170,17 +172,22 @@ describe("runInferenceport", () => {
         ).rejects.toMatchObject({ name: "InferenceportError", status: 502 });
     });
 
-    it("throws when a completed job has no output", async () => {
+    it("returns a completed job's charge even without output", async () => {
         vi.spyOn(globalThis, "fetch")
             .mockResolvedValueOnce(submitResponse())
-            .mockResolvedValueOnce(jobResponse("completed", { data: [{}] }));
+            .mockResolvedValueOnce(
+                jobResponse("completed", {
+                    data: [{}],
+                    usage: { payg_credits_charged: 0.07 },
+                }),
+            );
 
         await expect(
             runInferenceport({
                 model: "trellis2",
                 imageUrls: ["https://example.com/a.jpg"],
             }),
-        ).rejects.toThrowError(InferenceportError);
+        ).resolves.toMatchObject({ glbBase64: undefined, cost: 0.07 });
     });
 
     it("surfaces a failed job", async () => {
@@ -300,5 +307,51 @@ describe("runInferenceport", () => {
                 imageUrls: ["https://example.com/a.jpg"],
             }),
         ).rejects.toMatchObject({ name: "InferenceportError", status: 502 });
+    });
+});
+
+describe("InferencePort GLB adapters after a charge", () => {
+    const run = (
+        call: typeof callSf3d,
+        output: Record<string, unknown>[],
+        cost?: number,
+    ) => {
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(submitResponse())
+            .mockResolvedValueOnce(
+                jobResponse("completed", {
+                    data: output,
+                    ...(cost === undefined
+                        ? {}
+                        : { usage: { payg_credits_charged: cost } }),
+                }),
+            );
+        return call({
+            model: "stability-ai/sf3d",
+            image: ["https://example.com/a.jpg"],
+            safe: false,
+        } as Parameters<typeof callSf3d>[0]).catch((error) => error);
+    };
+
+    it("bills the reported charge when the GLB is missing or invalid", async () => {
+        for (const call of [callSf3d, callTripoSr])
+            for (const output of [[], [{ model_glb_b64_bytes: "Zm9v" }]]) {
+                const error = await run(call, output, 0.07);
+                expect(error).toMatchObject({
+                    status: 502,
+                    billedUsage: { completionImageTokens: 1 },
+                    billedPricingInput: {
+                        providerBilling: { units: 0.07, unitCost: 1 },
+                    },
+                });
+            }
+    });
+
+    it("bills nothing when the provider reported no charge", async () => {
+        for (const cost of [0, undefined]) {
+            const error = await run(callSf3d, [], cost);
+            expect(error).toMatchObject({ status: 502 });
+            expect(error.billedUsage).toBeUndefined();
+        }
     });
 });

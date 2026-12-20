@@ -248,9 +248,9 @@ export function openaiUsageToUsage(openaiUsage: {
         openaiUsage.completion_tokens_details?.reasoning_tokens ||
         openaiUsage.reasoning_tokens ||
         0;
+    // Accepted and rejected prediction tokens are output text billed at the
+    // completion rate, so they stay in completionTextTokens.
     const completionDetails = [
-        openaiUsage.completion_tokens_details?.accepted_prediction_tokens || 0,
-        openaiUsage.completion_tokens_details?.rejected_prediction_tokens || 0,
         openaiUsage.completion_tokens_details?.audio_tokens || 0,
         openaiUsage.completion_tokens_details?.image_tokens || 0,
         rawCompletionReasoningTokens,
@@ -289,8 +289,6 @@ export function openaiUsageToUsage(openaiUsage: {
         promptVideoTokens,
     ] = cappedPromptDetails;
     const [
-        ,
-        ,
         completionAudioTokens,
         completionImageTokens,
         completionReasoningTokens,

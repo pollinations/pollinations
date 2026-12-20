@@ -160,7 +160,7 @@ For video models that support guidance media, pass public URLs with `--reference
 
 **Flag support varies per model and is not enforced client-side.** `--duration`, `--aspect-ratio`, and `--audio` are forwarded to the server but may be silently ignored — verified on `wan-fast` where duration is locked to 5s, `--aspect-ratio 9:16` still returns 16:9, and `--audio` produces no audio track. Always inspect the output (`file`, `ffprobe`) before trusting a flag worked. Check `polli models --type video --json` for per-model capabilities.
 
-**Video is not tracked by `--stats`.** `polli models --type video --stats` returns empty — the stats pipe only records text/image/audio events. To compare video models, fall back to `polli models --type video --json` and look at price/description fields. The same applies to `--type 3d`.
+**`--stats` covers video and 3D too.** Their requests are recorded as image events, and `polli models --type video --stats` (or `--type 3d`) labels the rows by the catalog category. Price and description fields are in `polli models --type video --json`.
 
 ### Generate a 3D model
 ```bash

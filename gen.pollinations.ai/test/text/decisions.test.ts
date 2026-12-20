@@ -91,19 +91,6 @@ function createDecisionsMock() {
             },
             "myceli-prod-eastus-b.openai.azure.com": luna,
             "api.openai.com": luna,
-            "decision.vllm-sr.ai": async (request: Request) => {
-                state.requests.push({
-                    pathname: new URL(request.url).pathname,
-                    authorization: request.headers.get("authorization"),
-                    body: await request.json(),
-                });
-                if (state.response) return state.response.clone();
-                return Response.json({
-                    model: "vllm-sr/d3",
-                    answers,
-                    usage: { input_tokens: 452, output_tokens: 0 },
-                });
-            },
             "ai-gateway.vercel.sh": async (request: Request) => {
                 const body = (await request.json()) as { model: string };
                 state.requests.push({
@@ -167,7 +154,6 @@ const test = baseTest.extend<{
         env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
         env.AI_GATEWAY_API_KEY = "vercel-test-key";
         env.GEMINI_API_KEY = "gemini-test-key";
-        env.D3_KEY = "d3-test-key";
         const tinybird = createMockTinybird();
         const decisions = createDecisionsMock();
         const fetchMock = createFetchMock({ tinybird, decisions });
@@ -567,67 +553,17 @@ test("routes Span-01 Lite under its own id and bills nothing", async ({
     });
 });
 
-for (const path of ["/alpha/decisions", "/v1/systemone"]) {
-    test(`D3 accepts quest credit without charging on ${path}`, async ({
-        mocks,
-    }) => {
-        const { key, userId } = await createTestApiKey({
-            user: { tierBalance: 1, packBalance: 0 },
-        });
-        const state = { invoice: { daysOverdue: 3 } };
-        const { response, wait } = await post(path, key, {
-            model: "vllm-sr/d3",
-            state,
-            questions,
-        });
-        expect(response.status).toBe(200);
-        await expect(response.json()).resolves.toMatchObject({
-            model: "vllm-sr/d3",
-            provider: "vLLM Semantic Router",
-            answers,
-            usage: { input_tokens: 452, output_tokens: 0 },
-        });
-        expect(mocks.decisions.state.requests).toEqual([
-            {
-                pathname: "/v1/systemone",
-                authorization: "Bearer d3-test-key",
-                body: {
-                    model: "vllm-sr/d3",
-                    state: JSON.stringify(state),
-                    questions,
-                },
-            },
-        ]);
-        await wait();
-        expect(mocks.tinybird.state.events).toHaveLength(1);
-        expect(mocks.tinybird.state.events[0]).toMatchObject({
-            eventType: "generate.text",
-            responseStatus: 200,
-            modelRequested: "vllm-sr/d3",
-            modelProviderUsed: "vllm-sr",
-            tokenCountPromptText: 452,
-            tokenCountCompletionText: 0,
-            totalCost: 0,
-            totalPrice: 0,
-        });
-        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual({
-            tierBalance: 1,
-            packBalance: 0,
-        });
-    });
-}
-
 for (const path of ["/v1/responses", "/v1/messages"]) {
-    test(`D3 uses the shared Chat adapter on ${path}`, async ({
+    test(`Span-01 Lite uses the shared Chat adapter on ${path}`, async ({
         apiKey,
         mocks,
     }) => {
         const content = JSON.stringify({ state: "Disk at 93%.", questions });
         const request =
             path === "/v1/responses"
-                ? { model: "vllm-sr/d3", input: content }
+                ? { model: "respan/span-01-lite", input: content }
                 : {
-                      model: "vllm-sr/d3",
+                      model: "respan/span-01-lite",
                       max_tokens: 64,
                       messages: [{ role: "user", content }],
                   };
@@ -643,33 +579,20 @@ for (const path of ["/v1/responses", "/v1/messages"]) {
         expect(JSON.parse(text)).toEqual(answers);
         expect(body.usage).toMatchObject({
             input_tokens: 452,
-            output_tokens: 0,
+            output_tokens: 73,
         });
         await wait();
         expect(mocks.decisions.state.requests).toHaveLength(1);
         expect(mocks.decisions.state.requests[0]).toMatchObject({
-            pathname: "/v1/systemone",
-            body: { model: "vllm-sr/d3", state: "Disk at 93%.", questions },
+            pathname: "/api/alpha/decisions",
+            body: {
+                model: "respan/span-01-lite",
+                state: "Disk at 93%.",
+                questions,
+            },
         });
     });
 }
-
-test("D3 rejects malformed questions before calling upstream", async ({
-    mocks,
-}) => {
-    const { key } = await createTestApiKey({
-        user: { tierBalance: 1, packBalance: 0 },
-    });
-    const { response, wait } = await post("/alpha/decisions", key, {
-        model: "vllm-sr/d3",
-        state: "Invoice overdue",
-        questions: { action: { type: "unknown" } },
-    });
-    expect(response.status).toBe(400);
-    expect(await response.text()).toContain("questions");
-    await wait();
-    expect(mocks.decisions.state.requests).toHaveLength(0);
-});
 
 test("resolves the Liquid d1 alias to d1.2 and bills input tokens", async ({
     mocks,
@@ -1038,7 +961,7 @@ test("a text key keeps authorized decision alternatives on chat", async ({
     });
     mocks.decisions.state.failModel = "respan/span-01-lite";
     const { response, wait } = await post("/v1/chat/completions", key, {
-        model: "respan/span-01-lite,vllm-sr/d3",
+        model: "respan/span-01-lite,liquid/d1.2",
         messages: [
             {
                 role: "user",
@@ -1047,7 +970,7 @@ test("a text key keeps authorized decision alternatives on chat", async ({
         ],
     });
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("vllm-sr/d3");
+    expect(response.headers.get("x-model-used")).toBe("liquid/d1.2");
     expect(response.headers.get("x-fallback-target")).toBe("config.targets[1]");
     await response.json();
     await wait();

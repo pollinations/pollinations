@@ -2,7 +2,7 @@
 
 Self-service endpoints for the authenticated user. Endpoints require authentication (API key or session) unless their schema says otherwise. API keys need the relevant `account:<scope>` permission. Base path: `/account`.
 
-`account:usage` is the read-only account-state scope for balances, usage, quests, and earnings. `account:keys` is account admin: a key with it can create keys with any limits, edit or revoke every key on the account, and, where enabled, manage my-models. Grant it only to tools that administer the account. These permissions are independent; request both when a client needs both. Agent run tokens (`ag_`) keep the calling key's model and Pollen budget limits but never its account permissions, so endpoints that need an `account:` permission refuse them.
+`account:usage` is the read-only account-state scope for balances, usage, quests, and earnings. `account:keys` is account admin: a key with it lists every key on the account and manages the account's agents and, where enabled, my-models, regardless of its own model and budget limits. It creates, edits and revokes only keys within its own limits: account permissions, models and expiry no wider than its own. A key limited to quest credit only manages keys limited to quest credit, and a key with a budget only manages keys with a budget (of any size). A key with a budget gives the keys it creates budget taken from its own remaining budget, so the budgets it hands out never add up to more than it had; raising a key's budget takes the difference, and extending or removing a key's expiry takes that key's whole budget. A key without a budget can give the keys it creates any budget. Grant it only to tools that administer the account. These permissions are independent; request both when a client needs both. Agent run tokens (`ag_`) keep the calling key's model and Pollen budget limits but never its account permissions, so endpoints that need an `account:` permission refuse them.
 
 | Endpoint | Description |
 |----------|-------------|
@@ -15,7 +15,7 @@ Self-service endpoints for the authenticated user. Endpoints require authenticat
 | `GET /account/key/usage` | Usage history for the calling API key only |
 | `/account/agents` | Managed agent configuration |
 | `/account/my-models` | Private community model registration and allowlisted public publishing |
-| `GET /account/key` | API key validity, type, and permissions |
+| `GET /account/key` | API key validity, expiry, and permissions |
 
 ### Rate limits
 
@@ -64,7 +64,7 @@ Daily aggregated usage suitable for dashboards. Requires `account:usage`.
 
 ### GET /account/key
 
-Returns the current API key's validity, type, and permissions.
+Returns the current API key's validity, expiry, and permissions.
 
 ### /account/agents
 

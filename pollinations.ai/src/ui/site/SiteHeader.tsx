@@ -115,6 +115,7 @@ function MenuUtilities({
                         rel="noopener noreferrer"
                         variant="ghost"
                         size="md"
+                        className="min-h-11 min-w-11"
                         aria-label={label}
                         onClick={close}
                     >
@@ -361,7 +362,7 @@ export function SiteHeader() {
                                                     onClick={() =>
                                                         setMobileMenuOpen(false)
                                                     }
-                                                    className="w-full px-3"
+                                                    className="h-11 w-full px-3"
                                                 >
                                                     {label}
                                                 </ExternalLinkButton>
@@ -408,7 +409,7 @@ export function SiteHeader() {
                                                                 false,
                                                             )
                                                         }
-                                                        className="transition-colors hover:text-theme-text-strong"
+                                                        className="inline-flex min-h-11 items-center px-1 transition-colors hover:text-theme-text-strong"
                                                     >
                                                         {item.label}
                                                     </Link>

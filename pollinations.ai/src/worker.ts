@@ -6,6 +6,7 @@
  * the key a user approves through BYOP sign-in with the app key in src/config.ts.
  */
 
+import { acceptsMarkdown } from "../../shared/http/accepts-markdown";
 import { getJsonLd, knownPage, ROUTE_META } from "./routeMeta";
 
 /**
@@ -40,27 +41,6 @@ const GEN_DISCOVERY_PREFIXES = ["/.well-known/agent-skills/"];
 
 // Only the homepage has a summary; other pages need their full HTML content.
 const HOME_MARKDOWN = `# ${ROUTE_META["/"].title}\n\n${ROUTE_META["/"].description}\n\nAgent entry point: https://gen.pollinations.ai/llms.txt\n`;
-
-// Same negotiation as Gen's agent discovery: Markdown only when it is listed
-// and weighs at least as much as HTML.
-function acceptsMarkdown(accept: string): boolean {
-    const weights = new Map<string, number>();
-    for (const range of accept.toLowerCase().split(",")) {
-        const [type, ...params] = range.split(";").map((part) => part.trim());
-        const q = params.find((param) => param.startsWith("q="));
-        const quality = q === undefined ? 1 : Number(q.slice(2));
-        if (quality >= 0 && quality <= 1) {
-            weights.set(type, Math.max(weights.get(type) ?? 0, quality));
-        }
-    }
-    const markdown = weights.get("text/markdown") ?? 0;
-    const html =
-        weights.get("text/html") ??
-        weights.get("text/*") ??
-        weights.get("*/*") ??
-        0;
-    return markdown > 0 && markdown >= html;
-}
 
 // Cloudflare Workers types (minimal, avoids conflicts with DOM types)
 interface CfElement {

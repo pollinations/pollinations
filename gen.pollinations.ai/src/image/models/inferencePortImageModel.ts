@@ -11,6 +11,10 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "../utils/contentModeration.ts";
 import { base64ToBuffer, downloadUserImage } from "../utils/imageDownload.ts";
 
 const logCloudflare = debug("pollinations:cloudflare");
@@ -30,8 +34,9 @@ async function downloadAndSafetyCheck(
     const { buffer, mimeType } = await downloadUserImage(imageUrl);
     const imageSafetyResult = await analyzeImageSafety(buffer);
     if (!imageSafetyResult.safe) {
-        throw UpstreamError.fromProvider(400, {
+        throw new UpstreamError(CONTENT_POLICY_STATUS, {
             message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+            errorCode: CONTENT_POLICY_ERROR_CODE,
         });
     }
     return { buffer, mimeType };

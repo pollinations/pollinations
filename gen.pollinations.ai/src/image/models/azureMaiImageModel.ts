@@ -16,6 +16,10 @@ import {
     requireSafePrompt,
 } from "../utils/azureContentSafety.ts";
 import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "../utils/contentModeration.ts";
+import {
     base64ToBuffer,
     bufferToUint8Array,
     downloadUserImage,
@@ -94,8 +98,9 @@ export async function checkMaiInputs(
             const image = await downloadUserImage(imageUrl);
             const imageSafetyResult = await analyzeImageSafety(image.buffer);
             if (!imageSafetyResult.safe) {
-                throw UpstreamError.fromProvider(400, {
+                throw new UpstreamError(CONTENT_POLICY_STATUS, {
                     message: `Input image contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                    errorCode: CONTENT_POLICY_ERROR_CODE,
                 });
             }
             return image;

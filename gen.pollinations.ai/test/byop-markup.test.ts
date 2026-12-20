@@ -1245,7 +1245,7 @@ describe("BYOP markup", () => {
                 },
                 balance: { getBalance },
                 attemptCost: () => price,
-                model: testModel("openai/gpt-6-luna:classic"),
+                model: testModel("nvidia/nemotron-3.5-lightning:classic"),
                 log: fakeLog(),
             } as unknown as Parameters<typeof checkBalance>[0];
             await checkBalance(

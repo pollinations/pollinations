@@ -955,40 +955,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1050000,
         isSpecialized: false,
     },
-    // Classic API (text.pollinations.ai) only: its own capped Azure deployment
-    // and no fallback, so free traffic never uses the official route's quota
-    "openai/gpt-6-luna:classic": {
-        supportedParameters: CHAT_PARAMETERS.azureResponses,
-        aliases: [],
-        hidden: true,
-        // Off: the Legacy Text API is switched off while Azure reviews this
-        // deployment's traffic. Remove to serve the Classic API again.
-        fallbackOnly: true,
-        // polli@pollinations.ai, which owns the Classic API's key
-        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
-        provider: "azure",
-        publisher: "OpenAI",
-        category: "text",
-        addedDate: new Date("2026-11-26").getTime(),
-        paidOnly: false,
-        priceMultiplier: 1,
-        // Azure Flex tier: half the Standard rates
-        cost: {
-            promptTextTokens: perMillion(0.05),
-            promptCachedTokens: perMillion(0.005),
-            promptCacheWriteTokens: perMillion(0.0625),
-            completionTextTokens: perMillion(0.25),
-        },
-        title: "GPT-6 Luna (Classic)",
-        description: "Answer free Classic API requests on a capped deployment.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        // Below the 272K long-context price tier
-        contextLength: 272000,
-        isSpecialized: false,
-    },
     "inception/mercury-2": {
         supportedParameters: CHAT_PARAMETERS.mercury,
         aliases: ["mercury-2", "inception", "inception-mercury", "mercury"],
@@ -3772,6 +3738,35 @@ const TEXT_BASE_SERVICES = {
         title: "Nemotron 3.5 Lightning",
         description:
             "Process a high volume of text requests quickly with tool calls and structured results.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 262144,
+        isSpecialized: false,
+    },
+    // Classic API (text.pollinations.ai) only, with reasoning off: the same
+    // Azure deployment as the public model, without its per-user RPM limit,
+    // because every Classic request arrives as one user
+    "nvidia/nemotron-3.5-lightning:classic": {
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
+        aliases: [],
+        hidden: true,
+        // polli@pollinations.ai, which owns the Classic API's key
+        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
+        provider: "azure",
+        publisher: "NVIDIA",
+        category: "text",
+        addedDate: new Date("2026-12-18").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        cost: {
+            promptTextTokens: perMillion(0.06),
+            promptCachedTokens: perMillion(0.01),
+            completionTextTokens: perMillion(0.22),
+        },
+        title: "Nemotron 3.5 Lightning (Classic)",
+        description: "Answer free Classic API requests.",
         inputModalities: ["text"],
         outputModalities: ["text"],
         tools: true,

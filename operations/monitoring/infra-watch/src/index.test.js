@@ -2236,9 +2236,10 @@ it("sends a stream broken for three owners' working models at once to the mainta
     world.probe = answers(() => false);
     world.agent = tells();
     await cycled(stub);
-    // Working, then 12 hours on all three break the same way.
+    // Working, then eight days on all three break the same way: a probe
+    // that worked is kept past a week.
     world.probe = answers(() => true);
-    await later(stub, HOURS(24));
+    await later(stub, HOURS(8 * 24));
     await cycled(stub);
     expect(world.agentFacts[0].incidents).toEqual([
         {

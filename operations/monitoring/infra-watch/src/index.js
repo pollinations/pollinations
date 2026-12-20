@@ -1148,12 +1148,15 @@ export class Watch extends DurableObject {
         if (now - (state.at ?? 0) < CYCLE_MS) return;
         state.at = now;
         const listed = new Set(catalog.map((m) => m.name));
-        // A probe is kept for a week: idle models are never probed again, so
-        // an older failure would keep telling a broken stream or outage
-        // nobody has seen since. A quiet period lasts a week at most.
+        // A model gone from the catalog keeps its backoff for a week, and so
+        // does a failed probe: idle models are never probed again, so an
+        // older failure would keep telling a broken stream or outage nobody
+        // has seen since. A quiet period lasts a week at most.
         state.schedule = Object.fromEntries(
             Object.entries(state.schedule ?? {}).filter(
-                ([, s]) => now - s.lastAt < FORGET_MS,
+                ([name, s]) =>
+                    (listed.has(name) && !s.failures) ||
+                    now - s.lastAt < FORGET_MS,
             ),
         );
         state.quiet = Object.fromEntries(
@@ -1265,7 +1268,8 @@ export class Watch extends DurableObject {
                     rejected.add(channel);
                     continue;
                 }
-                for (const k of incident.quiet) state.quiet[k] = now;
+                // After this cycle's probes, so a told probe is never newer.
+                for (const k of incident.quiet) state.quiet[k] = Date.now();
                 if (incident.kind === "listings")
                     await this.ctx.storage.put("listings", listings.saved);
                 // A told mismatch needs a new check before it is due again.

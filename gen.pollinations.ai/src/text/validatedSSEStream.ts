@@ -24,15 +24,20 @@ export function validatedSSEStream(
     function forward(
         chunk: Uint8Array,
         controller: ReadableStreamDefaultController<Uint8Array<ArrayBuffer>>,
+        inputEnded = false,
     ) {
         const incoming = decoder.decode(chunk, { stream: true });
         pending += incoming;
         // Only an already scanned long buffer needs an overlap search.
         let search = searchTail === undefined ? pending : searchTail + incoming;
         // CRLF is one newline, not an empty line. Accept all SSE line
-        // endings, including separators split between network chunks.
+        // endings, including separators split between network chunks. A
+        // final CR waits for a possible LF unless the input has ended.
+        const separator = inputEnded
+            ? /(?:\r\n|\n|\r(?!\n)){2}/
+            : /(?:\r\n|\n|\r(?!\n|$)){2}/;
         while (true) {
-            const boundary = /(?:\r\n|\n|\r(?!\n|$)){2}/.exec(search);
+            const boundary = separator.exec(search);
             if (!boundary) {
                 if (pending.length > MAX_EVENT_CHARS) {
                     throw new Error("SSE event is too large");
@@ -77,8 +82,8 @@ export function validatedSSEStream(
 
     // Each chunk is validated as soon as it is read, so when the provider's
     // connection fails the validator already knows whether its protocol
-    // ended. A reset after that end loses nothing: the stream closes, and
-    // events not yet read downstream are kept instead of discarded.
+    // ended. A reset after that end closes the stream, keeping events not yet
+    // read downstream; an unfinished event after the end is dropped.
     return new ReadableStream<Uint8Array<ArrayBuffer>>({
         // Read until something is forwarded: a pull that enqueues nothing is
         // never repeated.
@@ -89,11 +94,16 @@ export function validatedSSEStream(
                 try {
                     result = await reader.read();
                 } catch (error) {
+                    reader.releaseLock();
+                    try {
+                        forward(new Uint8Array(), controller, true);
+                    } catch {}
                     if (!validator.ended) throw error;
-                    finish(controller);
+                    controller.close();
                     return;
                 }
                 if (result.done) {
+                    reader.releaseLock();
                     finish(controller);
                     return;
                 }
@@ -101,6 +111,7 @@ export function validatedSSEStream(
                     forward(result.value, controller);
                 } catch (error) {
                     reader.cancel(error).catch(() => {});
+                    reader.releaseLock();
                     controller.enqueue(errorEvent(error));
                     controller.close();
                     return;
@@ -108,8 +119,11 @@ export function validatedSSEStream(
             }
         },
         async cancel(reason) {
-            await reader.cancel(reason);
-            reader.releaseLock();
+            try {
+                await reader.cancel(reason);
+            } finally {
+                reader.releaseLock();
+            }
         },
     });
 }

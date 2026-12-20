@@ -1536,16 +1536,25 @@ describe("text requests through the gateway", () => {
                 status: "completed",
                 usage: responsesUsage,
             });
+        const chatTerminal = (model: string) => [
+            text(model),
+            stop(model),
+            chatChunk(model, { choices: [], usage: usage(100) }),
+            "data: [DONE]\n\n",
+        ];
+        const responsesTerminal = (model: string) => [
+            outputDelta,
+            completed(model),
+        ];
+        const crOnly = (events: string[]) =>
+            events.map((event) => event.replaceAll("\n", "\r"));
         // What each protocol sends before the connection drops.
         const streams = {
             chat: {
                 // [DONE] is Chat's terminal; usage before it is provisional.
-                terminal: (model: string) => [
-                    text(model),
-                    stop(model),
-                    chatChunk(model, { choices: [], usage: usage(100) }),
-                    "data: [DONE]\n\n",
-                ],
+                terminal: chatTerminal,
+                "terminal, CR line ends": (model: string) =>
+                    crOnly(chatTerminal(model)),
                 provisional: (model: string) => [
                     text(model),
                     stop(model),
@@ -1571,7 +1580,18 @@ describe("text requests through the gateway", () => {
                 ],
             },
             responses: {
-                terminal: (model: string) => [outputDelta, completed(model)],
+                terminal: responsesTerminal,
+                "terminal, CR line ends": (model: string) =>
+                    crOnly(responsesTerminal(model)),
+                // Only the finished terminal counts, not a cut-off copy.
+                "terminal, then an unfinished duplicate": (model: string) => [
+                    ...responsesTerminal(model),
+                    responseEvent("response.completed", {
+                        model,
+                        status: "completed",
+                        usage: { ...responsesUsage, output_tokens: 999 },
+                    }).slice(0, -1),
+                ],
                 // A reset drops the buffered tail without an SSE blank line.
                 "missing final separator": (model: string) => [
                     outputDelta,
@@ -1606,11 +1626,18 @@ describe("text requests through the gateway", () => {
         function resetAfter(
             events: readonly string[],
             disconnected?: Promise<void>,
+            fragment = 0,
         ) {
             const encoder = new TextEncoder();
+            const whole = events.join("");
             const chunks = disconnected
                 ? [events[0], events.slice(1).join("")]
-                : [events.join("")];
+                : fragment
+                  ? Array.from(
+                        { length: Math.ceil(whole.length / fragment) },
+                        (_, i) => whole.slice(i * fragment, (i + 1) * fragment),
+                    )
+                  : [whole];
             let next = 0;
             return new ReadableStream<Uint8Array>({
                 async pull(controller) {
@@ -1634,15 +1661,33 @@ describe("text requests through the gateway", () => {
         for (const outcome of ["terminal", "provisional"]) {
             cases.push({ name: "native responses", outcome, disconnect: true });
         }
+        // The converter's input has no event size limit.
+        const LARGE = "terminal over 4 MiB, in fragments";
+        cases.push({
+            name: "chat via responses",
+            outcome: LARGE,
+            disconnect: false,
+        });
         const title = "$name: $outcome, then reset (disconnect=$disconnect)";
         it.each(cases)(title, async ({ name, outcome, disconnect }) => {
             const route = routes[name as keyof typeof routes];
-            const events = (
-                streams[route.upstream] as Record<
-                    string,
-                    (model: string) => readonly string[]
-                >
-            )[outcome](route.model);
+            const events =
+                outcome === LARGE
+                    ? [
+                          outputDelta,
+                          responseEvent("response.completed", {
+                              model: route.model,
+                              status: "completed",
+                              usage: responsesUsage,
+                              instructions: "x".repeat(5 * 1024 * 1024),
+                          }),
+                      ]
+                    : (
+                          streams[route.upstream] as Record<
+                              string,
+                              (model: string) => readonly string[]
+                          >
+                      )[outcome](route.model);
             const gate = disconnect ? Promise.withResolvers<void>() : undefined;
             const { key, userId, id } = await createTestApiKey({
                 user: { packBalance: 1 },
@@ -1659,18 +1704,33 @@ describe("text requests through the gateway", () => {
                     )
                         return Response.json({ data: [] });
                     providerPaths.push(path);
-                    return new Response(resetAfter(events, gate?.promise), {
-                        headers: { "content-type": "text/event-stream" },
-                    });
+                    return new Response(
+                        resetAfter(
+                            events,
+                            gate?.promise,
+                            outcome === LARGE ? 64 * 1024 : 0,
+                        ),
+                        {
+                            headers: {
+                                "content-type": "text/event-stream",
+                            },
+                        },
+                    );
                 },
             );
             const body =
                 route.path === "/v1/responses"
-                    ? { input: crypto.randomUUID(), max_output_tokens: 1000 }
+                    ? {
+                          input: crypto.randomUUID(),
+                          max_output_tokens: 1000,
+                      }
                     : {
                           max_tokens: 1000,
                           messages: [
-                              { role: "user", content: crypto.randomUUID() },
+                              {
+                                  role: "user",
+                                  content: crypto.randomUUID(),
+                              },
                           ],
                       };
             const ctx = createExecutionContext();
@@ -1713,7 +1773,7 @@ describe("text requests through the gateway", () => {
                     ? /\/responses$/
                     : /\/chat\/completions$/,
             );
-            const billed = outcome === "terminal";
+            const billed = outcome.startsWith("terminal");
             const rates = getPriceDefinitionForModel(
                 getRegistryModelDefinition(route.model),
             );

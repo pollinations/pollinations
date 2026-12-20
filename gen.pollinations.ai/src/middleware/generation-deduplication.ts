@@ -147,9 +147,7 @@ async function createJob(
             : c.var.generationRequestContentType;
     if (contentType) headers.set("content-type", contentType);
 
-    const replayUrl = new URL(
-        c.var.generationRequestUrl?.href ?? c.req.url,
-    );
+    const replayUrl = new URL(c.var.generationRequestUrl?.href ?? c.req.url);
     // Query-string credentials are accepted by extractApiKey too. The
     // executor authenticates from authSnapshot, not from this parameter.
     replayUrl.searchParams.delete("key");

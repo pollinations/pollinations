@@ -1052,6 +1052,50 @@ const BADGE = {
     [NEUTRAL]: "⚪",
 };
 
+// Matches Gen's QUEST_BACKUP_DAILY_CAP in #23376. The D1 total includes
+// outstanding reservations, so it can fall again as requests settle.
+const QUEST_BACKUP_DAILY_CAP = 25;
+const backupLevels = [
+    [100, RED],
+    [75, COLOR.DEGRADED],
+    [50, AMBER],
+];
+
+export function questBackupAlert(amount, sent, { recent, official }) {
+    const level = backupLevels.find(
+        ([percent]) => amount >= (QUEST_BACKUP_DAILY_CAP * percent) / 100,
+    );
+    if (!level || level[0] <= sent) return null;
+    const [percent, color] = level;
+    const text = [
+        `**$${amount.toFixed(2)} of $${QUEST_BACKUP_DAILY_CAP.toFixed(2)} spent or reserved** today. Resets at midnight UTC.`,
+        percent === 100
+            ? "Paid-only backups now require paid credit while the budget is full. Quest-only keys skip them."
+            : "Check primary providers for failures before the shared budget runs out.",
+    ];
+    // Status rows cover all payment types. D1 has no per-route cost breakdown.
+    const routes = recent
+        .filter(
+            (row) =>
+                !row.is_rollup &&
+                row.fallback_used &&
+                official.has(row.model) &&
+                row.provider !== "private",
+        )
+        .sort((a, b) => b.total_requests - a.total_requests)
+        .slice(0, 3)
+        .map((row) => `${row.model} → ${row.provider} (${row.total_requests})`);
+    if (routes.length)
+        text.push("Backup calls in the last 15 min (all balances)", ...routes);
+    return {
+        percent,
+        title: `${BADGE[color]} Quest backup budget · ${percent}%`,
+        text: text.join("\n"),
+        color,
+        ping: false,
+    };
+}
+
 // While the AI is writing a line, the card ends with this.
 export const CHECKING = "*checking why…*";
 

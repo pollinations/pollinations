@@ -5,7 +5,15 @@ import {
     runInDurableObject,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 import { gpuBackupKey } from "../../../../shared/gpu-registry.ts";
 import {
     getModels,
@@ -236,7 +244,13 @@ async function fake(input, init = {}) {
     throw new Error(`unexpected fetch ${url}`);
 }
 
-beforeAll(() => applyD1Migrations(env.DB, env.TEST_MIGRATIONS));
+beforeAll(async () => {
+    await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
+    // Standalone Infra Watch CI also runs before #23376 adds migration 0109.
+    await env.DB.exec(
+        "CREATE TABLE IF NOT EXISTS quest_backup_spend (day TEXT PRIMARY KEY NOT NULL, amount REAL NOT NULL DEFAULT 0)",
+    );
+});
 
 const gpuHeartbeat = (pool, id, at = Date.now(), environment = "production") =>
     env.GEN_KV.put(
@@ -381,6 +395,83 @@ it("shows excluded responses separately, retaining the number of the attempted f
         { id: first, attempts: 0, excluded: 0 },
         { id: second, attempts: 0, excluded: 7 },
     ]);
+});
+
+describe("Quest backup budget", () => {
+    afterEach(async () => {
+        await env.DB.exec("DELETE FROM quest_backup_spend");
+    });
+
+    const setBackupSpend = (amount) =>
+        env.DB.prepare(
+            "INSERT OR REPLACE INTO quest_backup_spend (day, amount) VALUES (date('now'), ?)",
+        )
+            .bind(amount)
+            .run();
+
+    it("alerts once at each Quest backup threshold, even if reservations shrink", async () => {
+        const stub = watch();
+        await enableLogging(stub);
+        world.rows = [
+            { ...row(17, 18), is_rollup: 0, provider: "aws", fallback_used: 1 },
+            {
+                ...row(70, 70, "other/model"),
+                is_rollup: 0,
+                provider: "private",
+                fallback_used: 1,
+            },
+        ];
+        for (const amount of [
+            12.49, 12.5, 18.749, 18.75, 12.5, 24.99, 25, 26,
+        ]) {
+            await setBackupSpend(amount);
+            await stub.check();
+        }
+        const cards = posted();
+        expect(cards.map((c) => c.title)).toEqual([
+            "🟡 Quest backup budget · 50%",
+            "🟠 Quest backup budget · 75%",
+            "🔴 Quest backup budget · 100%",
+        ]);
+        expect(cards.map((c) => c.color)).toEqual([
+            0xef9f27, 0xd85a30, 0xe24b4a,
+        ]);
+        expect(cards[0].text).toContain("$12.50 of $25.00 spent or reserved");
+        expect(cards[0].text).toContain("a/model → aws");
+        expect(cards[0].text).not.toContain("other/model");
+        expect(cards[1].text).toContain("$18.75");
+        expect(cards[2].text).toContain("paid credit");
+        expect(
+            world.appends.map((a) => JSON.parse(a.init.body).severity),
+        ).toEqual(["warning", "degraded", "critical"]);
+    });
+
+    it("retries the highest Quest alert after Discord fails and resets on the next UTC day", async () => {
+        const stub = watch();
+        await stub.check();
+        expect(posted()).toHaveLength(0);
+        await setBackupSpend(25.1);
+        world.failStatus = 400;
+        world.fails = () => true;
+        await stub.check();
+        expect(posted()).toHaveLength(0);
+        world.fails = () => false;
+        await checks(stub, 2);
+        expect(posted()).toHaveLength(1);
+        expect(posted()[0].title).toContain("100%");
+        await runInDurableObject(stub, (_, state) =>
+            state.storage.put("questBackup", {
+                day: "2000-01-01",
+                percent: 100,
+            }),
+        );
+        await setBackupSpend(12.5);
+        await stub.check();
+        expect(posted().map((c) => c.title)).toEqual([
+            "🔴 Quest backup budget · 100%",
+            "🟡 Quest backup budget · 50%",
+        ]);
+    });
 });
 
 it("reads a fixed UTC day and preserves the daily card across delivery retries", async () => {
@@ -1009,14 +1100,18 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 1}, 1)`,
     ).run();
     const queries = [];
-    await runInDurableObject(stub, (instance) => {
-        const prepare = instance.env.DB.prepare.bind(instance.env.DB);
-        vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            // The community cycle's reads are not the sweep's.
-            if (!sql.includes("community_endpoint")) queries.push(sql);
-            return prepare(sql);
+    let budgetReads = 0;
+    const traceQueries = () =>
+        runInDurableObject(stub, (instance) => {
+            const prepare = instance.env.DB.prepare.bind(instance.env.DB);
+            vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
+                // The daily budget is read once per check, independently of the sweep.
+                if (sql.includes("FROM quest_backup_spend")) budgetReads++;
+                else if (!sql.includes("community_endpoint")) queries.push(sql);
+                return prepare(sql);
+            });
         });
-    });
+    await traceQueries();
     const before = Date.now();
     await stub.check();
     // A second domain cannot start reading while the first is still updating.
@@ -1037,6 +1132,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         before + 120_000,
     );
     await checks(stub, 3);
+    expect(budgetReads).toBe(4);
     expect(queries).toHaveLength(5);
     expect(
         await env.DB.prepare(
@@ -1058,14 +1154,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     vi.restoreAllMocks();
     await evictDurableObject(stub);
     queries.length = 0;
-    await runInDurableObject(stub, (instance) => {
-        const prepare = instance.env.DB.prepare.bind(instance.env.DB);
-        vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            // The community cycle's reads are not the sweep's.
-            if (!sql.includes("community_endpoint")) queries.push(sql);
-            return prepare(sql);
-        });
-    });
+    await traceQueries();
     // The rolling window now starts later; the follow-up keeps the saved start.
     world.signups = [
         { domain: "sweep-a.test", accounts: 201, since: SINCE + 3600 },

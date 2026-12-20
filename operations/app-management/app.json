@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "💬",
+    "name": "PeerLLM Bridge",
+    "url": "https://peerllm-bridge.pollinations.app",
+    "description": "A clean Pollinations chat client for the PeerLLM LLooMA2.0 bridge. Connect your account, spend your own balance, pick any catalog text model (LLooMA2.0 when its community listing is live).",
+    "language": "en",
+    "category": "chat",
+    "platform": "web",
+    "githubUsername": "amerra2867",
+    "githubUserId": "354302706",
+    "repositoryUrl": "https://github.com/amerra2867/peerllm-bridge",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-15",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/22828",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/3308e776-587c-4ad5-888f-f6c1c742e1a7"
+  },
+  {
     "emoji": "🎬",
     "name": "Polli Dreamreel",
     "url": null,

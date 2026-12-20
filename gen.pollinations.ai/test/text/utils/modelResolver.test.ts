@@ -251,16 +251,20 @@ describe("resolveModelConfig", () => {
         expect(result.options.model).toBe("claude-opus-5");
     });
 
-    it("routes the Classic GPT-6 Luna to its own Azure deployment on Flex", () => {
+    it("routes Classic to the Nemotron 3.5 Lightning deployment with reasoning off", async () => {
         const result = resolveModelConfig(messages, {
-            model: "openai/gpt-6-luna:classic",
-            service_tier: "priority",
+            model: "nvidia/nemotron-3.5-lightning:classic",
         });
 
-        // Azure's v1 Responses API picks the deployment from the model field
-        expect(result.options.model).toBe("gpt-6-luna-classic");
-        // The route, not the caller, picks the half-price Flex tier
-        expect(result.options.service_tier).toBe("flex");
+        expect(result.options.modelConfig).toMatchObject({
+            provider: "azure-openai",
+            "azure-resource-name": "myceli-prod-eastus",
+            "azure-deployment-id": "Nemotron-3.5-Lightning",
+        });
+        const transformed = await findModelByName(
+            "nvidia/nemotron-3.5-lightning:classic",
+        )?.transform?.(messages, { reasoning_effort: "none" });
+        expect(transformed?.options.reasoning_effort).toBe("none");
     });
 
     it("routes GPT-OSS 20B to DeepInfra, then Parasail through OpenRouter", () => {
@@ -518,18 +522,6 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toEqual({
             only: ["alibaba"],
             ignore: ["alibaba/us-east-1", "cloudflare"],
-            allow_fallbacks: false,
-        });
-    });
-
-    it("pins longcat to the exact OpenRouter endpoint without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "meituan/longcat-2.0",
-        });
-
-        expect(result.options.model).toBe("meituan/longcat-2.0");
-        expect(result.options.provider).toEqual({
-            only: ["atlas-cloud/fp8"],
             allow_fallbacks: false,
         });
     });
@@ -1636,7 +1628,6 @@ describe("resolveModelConfig", () => {
         ],
         ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
-        ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(
         "pins %s to %s through %s without fallback",

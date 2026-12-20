@@ -207,11 +207,15 @@ export type TrackEnv = {
 };
 
 // Cloudflare stops a request's background work 30 s after the caller leaves.
-// A stream whose usage has not arrived 20 s after that pays its hold instead;
-// the last 10 s are for settlement's D1 writes, which retry while D1 is
-// overloaded. A provider still silent when Cloudflare stops the work leaves
-// its hold to expire after 20 minutes: rare, and it never bills wrongly.
+// A stream whose usage has not arrived 20 s after that pays its hold instead.
+// It is still read for LATE_READ_MS after that, so an answer already complete
+// in memory (buffered JSON or another replay) bills its usage. The last 9 s
+// are for settlement's D1 writes, which retry while D1 is overloaded. A
+// provider still silent when Cloudflare stops the work leaves its hold to
+// expire after 20 minutes: rare, and it never bills wrongly.
 const DISCONNECTED_USAGE_GRACE_MS = 20_000;
+// A complete answer is read in milliseconds; a slow provider is cut 1 s later.
+const LATE_READ_MS = 1_000;
 const CLIENT_CLOSED_REQUEST = 499;
 
 export const track = (eventType: EventType) =>
@@ -422,10 +426,7 @@ export const track = (eventType: EventType) =>
                     response.headers
                         .get("content-type")
                         ?.includes("text/event-stream") &&
-                    response.headers.get("x-cache") !== "HIT" &&
-                    // An upstream without SSE answered in full before its
-                    // replay began: there is no usage left to wait for.
-                    finalCandidate.definition?.supportsStreaming !== false
+                    response.headers.get("x-cache") !== "HIT"
                 ) {
                     requestTracking.disconnect = {
                         deadline: deadline.signal,
@@ -1531,8 +1532,13 @@ async function* asyncIteratorStream<T>(
 ): AsyncGenerator<T> {
     const reader = stream.getReader();
     const stop = () => void reader.cancel().catch(() => {});
-    if (deadline?.aborted) stop();
-    else deadline?.addEventListener("abort", stop);
+    // After the deadline, the reader is cancelled only LATE_READ_MS later.
+    let cutoff: ReturnType<typeof setTimeout> | undefined;
+    const stopSoon = () => {
+        cutoff = setTimeout(stop, LATE_READ_MS);
+    };
+    if (deadline?.aborted) stopSoon();
+    else deadline?.addEventListener("abort", stopSoon);
     try {
         while (true) {
             const { done, value } = await reader.read();
@@ -1540,7 +1546,8 @@ async function* asyncIteratorStream<T>(
             yield value;
         }
     } finally {
-        deadline?.removeEventListener("abort", stop);
+        clearTimeout(cutoff);
+        deadline?.removeEventListener("abort", stopSoon);
         // Stops the tracking branch if the loop ended before the stream did.
         stop();
         reader.releaseLock();

@@ -3,7 +3,6 @@ import {
     env,
     waitOnExecutionContext,
 } from "cloudflare:test";
-import { noteDisconnect } from "@shared/caller-disconnect.ts";
 import {
     withD1Calls,
     withD1DisconnectDeadline,
@@ -405,28 +404,6 @@ describe("D1 overload retries", () => {
         // No 10 s batch timer: it could outlast the request.
         await vi.advanceTimersByTimeAsync(0);
         expect(sent.queries.flat().map((q) => q.sql)).toContain(query);
-    });
-
-    it("ends retries at the same deadline after a cancelled response with the signal untouched", async () => {
-        captureIngest();
-        const { db, attempts } = refusingDb([OVERLOADED, OVERLOADED]);
-        const request = new Request("https://gen.pollinations.ai/");
-        const result = withD1Calls(
-            "gen",
-            { ...recording, DB: db },
-            createExecutionContext(),
-            () => ({ route_path: "/v1/chat/completions", method: "POST" }),
-            () =>
-                withD1DisconnectDeadline(request, async () => {
-                    // What track records when the caller cancels the body.
-                    noteDisconnect(request.signal);
-                    vi.setSystemTime(Date.now() + 27_600);
-                    return db.prepare("SELECT 'body cancelled'").all();
-                }),
-        );
-        await expect(result).rejects.toThrow("overloaded");
-        expect(request.signal.aborted).toBe(false);
-        expect(attempts).toHaveLength(1);
     });
 
     it("gives up after two retries, each counted", async () => {

@@ -574,7 +574,9 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                             placeholder={
                                 renderedDraftFilter
                                     ? `${MODEL_FILTER_LABELS[renderedDraftFilter.key]} value…`
-                                    : `Search ${searchTarget}…`
+                                    : kind === "models"
+                                      ? "Search…"
+                                      : `Search ${searchTarget}…`
                             }
                             aria-label={`Search ${searchTarget}`}
                             autoComplete="off"

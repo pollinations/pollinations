@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎬",
+    "name": "Polli Dreamreel",
+    "url": null,
+    "description": "Turns a one-line idea into a narrated, illustrated mini-film with consistent frames, narration and a browser player, using Pollinations models and the polli CLI.",
+    "language": "en",
+    "category": "video_audio",
+    "platform": "cli",
+    "githubUsername": "hellway803-creator",
+    "githubUserId": "347834573",
+    "repositoryUrl": "https://github.com/hellway803-creator/polli-dreamreel",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-11",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/21900",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/9f994828-5486-4b93-b3a5-2200415ebb72"
+  },
+  {
     "emoji": "📚",
     "name": "FlashForge",
     "url": "https://armin-git.github.io/flashforge",

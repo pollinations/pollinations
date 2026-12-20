@@ -1,8 +1,9 @@
 {
   "target": "script",
   "credentials": "workers",
-  "sops": "none",
+  "sops": "default",
   "install": "npm ci --prefix ../../.. && npm ci",
+  "build": "npm run build",
   "deploy": "npm run deploy",
   "verify": [
     "https://kpi.pollinations.ai/"

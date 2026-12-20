@@ -50,8 +50,9 @@ Private reads use same-origin `/api/kpi/*`; cookies are separated by port locall
 
 Through GitHub Actions only: `Deploy / Applications` runs on pushes to
 `production` that touch `operations/**`, discovers this folder via `deploy.json`
-and runs `npm run deploy`. The Cloudflare Vite plugin builds both the app and
-its Worker. Deploy Enter's KPI OAuth client registration before the KPI Worker.
-Provision the app's signing secret and data-reader credentials separately,
-with explicit approval, before rollout. The deployment does not synchronize them.
+and runs `npm run build` before deployment credentials are available.
+The deploy step uploads only `TINYBIRD_READ_TOKEN` from `secrets/env.json`
+with the Worker. Use the production `tinybird_kpi_read` token for this binding.
+Provision the app's session signing secret separately with approval. The deploy
+preserves the live value. Deploy Enter's KPI OAuth client registration first.
 Use `workflow_dispatch` with `operations/dashboards/kpi` to force a deploy.

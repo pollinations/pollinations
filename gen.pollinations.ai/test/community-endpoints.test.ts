@@ -2373,6 +2373,66 @@ describe("community endpoint helpers", () => {
             await expect(call).rejects.toMatchObject({ status: 502 });
         });
 
+        it("explains the verbose_json requirement when only the error param names it", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message: "Unsupported value",
+                                param: "response_format",
+                            },
+                        },
+                        { status: 400 },
+                    ),
+                ),
+            );
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: audioFile },
+                    secret,
+                ),
+            ).rejects.toMatchObject({
+                status: 502,
+                message: expect.stringContaining(
+                    "response_format=verbose_json",
+                ),
+            });
+        });
+
+        it("maps a body cut off mid-read to a provider error", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(
+                    async () =>
+                        new Response(
+                            new ReadableStream({
+                                pull(controller) {
+                                    controller.enqueue(
+                                        new TextEncoder().encode('{"text":'),
+                                    );
+                                    controller.error(
+                                        new Error("connection reset"),
+                                    );
+                                },
+                            }),
+                            { headers: { "content-type": "application/json" } },
+                        ),
+                ),
+            );
+
+            await expect(
+                callCommunityTranscriptionEndpoint(
+                    await transcriptionEndpoint(),
+                    { file: audioFile },
+                    secret,
+                ),
+            ).rejects.toMatchObject({ status: 502 });
+        });
+
         it("passes other upstream 400s through unchanged", async () => {
             vi.stubGlobal(
                 "fetch",
@@ -2849,6 +2909,30 @@ describe("community endpoint helpers", () => {
                 status: 502,
                 message: expect.stringContaining("did not return binary audio"),
             });
+        });
+
+        it("relays a mixed-case audio type in lowercase", async () => {
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(
+                    async () =>
+                        new Response(new Uint8Array(TEST_MP3_BYTES), {
+                            headers: { "content-type": "Audio/MPEG" },
+                        }),
+                ),
+            );
+
+            const response = await callCommunitySpeechEndpoint(
+                await speechEndpoint(),
+                {
+                    input: "Hello world",
+                    voice: "alloy",
+                    responseFormat: "mp3",
+                },
+                secret,
+            );
+            expect(response.headers.get("content-type")).toBe("audio/mpeg");
+            await response.arrayBuffer();
         });
 
         it("rejects an unlabelled binary payload", async () => {

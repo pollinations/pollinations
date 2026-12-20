@@ -3,11 +3,7 @@ import {
     assertCommunityTranscriptionSeconds,
     MAX_COMMUNITY_MEDIA_RESPONSE_BYTES,
 } from "@shared/community-media.ts";
-import {
-    providerErrorText,
-    UpstreamError,
-    upstreamRequestIdHeader,
-} from "@shared/error.ts";
+import { UpstreamError, upstreamRequestIdHeader } from "@shared/error.ts";
 import {
     buildUsageHeaders,
     createAudioSecondsUsage,
@@ -93,7 +89,9 @@ export async function openAICompatibleSpeech(opts: {
         headers: {
             "Content-Type":
                 mediaType && mediaType !== "application/octet-stream"
-                    ? contentType
+                    ? // Lowercase the media type: the media cache and the
+                      // billing guard match audio/* case-sensitively.
+                      contentType.replace(/^[^;]*/, mediaType)
                     : (SPEECH_MIME_TYPES[body.response_format] ?? "audio/mpeg"),
             ...buildUsageHeaders(
                 modelId,
@@ -166,9 +164,8 @@ export async function openAICompatibleTranscription(opts: {
             opts.untrusted &&
             error instanceof UpstreamError &&
             error.upstreamStatus === 400 &&
-            /response_format|verbose_json/i.test(
-                providerErrorText(error.responseBody) ?? "",
-            )
+            // The raw body, so a complaint named only in `param` counts too.
+            /response_format|verbose_json/i.test(error.responseBody ?? "")
         ) {
             throw new UpstreamError(502, {
                 message: `Transcription endpoint '${modelId}' rejected response_format=verbose_json. Pollinations requests verbose_json because it reports the audio duration that transcription is billed on; models that only support plain json cannot be used yet.`,

@@ -82,7 +82,15 @@ export async function readUpstreamJson(
                 message: `${label} response is too large`,
                 requestUrl: new URL(url),
             }),
-    );
+    ).catch((error) => {
+        // A body cut off mid-read is the provider's failure, not ours.
+        if (error instanceof UpstreamError) throw error;
+        throw new UpstreamError(502, {
+            message: `${label} response could not be read`,
+            requestUrl: new URL(url),
+            cause: error,
+        });
+    });
     try {
         return JSON.parse(text);
     } catch {

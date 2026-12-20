@@ -3,10 +3,7 @@ import test from "node:test";
 import { wikidataPageUrl } from "./wikidata.js";
 
 test("item links keep the plain /wiki/Q path", () => {
-    assert.equal(
-        wikidataPageUrl("Q42"),
-        "https://www.wikidata.org/wiki/Q42",
-    );
+    assert.equal(wikidataPageUrl("Q42"), "https://www.wikidata.org/wiki/Q42");
 });
 
 test("property links use the Property namespace", () => {
@@ -30,5 +27,8 @@ test("lexeme links use the Lexeme namespace", () => {
 test("form and sense ids stay under their lexeme's page namespace", () => {
     // Forms/senses are not standalone wiki pages; the helper only namespaces
     // top-level properties and lexemes, leaving any other id untouched.
-    assert.equal(wikidataPageUrl("L123-F1"), "https://www.wikidata.org/wiki/L123-F1");
+    assert.equal(
+        wikidataPageUrl("L123-F1"),
+        "https://www.wikidata.org/wiki/L123-F1",
+    );
 });

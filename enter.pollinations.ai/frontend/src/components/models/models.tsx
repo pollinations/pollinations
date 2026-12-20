@@ -55,6 +55,7 @@ import {
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
     suggestModelSearch,
+    updateModelQueryInput,
 } from "./model-query.ts";
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
@@ -212,7 +213,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     // Keep the space while the user types the next word. The query sent to
     // the router and the filters above still use the trimmed value.
     const visibleSearch =
-        visibleSearchText && search.endsWith(" ")
+        visibleSearchText && (search.endsWith(" ") || draftFilter?.value === "")
             ? `${visibleSearchText} `
             : visibleSearchText;
     const sections = useMemo(() => categorizeModels(allModels), [allModels]);
@@ -348,19 +349,11 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
 
     const setVisibleSearch = (nextSearch: string) => {
         setPendingRemovalIndex(undefined);
-        const preservedFilters = filterTokens.map(({ token }) => token);
-        const editableTokens = nextSearch.trim().split(/\s+/).filter(Boolean);
-        const nextQuery = draftFilter
-            ? [
-                  ...preservedFilters,
-                  ...editableTokens.slice(0, -1),
-                  `${draftFilter.key}:${editableTokens.at(-1) ?? ""}`,
-              ]
-                  .filter(Boolean)
-                  .join(" ")
-            : [...preservedFilters, nextSearch.trimStart()]
-                  .filter(Boolean)
-                  .join(" ");
+        const nextQuery = updateModelQueryInput(
+            filterTokens,
+            draftFilter,
+            nextSearch,
+        );
 
         const nextDraftFilter = nextSearch.endsWith(" ")
             ? undefined
@@ -471,7 +464,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             to: ".",
             search: (previous) => ({
                 ...previous,
-                q: q ?? query,
+                q: q ?? previous.q,
                 category: category === "all" ? undefined : category,
             }),
         });

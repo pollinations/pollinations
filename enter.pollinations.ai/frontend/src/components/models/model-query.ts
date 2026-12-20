@@ -37,13 +37,18 @@ export type ModelQueryDraftFilter = {
 
 const ACCESS_VALUES: readonly ModelAccess[] = ["paid", "quest", "free"];
 const SOURCE_VALUES: readonly ModelSource[] = ["official", "community"];
-const HEALTH_STATES = [
+const STATUS_VALUES: readonly ModelStatus[] = [
+    "all",
     "healthy",
     "degraded",
     "down",
     "unknown",
-] as const satisfies readonly ModelHealth["status"][];
-const STATUS_VALUES: readonly ModelStatus[] = ["all", "reliable", "healthy"];
+];
+export const MODEL_SCOPE_VALUES = {
+    source: SOURCE_VALUES,
+    status: STATUS_VALUES,
+};
+export const NO_DATA_LABEL = "No data";
 export const MODEL_QUERY_FILTER_KEYS = [
     "access",
     "source",
@@ -91,9 +96,8 @@ function parseModelQueryFilter(
         case "source":
             return isModelSource(value) ? { key, value } : undefined;
         case "status":
-            return value === "all" ||
-                value === "reliable" ||
-                HEALTH_STATES.some((state) => state === value)
+            return value === "reliable" ||
+                STATUS_VALUES.includes(value as ModelStatus)
                 ? { key, value: value as ModelStatus }
                 : undefined;
         case "success": {
@@ -266,11 +270,40 @@ export function getModelQueryDraftSuggestionValue(
     const prefix = visibleSearch
         .slice(0, visibleSearch.length - draftValue.length)
         .trim();
-    return (
-        [prefix, token.slice(token.indexOf(":") + 1)]
-            .filter(Boolean)
-            .join(" ") + trailingSpace
+    const separator = token.indexOf(":");
+    const value = suggestionValue(
+        token.slice(0, separator),
+        token.slice(separator + 1),
+        draftValue,
     );
+    return [prefix, value].filter(Boolean).join(" ") + trailingSpace;
+}
+
+// Keep literal "unknown" completions for people typing the saved-query value.
+function suggestionValue(key: string, value: string, partial: string) {
+    if (
+        key === "status" &&
+        value === "unknown" &&
+        NO_DATA_LABEL.toLowerCase().startsWith(partial.toLowerCase())
+    )
+        return NO_DATA_LABEL;
+    return value;
+}
+
+/** The combobox returns the visible suggestion, including any preceding text. */
+export function updateModelQueryInput(
+    tokens: ModelQueryFilterToken[],
+    draft: ModelQueryDraftFilter | undefined,
+    text: string,
+) {
+    const parts = tokens.map(({ token }) => token);
+    if (!draft) return [...parts, text.trimStart()].filter(Boolean).join(" ");
+    const words = text.trim().split(/\s+/).filter(Boolean);
+    if (draft.key === "status" && words.slice(-2).join(" ") === NO_DATA_LABEL) {
+        words.splice(-2, 2, "unknown");
+    }
+    const value = words.pop() ?? "";
+    return [...parts, ...words, `${draft.key}:${value}`].join(" ");
 }
 
 function getModelAccess(model: ModelPrice): ModelAccess {
@@ -311,10 +344,7 @@ export function catalogScopeOptions(
     const choices: ModelQueryFilter[] =
         key === "source"
             ? SOURCE_VALUES.map((value) => ({ key, value }))
-            : [
-                  { key, value: "all" },
-                  ...HEALTH_STATES.map((value) => ({ key, value })),
-              ];
+            : STATUS_VALUES.map((value) => ({ key, value }));
     return choices.map((choice) => ({
         value: choice.value,
         disabled:
@@ -380,20 +410,22 @@ export function getModelQuerySuggestions(
     const prefix = query.slice(0, tokenStart);
     const token = query.slice(tokenStart).toLowerCase();
     const separator = token.indexOf(":");
+    const key = token.slice(0, separator) as ModelQueryFilterKey;
+    const partial = token.slice(separator + 1);
 
     const suggestions =
         separator === -1
             ? supportedKeys
                   .filter((key) => key.startsWith(token))
                   .map((key) => `${key}:`)
-            : supportedKeys.includes(
-                    token.slice(0, separator) as ModelQueryFilterKey,
-                )
-              ? getFilterValues(token.slice(0, separator), models, catalogQuery)
+            : supportedKeys.includes(key)
+              ? getFilterValues(key, models, catalogQuery)
                     .filter((value) =>
-                        value.startsWith(token.slice(separator + 1)),
+                        suggestionValue(key, value, partial)
+                            .toLowerCase()
+                            .startsWith(partial),
                     )
-                    .map((value) => `${token.slice(0, separator)}:${value} `)
+                    .map((value) => `${key}:${value} `)
               : [];
 
     return [...new Set(suggestions)]

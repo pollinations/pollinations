@@ -11,10 +11,7 @@ import type {
     ModelQueryFilter,
     ModelQueryFilterToken,
 } from "./model-query.ts";
-import {
-    getModelQueryDraftSuggestionValue,
-    getModelQuerySuggestions,
-} from "./model-query.ts";
+import { MODEL_SCOPE_VALUES, NO_DATA_LABEL } from "./model-query.ts";
 
 export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
     access: "Access",
@@ -28,7 +25,7 @@ export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
 };
 
 function formatFilterValue(key: ModelQueryFilter["key"], value: string) {
-    if (key === "status" && value === "unknown") return "No data";
+    if (key === "status" && value === "unknown") return NO_DATA_LABEL;
     return key === "id" || key === "publisher"
         ? value
         : value.replaceAll("-", " ");
@@ -48,8 +45,8 @@ type ModelFilterTokensProps = {
 export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
     tokens,
     scopeOptions = (key) =>
-        getModelQuerySuggestions(`${key}:`, []).map((option) => ({
-            value: getModelQueryDraftSuggestionValue(option).trim(),
+        MODEL_SCOPE_VALUES[key].map((value) => ({
+            value,
             disabled: false,
         })),
     draft,

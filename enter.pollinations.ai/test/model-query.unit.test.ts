@@ -243,8 +243,10 @@ it("filters community models by the catalog's listing verdict and permits show a
     expect(matches(model(), "status:healthy")).toBe(false);
     expect(getModelQuerySuggestions("status:", [])).toEqual([
         "status:all ",
+        "status:degraded ",
+        "status:down ",
         "status:healthy ",
-        "status:reliable ",
+        "status:unknown ",
     ]);
 });
 
@@ -318,6 +320,9 @@ describe("model query filter tokens", () => {
         expect(getModelQueryDraftSuggestionValue("publisher:openai ")).toBe(
             "openai ",
         );
+        expect(
+            getModelQueryDraftSuggestionValue("status:unknown ", "un", "un"),
+        ).toBe("unknown ");
     });
 
     it("treats filters unsupported by the current tab as plain text", () => {
@@ -569,6 +574,10 @@ describe("Models dashboard filter choices", () => {
             "status:all ",
             "status:unknown ",
         ]);
+        expect(suggest("source:community", "status:no")).toEqual([
+            "status:unknown ",
+        ]);
+        expect(suggest("source:official", "status:no")).toEqual([]);
         expect(
             commitCatalogScope(
                 "source:official status:all fox source:community status:down",

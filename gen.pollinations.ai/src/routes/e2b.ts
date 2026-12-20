@@ -1877,14 +1877,14 @@ async function forwardPort(
     noteRequestActivity(env, ctx, sandboxID);
     const replay = woken === cached ? replayable(request) : null;
     const response = await send(request, woken.origin, woken.token);
-    // E2B answers 502 "The sandbox was not found" for a sandbox that stopped
-    // inside the cached lease: paused idle or by its owner, or killed. A
-    // request that can be sent again wakes it and tries again; any other, the
-    // next one.
+    // A sandbox that stopped inside the cached lease, paused idle or by its
+    // owner or killed, answers 502 from E2B's edge, and so may its app: the
+    // provider says which. A request that can be sent again wakes it and
+    // tries again; any other, the next one.
     if (
         woken !== cached ||
         response.status !== 502 ||
-        !(await response.clone().text()).includes("sandbox was not found")
+        (await getSandbox(env, sandboxID))?.state === "running"
     ) {
         return response;
     }

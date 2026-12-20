@@ -6,8 +6,16 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "23769": {
+      "merge_sha": "16594b3b2b1f000ff9fb63f4535cc283339e2fab",
+      "merged_at": "2026-12-20T19:08:54Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
     }
   },
-  "production": "3270b3b5cfb33778a21c7618299c0848f3f07371",
+  "production": "8b18774687efe9ce28ad39443fdedc22720fc301",
   "master": "affaf8b115ae3632f50bfdebfd8a41ed589d1f79"
 }

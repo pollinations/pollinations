@@ -63,7 +63,10 @@ export function LegalPage({ markdownPath, errorLabel }: LegalPageProps) {
                             variant="page"
                         />
                     ) : null}
-                    <Prose>{title ? body : markdown}</Prose>
+                    {/* Clear the floating menu and the desktop header's fade, including for legacy hashes. */}
+                    <Prose className="[&_[id]]:scroll-mt-24 min-[880px]:[&_[id]]:scroll-mt-40">
+                        {title ? body : markdown}
+                    </Prose>
                 </>
             )}
         </article>

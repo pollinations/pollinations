@@ -1351,10 +1351,15 @@ describe("text requests through the gateway", () => {
     async function leavingChat() {
         const { key, userId } = await account({ pack: 1 });
         let answer: (response: Response) => void = () => {};
+        let called: () => void = () => {};
+        const providerCalled = new Promise<void>((resolve) => {
+            called = resolve;
+        });
         mockProvider(
             () =>
                 new Promise<Response>((resolve) => {
                     answer = resolve;
+                    called();
                 }),
         );
         const stream = new TextEncoderStream();
@@ -1364,8 +1369,9 @@ describe("text requests through the gateway", () => {
         const handed: Promise<unknown>[] = [];
         const waitUntil = ctx.waitUntil.bind(ctx);
         vi.spyOn(ctx, "waitUntil").mockImplementation((promise) => {
+            const done = () => settled.add(promise);
             handed.push(promise);
-            promise.finally(() => settled.add(promise)).catch(() => {});
+            promise.then(done, done);
             waitUntil(promise);
         });
         // Never awaited by a caller: once it leaves, Cloudflare waits only
@@ -1383,7 +1389,7 @@ describe("text requests through the gateway", () => {
             holdEnv(),
             ctx,
         );
-        await vi.waitUntil(async () => (await heldTotal(userId)) > 0);
+        await providerCalled;
         return {
             userId,
             ctx,

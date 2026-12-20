@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Singback",
+    "url": "https://sugamdeol.github.io/singback",
+    "description": "Practise singing or speaking with feedback you can check: a live pitch trace against a target note, or a word-by-word read-aloud check. Runs on Pollinations, paid from your own Pollen.",
+    "language": "en",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "Sugamdeol",
+    "githubUserId": "92591383",
+    "repositoryUrl": "https://github.com/Sugamdeol/singback",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-11-18",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/20250",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/660b8b46-6bb8-453e-a3af-8f44cecf26f3"
+  },
+  {
     "emoji": "🖼️",
     "name": "Pollinations Paint-Over",
     "url": null,

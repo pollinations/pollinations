@@ -349,7 +349,9 @@ describe("media.pollinations.ai", () => {
                 "public, max-age=31536000, immutable",
             );
             expect(response.headers.get("content-security-policy")).toBe(
-                "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+                contentType === "audio/mpeg" || contentType === "video/mp4"
+                    ? "default-src 'none'; style-src 'unsafe-inline'; sandbox; media-src 'self'"
+                    : "default-src 'none'; style-src 'unsafe-inline'; sandbox",
             );
             expect(response.headers.get("content-disposition")).toBe(
                 'inline; filename="generated"',
@@ -948,6 +950,7 @@ describe("media.pollinations.ai", () => {
             [await rawUpload("text/html; charset=utf-8"), "attachment"],
             // Browsers take the last type in a list.
             [await rawUpload("image/png,text/html"), "attachment"],
+            [await rawUpload("video/mp4,text/html"), "attachment"],
             [formRes, "attachment; filename*=UTF-8''poc.svg"],
         ] as const) {
             expect(uploadRes.status).toBe(200);

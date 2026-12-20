@@ -2140,14 +2140,18 @@ it("probes due models by Thomas's rule, and calls the agent only with incidents,
         /^```ansi\n┌─ .*COMMUNITY MODEL BROKEN: PUBLISHER'S ENDPOINT[\s\S]*│ MODEL {3}o\/broken +│[\s\S]*\n```\ncommunity: 1\n\nPublishers see .*My Models/,
     );
 
-    // Told: its next probe waits out the doubled backoff, 48 hours, past
-    // the quiet day, so nothing is probed or told within the day and the
-    // probe after it tells it again.
+    // Told: its next probe waits out the doubled backoff, 96 hours, past
+    // the quiet day, so nothing is probed or told within the day, nor once
+    // the quiet day is over, and the probe after it tells it again.
     await later(stub, HOURS(23));
     await cycled(stub);
     expect(world.probes).toHaveLength(2);
     expect(world.agentFacts).toHaveLength(1);
-    await later(stub, HOURS(73));
+    await later(stub, HOURS(25));
+    await cycled(stub);
+    expect(world.probes).toHaveLength(2);
+    expect(world.agentFacts).toHaveLength(1);
+    await later(stub, HOURS(48));
     await cycled(stub);
     expect(world.probes).toHaveLength(3);
     expect(world.agentFacts).toHaveLength(2);

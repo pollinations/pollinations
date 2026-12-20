@@ -1604,16 +1604,6 @@ describe("text requests through the gateway", () => {
         expect(events).toHaveLength(1);
     }
 
-    it("records a caller that left before its request reached Gen", async () => {
-        const caller = new AbortController();
-        caller.abort();
-        const chat = await leavingChat({ caller });
-        // Recorded before the provider was called, for the D1 retry deadline.
-        expect(disconnectedAt(caller.signal)).toBeTypeOf("number");
-        chat.leave();
-        await settlesOnce(chat);
-    });
-
     /** The first call of a step takes 12 s, and the caller leaves as it starts. */
     function leaveDuring<T extends object>(
         module: T,
@@ -1642,52 +1632,95 @@ describe("text requests through the gateway", () => {
         return started.then(() => leftAt);
     }
 
-    /** The caller leaves 12 s before the provider is called, during `step`. */
-    async function recordsLeavingDuring(
-        step: (caller: AbortController) => Promise<number>,
-        chatOptions: Parameters<typeof leavingChat>[0] = {},
-    ) {
+    /**
+     * Sends a chat whose caller leaves before any provider is tried, during
+     * `step` when given: no provider is asked, nothing is charged and no hold
+     * is left, and one row records it.
+     */
+    async function leavesBeforeAnyProvider({
+        caller = new AbortController(),
+        step,
+        path = "/v1/chat/completions",
+        body = request({ stream: true }) as Record<string, unknown>,
+    }: {
+        caller?: AbortController;
+        step?: (caller: AbortController) => Promise<number>;
+        path?: string;
+        body?: Record<string, unknown>;
+    }) {
+        const { key, userId } = await account({ pack: 1 });
+        const dispatched = mockProvider(async () =>
+            Response.json(completion(100)),
+        );
         vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
         try {
-            const caller = new AbortController();
-            const stepStarted = step(caller);
-            const started = leavingChat({ ...chatOptions, caller });
-            await stepStarted;
+            const stepStarted = step?.(caller);
+            const ctx = createExecutionContext();
+            const response = worker.fetch(
+                new Request(`https://gen.pollinations.ai${path}`, {
+                    method: "POST",
+                    headers: {
+                        authorization: `Bearer ${key}`,
+                        "content-type": "application/json",
+                    },
+                    body: JSON.stringify(body),
+                    signal: caller.signal,
+                }),
+                holdEnv(),
+                ctx,
+            );
+            const leftAt = await stepStarted;
             await vi.advanceTimersByTimeAsync(12_000);
-            const chat = await started;
-            // The D1 retry deadline counts from this.
-            expect(disconnectedAt(caller.signal)).toBe(await stepStarted);
+            await Promise.resolve(response).catch(() => {});
             vi.useRealTimers();
-            chat.leave();
-            await settlesOnce(chat);
+            await waitOnExecutionContext(ctx);
+            // The D1 retry deadline counts from this.
+            if (leftAt === undefined)
+                expect(disconnectedAt(caller.signal)).toBeTypeOf("number");
+            else expect(disconnectedAt(caller.signal)).toBe(leftAt);
+            expect(dispatched).toHaveLength(0);
+            expect(await heldTotal(userId)).toBe(0);
+            const { pack, events } = await charges(userId);
+            expect(pack).toBe(1);
+            expect(events).toHaveLength(1);
+            expect(events[0]).toMatchObject({
+                responseStatus: 499,
+                isBilledUsage: false,
+                totalPrice: 0,
+            });
         } finally {
             vi.useRealTimers();
         }
     }
 
+    it("records a caller that left before its request reached Gen", () => {
+        const caller = new AbortController();
+        caller.abort();
+        return leavesBeforeAnyProvider({ caller });
+    });
+
     it("records a caller that left during a 12 s sign-in when it left", () =>
-        recordsLeavingDuring((caller) =>
-            leaveDuring(apiKeyAuth, "authenticateApiKeyRequest", caller),
-        ));
+        leavesBeforeAnyProvider({
+            step: (caller) =>
+                leaveDuring(apiKeyAuth, "authenticateApiKeyRequest", caller),
+        }));
 
     it("records a Messages caller that left before its chat request was sent when it left", () =>
-        recordsLeavingDuring(
-            (caller) =>
+        leavesBeforeAnyProvider({
+            step: (caller) =>
                 leaveDuring(
                     modelRegistry,
                     "getGenerationModelRegistry",
                     caller,
                 ),
-            {
-                path: "/v1/messages",
-                body: {
-                    model: TEXT_MODEL,
-                    max_tokens: 1000,
-                    stream: true,
-                    messages: [{ role: "user", content: crypto.randomUUID() }],
-                },
+            path: "/v1/messages",
+            body: {
+                model: TEXT_MODEL,
+                max_tokens: 1000,
+                stream: true,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
             },
-        ));
+        }));
 
     it("ends settlement's D1 retries 28 s after a client stops reading, though the signal never aborts", async () => {
         const caller = new AbortController();

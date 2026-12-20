@@ -130,6 +130,22 @@ async function providersByEmail(email: string) {
         .orderBy(accountTable.providerId);
 }
 
+test.for(["github", "google"])(
+    "%s sign-in opens the provider's account picker",
+    async (provider) => {
+        const start = await SELF.fetch(
+            "http://localhost:3000/api/auth/sign-in/social",
+            {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ provider, callbackURL: "/" }),
+            },
+        );
+        const { url } = (await start.json()) as { url: string };
+        expect(new URL(url).searchParams.get("prompt")).toBe("select_account");
+    },
+);
+
 test("signs up with Google without a GitHub identity", async ({ mocks }) => {
     await mocks.enable("google", "tinybird");
 

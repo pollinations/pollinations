@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [💬 PeerLLM Bridge](https://peerllm-bridge.pollinations.app) | A clean Pollinations chat client for the PeerLLM LLooMA2.0 bridge. Connect your account, spend your own balance, pick any catalog text model (LLooMA2.0 when its community listing is live). | [@amerra2867](https://github.com/amerra2867) |
 | [📚 FlashForge](https://armin-git.github.io/flashforge) | Interactive AI study deck and flashcard generator with topic grouping and card archiving, powered by Pollinations text models and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 | [🎮 Echo Dungeon](https://echo-dungeon.pollinations.app) | Voice-controlled AI dungeon adventure hosted on Pollinations Sites, featuring live microphone equalizer, spoken Game Master responses, and Pollinations Connect. | [@armin-git](https://github.com/armin-git) |
 | [📚 Oakawol Calorie Tracker](https://calorie.oakawol.online) | AI calorie tracker for Indian meals. GPT 6 Luna through Pollinations reads food photos and typed meals and voice transcripts. Users confirm nutrition before saving. | [@oakawol](https://github.com/oakawol) |
@@ -31,7 +32,6 @@
 | [🖼️ Pollen Texture Lab](https://github.com/rekty/pollen-texture-lab) | Prompt to PBR material in Blender: generates seamless textures with your own Pollinations balance and builds base color, normal and roughness maps on the selected mesh. | [@rekty](https://github.com/rekty) |
 | [🎬 Video Director](https://github.com/patbing/video-director) | A hosted Pollinations agent that turns a prompt into a narrated MP4 by writing code: it plans shots, edits with FFmpeg, checks its own frames with a vision model and fixes what fails. | [@patbing](https://github.com/patbing) |
 | [🎮 Night Market](https://night-market-haggle.pollinations.app) | Haggle by voice with three stall keepers (an owl, a badger, a frog) before your 40 coins run out. Prices come from code; the realtime voice model only acts them out. | [@tomdacatto](https://github.com/tomdacatto) |
-| [🎮 Echo Vault](https://echo-vault.pollinations.app) | A riddle game you play by speaking: the keeper reads riddles aloud over Pollinations realtime voice, you answer out loud to open five vault doors. Runs on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

@@ -5,7 +5,11 @@ import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
 } from "../../image/utils/contentModeration.ts";
-import type { ChatCompletion, RequestData } from "../types.js";
+import type {
+    ChatCompletion,
+    CompletionChoice,
+    RequestData,
+} from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import { hasReasoningText } from "./public.ts";
 
@@ -63,6 +67,47 @@ export function hasChatOutput(message?: Record<string, unknown>): boolean {
             message.function_call ||
             message.audio,
     );
+}
+
+// OpenRouter can preserve a more specific provider reason alongside "stop".
+// Never copy a provider string into telemetry or guess from a mixed result.
+export function emptyChatDiagnostic(
+    choices: CompletionChoice[],
+): UpstreamError["diagnostic"] {
+    const [reason, ...others] = choices.map(
+        (choice) => choice.native_finish_reason ?? choice.finish_reason,
+    );
+    if (others.some((other) => other !== reason)) return "chat_empty_unknown";
+    switch (reason) {
+        case "STOP":
+        case "stop":
+        case "end_turn":
+        case "completed":
+            return "chat_empty_stop";
+        case "MAX_TOKENS":
+        case "max_tokens":
+        case "length":
+            return "chat_empty_length";
+        case "tool_calls":
+        case "tool_use":
+        case "function_call":
+            return "chat_empty_tool_calls";
+        case "MALFORMED_FUNCTION_CALL":
+        case "UNEXPECTED_TOOL_CALL":
+            return "chat_empty_invalid_tool_call";
+        case "SAFETY":
+        case "PROHIBITED_CONTENT":
+        case "BLOCKLIST":
+        case "SPII":
+        case "MODEL_ARMOR":
+        case "content_filter":
+        case "content-filter":
+            return "chat_empty_filtered";
+        case "RECITATION":
+            return "chat_empty_recitation";
+        default:
+            return "chat_empty_unknown";
+    }
 }
 
 export function emptyChatError(

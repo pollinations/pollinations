@@ -15,7 +15,10 @@ import {
     publicChatChoices,
     publicChatStream,
 } from "../../src/text/chat/public.ts";
-import { requireChatStreamUsage } from "../../src/text/chat/usage.ts";
+import {
+    emptyChatDiagnostic,
+    requireChatStreamUsage,
+} from "../../src/text/chat/usage.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
 const metadata = {
@@ -707,6 +710,7 @@ it.each([null, "", " \n\t"])(
             expect(balance.packBalance).toBe(100);
             const final = events.find((event) => event.isFinal);
             expect(final).toMatchObject({
+                errorMessage: "chat_empty_stop",
                 isBilledUsage: false,
                 totalPrice: 0,
                 tokenCountPromptText: usage.prompt_tokens,
@@ -716,6 +720,53 @@ it.each([null, "", " \n\t"])(
         }
     },
 );
+
+it("leaves missing and conflicting empty finish reasons unknown", () => {
+    expect(emptyChatDiagnostic([])).toBe("chat_empty_unknown");
+    expect(
+        emptyChatDiagnostic([
+            { finish_reason: "stop" },
+            { finish_reason: "length" },
+        ]),
+    ).toBe("chat_empty_unknown");
+});
+
+it("reports each empty Gemini attempt without exposing provider finish text", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-4-neon";
+    const { response, text, events, balance } = await chatThroughHandler(
+        model,
+        ["portkey.test", "openrouter.ai"],
+        async (request) =>
+            Response.json({
+                model,
+                choices: [
+                    {
+                        message: { role: "assistant", content: null },
+                        ...(new URL(request.url).hostname === "openrouter.ai"
+                            ? {
+                                  finish_reason: "stop",
+                                  native_finish_reason:
+                                      "MALFORMED_FUNCTION_CALL",
+                              }
+                            : { finish_reason: "private provider text" }),
+                    },
+                ],
+                usage,
+            }),
+        false,
+    );
+    expect(response.status, text).toBe(502);
+    expect(JSON.parse(text).error.code).toBe("empty_response");
+    expect(balance.packBalance).toBe(100);
+    expect(
+        events.filter((event) => event.eventType === "generate.text"),
+    ).toMatchObject([
+        { isFinal: false, errorMessage: "chat_empty_unknown" },
+        { isFinal: true, errorMessage: "chat_empty_invalid_tool_call" },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("private provider text");
+});
 
 it("returns a fresh empty completion for a blank Gemini 3.8 Flash OCR image", async () => {
     vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
@@ -1268,6 +1319,8 @@ data: [DONE]
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);
             const billed = limit != null || visible;
+            if (limit == null)
+                expect(final[0].errorMessage).toBe("chat_empty_length");
             expect(final[0]).toMatchObject({
                 isBilledUsage: billed,
                 responseStatus: expected.status,
@@ -1445,6 +1498,7 @@ it.each([
             totalPrice: 0,
             responseStatus: 502,
             errorResponseCode: "empty_response",
+            errorMessage: "chat_empty_length",
             modelUsed: model,
         });
         expect(attempts[1]).toMatchObject({

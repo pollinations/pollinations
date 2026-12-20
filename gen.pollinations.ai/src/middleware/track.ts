@@ -1186,7 +1186,11 @@ export async function trackResponse(
         errorTracking: emptyChat
             ? {
                   errorResponseCode: emptyChat.errorCode,
-                  errorMessage: emptyChat.message,
+                  // The stream validator only reports empty length finishes.
+                  errorMessage:
+                      emptyChat.errorCode === "empty_response"
+                          ? "chat_empty_length"
+                          : emptyChat.message,
               }
             : eventType === "generate.text"
               ? zeroUsageNote(

@@ -31,6 +31,7 @@ import {
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
+    emptyChatDiagnostic,
     emptyChatError,
     hasChatOutput,
     requireChatCompletionUsage,
@@ -228,6 +229,10 @@ export async function generateChatAttempt(
             );
             throw new UpstreamError(status, {
                 ...details,
+                diagnostic:
+                    status === 502
+                        ? emptyChatDiagnostic(emptyChoices)
+                        : undefined,
                 requestUrl: result.upstreamRequestUrl,
                 billedUsage: openaiUsageToUsage(
                     result.usage as Parameters<typeof openaiUsageToUsage>[0],

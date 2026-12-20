@@ -104,6 +104,10 @@ export function createResponsesStreamUsageValidator() {
         get nextSequenceNumber() {
             return sequenceNumber + 1;
         },
+        // A terminal event without valid usage already failed validation.
+        get ended() {
+            return terminalSeen;
+        },
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));
             if (validationError) throw validationError;

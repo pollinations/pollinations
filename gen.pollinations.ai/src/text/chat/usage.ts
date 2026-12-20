@@ -288,6 +288,10 @@ export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));
         },
+        // [DONE] arrives only after the final usage was validated.
+        get ended() {
+            return doneSeen || errorSeen;
+        },
         finish() {
             // Some compatible providers close after one newline instead of an
             // empty SSE separator. Flush that final event for validation only;

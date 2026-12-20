@@ -22,6 +22,7 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🎮 Tower of Agents](https://tower-of-agents.app.workbuddy.host/?sharecode=QP2CXZXRQ7) | A 3D tower of companies, each run by its own published Pollinations agent. Agents do real shift work and hand the owner one decision; your choice shapes their next shift. Visitors pay via Connect. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [📚 Singback](https://sugamdeol.github.io/singback) | Practise singing or speaking with feedback you can check: a live pitch trace against a target note, or a word-by-word read-aloud check. Runs on Pollinations, paid from your own Pollen. | [@Sugamdeol](https://github.com/Sugamdeol) |
 | [💼 Zenit](https://easylandx.github.io/pol) | Google Calendar view for today, week, month, and year at a glance, with a plain-language chat assistant powered by Pollinations. | [@easylandx](https://github.com/easylandx) |
 | [🖼️ Pollinations Paint-Over](https://github.com/patbing/pollinations-paintover) | Blender extension that repaints your viewport or camera render as concept art with Pollinations image models. Sign in with Pollinations and pay from your own balance; quest credit works. | [@patbing](https://github.com/patbing) |
@@ -31,7 +32,6 @@
 | [🛠️ Pollinations for Blender](https://github.com/minecraftgamefz-dev/pollinations-blender) | Blender extension that generates textures, reference images and environment panoramas from a prompt without leaving Blender. Sign in with Pollinations Pay; default models work on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
 | [🎮 Word Snake](https://word-snake.pollinations.app) | A voice memory game: the snake speaks a growing word list — listen, remember, repeat it back. Pollinations realtime voice judges every round; verdicts land in green ink and red strikes. | [@rizalaslams](https://github.com/rizalaslams) |
 | [💬 PeerLLM Bridge](https://peerllm-bridge.pollinations.app) | A clean Pollinations chat client for the PeerLLM LLooMA2.0 bridge. Connect your account, spend your own balance, pick any catalog text model (LLooMA2.0 when its community listing is live). | [@amerra2867](https://github.com/amerra2867) |
-| [🎬 Polli Dreamreel](https://github.com/hellway803-creator/polli-dreamreel) | Turns a one-line idea into a narrated, illustrated mini-film with consistent frames, narration and a browser player, using Pollinations models and the polli CLI. | [@hellway803-creator](https://github.com/hellway803-creator) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

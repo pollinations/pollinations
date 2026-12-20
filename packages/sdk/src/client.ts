@@ -2079,15 +2079,20 @@ export class Pollinations {
         const clientId = options.clientId || DEVICE_FLOW_CLIENT_ID;
         const scope = options.scope || DEVICE_FLOW_DEFAULT_SCOPE;
 
-        const response = await fetch(`${options.authBaseUrl ?? AUTH_BASE_URL}/api/device/code`, {
-            method: "POST",
-            headers: { "Content-Type": "application/x-www-form-urlencoded" },
-            body: new URLSearchParams({
-                client_id: clientId,
-                scope,
-            }).toString(),
-            signal: options.signal,
-        });
+        const response = await fetch(
+            `${options.authBaseUrl ?? AUTH_BASE_URL}/api/device/code`,
+            {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/x-www-form-urlencoded",
+                },
+                body: new URLSearchParams({
+                    client_id: clientId,
+                    scope,
+                }).toString(),
+                signal: options.signal,
+            },
+        );
 
         if (!response.ok) {
             const text = await response.text().catch(() => "");

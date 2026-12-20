@@ -6,6 +6,7 @@ DESCRIPTION >
     The user's own calls, quest credit spend and agents do not count toward it.
 
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 NODE quest_agent_usage_node
 SQL >

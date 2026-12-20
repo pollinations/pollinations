@@ -141,9 +141,18 @@ type RequestTrackingData = {
     modelCostDefinition: CostDefinition;
     modelPriceDefinition: PriceDefinition;
     streamRequested: boolean;
+    /** The wire protocol of a tracked text stream; Chat unless a route says otherwise. */
+    streamProtocol?: StreamProtocol;
     disconnect?: { deadline: AbortSignal; held: number };
     emptyChatError?: EmptyChatStreamError;
 };
+
+/**
+ * Only a protocol's own terminal proves a stream complete: `[DONE]` for Chat
+ * (also behind /v1/messages and adapted /v1/responses), a terminal event with
+ * valid usage for native Responses.
+ */
+export type StreamProtocol = "chat" | "responses";
 
 type ResponseTrackingData = {
     responseStatus: number;
@@ -183,7 +192,10 @@ export type TrackVariables = {
         resolvedModelRequested: string;
         streamRequested: boolean;
         detachedExecutionTracked?: boolean;
-        overrideResponseTracking: (response: Response) => void;
+        overrideResponseTracking: (
+            response: Response,
+            streamProtocol?: StreamProtocol,
+        ) => void;
         emptyChatError?: EmptyChatStreamError;
         // Service layers register normalized request facts that affect
         // pricing. Consumed once at billing time by selectCostVariant.
@@ -336,8 +348,12 @@ export const track = (eventType: EventType) =>
             modelRequested: requestTracking.modelRequested,
             resolvedModelRequested: requestTracking.resolvedModelRequested,
             streamRequested: requestTracking.streamRequested,
-            overrideResponseTracking: (response: Response) => {
+            overrideResponseTracking: (
+                response: Response,
+                streamProtocol?: StreamProtocol,
+            ) => {
                 responseOverride = response;
+                requestTracking.streamProtocol = streamProtocol;
             },
             set emptyChatError(error: EmptyChatStreamError | undefined) {
                 requestTracking.emptyChatError = error;
@@ -1035,7 +1051,7 @@ export async function trackResponse(
         return notBilled({ modelUsed });
     }
 
-    const { modelUsage, output, contentFilterResults } =
+    const { modelUsage, output, contentFilterResults, upstreamReset } =
         await extractUsageAndContentFilterResults(
             eventType,
             requestTracking,
@@ -1089,7 +1105,9 @@ export async function trackResponse(
         };
     }
     if (!modelUsage) {
-        if (requestTracking.disconnect?.deadline.aborted) {
+        // A provider that reset before its terminal failed; the hold estimate
+        // is only for one still silent at the deadline.
+        if (requestTracking.disconnect?.deadline.aborted && !upstreamReset) {
             return {
                 responseStatus: CLIENT_CLOSED_REQUEST,
                 cacheHit,
@@ -1126,10 +1144,16 @@ export async function trackResponse(
                 modelUsed,
                 usage: {},
                 contentFilterResults,
-                errorTracking: {
-                    errorResponseCode: "usage_missing",
-                    errorMessage: "Provider omitted valid usage",
-                },
+                errorTracking: upstreamReset
+                    ? {
+                          errorResponseCode: "upstream_stream_error",
+                          errorMessage:
+                              "Provider stream reset before its terminal usage",
+                      }
+                    : {
+                          errorResponseCode: "usage_missing",
+                          errorMessage: "Provider omitted valid usage",
+                      },
                 streamSummary: summarizeStreamForLog(output),
             };
         }
@@ -1202,7 +1226,11 @@ export async function trackResponse(
         errorTracking: emptyChat
             ? {
                   errorResponseCode: emptyChat.errorCode,
-                  errorMessage: emptyChat.message,
+                  // The stream validator only reports empty length finishes.
+                  errorMessage:
+                      emptyChat.errorCode === "empty_response"
+                          ? ("chat_empty_length" satisfies UpstreamError["diagnostic"])
+                          : emptyChat.message,
               }
             : eventType === "generate.text"
               ? zeroUsageNote(
@@ -1476,6 +1504,7 @@ function getContentTypeGuard(
 }
 
 const STREAM_DONE = Symbol("stream-done");
+const STREAM_RESET = Symbol("stream-reset");
 
 async function* extractResponseStream(
     response: Response,
@@ -1496,6 +1525,10 @@ async function* extractResponseStream(
         .pipeThrough(sseParser);
 
     for await (const event of asyncIteratorStream(eventStream, deadline)) {
+        if (event === STREAM_RESET) {
+            yield STREAM_RESET;
+            return;
+        }
         if (event.data.trim() === "[DONE]") {
             yield STREAM_DONE;
             return;
@@ -1511,19 +1544,26 @@ async function* extractResponseStream(
     }
 }
 
+/** Ends with STREAM_RESET when the provider's connection fails mid-stream. */
 async function* asyncIteratorStream<T>(
     stream: ReadableStream<T>,
     deadline?: AbortSignal,
-): AsyncGenerator<T> {
+): AsyncGenerator<T | typeof STREAM_RESET> {
     const reader = stream.getReader();
     const stop = () => void reader.cancel().catch(() => {});
     if (deadline?.aborted) stop();
     else deadline?.addEventListener("abort", stop);
     try {
         while (true) {
-            const { done, value } = await reader.read();
-            if (done) return;
-            yield value;
+            let result: ReadableStreamReadResult<T>;
+            try {
+                result = await reader.read();
+            } catch {
+                yield STREAM_RESET;
+                return;
+            }
+            if (result.done) return;
+            yield result.value;
         }
     } finally {
         deadline?.removeEventListener("abort", stop);
@@ -1856,11 +1896,13 @@ async function extractUsageAndContentFilterResultsHeaders(
 
 async function extractUsageAndContentFilterResultsStream(
     response: Response,
+    protocol: StreamProtocol,
     deadline?: AbortSignal,
 ): Promise<{
     modelUsage: ModelUsage | null;
     output?: unknown;
     contentFilterResults: GenerationEventContentFilterParams;
+    upstreamReset?: boolean;
 }> {
     const log = getLogger(["hono", "track", "stream"]);
     const EventSchema = z.object({
@@ -1896,10 +1938,17 @@ async function extractUsageAndContentFilterResultsStream(
     // metadata can sit on any chunk); only the error log is trimmed.
     const streamEvents: unknown[] = [];
     let doneSeen = false;
+    let upstreamReset = false;
 
     for await (const event of extractResponseStream(response, deadline)) {
         if (event === STREAM_DONE) {
-            doneSeen = true;
+            if (protocol === "chat") doneSeen = true;
+            continue;
+        }
+        // What arrived before a reset still counts, but only a terminal
+        // makes it billable.
+        if (event === STREAM_RESET) {
+            upstreamReset = true;
             continue;
         }
         const parseResult = EventSchema.safeParse(event);
@@ -1927,7 +1976,7 @@ async function extractUsageAndContentFilterResultsStream(
             completionFilterResults,
         ]);
 
-        if (usageResult.data) {
+        if (protocol === "chat" && usageResult.data) {
             if (usage) {
                 log.warn("Multiple usage objects found in event stream");
             }
@@ -1937,7 +1986,8 @@ async function extractUsageAndContentFilterResultsStream(
             if (typeof eventModel === "string") model = eventModel;
         }
 
-        const responsesUsage = getResponsesEventUsage(event);
+        const responsesUsage =
+            protocol === "responses" && getResponsesEventUsage(event);
         if (responsesUsage) {
             if (usage) {
                 log.warn("Multiple usage objects found in event stream");
@@ -1961,8 +2011,13 @@ async function extractUsageAndContentFilterResultsStream(
     const servedModel = response.headers.get(MODEL_USED_HEADER) || model;
     const output =
         streamEvents.length > 0 ? { streamEvents, doneSeen } : undefined;
-    if (deadline?.aborted && !doneSeen) {
-        return { modelUsage: null, output, contentFilterResults };
+    if ((deadline?.aborted || upstreamReset) && !doneSeen) {
+        return {
+            modelUsage: null,
+            output,
+            contentFilterResults,
+            upstreamReset,
+        };
     }
     if (!servedModel || !usage) {
         log.error("No usage object found in event stream");
@@ -1989,6 +2044,7 @@ async function extractUsageAndContentFilterResults(
     modelUsage: ModelUsage | null;
     output?: unknown;
     contentFilterResults: GenerationEventContentFilterParams;
+    upstreamReset?: boolean;
 }> {
     const contentType = response.headers.get("content-type") || "";
     if (
@@ -1999,6 +2055,7 @@ async function extractUsageAndContentFilterResults(
     ) {
         return await extractUsageAndContentFilterResultsStream(
             response,
+            requestTracking.streamProtocol ?? "chat",
             requestTracking.disconnect?.deadline,
         );
     }

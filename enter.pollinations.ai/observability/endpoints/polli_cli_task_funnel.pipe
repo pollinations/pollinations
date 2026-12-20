@@ -41,6 +41,7 @@ SQL >
         start_time
     FROM generation_event_v2
     WHERE environment = {{String(environment, 'production')}}
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND is_final = true
         AND response_status >= 200 AND response_status < 300
         AND user_id NOT IN ('', 'undefined')

@@ -30,6 +30,7 @@ SQL >
         countIf(NOT is_final AND NOT fallback_used AND response_status = 503) AS primary_spills
     FROM generation_event_v2
     WHERE start_time >= toDateTime({{UInt32(day_start, required=True)}}, 'UTC')
+      AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
       AND start_time < toDateTime({{UInt32(day_start, required=True)}}, 'UTC') + INTERVAL 1 DAY
       AND NOT private_model
     GROUP BY model

@@ -11,6 +11,8 @@ import { getModelStats } from "@shared/utils/model-stats.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
+import { HTTPException } from "hono/http-exception";
+import type { UnofficialStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
@@ -157,6 +159,11 @@ export async function requireModelAttemptAccess(
     c: Context<Env>,
     candidate: FallbackCandidate,
 ): Promise<void> {
+    // Nobody is left to answer: a provider attempt would only spend
+    // money, and a hold it reserved after the disconnect deadline would stay
+    // until it expires.
+    if (c.req.raw.signal.aborted)
+        throw new HTTPException(499 as UnofficialStatusCode);
     const model = c.var.model;
     const callerList = model?.requested.includes(",");
     if (candidate.definition && callerList) {

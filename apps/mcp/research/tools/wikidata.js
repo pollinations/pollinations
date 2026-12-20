@@ -19,30 +19,20 @@ export function wikidataPageUrl(id) {
 // The caller's Pollinations key authenticates the proxy. Wikidata is public,
 // so the key is never forwarded upstream.
 
-// BCP 47 variants can carry digits, such as es-419 for Latin American
-// Spanish, and Wikidata stores labels and descriptions under them.
 const languageSchema = z
     .string()
     .min(2)
     .max(16)
-    .regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/)
-    .describe(
-        "Wikidata language code, for example en, de, zh-hans, or es-419.",
-    );
-
-// Wikidata stores many labels under the base language (zh) while its site
-// language is a variant (zh-hans), so try the exact code, the base language,
-// and English before settling for whatever single label came back.
-function languageChain(language) {
-    return [...new Set([language, language.split("-")[0], "en"])];
-}
+    .regex(/^[a-z-]+$/)
+    .describe("Wikidata language code, for example en, de, or zh-hans.");
 
 function pickLanguage(labels, language) {
-    for (const code of languageChain(language)) {
-        const value = labels?.[code]?.value;
-        if (value) return value;
-    }
-    return Object.values(labels ?? {})[0]?.value ?? null;
+    return (
+        labels?.[language]?.value ??
+        labels?.en?.value ??
+        Object.values(labels ?? {})[0]?.value ??
+        null
+    );
 }
 
 function simplifyValue(snak) {
@@ -86,7 +76,7 @@ async function fetchLabels(ids, language) {
             action: "wbgetentities",
             ids: ids.join("|"),
             props: "labels",
-            languages: languageChain(language).join("|"),
+            languages: `${language}|en`,
             format: "json",
             origin: "*",
         }).toString();
@@ -102,24 +92,6 @@ async function fetchLabels(ids, language) {
         return {};
     }
 }
-
-// Wikidata marks the best value, usually the current one, as preferred, but
-// returns statements in storage order, where it is often the last of dozens.
-const rankOrder = ({ rank }) => ({ preferred: 0, deprecated: 2 })[rank] ?? 1;
-
-// A value such as a population means little without its date.
-const TIME_QUALIFIERS = {
-    point_in_time: "P585",
-    start_time: "P580",
-    end_time: "P582",
-};
-const statementDates = (qualifiers = {}) =>
-    Object.fromEntries(
-        Object.entries(TIME_QUALIFIERS).flatMap(([name, property]) => {
-            const snak = qualifiers[property]?.[0];
-            return snak?.datavalue ? [[name, simplifyValue(snak)]] : [];
-        }),
-    );
 
 export const wikidataTools = [
     [
@@ -159,12 +131,6 @@ export const wikidataTools = [
                 origin: "*",
             }).toString();
             const data = await fetchJson(url, "Wikidata search");
-            // Wikidata answers HTTP 200 with an error body, for example for an
-            // unknown language code.
-            if (data.error)
-                throw new Error(
-                    data.error.info ?? "Wikidata rejected the search.",
-                );
             return {
                 query,
                 language,
@@ -173,16 +139,14 @@ export const wikidataTools = [
                     label: item.label ?? null,
                     description: item.description ?? null,
                     aliases: item.aliases ?? [],
-                    // concepturi is the http:// entity URI; link the page as
-                    // get_entity does.
-                    url: wikidataPageUrl(item.id),
+                    url: item.concepturi ?? `${API_ROOT}/wiki/${item.id}`,
                 })),
             };
         },
     ],
     [
         "get_entity",
-        "Read one Wikidata entity: label, description, aliases, Wikipedia link, and claims. Optionally restrict claims to up to five property ids and cap statements per property; Wikidata's preferred values, usually the current ones, come first. Claims include their dates when Wikidata has them. Large unfiltered entities may require a narrower property selection.",
+        "Read one Wikidata entity: label, description, aliases, Wikipedia link, and claims. Optionally restrict claims to up to five property ids and cap statements per property. Large unfiltered entities may require a narrower property selection.",
         {
             id: z
                 .string()
@@ -221,25 +185,13 @@ export const wikidataTools = [
             resolve_labels,
         }) => {
             const entityId = id.toUpperCase();
-            // Wikidata sitelinks use the base language, not a variant such as
-            // zh-hans or pt-br, so ask for the base language as well. Without
-            // it the response omits zhwiki entirely and the fallback below can
-            // only reach enwiki.
-            const baseLanguage = language.split("-")[0];
-            const sitefilter = [
-                ...new Set([
-                    `${language}wiki`,
-                    `${baseLanguage}wiki`,
-                    "enwiki",
-                ]),
-            ].join("|");
             const metadataUrl = new URL(`${API_ROOT}/w/api.php`);
             metadataUrl.search = new URLSearchParams({
                 action: "wbgetentities",
                 ids: entityId,
                 props: "labels|descriptions|aliases|sitelinks/urls",
-                languages: languageChain(language).join("|"),
-                sitefilter,
+                languages: `${language}|en`,
+                sitefilter: `${language}wiki|enwiki`,
                 format: "json",
                 origin: "*",
             });
@@ -253,9 +205,6 @@ export const wikidataTools = [
                 throw new Error(`No Wikidata entity ${entityId}.`);
             }
 
-            // Metadata resolves merged IDs, but wbgetclaims rejects redirects.
-            const canonicalId = entity.id ?? entityId;
-
             // wbgetclaims can filter one property before returning data. Fetching
             // metadata separately avoids downloading every language and sitelink.
             const claimGroups = [];
@@ -263,7 +212,7 @@ export const wikidataTools = [
                 const url = new URL(`${API_ROOT}/w/api.php`);
                 url.search = new URLSearchParams({
                     action: "wbgetclaims",
-                    entity: canonicalId,
+                    entity: entityId,
                     format: "json",
                     origin: "*",
                     ...(property ? { property } : {}),
@@ -285,26 +234,20 @@ export const wikidataTools = [
             )) {
                 if (wanted && !wanted.has(property)) continue;
                 const values = [];
-                // Snaks without a datavalue (novalue/somevalue) produce no
-                // returned claim, so they must not consume the caller's cap.
-                for (const statement of statements
-                    .filter((statement) => statement.mainsnak?.datavalue)
-                    .sort((a, b) => rankOrder(a) - rankOrder(b))
-                    .slice(0, max_claims_per_property)) {
+                for (const statement of statements.slice(
+                    0,
+                    max_claims_per_property,
+                )) {
+                    if (!statement.mainsnak?.datavalue) continue;
                     const value = simplifyValue(statement.mainsnak);
                     if (value?.id) referencedIds.add(value.id);
-                    values.push({
-                        value,
-                        rank: statement.rank,
-                        ...statementDates(statement.qualifiers),
-                    });
+                    values.push({ value, rank: statement.rank });
                 }
                 if (values.length > 0) claims[property] = values;
             }
 
             const sitelink =
                 entity.sitelinks?.[`${language}wiki`] ??
-                entity.sitelinks?.[`${baseLanguage}wiki`] ??
                 entity.sitelinks?.enwiki;
             const referenced_labels = resolve_labels
                 ? await fetchLabels(
@@ -314,17 +257,16 @@ export const wikidataTools = [
                 : {};
 
             return {
-                id: canonicalId,
+                id: entityId,
                 type: entity.type ?? null,
                 label: pickLanguage(entity.labels, language),
                 description: pickLanguage(entity.descriptions, language),
                 aliases: (
-                    languageChain(language)
-                        .map((code) => entity.aliases?.[code])
-                        // An empty variant list must not hide the base language.
-                        .find((list) => list?.length) ?? []
+                    entity.aliases?.[language] ??
+                    entity.aliases?.en ??
+                    []
                 ).map((alias) => alias.value),
-                url: wikidataPageUrl(canonicalId),
+                url: wikidataPageUrl(entityId),
                 wikipedia: sitelink
                     ? {
                           title: sitelink.title,

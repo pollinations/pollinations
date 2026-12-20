@@ -34,6 +34,7 @@ import {
 } from "@/middleware/agent-discovery.ts";
 import { logger } from "@/middleware/logger.ts";
 import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
+import { recordDisconnect } from "@/middleware/track.ts";
 import {
     GENERATION_HANDOFF_PATH,
     generationHandoffRoutes,
@@ -233,7 +234,8 @@ function redirectLegacyDocs(c: Context<Env>): Response {
     return c.redirect(url.toString(), 301);
 }
 
-app.use("*", cors(PERMISSIVE_CORS_OPTIONS))
+app.use("*", recordDisconnect)
+    .use("*", cors(PERMISSIVE_CORS_OPTIONS))
     .use("*", requestId())
     .use("*", recordDenial)
     .use("*", nameD1Caller)

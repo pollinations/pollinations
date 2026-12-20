@@ -179,7 +179,25 @@ export type TrackVariables = {
     };
     /** The provider's own ID for the call that settled the request. */
     upstreamRequestId?: string;
+    /** When the caller left (ms since epoch), set once by recordDisconnect. */
+    disconnectedAt?: number;
 };
+
+/**
+ * Notes when the caller leaves, before anything else runs. Cloudflare's 30 s
+ * of background work after a disconnect count from then, so every deadline
+ * that must fit in them, such as track's usage grace, starts here.
+ */
+export const recordDisconnect = createMiddleware<{
+    Variables: Pick<TrackVariables, "disconnectedAt">;
+}>(async (c, next) => {
+    const signal = c.req.raw.signal;
+    const left = () =>
+        c.set("disconnectedAt", c.var.disconnectedAt ?? Date.now());
+    if (signal.aborted) left();
+    else signal.addEventListener("abort", left, { once: true });
+    await next();
+});
 
 export type TrackEnv = {
     Bindings: CloudflareBindings;
@@ -334,21 +352,23 @@ export const track = (eventType: EventType) =>
             attempts,
         });
 
-        // Cloudflare's 30 s after a disconnect count from when the caller
-        // left, whether or not the provider has answered yet.
+        // The grace counts from when the caller left, as recordDisconnect
+        // saw it, whether or not the provider has answered yet.
         let disconnectTimer: ReturnType<typeof setTimeout> | undefined;
-        let disconnectedAt: number | undefined;
         let billingStarted = false;
         const deadline = new AbortController();
         const disconnected = () => {
-            if (billingStarted || disconnectedAt) return;
-            disconnectedAt = Date.now();
+            if (billingStarted || disconnectTimer) return;
+            // A cancelled body without an aborted signal is a disconnect too.
+            if (c.var.disconnectedAt === undefined)
+                c.set("disconnectedAt", Date.now());
             disconnectTimer = setTimeout(
                 () => deadline.abort(),
-                DISCONNECTED_USAGE_GRACE_MS,
+                (c.var.disconnectedAt ?? Date.now()) +
+                    DISCONNECTED_USAGE_GRACE_MS -
+                    Date.now(),
             );
         };
-        // The caller may have left before this request got here.
         if (c.req.raw.signal.aborted) disconnected();
         else c.req.raw.signal.addEventListener("abort", disconnected);
 
@@ -484,7 +504,8 @@ export const track = (eventType: EventType) =>
                 );
                 // How long usage takes after the caller leaves decides whether
                 // the hold fallback is enough.
-                if (disconnectedAt) {
+                const disconnectedAt = c.var.disconnectedAt;
+                if (disconnectTimer && disconnectedAt) {
                     log.info(
                         "Stream usage resolved {ms} ms after the caller left, estimated={estimated}",
                         {

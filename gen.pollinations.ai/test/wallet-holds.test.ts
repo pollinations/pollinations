@@ -6,6 +6,7 @@ import {
     runInDurableObject,
     waitOnExecutionContext,
 } from "cloudflare:test";
+import * as apiKeyAuth from "@shared/auth/api-key.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
@@ -1497,6 +1498,45 @@ describe("text requests through the gateway", () => {
                 chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
             );
             await vi.advanceTimersByTimeAsync(10_000);
+            expect(await holdGoneNow(chat.userId)).toBe(true);
+            chat.provider.close().catch(() => {});
+            await vi.runOnlyPendingTimersAsync();
+            vi.useRealTimers();
+            await waitOnExecutionContext(chat.ctx);
+            const { pack, events } = await charges(chat.userId);
+            expect(pack).toBeCloseTo(1 - chat.held, 7);
+            expect(events).toHaveLength(1);
+        } finally {
+            vi.useRealTimers();
+        }
+    });
+
+    it("times a caller that left during a 12 s sign-in from when it left, not from the sign-in", async () => {
+        vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+        try {
+            const authenticate = apiKeyAuth.authenticateApiKeyRequest;
+            let signingIn: () => void = () => {};
+            const signInStarted = new Promise<void>((resolve) => {
+                signingIn = resolve;
+            });
+            vi.spyOn(
+                apiKeyAuth,
+                "authenticateApiKeyRequest",
+            ).mockImplementation(async (args) => {
+                signingIn();
+                await new Promise((resolve) => setTimeout(resolve, 12_000));
+                return authenticate(args);
+            });
+            const started = leavingChat({ leftEarly: true });
+            await signInStarted;
+            await vi.advanceTimersByTimeAsync(12_000);
+            const chat = await started;
+            chat.leave();
+            chat.answer();
+            await chat.provider.write(
+                chunk({ choices: [{ index: 0, delta: { content: "x" } }] }),
+            );
+            await vi.advanceTimersByTimeAsync(8_000);
             expect(await holdGoneNow(chat.userId)).toBe(true);
             chat.provider.close().catch(() => {});
             await vi.runOnlyPendingTimersAsync();

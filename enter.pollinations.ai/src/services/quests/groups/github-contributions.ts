@@ -16,6 +16,7 @@ import {
     questToCard,
 } from "../types.ts";
 import legacyRewardLabels from "./legacy-reward-labels.json";
+import legacyRewardLinks from "./legacy-reward-links.json";
 
 /**
  * GitHub contribution rewards are checked lazily against GitHub itself. There
@@ -134,7 +135,7 @@ const CO_AUTHORS_PAID_LABEL = "CO-AUTHORS-PAID";
 // ponytail: refreshes are not coordinated, so a burst or another location can
 // fetch again before the new copy is visible. Move the list to a Durable Object
 // if those refreshes exhaust the budget.
-const QUEST_ISSUES_CACHE_KEY = "quests:github-issues:v3";
+const QUEST_ISSUES_CACHE_KEY = "quests:github-issues:v4";
 const QUEST_ISSUES_CACHE_MS = 5 * 60 * 1000;
 
 const log = getLogger(["enter", "quests"]);
@@ -254,6 +255,7 @@ type DerivedQuestIssue = {
     // Multi-winner quests are reopened after each merge and stay available.
     state: "available" | "completed";
     rewardPerPr: boolean;
+    closingPrs: number[];
     // Earlier merges and app-publish bot PRs are outside the author's PR search.
     historicalPrs: (MergedPr & { githubIds: number[] })[];
 };
@@ -264,12 +266,12 @@ type GitHubUser = {
 
 type ClosingPullRequest = {
     number: number;
-    title: string;
-    url: string;
     mergedAt: string | null;
-    headRefName: string;
     baseRefName: string;
     repository: { nameWithOwner: string };
+    title: string;
+    url: string;
+    headRefName: string;
     author: (GitHubUser & { __typename: string; login: string }) | null;
 };
 
@@ -288,8 +290,18 @@ type CommitAuthorsData = {
     >;
 };
 
-type GitHubIssueNode = {
+type IssueLinks = {
     number: number;
+    closedByPullRequestsReferences: Page<ClosingPullRequest>;
+    timelineItems: Page<{
+        __typename: "ClosedEvent" | "ConnectedEvent" | "DisconnectedEvent";
+        closer?: ClosingPullRequest | null;
+        source?: ClosingPullRequest;
+        subject?: ClosingPullRequest;
+    } | null>;
+};
+
+type GitHubIssueNode = IssueLinks & {
     state: "OPEN" | "CLOSED";
     title: string;
     url: string;
@@ -297,7 +309,6 @@ type GitHubIssueNode = {
     authorAssociation: string;
     labels: { nodes: { name: string }[] };
     assignees: { nodes: GitHubUser[] };
-    closedByPullRequestsReferences: { nodes: ClosingPullRequest[] };
 };
 
 type GitHubPullRequestNode = {
@@ -315,9 +326,6 @@ type MergedPr = {
 type MergedPrNode = MergedPr & {
     author: GitHubUser | null;
     labels: { nodes: { name: string }[] };
-    closingIssuesReferences: {
-        nodes: { number: number; repository: { nameWithOwner: string } }[];
-    };
 };
 
 type CoAuthoredCommitsData = {
@@ -341,28 +349,13 @@ type PrRewardCandidate = {
     labels: { name: string }[];
 };
 
-type ReportedIssueNode = {
-    number: number;
+type ReportedIssueNode = IssueLinks & {
     title: string;
     url: string;
     createdAt: string;
     author: GitHubUser | null;
     labels: { nodes: { name: string }[] };
-    closedByPullRequestsReferences: {
-        nodes: {
-            mergedAt: string | null;
-            repository: { nameWithOwner: string };
-        }[];
-    };
-    timelineItems: {
-        nodes: ({
-            willCloseTarget: boolean;
-            source: {
-                mergedAt: string | null;
-                repository: { nameWithOwner: string };
-            } | null;
-        } | null)[];
-    };
+    renames: { nodes: { previousTitle: string }[] };
 };
 
 type SurveyIssueNode = {
@@ -381,6 +374,27 @@ type Page<T> = {
     pageInfo: { hasNextPage: boolean; endCursor: string | null };
 };
 
+const CLOSER_FIELDS = `number mergedAt baseRefName repository{ nameWithOwner }
+    title url headRefName author{ __typename login ... on User{ databaseId } }`;
+const LINK_FIELDS = `source{ ... on PullRequest{ ${CLOSER_FIELDS} } }
+    subject{ ... on PullRequest{ ${CLOSER_FIELDS} } }`;
+const LINK_QUERIES = {
+    timelineItems: `timelineItems(first:100,itemTypes:[CLOSED_EVENT,CONNECTED_EVENT,DISCONNECTED_EVENT]){
+        pageInfo{ hasNextPage endCursor }
+        nodes{
+            __typename
+            ... on ClosedEvent{ closer{ ... on PullRequest{ ${CLOSER_FIELDS} } } }
+            ... on ConnectedEvent{ ${LINK_FIELDS} }
+            ... on DisconnectedEvent{ ${LINK_FIELDS} }
+        }
+    }`,
+    closedByPullRequestsReferences: `closedByPullRequestsReferences(first:100){
+        pageInfo{ hasNextPage endCursor }
+        nodes{ ${CLOSER_FIELDS} }
+    }`,
+};
+const ISSUE_LINKS = Object.values(LINK_QUERIES).join("\n");
+
 // Read label membership directly: GitHub search can lag behind a label rename.
 // Include closed issues because their merged PRs can still be claimed.
 const QUEST_ISSUES_QUERY = `
@@ -393,9 +407,7 @@ query QuestIssues($after:String){
           number state title url body authorAssociation
           labels(first:100){ nodes{ name } }
           assignees(first:1){ nodes{ databaseId } }
-          closedByPullRequestsReferences(first:100){
-            nodes{ number title url mergedAt headRefName baseRefName repository{ nameWithOwner } author{ __typename login ... on User{ databaseId } } }
-          }
+          ${ISSUE_LINKS}
         }
       }
     }
@@ -425,15 +437,9 @@ query($query:String!){
   }
 }`;
 
-// Closing issue numbers and repositories only: their labels would cost about
-// ten times more, and the cached quest issues already carry the bounties.
-// Asking for 100 labels and closing issues costs the same 2 points as 10.
 const MERGED_PR_FIELDS = `
         number title url mergedAt author{ ... on User{ databaseId } }
-        labels(first:100){ nodes{ name } }
-        closingIssuesReferences(first:100){
-          nodes{ number repository{ nameWithOwner } }
-        }`;
+        labels(first:100){ nodes{ name } }`;
 
 const MERGED_PRS_QUERY = `
 query($query:String!,$after:String){
@@ -460,16 +466,9 @@ query($query:String!,$after:String){
       ... on Issue{
         number title url createdAt author{ ... on User{ databaseId } }
         labels(first:100){ nodes{ name } }
-        closedByPullRequestsReferences(first:10){
-          nodes{ mergedAt repository{ nameWithOwner } }
-        }
-        timelineItems(first:20,itemTypes:[CROSS_REFERENCED_EVENT]){
-          nodes{
-            ... on CrossReferencedEvent{
-              willCloseTarget
-              source{ ... on PullRequest{ mergedAt repository{ nameWithOwner } } }
-            }
-          }
+        ${ISSUE_LINKS}
+        renames:timelineItems(first:20,itemTypes:[RENAMED_TITLE_EVENT]){
+          nodes{ ... on RenamedTitleEvent{ previousTitle } }
         }
       }
     }
@@ -519,14 +518,99 @@ function truncate(text: string, maxLength: number): string {
     return `${text.slice(0, maxLength - 3).trimEnd()}...`;
 }
 
-// PRs merged into this repository's main branch; a fork's PR can close an issue too.
-function mergedClosers(issue: GitHubIssueNode) {
-    return issue.closedByPullRequestsReferences.nodes.filter(
-        (pr): pr is ClosingPullRequest & { mergedAt: string } =>
-            pr.mergedAt !== null &&
-            pr.repository.nameWithOwner === REPO &&
-            pr.baseRefName === "main",
+// A merge records the closing PR. For a hand-close or another winner after
+// closure, a maintainer links the PR in Development before merging. Only
+// the publishing bot controls its own catalog PRs. Other live references
+// merely locate PRs in the reviewed historical list.
+const legacyLinks: Record<number, number[]> = legacyRewardLinks;
+function mergedClosers(issue: IssueLinks) {
+    const connected = new Map<number, ClosingPullRequest>();
+    const candidates = issue.closedByPullRequestsReferences.nodes.filter(
+        (pr) =>
+            isAppPublishPr(pr) ||
+            legacyLinks[issue.number]?.includes(pr.number),
     );
+    for (const event of issue.timelineItems.nodes) {
+        if (!event) continue;
+        if (event.closer?.mergedAt) candidates.push(event.closer);
+        const pr = event.source?.mergedAt ? event.source : event.subject;
+        if (pr?.mergedAt && pr.repository.nameWithOwner === REPO) {
+            if (event.__typename === "ConnectedEvent")
+                connected.set(pr.number, pr);
+            else connected.delete(pr.number);
+        }
+    }
+    const merged = new Map<number, ClosingPullRequest & { mergedAt: string }>();
+    for (const pr of [...candidates, ...connected.values()]) {
+        if (
+            pr.mergedAt &&
+            pr.baseRefName === "main" &&
+            pr.repository.nameWithOwner === REPO
+        )
+            merged.set(pr.number, { ...pr, mergedAt: pr.mergedAt });
+    }
+    return [...merged.values()];
+}
+
+// A multi-winner quest can outgrow either connection independently.
+async function completeLinks(token: string, issues: IssueLinks[]) {
+    for (const issue of issues) {
+        for (const key of [
+            "timelineItems",
+            "closedByPullRequestsReferences",
+        ] as const) {
+            const page = issue[key];
+            while (page.pageInfo.hasNextPage) {
+                const query = LINK_QUERIES[key].replace(
+                    "first:100",
+                    "first:100,after:$after",
+                );
+                const { repository } = await graphql<{
+                    repository: { issue: IssueLinks };
+                }>(
+                    token,
+                    `query($after:String){repository(owner:"${REPO_OWNER}",name:"${REPO_NAME}"){
+                        issue(number:${issue.number}){ ${query} }
+                    }}`,
+                    { after: page.pageInfo.endCursor },
+                );
+                const next = repository.issue[key];
+                page.nodes = [
+                    ...page.nodes,
+                    ...next.nodes,
+                ] as typeof page.nodes;
+                page.pageInfo = next.pageInfo;
+            }
+        }
+    }
+
+    // A frozen pair stays valid even if GitHub no longer lists the reference.
+    const missing = issues.flatMap((issue) =>
+        (legacyLinks[issue.number] ?? [])
+            .filter(
+                (number) =>
+                    !issue.closedByPullRequestsReferences.nodes.some(
+                        (pr) => pr.number === number,
+                    ),
+            )
+            .map((number) => ({ issue, number })),
+    );
+    if (!missing.length) return;
+    const fields = [...new Set(missing.map(({ number }) => number))].map(
+        (number) =>
+            `link${number}:pullRequest(number:${number}){ ${CLOSER_FIELDS} }`,
+    );
+    const { repository } = await graphql<{
+        repository: Record<string, ClosingPullRequest | null>;
+    }>(
+        token,
+        `query{repository(owner:"${REPO_OWNER}",name:"${REPO_NAME}"){ ${fields.join(" ")} }}`,
+        {},
+    );
+    for (const { issue, number } of missing) {
+        const pr = repository[`link${number}`];
+        if (pr) issue.closedByPullRequestsReferences.nodes.push(pr);
+    }
 }
 
 function isAppPublishPr(pr: ClosingPullRequest): boolean {
@@ -569,6 +653,7 @@ async function commitAuthorIds(
 
 function toDerivedQuestIssue(
     issue: GitHubIssueNode,
+    closers: (ClosingPullRequest & { mergedAt: string })[],
     appPublishPayees: Map<number, number[]>,
 ): DerivedQuestIssue {
     const body = issue.body ?? "";
@@ -582,9 +667,18 @@ function toDerivedQuestIssue(
             "**This quest can have several winners:** every merged PR",
         ) ||
             body.includes(": every merged agent earns the full reward."));
-    const historicalPrs = mergedClosers(issue).flatMap((pr) => {
+    const historicalPrs = closers.flatMap((pr) => {
         const early = pr.mergedAt < REWARDS_START;
-        if (early && rewardAmount === 0) return [];
+        // Preserve the pre-launch winner set. A reverted close (e.g. #10832)
+        // that was never credited must not create a new historical award.
+        if (
+            early &&
+            (!rewardAmount ||
+                !issue.closedByPullRequestsReferences.nodes.some(
+                    (link) => link.number === pr.number,
+                ))
+        )
+            return [];
         const payees = isAppPublishPr(pr)
             ? (appPublishPayees.get(pr.number) ?? [])
             : early
@@ -614,6 +708,7 @@ function toDerivedQuestIssue(
         rewardAmount,
         state,
         rewardPerPr,
+        closingPrs: closers.map((pr) => pr.number),
         historicalPrs,
     };
 }
@@ -657,34 +752,35 @@ async function loadQuestIssues(token: string): Promise<DerivedQuestIssue[]> {
         return data.repository.label.issues;
     });
 
-    // Quests without a reward label stay too: their PRs then keep the quest's
-    // reward id, so a label added after a payout can't pay a second time.
-    const filteredIssues = issues.filter(
-        (issue) => issue.state === "OPEN" || mergedClosers(issue).length > 0,
-    );
+    await completeLinks(token, issues);
+    // Keep unlabeled quests for idempotency even if a label is added later.
+    const quests = issues
+        .map((issue) => ({ issue, closers: mergedClosers(issue) }))
+        .filter(
+            ({ issue, closers }) => issue.state === "OPEN" || closers.length,
+        );
     const appPublishPrs = new Set(
-        filteredIssues
-            .flatMap(mergedClosers)
-            .filter(isAppPublishPr)
-            .map((pr) => pr.number),
+        quests.flatMap(({ closers }) =>
+            closers.filter(isAppPublishPr).map((pr) => pr.number),
+        ),
     );
     const appPublishPayees = await commitAuthorIds(token, [...appPublishPrs]);
-    return filteredIssues.map((issue) =>
-        toDerivedQuestIssue(issue, appPublishPayees),
+    return quests.map(({ issue, closers }) =>
+        toDerivedQuestIssue(issue, closers, appPublishPayees),
     );
 }
 
-async function cachedQuestIssues(
-    env: CloudflareBindings,
-): Promise<DerivedQuestIssue[]> {
+async function cachedQuestIssues(env: CloudflareBindings) {
     const cached = await env.KV.get<{
         issues: DerivedQuestIssue[];
         checkedAt: number;
+        fetchedAt: number;
     }>(QUEST_ISSUES_CACHE_KEY, "json");
     if (cached && Date.now() - cached.checkedAt < QUEST_ISSUES_CACHE_MS) {
-        return cached.issues;
+        return cached;
     }
 
+    let fetchedAt = Date.now();
     let issues: DerivedQuestIssue[];
     try {
         issues = await loadQuestIssues(await githubToken(env));
@@ -694,14 +790,14 @@ async function cachedQuestIssues(
             error,
         });
         issues = cached.issues;
+        fetchedAt = cached.fetchedAt;
     }
-    await env.KV.put(
-        QUEST_ISSUES_CACHE_KEY,
-        JSON.stringify({ issues, checkedAt: Date.now() }),
-    ).catch((error) =>
-        log.warn("Quest issue cache write failed: {error}", { error }),
+    const result = { issues, checkedAt: Date.now(), fetchedAt };
+    await env.KV.put(QUEST_ISSUES_CACHE_KEY, JSON.stringify(result)).catch(
+        (error) =>
+            log.warn("Quest issue cache write failed: {error}", { error }),
     );
-    return issues;
+    return result;
 }
 
 // The "[QUEST]" tag GitHub issue titles carry; the card doesn't repeat it.
@@ -726,7 +822,7 @@ function toIssueQuestDefinition(issue: DerivedQuestIssue): QuestDefinition {
 export async function listQuestCards(
     ctx: QuestEvaluationContext,
 ): Promise<QuestCard[]> {
-    const issues = await cachedQuestIssues(ctx.env);
+    const { issues } = await cachedQuestIssues(ctx.env);
     return [
         questToCard(mergedPrQuest),
         questToCard(reportedIssueQuest),
@@ -748,31 +844,29 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
         REPORTED_ISSUES_QUERY,
         `repo:${REPO} is:issue is:closed author:${user.githubUsername} updated:>=2026-06-25`,
     );
+    await completeLinks(token, issues);
     const proposals: QuestEvaluation["proposals"] = [];
     for (const issue of issues) {
+        const isQuest = issue.labels.nodes.some(({ name }) => name === "QUEST");
         if (
             issue.author?.databaseId !== user.githubId ||
             ISSUE_REPORT_EXCLUDED_TITLE.test(issue.title) ||
+            // Maintainers can convert a submission into a quest.
+            (!isQuest &&
+                issue.renames.nodes.some((rename) =>
+                    ISSUE_REPORT_EXCLUDED_TITLE.test(rename.previousTitle),
+                )) ||
             issue.labels.nodes.some((label) =>
                 ISSUE_REPORT_EXCLUDED_LABELS.has(label.name),
             )
         ) {
             continue;
         }
-        // A manual close can win the merge race and leave the direct closer
-        // list empty; keep GitHub's closing-keyword intent.
-        const closingPullRequests = [
-            ...issue.closedByPullRequestsReferences.nodes,
-            ...issue.timelineItems.nodes.flatMap((event) =>
-                event?.willCloseTarget && event.source ? [event.source] : [],
-            ),
-        ];
+        const closingPullRequests = mergedClosers(issue);
         // Only a merge into this repository after the issue opened fixed it;
         // the first such merge made the reward claimable.
         const fixedAt = closingPullRequests
             .flatMap((pr) =>
-                pr.mergedAt !== null &&
-                pr.repository.nameWithOwner === REPO &&
                 Date.parse(pr.mergedAt) >= Date.parse(issue.createdAt) &&
                 Date.parse(pr.mergedAt) >= ISSUE_REPORT_START
                     ? [pr.mergedAt]
@@ -781,7 +875,6 @@ async function reportedIssueProposals(token: string, user: QuestUser) {
             .sort()[0];
         if (!fixedAt) continue;
         // A quest's label is its PR bounty, not the report's reward.
-        const isQuest = issue.labels.nodes.some(({ name }) => name === "QUEST");
         proposals.push({
             quest: {
                 ...reportedIssueQuest,
@@ -1007,7 +1100,7 @@ export async function evaluateUser(
 
     const token = await githubToken(ctx.env);
     const [
-        issues,
+        { issues, fetchedAt },
         mergedPrs,
         coAuthored,
         mergedPr,
@@ -1098,13 +1191,20 @@ export async function evaluateUser(
             };
         });
     const candidates: PrRewardCandidate[] = [
-        ...[...mergedPrs, ...coAuthored].map((pr) => ({
-            pr,
-            closes: pr.closingIssuesReferences.nodes
-                .filter((issue) => issue.repository.nameWithOwner === REPO)
-                .map((issue) => issue.number),
-            labels: pr.labels.nodes,
-        })),
+        // A stale catalog must not permanently record the lower PR amount
+        // before GitHub has posted the close event. Allow one refresh window.
+        ...[...mergedPrs, ...coAuthored]
+            .filter(
+                (pr) =>
+                    Date.parse(pr.mergedAt) < fetchedAt - QUEST_ISSUES_CACHE_MS,
+            )
+            .map((pr) => ({
+                pr,
+                closes: issues
+                    .filter((issue) => issue.closingPrs.includes(pr.number))
+                    .map((issue) => issue.issueNumber),
+                labels: pr.labels.nodes,
+            })),
         ...historicalCandidates,
     ];
     const legacyIds = new Set<string>();

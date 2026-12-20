@@ -1443,6 +1443,12 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: maxToXhighAndMinimalToLow,
     },
     {
+        name: "perplexity/sonar:vercel",
+        config: portkeyConfig["perplexity/sonar:vercel"],
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
+        useResponsesApi: true,
+    },
+    {
         name: "perplexity/sonar",
         config: portkeyConfig["perplexity/sonar"],
         // The stateless Responses adapter rejects `stop` (#22426).

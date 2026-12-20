@@ -10,6 +10,10 @@ import {
     VERCEL_EXA_SEARCH_BILLING,
 } from "./gemini-billing";
 import type { FallbackMap } from "./merge-fallbacks";
+import {
+    PERPLEXITY_WEB_SEARCH_BILLING,
+    vercelSonarCost,
+} from "./perplexity-billing";
 import { jev116InputTokenCost, perMillion } from "./price-helpers";
 import { CHAT_PARAMETERS } from "./text-parameters";
 
@@ -79,6 +83,15 @@ export const TEXT_FALLBACKS = {
             cost: {
                 promptTextTokens: perMillion(0.15),
                 completionTextTokens: perMillion(0.6),
+            },
+        },
+    },
+    "perplexity/sonar": {
+        "perplexity/sonar:vercel": {
+            provider: "vercel",
+            billing: {
+                ...PERPLEXITY_WEB_SEARCH_BILLING,
+                resolveTotalCost: vercelSonarCost,
             },
         },
     },

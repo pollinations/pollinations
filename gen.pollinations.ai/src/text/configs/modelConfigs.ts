@@ -1658,10 +1658,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     // The Sonar transform turns the caller's search options into web_search
     // tool settings.
     "perplexity/sonar": (options?: TransformOptions) =>
-        createPerplexityAgentConfig(
-            "perplexity/sonar",
-            options?.perplexityWebSearch,
-        ),
+        createPerplexityAgentConfig("perplexity", options?.perplexityWebSearch),
+    "perplexity/sonar:vercel": (options?: TransformOptions) =>
+        createPerplexityAgentConfig("vercel", options?.perplexityWebSearch),
 
     "accounts/fireworks/models/minimax-m3": () =>
         createFireworksModelConfig({

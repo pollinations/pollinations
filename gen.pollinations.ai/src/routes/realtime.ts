@@ -8,6 +8,7 @@ import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     handleBalanceDeduction,
     type MarkupResolution,
+    paidBalanceBeforeCharge,
 } from "@shared/billing/track-helpers.ts";
 import {
     HOLD_TTL_SECONDS,
@@ -926,6 +927,8 @@ async function settleRealtimeSession(
     }
 
     const balances = await getUserBalance(db, tracking.identity.userId);
+    const paidBefore = paidBalanceBeforeCharge(tracking.deduction);
+    if (paidBefore != null) balances.packBalance = paidBefore;
     await sendToTinybird(
         createRealtimeTrackingEvent({
             tracking,

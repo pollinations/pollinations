@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { generateMusic } from "../src/routes/audio.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
 
 const log = {
     info: vi.fn(),
@@ -210,6 +211,29 @@ describe("ElevenLabs Music", () => {
             billedUsage: { promptAudioSeconds: 12.5 },
         });
         expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it("bills half the reference seconds when the upload is rejected as copyrighted", async () => {
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            Response.json(
+                {
+                    detail: {
+                        data: { reason: "copyrighted_material_detected" },
+                    },
+                },
+                { status: 400 },
+            ),
+        );
+
+        await expect(
+            generateMusic({
+                modelName: "elevenlabs/music-v2",
+                prompt: "warm indie disco",
+                referenceAudio: silentWav(12),
+                apiKey: "test-eleven-key",
+                log,
+            }),
+        ).rejects.toMatchObject({ billedUsage: { promptAudioSeconds: 6 } });
     });
 
     it("bills nothing when a compose request without a reference fails", async () => {

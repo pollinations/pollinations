@@ -15,6 +15,7 @@ import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
     type MarkupResolution,
+    paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
 import {
@@ -541,6 +542,7 @@ export const track = (eventType: EventType) =>
                 let communityModelReward: CommunityModelRewardResolution | null =
                     null;
                 let billedPrice = 0;
+                let packBalanceBeforeCharge: number | null = null;
                 let shouldRunAutoTopUp = false;
                 billingStarted = true;
                 try {
@@ -590,6 +592,8 @@ export const track = (eventType: EventType) =>
                     billedPrice = deduction.billedPrice;
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
+                    packBalanceBeforeCharge =
+                        paidBalanceBeforeCharge(deduction);
                     const lowBalanceThreshold =
                         deduction.lastPackPollen == null
                             ? null
@@ -640,12 +644,19 @@ export const track = (eventType: EventType) =>
                         }),
                     );
                 }
+                const admission = balanceTracking();
                 const committedBalanceTracking = payerBucket
                     ? {
-                          ...balanceTracking(),
+                          ...admission,
                           ...payerBucketToMeter(payerBucket),
+                          ...(packBalanceBeforeCharge != null && {
+                              balances: {
+                                  ...admission.balances,
+                                  "v1:meter:pack": packBalanceBeforeCharge,
+                              },
+                          }),
                       }
-                    : balanceTracking();
+                    : admission;
 
                 const finalEvent = await emitRow({
                     startTime,

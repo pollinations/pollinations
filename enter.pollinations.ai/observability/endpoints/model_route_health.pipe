@@ -1,6 +1,7 @@
 TOKEN tinybird_gen_stats_read READ
 TOKEN tinybird_model_monitor_read READ
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 DESCRIPTION >
 Model health at two grains in one pass: one rollup row per model, plus one row

@@ -1,4 +1,5 @@
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 DESCRIPTION >
 One community model's own upstream over the last seven UTC days, for its owner.

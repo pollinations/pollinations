@@ -2311,7 +2311,9 @@ describe("media.pollinations.ai", () => {
     it("real R2 aged seek skips rewrite and byte zero refreshes", async () => {
         const id = "range-real-r2-probe";
         const bytes = new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]);
-        await env.MEDIA_BUCKET.put(id, bytes);
+        await env.MEDIA_BUCKET.put(id, bytes, {
+            httpMetadata: { contentType: "video/mp4" },
+        });
         const put = vi.spyOn(env.MEDIA_BUCKET, "put");
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 16 * 86400000);
         try {
@@ -2330,6 +2332,9 @@ describe("media.pollinations.ai", () => {
                 expect(response.status).toBe(range ? 206 : 200);
                 expect(response.headers.get("content-disposition")).toMatch(
                     /^attachment/,
+                );
+                expect(response.headers.get("content-security-policy")).toBe(
+                    "default-src 'none'; style-src 'unsafe-inline'; sandbox",
                 );
                 expect(new Uint8Array(await response.arrayBuffer())).toEqual(
                     range ? bytes.slice(0, 4) : bytes,

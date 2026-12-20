@@ -1,6 +1,6 @@
 import { COMMUNITY_MODEL_PREFIX } from "@shared/community-endpoints.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
-import { getModelStats } from "@shared/utils/model-stats.ts";
+import { fetchStatsPipe, getModelStats } from "@shared/utils/model-stats.ts";
 import { Hono } from "hono";
 import { describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
@@ -9,14 +9,21 @@ import {
     getGenerationModelRegistry,
 } from "../model-registry.ts";
 
-// Public read token for the anonymous, read-only pipes. Kept server-side:
-// docs/public-stats.md points callers at our routes, not at Tinybird.
-const MODEL_ROUTE_HEALTH_URL =
-    "https://api.europe-west2.gcp.tinybird.co/v0/pipes/model_route_health.json?token=p.eyJ1IjogImFjYTYzZjc5LThjNTYtNDhlNC05NWJjLWEyYmFjMTY0NmJkMyIsICJpZCI6ICI5ZWZmMGM3Ni1kOTZkLTQwYjgtYWQwOC1mNDFlMmRiYjBmYTIiLCAiaG9zdCI6ICJnY3AtZXVyb3BlLXdlc3QyIn0.6VnVkAQ5h_fkcDZVDUoU38dzTxaw0xo3DnmKkhECbA8";
+// Authenticated Tinybird requests bypass the edge cache with cacheTtl.
+// Cache successful reads only, and retry errors on the next request.
+function statsCache(seconds: number) {
+    return {
+        cacheEverything: true,
+        cacheTtlByStatus: { "200-299": seconds, "300-599": -1 },
+    };
+}
 
-async function fetchHealthRows(url: URL): Promise<ModelHealthRow[]> {
-    const upstream = await fetch(url, {
-        cf: { cacheTtl: 60, cacheEverything: true },
+export async function fetchHealthRows(
+    token: string,
+    pipe: "model_catalog_health" | "model_health_24h",
+): Promise<ModelHealthRow[]> {
+    const upstream = await fetchStatsPipe(token, pipe, {
+        cf: statsCache(60),
         signal: AbortSignal.timeout(5_000),
     });
     if (!upstream.ok) {
@@ -26,20 +33,6 @@ async function fetchHealthRows(url: URL): Promise<ModelHealthRow[]> {
     if (!Array.isArray(body.data))
         throw new Error("Invalid model health response");
     return body.data;
-}
-
-// Community discovery uses its bounded 50-request sample.
-export function fetchCatalogHealthRows(): Promise<ModelHealthRow[]> {
-    const url = new URL(MODEL_ROUTE_HEALTH_URL);
-    url.pathname = "/v0/pipes/model_catalog_health.json";
-    return fetchHealthRows(url);
-}
-
-// Official models and agents retain their existing 24-hour health display.
-export function fetchModelHealthRows(): Promise<ModelHealthRow[]> {
-    const url = new URL(MODEL_ROUTE_HEALTH_URL);
-    url.pathname = "/v0/pipes/model_health_24h.json";
-    return fetchHealthRows(url);
 }
 
 // Private community models are owner-only, so a public listing must not name
@@ -105,11 +98,11 @@ export const modelStatusRoutes = new Hono<Env>().get(
         },
     }),
     async (c) => {
-        const url = new URL(MODEL_ROUTE_HEALTH_URL);
+        const query = new URLSearchParams();
         const traffic = c.req.query("traffic") ?? "all";
         if (traffic !== "all" && traffic !== "regular")
             return c.json({ error: "traffic must be all or regular" }, 400);
-        url.searchParams.set("traffic", traffic);
+        query.set("traffic", traffic);
         const minutes = c.req.query("minutes");
         if (minutes !== undefined) {
             const parsed = Number(minutes);
@@ -120,11 +113,16 @@ export const modelStatusRoutes = new Hono<Env>().get(
                     },
                     400,
                 );
-            url.searchParams.set("minutes", String(parsed));
+            query.set("minutes", String(parsed));
         }
-        const upstream = await fetch(url, {
-            cf: { cacheTtl: 60, cacheEverything: true },
-        });
+        const upstream = await fetchStatsPipe(
+            c.env.TINYBIRD_GEN_STATS_READ_TOKEN,
+            "model_route_health",
+            {
+                params: query,
+                cf: statsCache(60),
+            },
+        );
         const headers = {
             "Content-Type": "application/json",
             "Cache-Control": "public, max-age=60",
@@ -215,22 +213,22 @@ export const publicStatsRoutes = new Hono<Env>().get(
             ? PUBLIC_STATS_PIPES[pipe]
             : undefined;
         if (!params) return c.json({ error: "Unknown pipe" }, 404);
-        const url = new URL(MODEL_ROUTE_HEALTH_URL);
-        url.pathname = `/v0/pipes/${pipe}.json`;
+        const query = new URLSearchParams();
         for (const [name, isValid] of Object.entries(params)) {
             const value = c.req.query(name);
             if (value === undefined) continue;
             if (!isValid(value))
                 return c.json({ error: `${name} is invalid` }, 400);
-            url.searchParams.set(name, value);
+            query.set(name, value);
         }
-        const upstream = await fetch(url, {
-            // Only successes are cached; a negative TTL skips the cache.
-            cf: {
-                cacheEverything: true,
-                cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        const upstream = await fetchStatsPipe(
+            c.env.TINYBIRD_GEN_STATS_READ_TOKEN,
+            pipe,
+            {
+                params: query,
+                cf: statsCache(300),
             },
-        });
+        );
         return new Response(upstream.body, {
             status: upstream.status,
             headers: {
@@ -261,7 +259,7 @@ export const modelStatsRoutes = new Hono<Env>().get(
         },
     }),
     async (c) => {
-        const stats = await getModelStats(c.env.KV, c.var.log);
+        const stats = await getModelStats(c.env, c.var.log);
         if (stats === null) {
             return c.json({ data: [] }, 200, { "Cache-Control": "no-store" });
         }

@@ -1,0 +1,14 @@
+{
+  "platform": "linkedin",
+  "scope": "weekly",
+  "date": "2026-12-20",
+  "period_start": "2026-12-13",
+  "period_end": "2026-12-19",
+  "generated_at": "2026-12-20T06:07:56.810752+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/e35d1d1ffafe5acb648ec735c410e001ccf01b590fd008bea44d44ecfd73d0a3"
+    }
+  ],
+  "text": "·˚✿ POLLINATIONS WEEKLY ✿˚·\nvol. 18: Play added video editing, a 3D workspace and more agent tools.\n\n1. VIDEO: Play now reads video shapes and input rules from the model catalog. Reference-guided clips, edits and extensions joined generation. Task and source-media support still varies by model. Muse Video 2, Seedance 2.6 and P-Video Edit joined the catalog.\n\n2. 3D: Four Sandflow routes added GLB generation. Play gained text-to-3D and image-to-3D controls, an interactive GLB viewer and downloads. Meshy 7.5 added an alpha text-to-3D route for untextured GLBs.\n\n3. AGENTS: A bare /play URL now opens the Agent tab with Floret selected. Hosted agents can use every built-in MCP server. Code Mode can reach 14 other hosted MCP servers, within its run limits.\n\n4. SDK, CLI and MCP updates expanded Responses, realtime, transcription and generation controls. Account recovery, searchable Help, public stats and keyboard focus also got work. Software has many corners.\n\nTry Play: https://pollinations.ai/play\n\nCode and contributions: https://github.com/pollinations/pollinations\n\n#OpenSource #AI #DevTools #BuildInPublic"
+}

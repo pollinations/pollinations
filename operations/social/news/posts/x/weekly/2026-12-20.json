@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "weekly",
+  "date": "2026-12-20",
+  "period_start": "2026-12-13",
+  "period_end": "2026-12-19",
+  "generated_at": "2026-12-20T06:07:56.810752+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/3869affeaa76551b06efd0e54e43d8f73bbb635118191016a38fb621a4c2c9a0"
+    }
+  ],
+  "text": "This week: Play added model-aware video controls for reference, edit and extend tasks, plus a 3D workspace to generate and view GLBs. Hosted agents gained the full built-in MCP toolset. Code Mode can reach 14 other hosted MCP servers."
+}

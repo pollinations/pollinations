@@ -1,0 +1,14 @@
+{
+  "platform": "discord",
+  "scope": "weekly",
+  "date": "2026-12-20",
+  "period_start": "2026-12-13",
+  "period_end": "2026-12-19",
+  "generated_at": "2026-12-20T06:07:56.810752+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/38cdb83f4b5af618c1701afb1c48e70fdaec4a096f240c2486922a24bfa81361"
+    }
+  ],
+  "text": "## Weekly Update - 2026-12-20\nHey <@&1424461167883194418>, here’s what changed this week.\n\n🎬 **Video and Play**\n- Play’s video controls now follow each model’s supported inputs. Reference-guided clips, edits and extensions were added, though tasks and source-media rules vary by model. Muse Video 2, Seedance 2.6 and P-Video Edit joined as paid-credit options. The CLI and MCP tools can pass guidance media and select supported tasks.\n\n🧊 **3D**\n- Four Sandflow routes added GLB generation. Play gained text-to-3D and image-to-3D controls, a GLB viewer and downloads. The two free Sandflow routes each allow one start per minute and one active job per account, with a shared two-job cap. Meshy 7.5 added paid-credit alpha text-to-3D for untextured GLBs.\n\n🛠️ **Agents and models**\n- A bare `/play` URL now opens the Agent tab with Floret selected. Answers appear first; steps and tool calls remain inspectable. Hosted agents gained every built-in MCP server. Code Mode can reach tools from 14 other hosted MCP servers within its run limits.\n- The catalog added Muse Image 2, Cohere Embed 5 Fast and Pro, Gemini Decision 2, Jev 1.16, DeepSeek V4.1 Flash 1214, Tencent Hy4, and Mistral 5 Flash and Nano. SDK, CLI and MCP updates expanded Responses, realtime, transcription and generation controls.\n\n🌱 **The smaller fixes count too**\n- Usage and balance fixes covered video holds, completed 3D jobs, Gemini images and failed music compositions. Connect gained account recovery. The app directory now reaches beyond its former 1,000-app request limit; Help search, a media library, public stats, community apps and accessibility work also landed.\n\n[Open Play](https://pollinations.ai/play) · [Browse the repo](https://github.com/pollinations/pollinations)"
+}

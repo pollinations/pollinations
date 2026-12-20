@@ -1,0 +1,23 @@
+{
+  "platform": "instagram",
+  "scope": "weekly",
+  "date": "2026-12-20",
+  "period_start": "2026-12-13",
+  "period_end": "2026-12-19",
+  "generated_at": "2026-12-20T06:07:56.810752+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/d5635c5528d5d4e6445185ad891159566a3ea1df357e19ec908773b12b9588d5"
+    },
+    {
+      "url": "https://media.pollinations.ai/d5ce4be4bc351f925153a83b543c02ebe95e859dc856aa0c573339ba89830047"
+    },
+    {
+      "url": "https://media.pollinations.ai/af75f3a4778ec8de4f5b695c13bac30d86c8e20111d69c87044bf0aaae951485"
+    }
+  ],
+  "text": "This week Play started matching video controls to each model's rules. Reference-guided clips, edits and extensions joined the workflow, though supported tasks and source media still vary by model. Play also gained a 3D workspace for generating, viewing and downloading GLBs. Hosted agents got the full built-in MCP toolset. We added models and worked on usage, recovery, Help and keyboard access too. Quite a week for one bee. Find Play at pollinations.ai/play and the PRs in the pollinations GitHub repo.\n\n#pollinations #opensource #aitools #pixelart #creativecoding #buildinpublic #indiedev #aivideo #generative3d #aiagents",
+  "metadata": {
+    "post_type": "carousel"
+  }
+}

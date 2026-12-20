@@ -117,7 +117,12 @@ export const nugetTools = [
                 authors: entry.authors ?? [],
                 projectUrl: entry.projectUrl ?? null,
                 licenseUrl: entry.licenseUrl ?? null,
-                tags: Array.isArray(entry.tags) ? entry.tags : [],
+                // The Search API documents tags as an array or as one text value.
+                tags: Array.isArray(entry.tags)
+                    ? entry.tags
+                    : typeof entry.tags === "string"
+                      ? entry.tags.split(/\s+/).filter(Boolean)
+                      : [],
                 verified: entry.verified ?? null,
                 totalDownloads: entry.totalDownloads ?? null,
                 versionCount: versions.length,

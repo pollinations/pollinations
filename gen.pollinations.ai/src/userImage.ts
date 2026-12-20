@@ -250,7 +250,9 @@ export async function fetchUserImage(
     }
 
     const url = assertAllowedImageUrl(imageUrl);
-    const storedInput = /^\/i_[0-9a-f]{64}$/.test(url.pathname);
+    const storedInput =
+        url.hostname === "media.pollinations.ai" &&
+        /^\/i_[0-9a-f]{64}$/.test(url.pathname);
 
     let response: Response;
     try {

@@ -644,6 +644,10 @@ export const track = (eventType: EventType) =>
                         }),
                     );
                 }
+                // An unsettled hold is released before the Tinybird events:
+                // a slow ingest must not run past Cloudflare's cutoff with the
+                // hold still out.
+                await releaseRequestHold(c);
                 const admission = balanceTracking();
                 const committedBalanceTracking = payerBucket
                     ? {
@@ -1186,7 +1190,11 @@ export async function trackResponse(
         errorTracking: emptyChat
             ? {
                   errorResponseCode: emptyChat.errorCode,
-                  errorMessage: emptyChat.message,
+                  // The stream validator only reports empty length finishes.
+                  errorMessage:
+                      emptyChat.errorCode === "empty_response"
+                          ? ("chat_empty_length" satisfies UpstreamError["diagnostic"])
+                          : emptyChat.message,
               }
             : eventType === "generate.text"
               ? zeroUsageNote(

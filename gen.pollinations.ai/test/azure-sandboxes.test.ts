@@ -206,6 +206,7 @@ const rows = () => drizzle(env.DB).select().from(azureSandbox);
 
 afterEach(() => {
     vi.unstubAllGlobals();
+    vi.restoreAllMocks();
 });
 
 test("Azure Auto uses native suspend and bills only when the owner wakes it", async () => {
@@ -447,6 +448,80 @@ test("Azure shared ports serve paid requests, serialize cold wakes, and refuse a
     expect(azure.appRequests).toHaveLength(3);
     expect(await db.select().from(sandboxPort)).toEqual([]);
     expect(azure.leases()).toHaveLength(2);
+});
+
+test("an Azure port wake retries D1's queue refusal", async () => {
+    const azure = stubAzure();
+    const owner = await sandboxKey();
+    const created = await post(owner.key, "/v2/sandboxes", {
+        templateID: "pollinations-azure",
+        timeout: 3600,
+        idleTimeout: 600,
+    });
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+    const secret = "azure-test-port-secret";
+    const shared = await fetchGen(
+        owner.key,
+        `/sandboxes/${sandboxID}/ports/8080`,
+        { method: "PUT", body: JSON.stringify({ secret }) },
+    );
+    const { url } = await shared.json<{ url: string }>();
+
+    // The Durable Object's own binding, which no request has wrapped yet:
+    // D1 refuses its first call from the queue, as in production, and runs
+    // the same statement once the queue clears.
+    let refused = 0;
+    const real = new WeakMap<object, D1PreparedStatement>();
+    const once =
+        <T>(run: () => Promise<T>) =>
+        (): Promise<T> => {
+            if (refused > 0) return run();
+            refused++;
+            return Promise.reject(
+                new Error(
+                    "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+                ),
+            );
+        };
+    const refusingOnce = (stmt: D1PreparedStatement): object => {
+        const wrapped = {
+            bind: (...values: unknown[]) => refusingOnce(stmt.bind(...values)),
+            first: (column?: string) =>
+                once(() => (column ? stmt.first(column) : stmt.first()))(),
+            all: once(() => stmt.all()),
+            run: once(() => stmt.run()),
+            raw: (options?: { columnNames?: false }) =>
+                once(() => stmt.raw(options))(),
+        };
+        real.set(wrapped, stmt);
+        return wrapped;
+    };
+    const DB = {
+        prepare: (sql: string) => refusingOnce(env.DB.prepare(sql)),
+        batch: (list: object[]) =>
+            env.DB.batch(list.map((s) => real.get(s) ?? s) as never),
+    } as unknown as CloudflareBindings["DB"];
+    const wake = env.AZURE_PORT_WAKE.getByName(sandboxID);
+    await runInDurableObject(wake, (instance) => {
+        Object.assign(instance, { env: { ...azureEnv, DB } });
+    });
+    vi.spyOn(Math, "random").mockReturnValue(0);
+
+    const ctx = createExecutionContext();
+    const response = await worker.fetch(
+        new Request(url, {
+            headers: {
+                authorization: "Bearer caller",
+                "x-pollinations-secret": secret,
+            },
+        }),
+        azureEnv,
+        ctx,
+    );
+    await waitOnExecutionContext(ctx);
+    expect(refused).toBe(1);
+    expect(response.status).toBe(200);
+    expect(azure.leases()).toHaveLength(1);
 });
 
 test("signed Discord slash commands acknowledge while stopped and buy one Azure wake", async () => {

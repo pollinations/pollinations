@@ -15,7 +15,10 @@ import {
     publicChatChoices,
     publicChatStream,
 } from "../../src/text/chat/public.ts";
-import { requireChatStreamUsage } from "../../src/text/chat/usage.ts";
+import {
+    emptyChatDiagnostic,
+    requireChatStreamUsage,
+} from "../../src/text/chat/usage.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
 const metadata = {
@@ -707,6 +710,7 @@ it.each([null, "", " \n\t"])(
             expect(balance.packBalance).toBe(100);
             const final = events.find((event) => event.isFinal);
             expect(final).toMatchObject({
+                errorMessage: "chat_empty_stop",
                 isBilledUsage: false,
                 totalPrice: 0,
                 tokenCountPromptText: usage.prompt_tokens,
@@ -716,6 +720,59 @@ it.each([null, "", " \n\t"])(
         }
     },
 );
+
+it("compares native and normalized empty finishes by diagnostic", () => {
+    expect(
+        emptyChatDiagnostic([
+            { finish_reason: "stop", native_finish_reason: "STOP" },
+            { finish_reason: "stop" },
+        ]),
+    ).toBe("chat_empty_stop");
+    expect(emptyChatDiagnostic([])).toBe("chat_empty_unknown");
+    expect(
+        emptyChatDiagnostic([
+            { finish_reason: "stop" },
+            { finish_reason: "length" },
+        ]),
+    ).toBe("chat_empty_unknown");
+});
+
+it("reports each empty Gemini attempt without exposing provider finish text", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-4-neon";
+    const { response, text, events, balance } = await chatThroughHandler(
+        model,
+        ["portkey.test", "openrouter.ai"],
+        async (request) =>
+            Response.json({
+                model,
+                choices: [
+                    {
+                        message: { role: "assistant", content: null },
+                        ...(new URL(request.url).hostname === "openrouter.ai"
+                            ? {
+                                  finish_reason: "stop",
+                                  native_finish_reason:
+                                      "MALFORMED_FUNCTION_CALL",
+                              }
+                            : { finish_reason: "private provider text" }),
+                    },
+                ],
+                usage,
+            }),
+        false,
+    );
+    expect(response.status, text).toBe(502);
+    expect(JSON.parse(text).error.code).toBe("empty_response");
+    expect(balance.packBalance).toBe(100);
+    expect(
+        events.filter((event) => event.eventType === "generate.text"),
+    ).toMatchObject([
+        { isFinal: false, errorMessage: "chat_empty_unknown" },
+        { isFinal: true, errorMessage: "chat_empty_invalid_tool_call" },
+    ]);
+    expect(JSON.stringify(events)).not.toContain("private provider text");
+});
 
 it("returns a fresh empty completion for a blank Gemini 3.8 Flash OCR image", async () => {
     vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
@@ -950,8 +1007,64 @@ it("keeps a stop-truncated empty answer as a 200 completion", async () => {
     });
 });
 
+const deepSeekFlash = {
+    model: "deepseek/deepseek-v4.1-flash-1017",
+    host: "myceli-prod-swedencentral.openai.azure.com",
+    limit: 16,
+} as const;
+const deepSeekRetry =
+    "during reasoning before producing an answer. Raise max_tokens or set reasoning_effort=none";
+
+it("keeps reasoning off and avoids blaming it when DeepSeek reports no reasoning tokens", async () => {
+    const prompt = `Short answer ${crypto.randomUUID()}`;
+    const { response, text, calls } = await chatThroughHandler(
+        "deepseek",
+        deepSeekFlash.host,
+        async (request) => {
+            expect(await request.json()).toMatchObject({
+                max_tokens: 16,
+                reasoning_effort: "none",
+            });
+            return Response.json({
+                choices: [
+                    {
+                        index: 0,
+                        message: { role: "assistant", content: "" },
+                        finish_reason: "length",
+                    },
+                ],
+                usage: {
+                    prompt_tokens: 50,
+                    completion_tokens: 16,
+                    total_tokens: 66,
+                },
+            });
+        },
+        false,
+        prompt,
+        {
+            path: "/v1/chat/completions",
+            body: {
+                model: "deepseek",
+                messages: [{ role: "user", content: prompt }],
+                max_tokens: 16,
+                reasoning_effort: "none",
+            },
+        },
+    );
+    expect(calls).toBe(1);
+    expect(response.status, text).toBe(400);
+    expect(JSON.parse(text).error.code).toBe("output_token_limit_exceeded");
+    expect(text).not.toContain("during reasoning");
+});
+
 it.each([
     ...chatProtocolCases,
+    {
+        ...deepSeekFlash,
+        path: "/v1/chat/completions",
+        limitField: "max_tokens",
+    },
     { ...chatProtocolCases[0], limitField: "max_completion_tokens" },
 ])(
     "reports exhausted reasoning budgets on $path ($limitField=$limit) without fallback or caching, retaining usage and error metrics",
@@ -991,7 +1104,10 @@ it.each([
                         expect(
                             body.max_completion_tokens ?? body.max_tokens,
                         ).toBe(completionTokens);
-                        expect(body).not.toHaveProperty("reasoning_effort");
+                        if (model === deepSeekFlash.model)
+                            expect(body.reasoning_effort).toBe("high");
+                        else
+                            expect(body).not.toHaveProperty("reasoning_effort");
                         return new Response(wire, {
                             headers: { "content-type": "application/json" },
                         });
@@ -1019,7 +1135,11 @@ it.each([
                 ...(path === "/v1/messages"
                     ? { type: "invalid_request_error" }
                     : { code: "output_token_limit_exceeded" }),
-                message: expect.stringContaining("Increase the token limit"),
+                message: expect.stringContaining(
+                    model === deepSeekFlash.model
+                        ? deepSeekRetry
+                        : "Increase the token limit",
+                ),
             });
             expect(calls).toBe(1);
             expect(response.headers.get("x-cache")).not.toBe("HIT");
@@ -1064,6 +1184,12 @@ it.each<{
     visible?: boolean;
     exclude?: boolean;
 }>([
+    { ...deepSeekFlash, name: "DeepSeek Flash with hidden reasoning" },
+    {
+        ...deepSeekFlash,
+        name: "DeepSeek Flash provider default",
+        limit: undefined,
+    },
     {
         ...kimiStream,
         name: "reasoning_content",
@@ -1174,12 +1300,18 @@ it.each<{
                 ? {
                       status: 502,
                       code: "empty_response",
-                      message: "Retry the request",
+                      message:
+                          model === deepSeekFlash.model
+                              ? deepSeekRetry
+                              : "Retry the request",
                   }
                 : {
                       status: 400,
                       code: "output_token_limit_exceeded",
-                      message: "Increase the token limit",
+                      message:
+                          model === deepSeekFlash.model
+                              ? deepSeekRetry
+                              : "Increase the token limit",
                   };
         const prompt = `Chat stream limit ${crypto.randomUUID()}`;
         const receipt = {
@@ -1268,6 +1400,8 @@ data: [DONE]
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);
             const billed = limit != null || visible;
+            if (limit == null)
+                expect(final[0].errorMessage).toBe("chat_empty_length");
             expect(final[0]).toMatchObject({
                 isBilledUsage: billed,
                 responseStatus: expected.status,
@@ -1445,6 +1579,7 @@ it.each([
             totalPrice: 0,
             responseStatus: 502,
             errorResponseCode: "empty_response",
+            errorMessage: "chat_empty_length",
             modelUsed: model,
         });
         expect(attempts[1]).toMatchObject({

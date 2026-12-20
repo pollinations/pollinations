@@ -995,6 +995,14 @@ describe("error observability", () => {
         expect(errorCategory(error)).toBe(label);
     });
 
+    it("discards unrecognized diagnostics even from an untyped caller", () => {
+        const error = UpstreamError.fromProvider(
+            502,
+            JSON.parse('{"diagnostic":"gemini_private-output"}'),
+        );
+        expect(errorCategory(error)).toBe("upstream_error");
+    });
+
     it("keeps an empty GPU pool an outage, not a full queue", () => {
         const error = UpstreamError.fromProvider(503, {
             message: "No active flux servers available",

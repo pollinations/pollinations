@@ -35,7 +35,31 @@ type ErrorHandlerEnv = {
 
 export type UpstreamHeaders = Record<string, string>;
 
+// Only these diagnostics can reach telemetry. Keep the two Infra Watch
+// endpoint allowlists in sync when adding a label.
+const UPSTREAM_DIAGNOSTICS = [
+    "chat_empty_stop",
+    "chat_empty_length",
+    "chat_empty_tool_calls",
+    "chat_empty_invalid_tool_call",
+    "chat_empty_filtered",
+    "chat_empty_recitation",
+    "chat_empty_unknown",
+    "gemini_no_image",
+    "gemini_stop_without_image",
+    "gemini_max_tokens",
+    "gemini_image_other",
+    "gemini_safety",
+    "gemini_prohibited_content",
+    "gemini_recitation",
+    "gemini_content_filter",
+    "gemini_prompt_blocked",
+    "gemini_missing_image_unknown",
+    "gemini_invalid_usage",
+] as const;
+
 type UpstreamErrorOptions = {
+    diagnostic?: (typeof UPSTREAM_DIAGNOSTICS)[number];
     res?: Response;
     message?: string;
     cause?: unknown;
@@ -67,6 +91,7 @@ type UpstreamErrorOptions = {
 /** Public HTTP failure plus original provider diagnostics. Bodies are not redacted or truncated. */
 export class UpstreamError extends HTTPException {
     public override readonly name: string = "UpstreamError";
+    public readonly diagnostic?: UpstreamErrorOptions["diagnostic"];
     public readonly requestUrl?: URL;
     public readonly requestBody?: unknown;
     public readonly upstreamStatus?: number;
@@ -79,6 +104,7 @@ export class UpstreamError extends HTTPException {
 
     constructor(status: ContentfulStatusCode, options?: UpstreamErrorOptions) {
         super(status, options);
+        this.diagnostic = options?.diagnostic;
         this.requestUrl = options?.requestUrl;
         this.requestBody = options?.requestBody;
         this.upstreamStatus = options?.upstreamStatus;
@@ -700,6 +726,12 @@ export const OUTPUT_LIMIT_TOO_LOW =
 // Keep the fixed categories used by infra-watch. Exception text, causes and
 // provider diagnostics can contain prompts, credentials or bound SQL params.
 export function errorCategory(error: Error): string {
+    if (
+        error instanceof UpstreamError &&
+        error.diagnostic &&
+        UPSTREAM_DIAGNOSTICS.includes(error.diagnostic)
+    )
+        return error.diagnostic;
     const cause = error.cause instanceof Error ? error.cause.message : "";
     const detail = `${error.message} ${cause}`;
     if (

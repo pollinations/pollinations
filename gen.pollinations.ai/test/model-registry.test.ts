@@ -16,7 +16,6 @@ import {
     calculateUsageBilling,
     getModels,
     getRegistryModelDefinition,
-    getVisibleTextModels,
     isFreeModel,
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
@@ -40,8 +39,7 @@ import {
 } from "../src/text/availableModels.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
-// Routes whose configured upstream stopped serving them: still callable for
-// pinned clients, but hidden from every discovery listing (#21180).
+// Routes retired after their upstream stopped serving them (#21180).
 const RETIRED_ROUTES = [
     "meituan/longcat-2.0",
     "poolside/laguna-s-2.1",
@@ -105,6 +103,51 @@ async function insertCatalogAgent(description?: string) {
         });
     return { owner, model: communityModelId("catalog-owner", "test-agent") };
 }
+
+describe("dead OpenRouter route retirement", () => {
+    const modelsLink =
+        "See https://gen.pollinations.ai/v1/models for current models.";
+    it.each([
+        ["meituan/longcat-2.0", modelsLink],
+        ["longcat", modelsLink],
+        ["poolside/laguna-s-2.1", modelsLink],
+        ["laguna", modelsLink],
+        ["stepfun/step-3.5-flash", 'Use "stepfun/step-3.7-flash" instead.'],
+        ["step-3.5-flash", 'Use "stepfun/step-3.7-flash" instead.'],
+        ["xiaomi/mimo-v2.5", 'Use "xiaomi/mimo-v2.6-flash" instead.'],
+        ["mimo", 'Use "xiaomi/mimo-v2.6-flash" instead.'],
+    ])("returns retirement guidance for %s", async (model, hint) => {
+        const { key } = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        const headers = {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        };
+        const chat = await SELF.fetch(
+            "https://gen.pollinations.ai/v1/chat/completions",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    model,
+                    messages: [{ role: "user", content: "Hello" }],
+                }),
+            },
+        );
+        const metadata = await SELF.fetch(
+            `https://gen.pollinations.ai/v1/models/${model}`,
+            { headers },
+        );
+        expect(chat.status).toBe(400);
+        expect(metadata.status).toBe(404);
+        const error = {
+            error: { message: `Model "${model}" has been retired. ${hint}` },
+        };
+        await expect(chat.json()).resolves.toMatchObject(error);
+        await expect(metadata.json()).resolves.toMatchObject(error);
+    });
+});
 
 describe("Qwen3 VL 235B Thinking retirement", () => {
     it.each([
@@ -224,26 +267,6 @@ describe("getGenerationModelRegistry", () => {
             if (!definition.paidOnly) questModels.push(id);
         }
         expect(new Set(questModels)).toEqual(exceptions);
-    });
-
-    it("keeps retired upstream routes out of discovery while still resolving them", async () => {
-        const registry = await getGenerationModelRegistry(env);
-        const listed = new Set(registry.visibleEntries().map((e) => e.id));
-        const text = new Set<string>(getVisibleTextModels());
-        for (const id of RETIRED_ROUTES) {
-            expect(listed.has(id), `${id} should not be listed`).toBe(false);
-            expect(
-                text.has(id),
-                `${id} should not be a visible text model`,
-            ).toBe(false);
-            expect(registry.resolve(id)?.id, `${id} should still resolve`).toBe(
-                id,
-            );
-            expect(
-                getRegistryModelDefinition(id).hidden,
-                `${id} should stay hidden`,
-            ).toBe(true);
-        }
     });
 
     it("keeps retired routes out of the advertised catalogs", async () => {

@@ -461,26 +461,6 @@ const VIDEO_CONFIGS: Record<string, FalVideoConfig> = {
         providerPriced: true,
         noSeed: true,
     },
-    // Renders 5 seconds only; image-to-video follows the source ratio.
-    "kandinskylab/kandinsky-6.0-lite": {
-        textEndpoint: "fal-ai/kandinsky6-lite/text-to-video",
-        imageEndpoint: "fal-ai/kandinsky6-lite/image-to-video",
-        input: (params, _duration, hasImage) => ({
-            generate_audio: params.audio ?? true,
-            ...(!hasImage
-                ? {
-                      aspect_ratio:
-                          !params.dimensionsExplicit &&
-                          WAN_RATIOS.some(
-                              (ratio) => ratio === params.aspectRatio,
-                          )
-                              ? params.aspectRatio
-                              : aspectRatio(params, WAN_RATIOS),
-                  }
-                : {}),
-        }),
-        providerPriced: true,
-    },
 };
 
 async function inputImageRatio(

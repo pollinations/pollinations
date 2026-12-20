@@ -1,20 +1,5 @@
 {
   "held": {
-    "22791": {
-      "merge_sha": "b402d292fc593bcfc8a4cb154c0ef615fd40dc19",
-      "merged_at": "2026-12-14T22:49:57Z",
-      "required": []
-    },
-    "22798": {
-      "merge_sha": "ef869edf051ee47a76833584f77a192b9c3e37e5",
-      "merged_at": "2026-12-14T22:53:58Z",
-      "required": []
-    },
-    "22808": {
-      "merge_sha": "30cec0e2135ba9c1ed94f140adaffbc5aa650a57",
-      "merged_at": "2026-12-14T23:36:38Z",
-      "required": []
-    },
     "23520": {
       "merge_sha": "affaf8b115ae3632f50bfdebfd8a41ed589d1f79",
       "merged_at": "2026-12-20T14:30:12Z",

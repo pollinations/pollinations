@@ -142,7 +142,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_499: 30,
             accounts_499: 4,
             fallback_rescues: 25,
-            primary_spills: 0,
         },
         {
             model: "b/model",
@@ -150,7 +149,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_2xx: 1000,
             final_5xx: 0,
             fallback_rescues: 300,
-            primary_spills: 0,
         },
         {
             // One account's repeated 400s should never make a 5xx row.
@@ -161,15 +159,14 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             after_4xx: 43_490,
             accounts_after_4xx: 1,
             fallback_rescues: 0,
-            primary_spills: 0,
         },
         {
             model: "d/model",
             final_requests: 1000,
             final_2xx: 1000,
             final_5xx: 0,
-            fallback_rescues: 200,
-            primary_spills: 200,
+            // Rescues of 503 spills are excluded in the pipe.
+            fallback_rescues: 0,
         },
         {
             model: "black-forest-labs/flux.1.1-pro",
@@ -178,7 +175,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_5xx: 100,
             accounts_5xx: 2,
             fallback_rescues: 0,
-            primary_spills: 0,
         },
         {
             model: "community/model",
@@ -187,7 +183,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_5xx: 1000,
             accounts_5xx: 4,
             fallback_rescues: 0,
-            primary_spills: 0,
         },
     ];
     const official = new Set(rows.slice(0, -1).map((row) => row.model));

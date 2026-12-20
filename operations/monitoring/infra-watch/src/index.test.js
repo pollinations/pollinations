@@ -506,12 +506,12 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
         before_4xx: 20,
         accounts_before_4xx: 1,
         fallback_rescues: 38,
-        primary_spills: 0,
     };
     // A new Watch only starts its day.
     await checks(stub, 3);
     expect(posted()).toHaveLength(0);
-    const today = new Date().toISOString().slice(0, 10);
+    // The day turns at 01:00 UTC.
+    const today = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10);
     expect(await stored(stub, "daily")).toEqual({ day: today });
     // The first check of the next UTC day posts the day before.
     await runInDurableObject(stub, (_, state) =>
@@ -556,6 +556,32 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
     ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
     expect(posted()[2].text).toContain("DAILY · 11 Dec");
     expect(await stored(stub, "daily")).toEqual({ day: today });
+});
+
+it("waits until 01:00 UTC for the previous day's late attempts", async () => {
+    const stub = watch();
+    const time = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.UTC(2026, 11, 11, 0, 59));
+    await healthyGpuPools();
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", { day: "2026-12-10" }),
+    );
+    await stub.check();
+    expect(world.dailyReads).toEqual([]);
+    time.mockReturnValue(Date.UTC(2026, 11, 11, 1));
+    await stub.check();
+    expect(world.dailyReads).toEqual([Date.UTC(2026, 11, 10) / 1000]);
+    expect(await stored(stub, "daily")).toEqual({ day: "2026-12-11" });
+    // A day already stored before the shift is not built early or twice.
+    time.mockReturnValue(Date.UTC(2026, 11, 12, 0, 30));
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", { day: "2026-12-12" }),
+    );
+    await stub.check();
+    time.mockReturnValue(Date.UTC(2026, 11, 12, 1));
+    await stub.check();
+    expect(world.dailyReads).toEqual([Date.UTC(2026, 11, 10) / 1000]);
 });
 
 // Keep simulated incidents within one UTC day so the daily digest is a separate test.

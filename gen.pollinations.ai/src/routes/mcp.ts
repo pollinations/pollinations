@@ -5,7 +5,10 @@ import {
 } from "@shared/auth/api-key-metadata.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { getErrorCode } from "@shared/error.ts";
 import { sendToTinybird } from "@shared/events.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
@@ -158,6 +161,7 @@ async function settleUsage(
         });
     }
     const endedAt = new Date();
+    const paidBefore = deduction ? paidBalanceBeforeCharge(deduction) : null;
     const event: TinybirdEvent = {
         id: crypto.randomUUID(),
         requestId: c.get("requestId"),
@@ -172,6 +176,9 @@ async function settleUsage(
         ...(deduction?.payerBucket
             ? payerBucketToMeter(deduction.payerBucket)
             : {}),
+        ...(paidBefore != null && {
+            balances: { "v1:meter:pack": paidBefore },
+        }),
         modelRequested: server.id,
         resolvedModelRequested: server.id,
         modelUsed: server.id,
@@ -324,11 +331,6 @@ export const mcpRoutes = new Hono<Env>()
         if (!server) {
             throw new HTTPException(404, { message: "MCP server not found" });
         }
-        if (server.agents === false && c.var.auth.agentRun) {
-            throw new HTTPException(403, {
-                message: `Agents can't use ${server.name}`,
-            });
-        }
         // Code Mode runs a sandbox per call: an API key (not a session) and a
         // per-account limit, then a spendable balance like any paid call.
         if (server.id === "pollinations-code") {
@@ -377,7 +379,7 @@ export const mcpRoutes = new Hono<Env>()
             const mcpUser = mcpUserId(
                 user.id,
                 c.var.auth.apiKey,
-                c.var.auth.agentRun?.agentModelId,
+                c.var.auth.agentRun?.managedAgentId,
             );
             const response = await binding.fetch(
                 requestForMcp(c.req.raw, server, user, mcpUser),

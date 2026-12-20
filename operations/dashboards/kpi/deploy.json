@@ -1,6 +1,6 @@
 {
   "target": "script",
-  "credentials": "myceli",
+  "credentials": "workers",
   "sops": "none",
   "install": "npm ci --prefix ../../.. && npm ci",
   "deploy": "npm run deploy",

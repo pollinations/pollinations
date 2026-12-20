@@ -159,9 +159,13 @@ const TOOL_SPECS = [
 // These alerts report measurements directly, without generated notes.
 export const investigates = (key, kind) =>
     !modelOf(key) &&
-    !["SIGNUP_BURST", "MEMORY_EXCEEDED", "LOCKOUT", "SOURCE_DOWN"].includes(
-        kind,
-    );
+    ![
+        "SIGNUP_BURST",
+        "MEMORY_EXCEEDED",
+        "LOCKOUT",
+        "SOURCE_DOWN",
+        "GPU_BACKUP",
+    ].includes(kind);
 
 const only = (fields, row) =>
     Object.fromEntries(fields.map((f) => [f, row[f]]));
@@ -327,6 +331,7 @@ async function chat(
     signal,
     fetchImpl,
     maxTokens,
+    format,
 ) {
     const res = await fetchImpl(GEN, {
         method: "POST",
@@ -339,6 +344,7 @@ async function chat(
             reasoning_effort: "low",
             max_completion_tokens: maxTokens,
             messages,
+            ...(format && { response_format: format }),
             ...(specs.length && {
                 tools: specs,
                 tool_choice: offerTools ? "auto" : "none",
@@ -366,7 +372,7 @@ async function runTool(tools, call) {
 // Runs the model until it answers. It may call tools for at most
 // MAX_TOOL_CALLS calls; the whole investigation shares one timeout. Without
 // specs the model just answers. `answer` shapes the answer: one line by
-// default.
+// default; `format` is an optional response_format.
 export async function ask(
     key,
     payload,
@@ -377,6 +383,7 @@ export async function ask(
         specs = TOOL_SPECS,
         answer = reply,
         maxTokens = 1500,
+        format,
     } = {},
 ) {
     return withTimeout(TIMEOUT_MS, async (signal) => {
@@ -395,6 +402,7 @@ export async function ask(
                 signal,
                 fetchImpl,
                 maxTokens,
+                format,
             );
             if (!offer || !message.tool_calls?.length)
                 return answer(message.content);

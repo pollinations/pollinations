@@ -1,7 +1,11 @@
 import { DurableObject } from "cloudflare:workers";
-import { readGpuServers } from "../../../../shared/gpu-registry.ts";
+import {
+    gpuBackupKey,
+    readGpuServers,
+} from "../../../../shared/gpu-registry.ts";
 import {
     AGENT_DAILY_LIMIT,
+    answerFormat,
     brief,
     COMMUNITY_PROMPT,
     decision,
@@ -52,6 +56,7 @@ import {
     duration,
     GEN_HEARTBEATS,
     GPU_POOLS,
+    gpuBackupAlerts,
     gpuPoolsMissing,
     groupDatabase,
     HOLD_TTL_SECONDS,
@@ -66,8 +71,11 @@ import {
     modelOf,
     paymentsFailing,
     pings,
+    recordSignInProbes,
     STRANDED_HOLD_SECONDS,
     signInFailing,
+    signInProbeError,
+    signInProbeFailures,
     step,
     waiting,
 } from "./rules.js";
@@ -107,6 +115,8 @@ const STRANDED_HOLDS_SQL = `SELECT COUNT(*) AS holds, MIN(created_at) AS oldest
     FROM wallet_hold
     WHERE user_id = ? AND created_at > unixepoch() - ${HOLD_TTL_SECONDS}
         AND created_at <= unixepoch() - ${STRANDED_HOLD_SECONDS}`;
+// Production D1 lookups per run; see lockouts().
+const LOCKOUT_READS = 5;
 
 const getJson = (url) =>
     withTimeout(20_000, async (signal) => {
@@ -161,6 +171,47 @@ const enterHealth = (key) =>
             ? null
             : { kind: "ENTER_DOWN", error: `HTTP ${res.status}` };
     }).catch((error) => ({ kind: "ENTER_DOWN", error: error.message }));
+
+// Starts a sign-in as the dashboard does and follows the provider's authorize
+// URL without signing in: an error, null when sign-in works, or undefined
+// when rate-limited, which tells nothing. Any other failure counts, a
+// timeout too: only two in a row alert. The header keeps it out of the
+// sign-in funnel the rules read.
+const SIGN_IN_START = "https://enter.pollinations.ai/api/auth/sign-in/social";
+const SIGN_IN_PROBE_MS = 5 * 60_000;
+// Where each provider's authorize URL must point, so a wrong URL that
+// answers 200 can't pass for a working sign-in.
+const SIGN_IN_HOSTS = { github: "github.com", google: "accounts.google.com" };
+const signInProbe = (provider) =>
+    withTimeout(20_000, async (signal) => {
+        const start = await fetch(SIGN_IN_START, {
+            method: "POST",
+            signal,
+            headers: {
+                "Content-Type": "application/json",
+                Origin: "https://enter.pollinations.ai",
+                "X-Infra-Watch-Probe": "1",
+            },
+            body: JSON.stringify({ provider, callbackURL: "/account" }),
+        });
+        if (!start.ok) {
+            start.body?.cancel();
+            return start.status === 429
+                ? undefined
+                : `sign-in start HTTP ${start.status}`;
+        }
+        const { url } = await start.json().catch(() => ({}));
+        if (URL.parse(url)?.hostname !== SIGN_IN_HOSTS[provider])
+            return "no valid provider URL";
+        const res = await fetch(url, { signal, redirect: "manual" });
+        res.body?.cancel();
+        return signInProbeError(
+            provider,
+            res.status,
+            res.headers.get("location"),
+            url,
+        );
+    }).catch((error) => `sign-in probe: ${error.message}`);
 
 // Include title-only changes when deciding whether to edit a posted card.
 const cardText = ({ title, text }) => (title ? `${title}\n${text}` : text);
@@ -297,7 +348,9 @@ export class Watch extends DurableObject {
             freshness,
             payments,
             gpuPools,
+            backups,
             signIn,
+            signInProbes,
             memory,
             { rows: lockouts, source: lockoutSource },
         ] = await Promise.all([
@@ -311,8 +364,12 @@ export class Watch extends DurableObject {
             this.freshness(now),
             this.tinybird("infra_watch_payments"),
             this.gpuPools(),
+            this.env.GEN_KV.get(gpuBackupKey("production"), "json").catch(
+                () => null,
+            ),
             // GitHub and Google sign-ins over the last 30 minutes.
             this.tinybird("infra_watch_sign_in"),
+            this.signInProbes(now),
             this.memory(now),
             this.lockouts(saved.open?.lockout?.info.accounts),
             auditD1(
@@ -382,7 +439,8 @@ export class Watch extends DurableObject {
         if (freshness) Object.assign(found, jobsStale(freshness));
         if (payments) Object.assign(found, paymentsFailing(payments));
         if (gpuPools) Object.assign(found, gpuPoolsMissing(gpuPools));
-        if (signIn) Object.assign(found, signInFailing(signIn));
+        if (signIn || Object.keys(signInProbes).length)
+            Object.assign(found, signInFailing(signIn ?? [], signInProbes));
         if (memory) Object.assign(found, memoryKills(memory));
         else
             found.memoryFeed = {
@@ -426,6 +484,7 @@ export class Watch extends DurableObject {
         // A legacy bridge's open card is judged against the medians it
         // started with.
         if (legacy) Object.assign(found, legacyDown(legacy, open));
+        Object.assign(found, gpuBackupAlerts(backups, open, now));
         // The community cycle runs only with gen's catalog read; without it,
         // gen or analytics is down and that card says so.
         if (publicModels)
@@ -587,6 +646,8 @@ export class Watch extends DurableObject {
             }
             const investigate = investigates(key, incident.kind);
             if (action.type === "close") {
+                if (incident.kind === "GPU_BACKUP")
+                    incident.disabled = !backups?.routes[incident.info.host];
                 if (incident.kind === "GPU_MISSING")
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
@@ -853,20 +914,26 @@ export class Watch extends DurableObject {
     }
 
     // Invocations Cloudflare ended for exceeding memory, per minute, Worker
-    // and version; null when they couldn't be read. A killed Worker reports
-    // nothing itself, so this is Cloudflare's own count.
+    // and version or Durable Object namespace; null when they couldn't be
+    // read. A killed Worker reports nothing itself, so this is Cloudflare's
+    // own count.
     async memory(now) {
         try {
             const token = this.env.CLOUDFLARE_ANALYTICS_TOKEN;
             if (!token) throw new Error("CLOUDFLARE_ANALYTICS_TOKEN missing");
+            const filter = `limit: 1000, filter: {
+                datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
+                status: "exceededMemory",
+                scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
+            }`;
             const query = `{ viewer { accounts(filter: { accountTag: "${CLOUDFLARE_ACCOUNT}" }) {
-                workersInvocationsAdaptive(limit: 1000, filter: {
-                    datetime_geq: "${new Date(now - MEMORY_WINDOW_MS).toISOString()}",
-                    status: "exceededMemory",
-                    scriptName_in: ${JSON.stringify(Object.keys(MEMORY_WORKERS))}
-                }) {
+                workersInvocationsAdaptive(${filter}) {
                     sum { requests }
                     dimensions { datetimeMinute scriptName scriptVersion }
+                }
+                durableObjectsInvocationsAdaptiveGroups(${filter}) {
+                    sum { requests }
+                    dimensions { datetimeMinute namespaceId scriptName }
                 }
             } } }`;
             const body = await withTimeout(20_000, async (signal) => {
@@ -886,14 +953,27 @@ export class Watch extends DurableObject {
                 return res.json();
             });
             if (body.errors?.length) throw new Error(body.errors[0].message);
-            return body.data.viewer.accounts[0].workersInvocationsAdaptive.map(
-                ({ sum, dimensions }) => ({
-                    at: Date.parse(dimensions.datetimeMinute),
-                    worker: dimensions.scriptName,
-                    version: dimensions.scriptVersion,
-                    kills: sum.requests,
-                }),
-            );
+            const [account] = body.data.viewer.accounts;
+            return [
+                ...account.workersInvocationsAdaptive.map(
+                    ({ sum, dimensions }) => ({
+                        at: Date.parse(dimensions.datetimeMinute),
+                        worker: dimensions.scriptName,
+                        version: dimensions.scriptVersion,
+                        kills: sum.requests,
+                    }),
+                ),
+                // A Durable Object killed at the limit isn't counted with its
+                // Worker's invocations.
+                ...account.durableObjectsInvocationsAdaptiveGroups.map(
+                    ({ sum, dimensions }) => ({
+                        at: Date.parse(dimensions.datetimeMinute),
+                        worker: dimensions.namespaceId,
+                        script: dimensions.scriptName,
+                        kills: sum.requests,
+                    }),
+                ),
+            ];
         } catch (error) {
             console.error(`memory: ${error.message}`);
             return null;
@@ -904,22 +984,51 @@ export class Watch extends DurableObject {
     // plus accounts on the open card. An account can drop out of Tinybird's
     // top results while its holds still count, so check D1 before declaring a
     // quiet account recovered.
+    // At most LOCKOUT_READS lookups a run: a crash can put many accounts on
+    // the card just when D1 struggles. Card accounts not checked this run keep
+    // their last reading and come first next run; one slot stays for new
+    // accounts, taken in id order after the last one read (the top 10 change
+    // between runs, so a position in them would skip accounts). Only a run
+    // that read every waiting account can close the card; until then a card
+    // whose accounts all read clear stays, its accounts marked `cleared` so
+    // they aren't read again.
     async lockouts(previous = []) {
         const refused = await this.tinybird("infra_watch_request_limit");
         if (!refused) return { rows: null, source: "Tinybird" };
+        const refusals = (id) =>
+            refused.find((r) => r.user_id === id)?.refusals ?? null;
+        const pending = previous.filter((a) => !a.cleared);
+        const fresh = refused
+            .filter((r) => !pending.some((a) => a.user_id === r.user_id))
+            .sort((a, b) => a.user_id.localeCompare(b.user_id));
+        const last = (await this.ctx.storage.get("lockoutTurn")) ?? "";
+        const turn = Math.max(
+            0,
+            fresh.findIndex((r) => r.user_id.localeCompare(last) > 0),
+        );
+        const check = [
+            ...pending.slice(0, LOCKOUT_READS - (fresh.length ? 1 : 0)),
+            ...fresh.slice(turn),
+            ...fresh.slice(0, turn),
+        ].slice(0, LOCKOUT_READS);
         try {
-            const rows = [];
-            for (const { user_id } of previous)
-                if (!refused.some((r) => r.user_id === user_id))
-                    refused.push({ user_id, refusals: null });
-            for (const { user_id, refusals } of refused)
+            const rows = pending
+                .filter((a) => !check.includes(a))
+                .map((a) => ({ ...a, refusals: refusals(a.user_id) }));
+            for (const { user_id } of check)
                 rows.push({
                     user_id,
-                    refusals,
+                    refusals: refusals(user_id),
                     ...(await this.env.DB.prepare(STRANDED_HOLDS_SQL)
                         .bind(user_id)
                         .first()),
                 });
+            const read = check.filter((r) => fresh.includes(r)).at(-1);
+            if (read) await this.ctx.storage.put("lockoutTurn", read.user_id);
+            // An account left unread may still be locked out.
+            const unread = pending.length + fresh.length > check.length;
+            if (unread && !lockedOut(rows).lockout)
+                return { rows: previous.map((a) => ({ ...a, cleared: true })) };
             return { rows };
         } catch (error) {
             console.error(`lockouts: ${error.message}`);
@@ -929,6 +1038,25 @@ export class Watch extends DurableObject {
 
     // Use the same live registry entries as Gen's image router. A failed
     // read is unknown, not evidence that a missing GPU has recovered.
+    // Probes GitHub and Google sign-in every SIGN_IN_PROBE_MS and returns the
+    // providers whose last two probes failed. Between probes, the saved
+    // result stands.
+    async signInProbes(now) {
+        const saved = (await this.ctx.storage.get("signinProbe")) ?? {};
+        if (now - (saved.at ?? 0) >= SIGN_IN_PROBE_MS - 30_000) {
+            const [github, google] = await Promise.all(
+                ["github", "google"].map(signInProbe),
+            );
+            saved.at = now;
+            saved.providers = recordSignInProbes(saved.providers, {
+                github,
+                google,
+            });
+            await this.ctx.storage.put("signinProbe", saved);
+        }
+        return signInProbeFailures(saved.providers);
+    }
+
     async gpuPools() {
         try {
             return Object.fromEntries(
@@ -1112,12 +1240,13 @@ export class Watch extends DurableObject {
                     specs: [],
                     answer: (text) => text,
                     maxTokens: AGENT_MAX_TOKENS,
+                    format: answerFormat(found),
                 },
             ),
             found,
             now,
         );
-        if (!plan) throw new Error("the agent gave no decision");
+        if (!plan) throw new Error("the agent gave no line for every incident");
         // A message Discord rejects stays pending and fails the cycle.
         const rejected = new Set();
         const linked = plan.community.length ? await this.linkedDiscord() : [];

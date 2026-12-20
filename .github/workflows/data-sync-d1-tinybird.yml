@@ -16,6 +16,7 @@ concurrency:
 jobs:
   sync:
     if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: production-d1-export
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false

@@ -11,6 +11,7 @@ import {
     type CommunityModelRewardResolution,
     handleBalanceDeduction,
     type MarkupResolution,
+    paidBalanceBeforeCharge,
     selectCommunityModelReward,
 } from "@shared/billing/track-helpers.ts";
 import {
@@ -112,6 +113,7 @@ import {
     type FallbackCandidate,
     fallbackCandidates,
 } from "../fallback.ts";
+import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
 
 export type ModelUsage = {
@@ -525,6 +527,7 @@ export const track = (eventType: EventType) =>
                 let communityModelReward: CommunityModelRewardResolution | null =
                     null;
                 let billedPrice = 0;
+                let packBalanceBeforeCharge: number | null = null;
                 let shouldRunAutoTopUp = false;
                 billingStarted = true;
                 try {
@@ -575,6 +578,8 @@ export const track = (eventType: EventType) =>
                     billedPrice = deduction.billedPrice;
                     const totalPrice = responseTracking.price?.totalPrice ?? 0;
                     const packBalance = deduction.postDeductionPackBalance;
+                    packBalanceBeforeCharge =
+                        paidBalanceBeforeCharge(deduction);
                     const lowBalanceThreshold =
                         deduction.lastPackPollen == null
                             ? null
@@ -599,12 +604,19 @@ export const track = (eventType: EventType) =>
                         "Billing deduction failed after response; continuing tracking",
                     );
                 }
+                const admission = balanceTracking();
                 const committedBalanceTracking = payerBucket
                     ? {
-                          ...balanceTracking(),
+                          ...admission,
                           ...payerBucketToMeter(payerBucket),
+                          ...(packBalanceBeforeCharge != null && {
+                              balances: {
+                                  ...admission.balances,
+                                  "v1:meter:pack": packBalanceBeforeCharge,
+                              },
+                          }),
                       }
-                    : balanceTracking();
+                    : admission;
 
                 const finalEvent = await emitRow({
                     startTime,
@@ -1255,15 +1267,21 @@ type StreamError = { status: number; code?: string };
 
 // Every text protocol carries its terminal error in one of three places:
 // Chat `{error}`, Responses `{type:"error", ...}` or
-// `{type:"response.failed", response:{error}}`.
+// `{type:"response.failed", response:{error}}`. OpenRouter's Responses skin
+// puts its typed `error_type` beside `error`, so carry it along.
 function streamErrorObject(event: object): object | undefined {
-    const { error, type, response } = event as {
+    const { error, type, response, error_type } = event as {
         error?: unknown;
         type?: unknown;
-        response?: { error?: unknown };
+        error_type?: unknown;
+        response?: { error?: unknown; error_type?: unknown };
     };
     const found = error ?? (type === "error" ? event : response?.error);
-    return found && typeof found === "object" ? found : undefined;
+    if (!found || typeof found !== "object") return undefined;
+    const errorType = error ? error_type : response?.error_type;
+    return errorType === undefined
+        ? found
+        : { ...found, error_type: errorType };
 }
 
 // Provider-supplied error codes and messages can echo the request. Keep
@@ -1286,6 +1304,7 @@ function streamError(raw: unknown): StreamError {
     }
     if (
         code === "usage_missing" ||
+        code === "invalid_output_item" ||
         code === "upstream_stream_error" ||
         code === "upstream_error" ||
         code === "agent_error" ||
@@ -2000,9 +2019,12 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
     let source: string | undefined;
     let explicitCode: string | undefined;
     if (error instanceof UpstreamError) {
-        if (!(error instanceof UserImageError))
-            source = error.requestUrl?.hostname;
         explicitCode = error.errorCode;
+        if (!(error instanceof UserImageError)) {
+            source = error.requestUrl?.hostname;
+            const code = cloudflare530Code(error);
+            if (code) explicitCode ??= `CLOUDFLARE_${code}`;
+        }
     }
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
     // Failed fallback attempts can carry the status on a plain service error.

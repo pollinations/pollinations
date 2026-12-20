@@ -162,7 +162,7 @@ export function applyGeminiTaskInstruction(
     );
 }
 
-type CohereImageInput = {
+export type CohereImageInput = {
     image: string;
     text?: string;
 };
@@ -182,10 +182,12 @@ export async function inputToCohereImage(
             continue;
         }
         if (part.type !== "image_url") {
-            badRequest("Cohere Embed v4 supports text and image input only");
+            badRequest(
+                "Cohere embedding models support text and image input only",
+            );
         }
         if (image) {
-            badRequest("Cohere Embed v4 supports one image per input");
+            badRequest("Cohere embedding models support one image per input");
         }
         const { inlineData } = await imageUrlToInlineData(part.image_url.url);
         if (!inlineData) {
@@ -220,6 +222,14 @@ export function inputToText(
     }
 
     return textParts.join("\n");
+}
+
+export function hasImageInput(input: EmbeddingRequest["input"]): boolean {
+    return normalizeInputs(input).some(
+        (item) =>
+            typeof item !== "string" &&
+            item.some((part) => part.type === "image_url"),
+    );
 }
 
 export function normalizeInputs(

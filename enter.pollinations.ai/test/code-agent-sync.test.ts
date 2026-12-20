@@ -192,6 +192,7 @@ describe("code agent sync", () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: owner.id,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId: id,
         });
         const limit = vi.fn(async ({ key }: { key: string }) => ({
             success: key !== "agent-sync:all",

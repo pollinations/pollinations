@@ -125,13 +125,6 @@ function createPinnedOpenRouterGeminiConfig(
 // =============================================================================
 
 export const portkeyConfig: PortkeyConfigMap = {
-    "vllm-sr/d3": () => ({
-        provider: "vllm-sr",
-        directEndpoint: "https://decision.vllm-sr.ai/v1/systemone",
-        authKey: textEnvironmentValue("D3_KEY"),
-        model: "vllm-sr/d3",
-        decisionsProtocol: "vllm-sr",
-    }),
     "span-01-lite": () => ({
         provider: "openrouter",
         directEndpoint: "https://openrouter.ai/api/alpha/decisions",
@@ -1665,10 +1658,9 @@ export const portkeyConfig: PortkeyConfigMap = {
     // The Sonar transform turns the caller's search options into web_search
     // tool settings.
     "perplexity/sonar": (options?: TransformOptions) =>
-        createPerplexityAgentConfig(
-            "perplexity/sonar",
-            options?.perplexityWebSearch,
-        ),
+        createPerplexityAgentConfig("perplexity", options?.perplexityWebSearch),
+    "perplexity/sonar:vercel": (options?: TransformOptions) =>
+        createPerplexityAgentConfig("vercel", options?.perplexityWebSearch),
 
     "accounts/fireworks/models/minimax-m3": () =>
         createFireworksModelConfig({
@@ -1767,6 +1759,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createOpenRouterModelConfig({
             model: "meta/muse-ember",
         }),
+    "meta/muse-ember-1.1": () =>
+        createVercelAIGatewayModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
+    "meta/muse-ember-1.1:openrouter": () =>
+        createOpenRouterModelConfig({
+            model: "meta/muse-ember-1.1",
+        }),
     "meta/muse-spark-1.2": () =>
         createVercelAIGatewayModelConfig({
             model: "meta/muse-spark-1.2",
@@ -1849,23 +1849,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "stepfun/step-5",
             defaultOptions: {
                 provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
-            },
-        }),
-    // Pinned to StepFun's own endpoint; other OpenRouter endpoints differ in
-    // cache price, precision or context.
-    "stepfun/step-5-preview": () =>
-        createOpenRouterModelConfig({
-            model: "stepfun/step-5-preview",
-            defaultOptions: {
-                provider: { only: ["stepfun/fp8"], allow_fallbacks: false },
-            },
-        }),
-    // Vercel's StepFun endpoint has no tools and Tencent caps output at 64K.
-    "stepfun/step-5-preview:vercel": () =>
-        createVercelAIGatewayModelConfig({
-            model: "stepfun/step-5-preview",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["deepinfra"] } },
             },
         }),
 

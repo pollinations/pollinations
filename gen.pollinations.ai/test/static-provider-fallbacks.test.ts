@@ -1648,6 +1648,45 @@ describe("static provider fallbacks", () => {
         ).toBe(true);
     });
 
+    it("quotes Muse Ember 1.1 at Vercel list rates and absorbs the OpenRouter fee on fallback", () => {
+        const primary = TEXT_SERVICES["meta/muse-ember-1.1"];
+        const fallback = TEXT_SERVICES["meta/muse-ember-1.1:openrouter"];
+        expect(primary).toMatchObject({
+            provider: "vercel",
+            paidOnly: true,
+            priceMultiplier: 1,
+            aliases: [],
+            fallbacks: ["meta/muse-ember-1.1:openrouter"],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            aliases: [],
+            tools: true,
+        });
+        expect(findModelByName("meta/muse-ember-1.1")?.config()).toMatchObject({
+            model: "meta/muse-ember-1.1",
+        });
+        expect(
+            findModelByName("meta/muse-ember-1.1:openrouter")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "meta/muse-ember-1.1",
+        });
+        const billing = calculateUsageBilling({
+            model: "meta/muse-ember-1.1",
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        // OpenRouter list rates plus its 5.5% credit fee ($0.07385 in,
+        // $0.36925 out per 1M) set the cost; the Vercel quote ($0.07 in,
+        // $0.35 out) sets the price.
+        expect(billing.cost.totalCost).toBeCloseTo(0.0004431, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00042, 12);
+    });
+
     it("keeps the Azure gpt-5.6-luna quote when AWS serves it", () => {
         const model = "openai/gpt-5.6-luna";
         expect(TEXT_SERVICES[model].fallbacks).toEqual([
@@ -1674,68 +1713,19 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBe(0.00025238);
     });
 
-    it("prices Step 5 Preview on Vercel at base rates and supports tool calls on that fallback", () => {
-        const primary = TEXT_SERVICES["stepfun/step-5-preview"];
-        const fallback = TEXT_SERVICES["stepfun/step-5-preview:vercel"];
-        expect(primary).toMatchObject({
-            provider: "openrouter",
-            paidOnly: true,
-            aliases: [],
-            fallbacks: ["stepfun/step-5-preview:vercel"],
-        });
-        expect(fallback).toMatchObject({
+    it("serves the Step 5 Preview ID as an alias of Step 5", () => {
+        expect(TEXT_SERVICES["stepfun/step-5"]).toMatchObject({
             provider: "vercel",
-            paidOnly: true,
-            hidden: true,
-            fallbackOnly: true,
-            aliases: [],
+            aliases: ["stepfun/step-5-preview"],
+            fallbacks: ["stepfun/step-5:openrouter"],
             tools: true,
         });
+        expect(Object.hasOwn(TEXT_SERVICES, "stepfun/step-5-preview")).toBe(
+            false,
+        );
         expect(
-            findModelByName("stepfun/step-5-preview")?.config(),
-        ).toMatchObject({
-            provider: "openrouter",
-            model: "stepfun/step-5-preview",
-        });
-        expect(
-            findModelByName("stepfun/step-5-preview:vercel")?.config(),
-        ).toMatchObject({ model: "stepfun/step-5-preview" });
-        const billing = calculateUsageBilling({
-            model: "stepfun/step-5-preview",
-            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
-            servedBy: fallback,
-            quotedBy: primary,
-        });
-        expect(billing.cost.totalCost).toBeCloseTo(0.0037, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.0039035, 12);
-        expect(
-            supportsTextFallbackRequest(fallback, {
-                messages: [{ role: "user", content: "hi" }],
-                tools: [{ type: "function", function: { name: "lookup" } }],
-            }),
-        ).toBe(true);
-        expect(
-            supportsTextFallbackRequest(fallback, {
-                messages: [
-                    {
-                        role: "assistant",
-                        tool_calls: [
-                            {
-                                id: "call_1",
-                                type: "function",
-                                function: { name: "lookup", arguments: "{}" },
-                            },
-                        ],
-                    },
-                    { role: "tool", tool_call_id: "call_1", content: "found" },
-                ],
-            }),
-        ).toBe(true);
-        expect(
-            supportsTextFallbackRequest(fallback, {
-                messages: [{ role: "user", content: "hi" }],
-            }),
-        ).toBe(true);
+            Object.hasOwn(TEXT_SERVICES, "stepfun/step-5-preview:vercel"),
+        ).toBe(false);
     });
 
     it("keeps the Azure gpt-5.4 quote when global AWS serves it", () => {
@@ -3212,3 +3202,23 @@ it.each([272000, 272001])(
         }
     },
 );
+
+it("charges Sonar's public search price when Vercel serves a throttled request", () => {
+    const model = "perplexity/sonar";
+    const route = "perplexity/sonar:vercel";
+    expect(TEXT_SERVICES[model].fallbacks).toEqual([route]);
+    const bill = calculateUsageBilling({
+        model,
+        usage: { promptTextTokens: 20, completionTextTokens: 10 },
+        servedBy: TEXT_SERVICES[route],
+        quotedBy: TEXT_SERVICES[model],
+        output: {
+            usage: {
+                cost: 0.00503,
+                server_tool_use_details: { web_search_requests: 1 },
+            },
+        },
+    });
+    expect(bill.cost.totalCost).toBeCloseTo(0.00503, 10);
+    expect(bill.price.totalPrice).toBeCloseTo(0.00253, 10);
+});

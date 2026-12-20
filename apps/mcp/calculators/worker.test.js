@@ -270,6 +270,37 @@ test("time_math rejects misspelled change units beside a valid unit", async (t) 
     assert.match(result.content[0].text, /day/);
 });
 
+test("time_math accepts expanded-year instants it returns", async (t) => {
+    const client = await clientFor(t);
+    const future = await call(client, "time_math", {
+        start: "9999-12-31T23:59:59Z",
+        changes: { years: 1 },
+    });
+    assert.equal(future.result, "+010000-12-31T23:59:59Z");
+    assert.equal(
+        (
+            await call(client, "time_math", {
+                start: future.result,
+                changes: { days: 1 },
+            })
+        ).result,
+        "+010001-01-01T23:59:59Z",
+    );
+    const past = await call(client, "time_math", {
+        start: "0000-01-01T00:00:00Z",
+        changes: { years: -100000 },
+    });
+    assert.equal(past.result, "-100000-01-01T00:00:00Z");
+    assert.equal(
+        (
+            await call(client, "time_math", {
+                start: past.result,
+                changes: { days: 1 },
+            })
+        ).result,
+        "-100000-01-02T00:00:00Z",
+    );
+});
 test("cron uses exclusive starts, OR semantics, DST and bounded impossible schedules", {
     timeout: 10000,
 }, async (t) => {
@@ -595,6 +626,16 @@ test("QR generates real SVG and rejects empty or oversized UTF-8 payloads", asyn
             await client.callTool({
                 name: "create_qr",
                 arguments: { text: "a".repeat(2953), error_correction: "low" },
+            })
+        ).isError,
+        undefined,
+    );
+    // Numeric mode holds more than byte mode: 3000 digits fit at medium.
+    assert.equal(
+        (
+            await client.callTool({
+                name: "create_qr",
+                arguments: { text: "1".repeat(3000) },
             })
         ).isError,
         undefined,
@@ -1654,6 +1695,15 @@ test("evaluate_expression is exact where a float would drift", async (t) => {
         ).value,
         "9007199254740994",
     );
+    // Tabs and newlines separate tokens the same way spaces do.
+    assert.equal(
+        (
+            await call(client, "evaluate_expression", {
+                expression: "1\t+\n2",
+            })
+        ).value,
+        "3",
+    );
     // Precedence, unary signs and parentheses.
     assert.equal(
         (
@@ -2320,6 +2370,9 @@ test("color conversion round-trips hex, RGB and HSL", async (t) => {
     assert.deepEqual(red.rgb, { r: 255, g: 0, b: 0 });
     assert.deepEqual(red.hsl, { h: 0, s: 100, l: 50 });
 
+    const almostRed = await call(client, "convert_color", { color: "#ff0001" });
+    assert.equal(almostRed.hsl.h, 0);
+
     const green = await call(client, "convert_color", { color: "#00ff00" });
     assert.deepEqual(green.hsl, { h: 120, s: 100, l: 50 });
 
@@ -2407,6 +2460,17 @@ test("inverse_planar_arm returns both reachable configurations and reports unrea
             })
         ).singular,
         true,
+    );
+    assert.equal(
+        (
+            await call(client, "inverse_planar_arm", {
+                x: 1e13,
+                y: 0,
+                link1: 1,
+                link2: 1,
+            })
+        ).reachable,
+        false,
     );
     const nearFold = await call(client, "inverse_planar_arm", {
         x: 1e-8,
@@ -3361,6 +3425,7 @@ test("transform_encoding accepts wrapped base64, reports non-UTF-8 bytes and dec
         "&#1a;",
         "&#x110000;",
         "&#xD800;",
+        "&#0;",
         "&amp",
         "&constructor;",
     ])

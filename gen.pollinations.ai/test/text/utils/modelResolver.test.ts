@@ -687,20 +687,13 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins Step 5 Preview to StepFun and its fallback to DeepInfra", () => {
-        const primary = resolveModelConfig(messages, {
+    it("sends the Step 5 Preview ID to Step 5 on Vercel", () => {
+        const result = resolveModelConfig(messages, {
             model: "stepfun/step-5-preview",
         });
-        expect(primary.options.provider).toEqual({
-            only: ["stepfun/fp8"],
-            allow_fallbacks: false,
-        });
-
-        const fallback = resolveModelConfig(messages, {
-            model: "stepfun/step-5-preview:vercel",
-        });
-        expect(fallback.options.providerOptions).toEqual({
-            gateway: { only: ["deepinfra"] },
+        expect(result.options.model).toBe("stepfun/step-5");
+        expect(result.options.providerOptions).toEqual({
+            gateway: { only: ["stepfun"] },
         });
     });
 

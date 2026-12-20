@@ -376,9 +376,12 @@ export function paymentsFailing(rows) {
 //   started, under SIGN_IN_MIN_RETURN_SHARE returned. The worst half hour of
 //   16 Nov-16 Dec 2026 was 16% for Google and 11% for GitHub; Google's
 //   deleted client on 16-17 Dec returned 1 of 652.
-// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, under
-//   SIGN_IN_MIN_SHARE got a session; normally about 96% do, and 80% at the
-//   worst half hour of a week.
+// - Our callback fails: of SIGN_IN_MIN_RETURNS or more sent back, less those
+//   `rejected` for a reason on the user's side (a stale link, another
+//   browser), under SIGN_IN_MIN_SHARE got a session; normally about 96% do,
+//   and 80% at the worst half hour of a week. Under SIGN_IN_FLOOR_SHARE of
+//   all returns fails too: broken state handling on our side would show as
+//   user-side reasons. Stale links alone left 31% on 18 Dec 2026.
 // One card covers both providers. It holds for CONFIRM_CHECKS checks before
 // opening.
 const SIGN_IN_PROVIDERS = ["github", "google"];
@@ -386,13 +389,16 @@ const SIGN_IN_MIN_STARTS = 10;
 const SIGN_IN_MIN_RETURN_SHARE = 0.05;
 const SIGN_IN_MIN_RETURNS = 10;
 const SIGN_IN_MIN_SHARE = 0.6;
+const SIGN_IN_FLOOR_SHARE = 0.2;
 export function signInFailing(rows, probe = {}) {
     const providers = SIGN_IN_PROVIDERS.flatMap((provider) => {
         const {
             started = 0,
             returned = 0,
+            rejected = 0,
             completed = 0,
         } = rows.find((r) => r.provider === provider) ?? {};
+        const ours = returned - rejected;
         if (probe[provider])
             return [{ provider, stage: "probe", error: probe[provider] }];
         if (
@@ -401,10 +407,14 @@ export function signInFailing(rows, probe = {}) {
         )
             return [{ provider, stage: "provider", started, returned }];
         if (
-            returned >= SIGN_IN_MIN_RETURNS &&
-            completed < SIGN_IN_MIN_SHARE * returned
+            (ours >= SIGN_IN_MIN_RETURNS &&
+                completed < SIGN_IN_MIN_SHARE * ours) ||
+            (returned >= SIGN_IN_MIN_RETURNS &&
+                completed < SIGN_IN_FLOOR_SHARE * returned)
         )
-            return [{ provider, stage: "callback", returned, completed }];
+            return [
+                { provider, stage: "callback", returned, rejected, completed },
+            ];
         return [];
     });
     return providers.length
@@ -1229,6 +1239,9 @@ function openRows(incident) {
                     `${p.completed} of ${p.returned} returns 30m (${pct(p.completed, p.returned)}%)`,
                 ],
                 ["", "back from provider, no session"],
+                ...(p.rejected
+                    ? [["", `${p.rejected} failed on the user's side`]]
+                    : []),
             ];
         });
     if (kind === "ENTER_DOWN")

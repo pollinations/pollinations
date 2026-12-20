@@ -51,6 +51,8 @@ function usd(amount: number, ...compared: number[]): string {
         : `$${rounded}`;
 }
 
+const EMPTY_BALANCE_RETRY_AFTER_SECONDS = 60;
+
 const X402_DOCS_URL = "https://gen.pollinations.ai/docs/tag/x402-prepaid-keys";
 
 function keyBudgetLink(c: RefusalContext): string {
@@ -278,6 +280,13 @@ function balanceRefusal(
         },
         topUp,
         paidOnly,
+        402,
+        // Nothing to spend: only a top-up or a Quest changes the answer, so a
+        // client retrying in a loop is told to wait. Wallet holds are kept
+        // apart from these balances, so a positive one is never called empty.
+        (paidOnly ? packBalance : Math.max(tierBalance, packBalance)) <= 0
+            ? EMPTY_BALANCE_RETRY_AFTER_SECONDS
+            : undefined,
     );
 }
 
@@ -317,5 +326,6 @@ export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
         topUp,
         true,
         429,
+        2,
     );
 }

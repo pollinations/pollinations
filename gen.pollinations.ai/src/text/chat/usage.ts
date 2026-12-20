@@ -10,7 +10,7 @@ import { validatedSSEStream } from "../validatedSSEStream.js";
 import { hasReasoningText } from "./public.ts";
 
 // Without usage, a filtered reply is the provider's rejection, not a missing count.
-const CONTENT_FILTERED_MESSAGE =
+export const CONTENT_FILTERED_MESSAGE =
     "Upstream rejected generation for content policy";
 
 export function requireChatCompletionUsage(completion: ChatCompletion): void {

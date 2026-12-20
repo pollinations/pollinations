@@ -18,6 +18,7 @@ permissions:
 jobs:
   deploy:
     if: github.ref == 'refs/heads/production'
+    environment: production
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code

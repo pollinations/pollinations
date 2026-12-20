@@ -16,8 +16,9 @@ DESCRIPTION >
     recorded and for other sign-in flows. email_domain is set on
     signup_completed only: the registrable domain of a private email address,
     never the address; empty for public mail providers and before it was
-    recorded. infra-watch reads it to spot bulk sign-ups. No backfill; rows
-    expire after 24 months.
+    recorded. infra-watch reads it to spot bulk sign-ups. reason is set on
+    sign_in_failed only: Better Auth's error code for a callback that went to
+    the error page. No backfill; rows expire after 24 months.
 
 SCHEMA >
     `timestamp` DateTime64(3) `json:$.timestamp`,
@@ -37,7 +38,8 @@ SCHEMA >
     `country` LowCardinality(String) `json:$.country` DEFAULT '',
     `amount_usd` Float64 `json:$.amount_usd` DEFAULT 0,
     `provider` LowCardinality(String) `json:$.provider` DEFAULT '',
-    `email_domain` LowCardinality(String) `json:$.email_domain` DEFAULT ''
+    `email_domain` LowCardinality(String) `json:$.email_domain` DEFAULT '',
+    `reason` LowCardinality(String) `json:$.reason` DEFAULT ''
 
 ENGINE "MergeTree"
 ENGINE_SORTING_KEY "environment, timestamp, event, user_id"

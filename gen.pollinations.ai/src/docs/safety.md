@@ -1,6 +1,6 @@
 ## Safety
 
-Safety checks read a request's text before it reaches the model. Embedding requests and transcription prompts aren't checked. Turn them on per request with `safe`, or require them on your model or agent. Callers can't turn off required checks. The model catalog lists them in `required_safety`, including those of configured fallbacks. For community models, checks run before text is sent to the provider or a fallback.
+Safety checks read a request's text before it reaches the model. Embedding requests, transcription prompts, realtime sessions and ElevenLabs `composition_plan` text aren't checked. Turn them on per request with `safe`, or require them on your model or agent. Callers can't turn off required checks. The model catalog lists them in `required_safety`, including those of configured fallbacks. For community models, checks run before text is sent to the provider or a fallback.
 
 Checks read input text only. Generated images, video and audio are not inspected: `X-Safety-Applied` lists the checks requested for the input, not a review of the output. Checks can miss harmful content or flag harmless text. A prompt can pass `sexual` and still produce nudity, for example when it asks for an artistic framing. If your app must exclude all nudity, moderate the output too.
 

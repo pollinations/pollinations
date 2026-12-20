@@ -775,8 +775,8 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                 Check prices
                             </Link>{" "}
                             · generation requests can add one with{" "}
-                            <code>safe</code>, except embeddings, transcription
-                            and decisions.
+                            <code>safe</code>, except embeddings, transcription,
+                            realtime and decisions.
                         </span>
                     </p>
                     <p className="flex items-start gap-1.5">

@@ -3635,6 +3635,101 @@ describe("tracking observability", () => {
         expect(event.totalPrice).toBeGreaterThan(0);
     });
 
+    // A second terminal must not add searches or replace a reported cost.
+    it.each([
+        {
+            route: "Sonar searches",
+            model: "perplexity/sonar",
+            usage: (outputTokens: number, searches: number) => ({
+                input_tokens: 10,
+                output_tokens: outputTokens,
+                total_tokens: 10 + outputTokens,
+                tool_calls_details: { search_web: { invocation: searches } },
+            }),
+            first: [1100, 1],
+            second: [100, 2],
+            price: 0.0052525,
+        },
+        {
+            route: "OpenRouter reported cost",
+            model: "mistralai/mistral-5-flash",
+            usage: (outputTokens: number, cost: number) => ({
+                input_tokens: 10,
+                output_tokens: outputTokens,
+                total_tokens: 10 + outputTokens,
+                cost,
+            }),
+            first: [100, 0.001],
+            second: [999, 0.009],
+            price: 0.001 * 1.055,
+        },
+    ] as const)(
+        "bills a direct Responses stream's first terminal: $route",
+        async ({ model, usage, first, second, price }) => {
+            const tinybirdRequests: Request[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    tinybirdRequests.push(new Request(input, init));
+                    return new Response("ok");
+                },
+            );
+            const terminal = ([tokens, extra]: readonly [number, number]) =>
+                `event: response.completed\ndata: ${JSON.stringify({
+                    type: "response.completed",
+                    response: {
+                        object: "response",
+                        model,
+                        status: "completed",
+                        usage: usage(tokens, extra),
+                    },
+                })}\n\n`;
+            const upstream = new Response(terminal(first) + terminal(second), {
+                headers: {
+                    "content-type": "text/event-stream",
+                    "x-model-used": model,
+                },
+            });
+            const ctx = createExecutionContext();
+            const response = await createTrackedResponseApp(
+                "generate.text",
+                upstream,
+                model,
+                "responses",
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        input: "test",
+                        stream: true,
+                    }),
+                }),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+
+            expect(response.status).toBe(200);
+            expect(tinybirdRequests).toHaveLength(1);
+            const event = (await tinybirdRequests[0].json()) as TinybirdEvent;
+            expect(event).toMatchObject({
+                isBilledUsage: true,
+                tokenCountCompletionText: first[0],
+            });
+            expect(event.totalPrice).toBeCloseTo(price, 9);
+        },
+    );
+
     it("marks a community endpoint stream that ended without usage", async () => {
         const db = drizzle(env.DB);
         const payerId = `track-community-payer-${crypto.randomUUID()}`;

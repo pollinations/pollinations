@@ -1070,7 +1070,7 @@ export async function trackResponse(
                 servedBy:
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
-                output,
+                output: modelUsage?.output ?? output,
                 input: billingInput,
             }),
             modelUsed,
@@ -1925,6 +1925,9 @@ async function extractUsageAndContentFilterResultsStream(
     // Every chunk is kept: billing rules scan them all (Gemini grounding
     // metadata can sit on any chunk); only the error log is trimmed.
     const streamEvents: unknown[] = [];
+    // What billing reads: the stream up to its first terminal. Failure
+    // detection still reads every event.
+    let billingOutput: unknown;
     let doneSeen = false;
     let upstreamReset = false;
 
@@ -1944,6 +1947,9 @@ async function extractUsageAndContentFilterResultsStream(
         const usageResult = EventSchema.shape.usage.safeParse(
             (event as { usage?: unknown } | null)?.usage,
         );
+        if (doneSeen) {
+            billingOutput ??= { streamEvents: streamEvents.slice(), doneSeen };
+        }
         streamEvents.push(event);
 
         const incomingPromptFilterResults =
@@ -2020,7 +2026,7 @@ async function extractUsageAndContentFilterResultsStream(
         modelUsage: {
             model: servedModel,
             usage,
-            output,
+            output: billingOutput ?? output,
             pricingInput: { hasExplicitCacheHit },
         },
         output,

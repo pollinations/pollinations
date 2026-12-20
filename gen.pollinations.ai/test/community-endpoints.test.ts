@@ -7735,8 +7735,8 @@ fixtureTest.each(["image", "speech"] as const)(
         await waitOnExecutionContext(ctx);
         expect(response.status).toBe(200);
         expect(generations).toBe(1);
-        // The image route checks the prompt at admission and again in the executor.
-        expect(scans).toBe(modality === "image" ? 2 : 1);
+        // The image executor replays the prompt admission checked.
+        expect(scans).toBe(1);
         const receipts = events.filter(
             (event) => event.eventType === "safety.scan",
         );

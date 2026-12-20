@@ -76,7 +76,8 @@ SQL >
         -- See weekly_active_users: 402 is an out-of-credit rejection, counted
         -- as a user and a request today but never served.
         uniq(if(response_status != 402, user_id, null)) AS served_users,
-        countIf(response_status != 402) AS served_requests,
+        countIf(response_status != 402 AND event_type != 'safety.scan')
+            AS served_requests,
         countIf(event_type = 'generate.text' AND response_status != 402)
             AS served_text_requests,
         countIf(event_type = 'generate.image' AND response_status != 402)
@@ -92,7 +93,10 @@ SQL >
             user_id,
             model_provider_used = 'community' AND response_status != 402
         ) AS served_community_users,
-        countIf(response_status >= 200 AND response_status < 300) AS successful_requests,
+        countIf(
+            response_status >= 200 AND response_status < 300
+            AND event_type != 'safety.scan'
+        ) AS successful_requests,
         countIf(
             model_provider_used = 'community'
             AND response_status >= 200 AND response_status < 300

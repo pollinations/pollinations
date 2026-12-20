@@ -404,7 +404,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         }
         expect(receipts[0]).toMatchObject({
             userId: payer,
-            responseStatus: 400,
+            responseStatus: 200,
             totalPrice: 0.0001,
             resolvedModelRequested: "pollinations/prompt-safety",
             adjustmentUnits: { "safety.sensitive.v1": 1 },

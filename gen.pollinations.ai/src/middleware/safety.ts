@@ -317,7 +317,9 @@ async function checkSafetyTexts(
             )
                 ? content
                 : 0;
-        const receipt = priceSafetyScan(billedFeatures, scannedCharacters, {
+        // Text reused from the account's cache never reached Bedrock.
+        const sent = Math.min(bedrockInputCharacters, scannedCharacters);
+        const receipt = priceSafetyScan(billedFeatures, sent, {
             sensitive: sensitiveInformationPolicyUnits,
             content,
             attack: shield ? shield.promptAttackPolicyUnits : legacyShieldUnits,
@@ -325,7 +327,7 @@ async function checkSafetyTexts(
                 ? shield.inlineContentPolicyUnits
                 : legacyShieldUnits,
         });
-        await finishSafetyScan(c, hold, receipt, blockedFeatures.size > 0);
+        await finishSafetyScan(c, hold, receipt);
     }
     // A replay still enforces every check. The original request paid the scan.
     if (maximum) c.set("safetyScanSettled", true);

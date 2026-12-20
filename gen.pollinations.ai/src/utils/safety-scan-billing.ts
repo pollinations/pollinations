@@ -49,7 +49,6 @@ export async function finishSafetyScan(
     c: Context<Env>,
     hold: WalletHold,
     receipt?: ReturnType<typeof priceSafetyScan>,
-    blocked = false,
 ) {
     const db = drizzle(c.env.DB);
     const auth = c.var.auth;
@@ -104,7 +103,8 @@ export async function finishSafetyScan(
                 isBilledUsage: true,
                 isFinal: true,
                 fallbackUsed: false,
-                responseStatus: blocked ? 400 : 200,
+                // The scan completed and was paid, even when it blocked.
+                responseStatus: 200,
                 ...priceToEventParams(),
                 ...usageToEventParams(),
                 adjustmentUnits: receipt.units,

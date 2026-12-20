@@ -61,29 +61,50 @@ export const nugetTools = [
             const entry = payload?.data?.[0];
             // The index matches packageid as a whole term, but reports its own id, and
             // casing is not significant in NuGet, so the id is compared folded.
-            if (!entry || entry.id.toLowerCase() !== id.toLowerCase())
+            const matchesId =
+                entry && entry.id.toLowerCase() === id.toLowerCase();
+            if (!matchesId && !version)
                 throw new Error(`NuGet has no package with the id ${id}.`);
 
-            const versions = Array.isArray(entry.versions)
+            const versions = Array.isArray(entry?.versions)
                 ? entry.versions
                 : [];
             const stable = versions.filter(
                 (item) => !isPrerelease(String(item.version ?? "")),
             );
-            const resolved = version
+            let resolved = version
                 ? versions.find(
                       (item) =>
                           String(item.version).toLowerCase() ===
                           version.toLowerCase(),
                   )
                 : undefined;
-            if (version && !resolved)
+            // The search index omits unlisted versions, but NuGet still
+            // restores them when a project pins the exact version. Confirm a
+            // missing version against the flat container before refusing it.
+            if (version && !resolved) {
+                const flat = await fetchJson(
+                    `https://api.nuget.org/v3-flatcontainer/${encodeURIComponent(id.toLowerCase())}/index.json`,
+                );
+                const unlisted = Array.isArray(flat?.versions)
+                    ? flat.versions.find(
+                          (candidate) =>
+                              typeof candidate === "string" &&
+                              candidate.toLowerCase() === version.toLowerCase(),
+                      )
+                    : undefined;
+                if (unlisted) resolved = { version: unlisted };
+            }
+            if (version && !resolved) {
+                if (!matchesId)
+                    throw new Error(`NuGet has no package with the id ${id}.`);
                 throw new Error(
                     `NuGet lists ${versions.length} versions of ${entry.id} and none is ${version}.`,
                 );
+            }
 
             return {
-                id: entry.id,
+                id: (entry?.id ?? id),
                 requestedVersion: version
                     ? {
                           version: resolved.version,
@@ -91,18 +112,18 @@ export const nugetTools = [
                           isPrerelease: isPrerelease(String(resolved.version)),
                       }
                     : null,
-                latestVersion: entry.version ?? null,
+                latestVersion: entry?.version ?? null,
                 latestStableVersion: stable.at(-1)?.version ?? null,
-                isPrerelease: entry.version
-                    ? isPrerelease(String(entry.version))
+                isPrerelease: entry?.version
+                    ? isPrerelease(String(entry?.version))
                     : null,
-                description: entry.description ?? null,
-                authors: entry.authors ?? [],
-                projectUrl: entry.projectUrl ?? null,
-                licenseUrl: entry.licenseUrl ?? null,
-                tags: Array.isArray(entry.tags) ? entry.tags : [],
-                verified: entry.verified ?? null,
-                totalDownloads: entry.totalDownloads ?? null,
+                description: entry?.description ?? null,
+                authors: entry?.authors ?? [],
+                projectUrl: entry?.projectUrl ?? null,
+                licenseUrl: entry?.licenseUrl ?? null,
+                tags: Array.isArray(entry?.tags) ? entry?.tags : [],
+                verified: entry?.verified ?? null,
+                totalDownloads: entry?.totalDownloads ?? null,
                 versionCount: versions.length,
                 // Newest first, because that is the order a caller reads them in.
                 recentVersions: versions
@@ -113,7 +134,7 @@ export const nugetTools = [
                         downloads: item.downloads ?? null,
                         isPrerelease: isPrerelease(String(item.version ?? "")),
                     })),
-                vulnerabilities: entry.vulnerabilities ?? [],
+                vulnerabilities: entry?.vulnerabilities ?? [],
             };
         },
     ],

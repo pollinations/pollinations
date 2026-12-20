@@ -17,7 +17,8 @@ before changing an Actions secret. Matching names alone don't prove two values a
 | `D1_EXPORT_TOKEN` | `production-d1-export` and the [D1 export](#d1-export) hash in Enter |
 | `PLN_GPU_TOKEN` | Gen and Enter SOPS and the [GPU workers](#gpu-workers) |
 | `TINYBIRD_INGEST_TOKEN` | Enter, Gen and Media SOPS |
-| `TINYBIRD_READ_TOKEN` | Enter and Observability use `tinybird_read`. KPI uses its own reader below. |
+| `TINYBIRD_READ_TOKEN` | Enter dev and staging use `tinybird_enter_read` (14 endpoints). Production Enter and Observability still use `tinybird_read`. KPI uses its own reader below. |
+| `TINYBIRD_PROD_SQL_READ_TOKEN` | Local `tb-prod.sh` only. Supply a developer read-only token for `pollinations_enter` from your secret manager. Keep it out of Worker bindings. |
 
 For the two internal `PLN_*` tokens, generate a fresh 32-byte random value
 privately. Coordinate both sides so receivers accept the new value before

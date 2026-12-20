@@ -6,10 +6,9 @@ description: Analyze Pollinations Stripe revenue, pack purchases, and balance-bu
 # Requirements
 
 - Run from the `pollinations` repository root.
-- Install `jq` and `sops`.
+- Install `jq` and `curl`. Supply a read-only `TINYBIRD_PROD_SQL_READ_TOKEN` for `pollinations_enter`.
 - Query with `enter.pollinations.ai/observability/scripts/tb-prod.sh "<sql>"` (below written
-  as `tb-prod.sh`). It uses the production read token from SOPS; the staging workspace has
-  no real revenue.
+  as `tb-prod.sh`). It verifies the production workspace before sending SQL.
 - Enable `set -o pipefail` before piping query output so a failed query fails the whole pipeline.
 
 Revenue queries must filter successful Stripe checkout events so asynchronous payment

@@ -5,7 +5,7 @@ description: Detect and analyze abusive accounts on Pollinations. IP clustering,
 
 # Requirements
 
-- `sops` and `jq` (the prod Tinybird read token comes from SOPS)
+- `curl`, `jq` and a read-only `TINYBIRD_PROD_SQL_READ_TOKEN` for `pollinations_enter`
 - Follow [Production D1 Query Safety](../../../AGENTS.md#production-d1-query-safety-critical). Agents investigate in Tinybird and recommend action. Only a maintainer may apply or verify a production ban or unban.
 
 **Tinybird query pattern** (prod workspace `pollinations_enter`, no row cap):

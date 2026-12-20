@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Oakawol Calorie Tracker",
+    "url": "https://calorie.oakawol.online",
+    "description": "AI calorie tracker for Indian meals. GPT 6 Luna through Pollinations reads food photos and typed meals and voice transcripts. Users confirm nutrition before saving.",
+    "language": "en",
+    "category": "learn",
+    "platform": "android",
+    "githubUsername": "oakawol",
+    "githubUserId": "69708111",
+    "repositoryUrl": "https://github.com/oakawol/ai-calorie-tracker-app",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-19",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23652",
+    "approvedDate": "2026-12-20",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/62b87198-d76a-421e-ab95-cc2559d3724a"
+  },
+  {
     "emoji": "🎬",
     "name": "Video Director",
     "url": null,

@@ -1245,6 +1245,32 @@ describe("text requests through the gateway", () => {
         });
     });
 
+    it("releases the hold of a failed charge before sending its usage event", async () => {
+        const { key, userId } = await account({
+            tier: holdFor(request()) * 1.5,
+        });
+        let heldAtEvent: number | undefined;
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const req = new Request(input, init);
+                if (req.url === env.TINYBIRD_INGEST_URL) {
+                    heldAtEvent = await heldTotal(userId);
+                    return new Response(null, { status: 202 });
+                }
+                if (!req.headers.get("x-portkey-azure-resource-name"))
+                    return Response.json({ data: [] });
+                return completion(10);
+            },
+        );
+        vi.spyOn(billing, "handleBalanceDeduction").mockRejectedValueOnce(
+            new Error("D1_ERROR: database is locked"),
+        );
+        const result = await chat(key, request());
+        expect(result.status, result.text).toBe(200);
+        // A slow ingest cannot keep it past Cloudflare's cutoff.
+        expect(heldAtEvent).toBe(0);
+    });
+
     const chunk = (data: Record<string, unknown>) =>
         `data: ${JSON.stringify({
             id: "held",

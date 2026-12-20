@@ -648,6 +648,10 @@ export const track = (eventType: EventType) =>
                         }),
                     );
                 }
+                // An unsettled hold is released before the Tinybird events:
+                // a slow ingest must not run past Cloudflare's cutoff with the
+                // hold still out.
+                await releaseRequestHold(c);
                 const admission = balanceTracking();
                 const committedBalanceTracking = payerBucket
                     ? {

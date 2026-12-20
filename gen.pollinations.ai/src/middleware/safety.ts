@@ -25,6 +25,7 @@ import {
     resolveBedrockCredentials,
     resolveBedrockGuardrailEnv,
 } from "@/utils/bedrock-guardrail.ts";
+import { maskPublicLinks } from "@/utils/public-links.ts";
 import { classifyTriggers } from "@/utils/safety-features.ts";
 import { scanSensitiveMessages } from "../utils/bedrock-sensitive-cache.ts";
 import { getRequiredSafetyFeatures } from "./model.ts";
@@ -146,7 +147,24 @@ async function checkSafetyTexts(
     }
     function scanBedrock(input: string[], config: BedrockGuardrailEnv) {
         recordBedrockInput(input);
-        return applyGuardrail(input, "INPUT", config);
+        const masked = input.map(maskPublicLinks);
+        return applyGuardrail(
+            masked.map((entry) => entry.text),
+            "INPUT",
+            config,
+        ).then((response) => ({
+            ...response,
+            ...(response.outputs && {
+                outputs: response.outputs.map((output, index) =>
+                    typeof output.text === "string" && masked[index]
+                        ? {
+                              ...output,
+                              text: masked[index].restore(output.text),
+                          }
+                        : output,
+                ),
+            }),
+        }));
     }
     const scanStartedAt = Date.now();
     try {

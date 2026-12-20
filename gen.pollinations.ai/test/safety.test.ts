@@ -574,6 +574,91 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         expect(response.headers.get("X-Safety-Redacted")).toBe("EMAIL");
     });
 
+    it("lets public Pollinations issue and pull request links through privacy scans", async () => {
+        const issue =
+            "https://github.com/pollinations/pollinations/issues/23735";
+        const pull =
+            "https://github.com/pollinations/pollinations/pull/23722#discussion_r1";
+        const texts = [
+            `Ana linked ${issue} and ${pull}.`,
+            `Bob linked ${issue}.`,
+        ];
+        fetchMock.mockImplementationOnce(async (input, init) => {
+            const request =
+                input instanceof Request ? input : new Request(input, init);
+            const body = await request.clone().json<{
+                content: { text: { text: string } }[];
+            }>();
+            const scanned = body.content.map((item) => item.text.text);
+            expect(scanned.join("\n")).not.toContain("github.com");
+            return Response.json(
+                intervened(
+                    {
+                        sensitiveInformationPolicy: {
+                            piiEntities: [
+                                { action: "ANONYMIZED", type: "NAME" },
+                            ],
+                        },
+                    },
+                    scanned.map((text) => ({
+                        text: text
+                            .replace("Ana", "{NAME}")
+                            .replace("Bob", "{NAME}"),
+                    })),
+                ),
+            );
+        });
+
+        const response = await safetyApp().request(
+            "/texts",
+            {
+                method: "POST",
+                body: JSON.stringify({ texts, safe: "privacy" }),
+            },
+            configuredEnv,
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual([
+            `{NAME} linked ${issue} and ${pull}.`,
+            `{NAME} linked ${issue}.`,
+        ]);
+        expect(response.headers.get("X-Safety-Redacted")).toBe("NAME");
+    });
+
+    it("still sends other links to the privacy scan", async () => {
+        const links = [
+            "https://example.com/issues/23735",
+            "https://github.com/pollinations/pollinations/issues/23735?token=secret",
+            "https://github.com/pollinations/pollinations/pull/23722/",
+            "https://github.com/someone/pollinations/issues/1",
+        ];
+        const texts = links.map((link) => `see ${link}`);
+        let scanned: string[] = [];
+        fetchMock.mockImplementationOnce(async (input, init) => {
+            const request =
+                input instanceof Request ? input : new Request(input, init);
+            const body = await request.clone().json<{
+                content: { text: { text: string } }[];
+            }>();
+            scanned = body.content.map((item) => item.text.text);
+            return Response.json({ action: "NONE", assessments: [] });
+        });
+
+        const response = await safetyApp().request(
+            "/texts",
+            {
+                method: "POST",
+                body: JSON.stringify({ texts, safe: "privacy" }),
+            },
+            configuredEnv,
+        );
+
+        expect(response.status).toBe(200);
+        expect(await response.json()).toEqual(texts);
+        expect(scanned).toEqual(texts);
+    });
+
     it.each(["generations", "edits"])(
         "keeps the original %s cache identity when replay redacts again",
         async (operation) => {

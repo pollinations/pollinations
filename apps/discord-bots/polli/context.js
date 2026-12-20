@@ -5,8 +5,15 @@
 export const HISTORY_LIMIT = 50;
 export const DISCORD_MESSAGE_LIMIT = 2000;
 
+// Blank or invisible display names would leave an empty or garbled label.
+const invisibleName = /^[\s\p{Cf}\p{Default_Ignorable_Code_Point}]*$/u;
+const displayName = (author) => {
+    const name = author.displayName?.trim();
+    return name && !invisibleName.test(name) ? name : undefined;
+};
+
 export const identity = (author) =>
-    `${author.displayName ?? author.username} (@${author.username})`;
+    `${displayName(author) ?? author.username} (@${author.username})`;
 
 // Drops the bot's own user and role mentions so the agent sees only the
 // question. The role mention uses <@&id>, not <@id>.

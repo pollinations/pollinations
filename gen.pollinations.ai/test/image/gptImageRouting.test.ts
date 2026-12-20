@@ -827,7 +827,7 @@ describe("GPT Image 2.6 fal fallback", () => {
     it.each(["flare", "sunburst"] as const)(
         "rejects a null %s fal response body as a typed 502",
         async (variant) => {
-            const model = `openai/gpt-image-2.6-${variant}` as const;
+            const model = `openai/gpt-image-2.6-${variant}:fal` as const;
             vi.spyOn(globalThis, "fetch").mockResolvedValue(
                 Response.json(null, {
                     headers: { "x-fal-billable-units": "1" },

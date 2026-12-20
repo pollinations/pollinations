@@ -576,7 +576,7 @@ async function callFalGPTImage(
         },
     );
     const units = falBillableUnits(response);
-    const result = ((await response.json()) ?? {}) as {
+    const result = (JSON.parse((await response.text()) || "{}") ?? {}) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = result.images?.[0];
@@ -843,7 +843,7 @@ const callGPTImageWithEndpoint = async (
 
     await ensureUpstreamOk(response, endpoint);
 
-    const data = ((await response.json()) ?? {}) as {
+    const data = (JSON.parse((await response.text()) || "{}") ?? {}) as {
         data?: Array<{ b64_json?: string }>;
         usage?: AzureGPTImageUsage;
     };

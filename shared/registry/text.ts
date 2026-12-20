@@ -3311,38 +3311,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
-    "poolside/laguna-s-2.1": {
-        supportedParameters: CHAT_PARAMETERS.laguna,
-        aliases: [
-            "laguna-s-2.1",
-            "laguna-s2.1",
-            "poolside-laguna-s-2.1",
-            "laguna",
-        ],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "Poolside",
-        category: "text",
-        addedDate: new Date("2026-07-22").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter Poolside route rates (2026-08-22).
-            promptTextTokens: perMillion(0.09) * 1.055,
-            promptCachedTokens: perMillion(0.009) * 1.055,
-            completionTextTokens: perMillion(0.18) * 1.055,
-        },
-        title: "Laguna S 2.1",
-        description:
-            "Trace a software change across long stretches of code and plan its implementation.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 1048576,
-        isSpecialized: false,
-    },
     "tencent/hy4-flash": {
         supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
         aliases: [],
@@ -3554,33 +3522,6 @@ const TEXT_BASE_SERVICES = {
         maxReferenceVideos: 10,
         tools: true,
         contextLength: 131072,
-        isSpecialized: false,
-    },
-    "meituan/longcat-2.0": {
-        supportedParameters: CHAT_PARAMETERS.longcat,
-        aliases: ["longcat-2.0", "longcat-2", "longcat"],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "Meituan",
-        category: "text",
-        addedDate: new Date("2026-07-23").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter AtlasCloud FP8 route rates (2026-07-23).
-            promptTextTokens: perMillion(0.3) * 1.055,
-            promptCachedTokens: perMillion(0.006) * 1.055,
-            completionTextTokens: perMillion(1.2) * 1.055,
-        },
-        title: "LongCat 2.0",
-        description:
-            "Plan changes across many files by reasoning over a large codebase.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 1048576,
         isSpecialized: false,
     },
     "reflection/beam-1.0": {
@@ -3802,33 +3743,6 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 262144,
-        isSpecialized: false,
-    },
-    "xiaomi/mimo-v2.5": {
-        supportedParameters: CHAT_PARAMETERS.mimo,
-        aliases: ["mimo", "mimo-2.5", "mimo-v2.5"],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "Xiaomi",
-        category: "text",
-        addedDate: new Date("2026-07-18").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            promptTextTokens: perMillion(0.14) * 1.055,
-            promptCachedTokens: perMillion(0.0028) * 1.055,
-            completionTextTokens: perMillion(0.28) * 1.055,
-        },
-        title: "MiMo V2.5",
-        description:
-            "Write code and plan tool calls using written instructions and images.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        maxReferenceImages: 10,
-        tools: true,
-        reasoning: true,
-        contextLength: 1048576,
         isSpecialized: false,
     },
     "xiaomi/mimo-v2.6-flash": {
@@ -5235,33 +5149,6 @@ const TEXT_BASE_SERVICES = {
         // within completion_tokens at the completionText rate.
         reasoning: true,
         contextLength: 256000,
-        isSpecialized: false,
-    },
-    "stepfun/step-3.5-flash": {
-        supportedParameters: CHAT_PARAMETERS.step35,
-        aliases: ["stepfun-3.5-flash", "step-flash-3.5", "step-3.5-flash"],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "StepFun",
-        category: "text",
-        addedDate: new Date("2026-05-29").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter stepfun/step-3.5-flash posted rates (2026-07-10):
-            // prompt $0.10/M, completion $0.30/M
-            promptTextTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(0.3) * 1.055,
-        },
-        title: "Step 3.5 Flash",
-        description:
-            "Work through everyday text questions quickly and at low cost.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 262144,
         isSpecialized: false,
     },
     "qwen/qwen3guard-gen-8b": {

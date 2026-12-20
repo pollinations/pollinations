@@ -3176,18 +3176,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.0001,
     },
   },
-  "meituan/longcat-2.0": {
-    "cost": {
-      "completionTextTokens": 0.000001266,
-      "promptCachedTokens": 0.00000000633,
-      "promptTextTokens": 0.0000003165,
-    },
-    "price": {
-      "completionTextTokens": 0.000001266,
-      "promptCachedTokens": 0.00000000633,
-      "promptTextTokens": 0.0000003165,
-    },
-  },
   "meshy/meshy-7.5": {
     "cost": {
       "completionImageTokens": 0.8,
@@ -5776,18 +5764,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000375,
     },
   },
-  "poolside/laguna-s-2.1": {
-    "cost": {
-      "completionTextTokens": 0.0000001899,
-      "promptCachedTokens": 0.000000009495,
-      "promptTextTokens": 0.00000009495,
-    },
-    "price": {
-      "completionTextTokens": 0.0000001899,
-      "promptCachedTokens": 0.000000009495,
-      "promptTextTokens": 0.00000009495,
-    },
-  },
   "prunaai/p-image": {
     "cost": {
       "completionImageTokens": 0.005,
@@ -6619,16 +6595,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.07,
     },
   },
-  "stepfun/step-3.5-flash": {
-    "cost": {
-      "completionTextTokens": 0.0000003165,
-      "promptTextTokens": 0.0000001055,
-    },
-    "price": {
-      "completionTextTokens": 0.0000003165,
-      "promptTextTokens": 0.0000001055,
-    },
-  },
   "stepfun/step-3.7-flash": {
     "cost": {
       "completionTextTokens": 0.00000115,
@@ -7201,18 +7167,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionAudioTokens": 0.000015,
-    },
-  },
-  "xiaomi/mimo-v2.5": {
-    "cost": {
-      "completionTextTokens": 0.0000002954,
-      "promptCachedTokens": 0.000000002954,
-      "promptTextTokens": 0.0000001477,
-    },
-    "price": {
-      "completionTextTokens": 0.0000002954,
-      "promptCachedTokens": 0.000000002954,
-      "promptTextTokens": 0.0000001477,
     },
   },
   "xiaomi/mimo-v2.6-flash": {

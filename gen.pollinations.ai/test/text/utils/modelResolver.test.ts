@@ -522,18 +522,6 @@ describe("resolveModelConfig", () => {
         });
     });
 
-    it("pins longcat to the exact OpenRouter endpoint without fallback", () => {
-        const result = resolveModelConfig(messages, {
-            model: "meituan/longcat-2.0",
-        });
-
-        expect(result.options.model).toBe("meituan/longcat-2.0");
-        expect(result.options.provider).toEqual({
-            only: ["atlas-cloud/fp8"],
-            allow_fallbacks: false,
-        });
-    });
-
     it("routes Beam 1.0 through the pinned Vercel endpoint with an OpenRouter fallback", () => {
         const primary = resolveModelConfig(messages, {
             model: "reflection/beam-1.0",
@@ -1636,7 +1624,6 @@ describe("resolveModelConfig", () => {
         ],
         ["gemma", "google/gemma-4-26b-a4b-it", "chutes/fp4"],
         ["gemma-4-31b", "google/gemma-4-31b-it", "crusoe"],
-        ["mimo-v2.5", "xiaomi/mimo-v2.5", "xiaomi/fp8"],
         ["minimax-m2.7", "minimax/minimax-m2.7", "groq"],
     ])(
         "pins %s to %s through %s without fallback",

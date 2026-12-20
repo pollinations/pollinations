@@ -93,12 +93,9 @@ describe("provider transform passthrough", () => {
         },
     );
 
-    it.each(["mistral", "mimo-v2.5"])(
-        "does not transform %s requests",
-        (modelName) => {
-            expect(findModelByName(modelName)?.transform).toBeUndefined();
-        },
-    );
+    it.each(["mistral"])("does not transform %s requests", (modelName) => {
+        expect(findModelByName(modelName)?.transform).toBeUndefined();
+    });
 });
 
 describe("stop parameter support", () => {

@@ -35,9 +35,14 @@ const ERROR_BODY_BYTES = 64 * 1024;
 const ERROR_HEADERS = new Set(["content-type", "retry-after"]);
 const ERROR_HEADER_PREFIXES = ["x-moderation-", "x-safety-"];
 
+type RefusalDetails = Pick<
+    GenerationErrorSnapshot,
+    "chatMessage" | "skippedPaidFallback"
+>;
+
 async function captureError(
     response: Response,
-    chatMessage: string | undefined,
+    refusal: RefusalDetails,
 ): Promise<GenerationErrorSnapshot> {
     const body = await drainResponse(response, ERROR_BODY_BYTES);
     return {
@@ -52,7 +57,7 @@ async function captureError(
             );
         }),
         body,
-        ...(chatMessage !== undefined && { chatMessage }),
+        ...refusal,
     };
 }
 
@@ -64,7 +69,7 @@ export type DetachedGeneration = {
 function generationExecutor(
     job: GenerationJob,
     registerCacheWrite: (promise: Promise<void>) => void,
-    onRefusal: (refusal: PaymentRequiredError) => void,
+    refusal: RefusalDetails,
 ): Hono<Env> {
     const executor = new Hono<Env>()
         .use("*", async (c, next) => {
@@ -92,7 +97,9 @@ function generationExecutor(
         .route("/", generationExecutorRoutes);
     executor.onError((error, c) => {
         // The response body keeps only the API wording; the caller's chat notice needs the other one.
-        if (error instanceof PaymentRequiredError) onRefusal(error);
+        if (error instanceof PaymentRequiredError)
+            refusal.chatMessage = error.chatMessage;
+        if (c.var.skippedPaidFallback) refusal.skippedPaidFallback = true;
         return handleError(error, c);
     });
     return executor;
@@ -126,7 +133,7 @@ export async function executeGeneration(
     env: CloudflareBindings,
 ): Promise<DetachedGeneration> {
     let cacheWrite: Promise<void> | undefined;
-    let chatMessage: string | undefined;
+    const refusal: RefusalDetails = {};
     const { ctx: executionCtx, settled } = detachedContext();
 
     const request = new Request(job.request.url, { ...job.request, body });
@@ -142,9 +149,7 @@ export async function executeGeneration(
                 (promise) => {
                     cacheWrite = promise;
                 },
-                (refusal) => {
-                    chatMessage = refusal.chatMessage;
-                },
+                refusal,
             ).fetch(request, env, executionCtx),
     );
     const settlement = settled();
@@ -152,7 +157,7 @@ export async function executeGeneration(
     try {
         const failed = !response.ok;
         const error = failed
-            ? await captureError(response, chatMessage)
+            ? await captureError(response, refusal)
             : undefined;
         if (
             job.cache.storage === "text" &&

@@ -27,6 +27,8 @@ export type GenerationErrorSnapshot = {
     body: Uint8Array;
     /** A balance refusal's chat wording; the body holds the API wording, with the key's amounts. */
     chatMessage?: string;
+    /** Keep the key-specific fix link out of persisted job status. */
+    skippedPaidFallback?: boolean;
 };
 
 export type GenerationCacheIdentity = {

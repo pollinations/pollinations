@@ -255,8 +255,7 @@ export type ModelDefinition = {
     contextLength?: number;
     voices?: string[];
     isSpecialized?: boolean;
-    // True when callers may only spend paid balance; false when Quest balance
-    // also works. Required on every model — there is no implicit default.
+    // Paid-only backups require paid credit unless the shared Quest budget covers them.
     paidOnly: boolean;
     alpha?: boolean; // Experimental models with potential instability
     // Flat per-generation pricing (one fee per request, independent of output

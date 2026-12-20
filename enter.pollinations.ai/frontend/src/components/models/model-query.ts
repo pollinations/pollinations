@@ -265,12 +265,17 @@ function getSearchableCapabilities(model: ModelPrice): string[] {
     );
 }
 
+function publisherName(model: ModelPrice) {
+    return model.community
+        ? parseCommunityModelId(model.name)?.ownerGithubUsername
+        : model.publisher?.trim();
+}
+
+const publisherKey = (name: string) => name.toLowerCase().replace(/\s+/g, "-");
+
 function getModelPublisher(model: ModelPrice): string | null {
-    if (model.community) {
-        const owner = parseCommunityModelId(model.name)?.ownerGithubUsername;
-        return owner?.toLowerCase() ?? null;
-    }
-    return model.publisher?.trim().toLowerCase().replace(/\s+/g, "-") ?? null;
+    const name = publisherName(model);
+    return name ? publisherKey(name) : null;
 }
 
 function getFilterValues(key: string, models: ModelPrice[]): string[] {
@@ -298,6 +303,62 @@ function getFilterValues(key: string, models: ModelPrice[]): string[] {
         default:
             return [];
     }
+}
+
+const CLICKABLE_FILTERS = ["access", "capability", "publisher"] as const;
+
+export function modelFilterOptions(models: ModelPrice[], query: string) {
+    const tokens = getModelQueryFilterTokens(query, CLICKABLE_FILTERS);
+    const publishers = new Map<string, string>();
+    for (const model of models) {
+        const name = publisherName(model);
+        if (name) publishers.set(publisherKey(name), name);
+    }
+    const available = {
+        access: models.map(getModelAccess),
+        capability: getFilterValues("capability", models),
+        publisher: publishers.keys(),
+    };
+    return CLICKABLE_FILTERS.map((key) => {
+        const selected = tokens
+            .filter(({ filter }) => filter.key === key)
+            .map(({ filter }) =>
+                key === "capability"
+                    ? filter.value.replaceAll("_", "-")
+                    : filter.value,
+            );
+        const values = [...new Set([...available[key], ...selected])].sort();
+        const options = values.map((value) => ({
+            value,
+            active: selected.includes(value),
+            label:
+                key === "publisher"
+                    ? (publishers.get(value) ?? value)
+                    : value[0].toUpperCase() +
+                      value.slice(1).replaceAll("-", " "),
+        }));
+        return { key, options };
+    });
+}
+
+/** Capabilities combine. A model has only one publisher and access level. */
+export function modelQueryAfterToggle(
+    query: string,
+    key: (typeof CLICKABLE_FILTERS)[number],
+    value: string,
+) {
+    const tokens = getModelQueryFilterTokens(query, [key]);
+    const matching = tokens.filter(({ filter }) =>
+        key === "capability"
+            ? normalizeCapability(filter.value) === normalizeCapability(value)
+            : filter.value === value,
+    );
+    const removed = matching.length || key === "capability" ? matching : tokens;
+    const rest = removed.reduceRight(
+        (text, { index }) => removeModelQueryFilterToken(text, index),
+        query,
+    );
+    return matching.length ? rest : `${rest} ${key}:${value}`.trim();
 }
 
 /** Complete the filter token currently being typed. */

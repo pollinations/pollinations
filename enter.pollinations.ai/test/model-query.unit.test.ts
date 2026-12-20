@@ -8,6 +8,8 @@ import {
     getModelQueryVisibleSearch,
     MODEL_PAGE_QUERY_FILTER_KEYS,
     matchesModelQuery,
+    modelFilterOptions,
+    modelQueryAfterToggle,
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
@@ -461,6 +463,77 @@ describe("matchesModelQuery", () => {
 
     it("matches an empty query", () => {
         expect(matches(model(), "   ")).toBe(true);
+    });
+});
+
+describe("clickable model filters", () => {
+    it("replaces a single choice and toggles it off without losing search terms", () => {
+        const query =
+            "fox source:official access:free publisher:openai status:all";
+        const paid = modelQueryAfterToggle(query, "access", "paid");
+        expect(paid).toBe(
+            "fox source:official publisher:openai status:all access:paid",
+        );
+        const changed = modelQueryAfterToggle(paid, "publisher", "google");
+        expect(modelQueryAfterToggle(changed, "publisher", "google")).toBe(
+            "fox source:official status:all access:paid",
+        );
+    });
+
+    it("combines capabilities and removes an equivalent typed filter", () => {
+        const query = modelQueryAfterToggle(
+            "fox capability:web_search",
+            "capability",
+            "reasoning",
+        );
+        const candidate = model({ name: "fox", capabilities: ["web_search"] });
+        expect(matches(candidate, query)).toBe(false);
+        expect(
+            matches(
+                { ...candidate, capabilities: ["web_search", "reasoning"] },
+                query,
+            ),
+        ).toBe(true);
+        expect(modelQueryAfterToggle(query, "capability", "web-search")).toBe(
+            "fox capability:reasoning",
+        );
+    });
+
+    it("lists available choices and keeps selected filters removable when the tab changes", () => {
+        const candidate = model({
+            publisher: "Black Forest Labs",
+            capabilities: ["web_search"],
+        });
+        expect(
+            modelFilterOptions(
+                [candidate, candidate],
+                "access:paid capability:web_search",
+            ),
+        ).toEqual([
+            {
+                key: "access",
+                options: [
+                    { value: "paid", active: true, label: "Paid" },
+                    { value: "quest", active: false, label: "Quest" },
+                ],
+            },
+            {
+                key: "capability",
+                options: [
+                    { value: "web-search", active: true, label: "Web search" },
+                ],
+            },
+            {
+                key: "publisher",
+                options: [
+                    {
+                        value: "black-forest-labs",
+                        active: false,
+                        label: "Black Forest Labs",
+                    },
+                ],
+            },
+        ]);
     });
 });
 

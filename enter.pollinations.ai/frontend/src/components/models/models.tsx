@@ -33,6 +33,7 @@ import {
 } from "./model-catalog.ts";
 import {
     MODEL_FILTER_LABELS,
+    ModelFilterMenu,
     ModelFilterTokens,
 } from "./model-filter-tokens.tsx";
 import {
@@ -368,12 +369,12 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         setSearch(nextQuery);
     };
 
-    const removeFilter = (filterToken: ModelQueryFilterToken) => {
+    const applyFilters = (next: string) => {
         setPendingRemovalIndex(undefined);
         setSearchOpen(false);
         setDraftFilter(undefined);
         setEditingFilterToken(undefined);
-        setSearch(removeModelQueryFilterToken(search, filterToken.index));
+        setSearch(next);
     };
 
     const editFilter = (filterToken: ModelQueryFilterToken) => {
@@ -433,7 +434,9 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             if (event.repeat) return;
             setSearchOpen(false);
             if (pendingRemovalIndex === lastFilter.index) {
-                removeFilter(lastFilter);
+                applyFilters(
+                    removeModelQueryFilterToken(search, lastFilter.index),
+                );
             } else {
                 setPendingRemovalIndex(lastFilter.index);
             }
@@ -564,27 +567,32 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                 autoComplete="off"
                                 contentClassName="catalog-search-panel"
                                 startContent={
-                                    <ModelFilterTokens
-                                        tokens={renderedFilterTokens}
-                                        draft={renderedDraftFilter}
-                                        pendingRemovalIndex={
-                                            pendingRemovalIndex
-                                        }
-                                        onEdit={editFilter}
-                                        onChange={(token, value) => {
-                                            setSearch(
-                                                replaceModelQueryFilterToken(
-                                                    getCancelledDraftSearch(),
-                                                    token.index,
-                                                    `${token.filter.key}:${value}`,
-                                                ),
-                                            );
-                                            setDraftFilter(undefined);
-                                            setEditingFilterToken(undefined);
-                                            setPendingRemovalIndex(undefined);
-                                            setSearchOpen(false);
-                                        }}
-                                    />
+                                    <>
+                                        <ModelFilterTokens
+                                            tokens={renderedFilterTokens}
+                                            draft={renderedDraftFilter}
+                                            pendingRemovalIndex={
+                                                pendingRemovalIndex
+                                            }
+                                            onEdit={editFilter}
+                                            onChange={(token, value) => {
+                                                applyFilters(
+                                                    replaceModelQueryFilterToken(
+                                                        getCancelledDraftSearch(),
+                                                        token.index,
+                                                        `${token.filter.key}:${value}`,
+                                                    ),
+                                                );
+                                            }}
+                                        />
+                                        {kind === "models" && (
+                                            <ModelFilterMenu
+                                                models={activeTabModels}
+                                                query={query}
+                                                onChange={applyFilters}
+                                            />
+                                        )}
+                                    </>
                                 }
                             />
                         </div>

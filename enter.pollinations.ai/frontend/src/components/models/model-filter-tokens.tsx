@@ -1,11 +1,15 @@
 import {
+    Button,
     CheckIcon,
+    ChevronIcon,
     Dropdown,
     DropdownItem,
     EditableComboboxToken,
+    ScrollArea,
     SearchIcon,
+    TabButton,
 } from "@pollinations/ui";
-import type { FC } from "react";
+import { type FC, useState } from "react";
 import type {
     ModelQueryDraftFilter,
     ModelQueryFilter,
@@ -14,7 +18,10 @@ import type {
 import {
     getModelQueryDraftSuggestionValue,
     getModelQuerySuggestions,
+    modelFilterOptions,
+    modelQueryAfterToggle,
 } from "./model-query.ts";
+import type { ModelPrice } from "./types.ts";
 
 export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
     access: "Access",
@@ -31,6 +38,71 @@ const formatFilterValue = (filter: ModelQueryFilter): string =>
     filter.key === "id" || filter.key === "publisher"
         ? filter.value
         : filter.value.replaceAll("-", " ");
+
+export function ModelFilterMenu({
+    models,
+    query,
+    onChange,
+}: {
+    models: ModelPrice[];
+    query: string;
+    onChange: (query: string) => void;
+}) {
+    const [open, setOpen] = useState(false);
+    const groups = open ? modelFilterOptions(models, query) : [];
+    return (
+        <Dropdown
+            open={open}
+            onOpenChange={setOpen}
+            align="end"
+            className="catalog-filter-menu w-[min(22rem,calc(100vw-2rem))] rounded-card! p-1"
+            trigger={() => (
+                <Button
+                    type="button"
+                    size="sm"
+                    intent="surface"
+                    className="order-last ml-auto shrink-0 gap-1 text-xs"
+                >
+                    Filters <ChevronIcon expanded={open} className="size-3" />
+                </Button>
+            )}
+        >
+            <ScrollArea className="max-h-[min(26rem,55dvh,var(--available-height))] space-y-4 overscroll-y-contain p-3">
+                {groups.every(({ options }) => !options.length) && (
+                    <p className="text-sm text-theme-text-muted">
+                        No filters available for this category.
+                    </p>
+                )}
+                {groups.map(({ key, options }) => {
+                    if (!options.length) return null;
+                    const toggle = (value: string) =>
+                        onChange(modelQueryAfterToggle(query, key, value));
+                    return (
+                        <fieldset
+                            key={key}
+                            className="flex min-w-0 flex-wrap gap-1.5"
+                        >
+                            <legend className="mb-2 text-xs font-semibold text-theme-text-muted">
+                                {MODEL_FILTER_LABELS[key]}
+                            </legend>
+                            {options.map(({ value, label, active }) => (
+                                <TabButton
+                                    key={value}
+                                    active={active}
+                                    size="sm"
+                                    className="max-w-full [overflow-wrap:anywhere]"
+                                    onClick={() => toggle(value)}
+                                >
+                                    {label}
+                                </TabButton>
+                            ))}
+                        </fieldset>
+                    );
+                })}
+            </ScrollArea>
+        </Dropdown>
+    );
+}
 
 type ModelFilterTokensProps = {
     tokens: ModelQueryFilterToken[];

@@ -141,7 +141,11 @@ export type GenerationModelRegistry = {
 
 type CachedRegistry = {
     dbBinding: CloudflareBindings["DB"] | undefined;
+    kvBinding: CloudflareBindings["KV"];
     expiresAt: number;
+    // When the community snapshot behind this registry expires; undefined
+    // for a static-only registry.
+    communityExpiresAt?: number;
     registry: GenerationModelRegistry;
 };
 
@@ -326,12 +330,30 @@ function buildRegistry(
 
 async function loadGenerationModelRegistry(
     env: CommunityModelEnv,
-): Promise<{ registry: GenerationModelRegistry; expiresAt: number }> {
+    previous: CachedRegistry | null,
+): Promise<Omit<CachedRegistry, "dbBinding" | "kvBinding">> {
     let communityEntries: GenerationModelEntry[] = [];
     let expiresAt: number | undefined;
+    let communityExpiresAt: number | undefined;
     try {
         const snapshot = await getCommunityModelSnapshot(env);
+        // A stalled read keeps the community models this isolate already
+        // has, until their snapshot expires, and tries KV again shortly.
+        if (
+            snapshot === undefined &&
+            previous?.communityExpiresAt &&
+            previous.communityExpiresAt > Date.now()
+        ) {
+            return {
+                ...previous,
+                expiresAt: Math.min(
+                    previous.communityExpiresAt,
+                    Date.now() + DEGRADED_REGISTRY_TTL_MS,
+                ),
+            };
+        }
         if (snapshot && snapshot.expiresAt > Date.now()) {
+            communityExpiresAt = snapshot.expiresAt;
             communityEntries = snapshot.entries.map(
                 communityEntryToGenerationEntry,
             );
@@ -352,6 +374,7 @@ async function loadGenerationModelRegistry(
     return {
         registry: buildRegistry([...STATIC_ENTRIES, ...communityEntries]),
         expiresAt: expiresAt ?? Date.now() + DEGRADED_REGISTRY_TTL_MS,
+        communityExpiresAt,
     };
 }
 
@@ -361,6 +384,7 @@ export async function getGenerationModelRegistry(
     if (
         cachedRegistry &&
         cachedRegistry.dbBinding === env.DB &&
+        cachedRegistry.kvBinding === env.KV &&
         cachedRegistry.expiresAt > Date.now()
     ) {
         return cachedRegistry.registry;
@@ -371,13 +395,15 @@ export async function getGenerationModelRegistry(
     // cancelled the promise can never settle, wedging the isolate for good.
     // Requests only read the cron's KV snapshot, never D1.
     const dbBinding = env.DB;
-    const { registry, expiresAt } = await loadGenerationModelRegistry(env);
-    cachedRegistry = {
-        dbBinding,
-        expiresAt,
-        registry,
-    };
-    return registry;
+    const kvBinding = env.KV;
+    const previous =
+        cachedRegistry?.dbBinding === dbBinding &&
+        cachedRegistry.kvBinding === kvBinding
+            ? cachedRegistry
+            : null;
+    const loaded = await loadGenerationModelRegistry(env, previous);
+    cachedRegistry = { ...loaded, dbBinding, kvBinding };
+    return loaded.registry;
 }
 
 export async function resetGenerationModelRegistryCache(

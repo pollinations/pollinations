@@ -428,7 +428,7 @@ jobs:
       # it is merged.
       - name: Push enter secrets
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npm run push-secrets:production --workspace pollinations-enter
 
@@ -449,7 +449,7 @@ jobs:
       # version propagate so the redeploy bundles the new runtime.
       - name: Redeploy code agents
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
         run: |
           token=$(sops -d --extract '["PLN_ENTER_TOKEN"]' enter.pollinations.ai/secrets/prod.vars.json)
           echo "::add-mask::$token"
@@ -541,7 +541,7 @@ jobs:
 
       - name: Push generation secrets
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: npm run push-secrets:production --workspace pollinations-gen
 
@@ -632,7 +632,7 @@ jobs:
       # goes through the Secret Mutation Safety gate before it is merged.
       - name: Push media secrets
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: npm run push-secrets:production
@@ -689,6 +689,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
-          SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
+          SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY_APPS || '' }}
           APP_PATH: ${{ matrix.app.path }}
         run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" deploy

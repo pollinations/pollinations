@@ -103,9 +103,9 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "perplexity/pplx-decider-v1.2": {
+    "perplexity/pplx-decider-v1.3": {
         // Same Perplexity backend; covers gateway failures, not Perplexity outages.
-        "perplexity/pplx-decider-v1.2:perplexity": {
+        "perplexity/pplx-decider-v1.3:perplexity": {
             provider: "perplexity",
             paidOnly: true,
             priceMultiplier: 1,

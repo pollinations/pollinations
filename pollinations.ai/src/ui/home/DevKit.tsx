@@ -224,12 +224,18 @@ export function DevKit() {
                     <InlineLink href={`${DOCS_URL}/tag/media-storage`}>
                         Media storage
                     </InlineLink>
-                    <InlineLink href={`${DOCS_URL}/tag/safety`}>
-                        Safety checks
-                    </InlineLink>
                     <InlineLink href={`${DOCS_URL}/tag/mcp-servers`}>
                         MCP guide
                     </InlineLink>
+                    <Text size="sm">
+                        <InlineLink href={`${DOCS_URL}/tag/safety`}>
+                            Safety checks
+                        </InlineLink>{" "}
+                        can redact personal data or block prompts containing
+                        secrets or harmful content. Enable them per request or
+                        require them on your model or agent. Callers pay per
+                        started 1,000 characters.
+                    </Text>
                 </div>
             </section>
         </>

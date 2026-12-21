@@ -81,6 +81,27 @@ class ZImageDimensionsTest(unittest.TestCase):
         )
         self.assertEqual((gen_w, gen_h, final_w, final_h, upscale), (768, 768, 1536, 1536, True))
 
+    def test_oversized_rounding_and_extreme_aspect_stay_within_final_cap(self):
+        for requested in [
+            (4096, 600),
+            (3000, 1000),
+            (16000, 256),
+            (256, 16000),
+        ]:
+            with self.subTest(requested=requested):
+                gen_w, gen_h, final_w, final_h, upscale = (
+                    dimensions.calculate_generation_dimensions(*requested)
+                )
+                self.assertTrue(upscale)
+                self.assertGreaterEqual(final_w, dimensions.MIN_GEN_DIM)
+                self.assertGreaterEqual(final_h, dimensions.MIN_GEN_DIM)
+                self.assertLessEqual(final_w * final_h, dimensions.MAX_FINAL_PIXELS)
+                self.assertEqual(gen_w % dimensions.DIM_MULTIPLE, 0)
+                self.assertEqual(gen_h % dimensions.DIM_MULTIPLE, 0)
+                self.assertGreaterEqual(gen_w, dimensions.MIN_GEN_DIM)
+                self.assertGreaterEqual(gen_h, dimensions.MIN_GEN_DIM)
+                self.assertLessEqual(gen_w * gen_h, dimensions.MAX_GEN_PIXELS)
+
     def test_all_upscaled_gen_sizes_respect_alignment_and_pixel_cap(self):
         for requested in [
             (1024, 1024),

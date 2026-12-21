@@ -674,6 +674,35 @@ describe("getGenerationModelRegistry", () => {
         ).toBe(true);
     });
 
+    it("keeps community models when a catalog read stalls", async () => {
+        await resetGenerationModelRegistryCache(env);
+        const { model } = await insertCatalogAgent();
+        const ctx = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            env,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeTruthy();
+
+        // Past the registry's 30-second cache, KV stops answering in time.
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
+        vi.spyOn(env.KV, "get").mockReturnValue(new Promise(() => {}));
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeTruthy();
+
+        // Once its snapshot expires, the stalled isolate drops them.
+        vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeFalsy();
+    });
+
     it("keeps the published catalog and heartbeat when the KV write fails", async () => {
         await resetGenerationModelRegistryCache(env);
         const { model } = await insertCatalogAgent();

@@ -4,6 +4,7 @@ import {
     InlineLink,
     WalletIcon,
 } from "@pollinations/ui";
+import { AppCoverImage } from "../apps/cards";
 import { DOCS_URL } from "../site/links";
 
 const shiver = "https://tojievfk.github.io/shiver-reels/";
@@ -48,18 +49,18 @@ export function PollinationsPay() {
             <figure className="min-w-0">
                 <a
                     href={shiver}
+                    aria-label="Open Shiver Reels"
                     target="_blank"
                     rel="noopener noreferrer"
                     className="block overflow-hidden rounded-card hover:opacity-90"
                 >
-                    <img
-                        alt="Shiver Reels story editor with a Pollinations Connect button and an illustrated elevator scene"
-                        width={1280}
-                        height={720}
-                        loading="lazy"
-                        decoding="async"
-                        src="https://media.pollinations.ai/e13042c2-2c68-4df5-957a-e4f5cf40ade3"
-                        className="aspect-video w-full object-cover"
+                    <AppCoverImage
+                        src={
+                            import.meta.env.VITE_ISOLATED_STAGING === "1"
+                                ? null
+                                : "https://media.pollinations.ai/e13042c2-2c68-4df5-957a-e4f5cf40ade3"
+                        }
+                        className="aspect-video h-auto"
                     />
                 </a>
                 <figcaption className="mt-3 flex flex-wrap justify-between gap-2 text-sm text-theme-text-muted">

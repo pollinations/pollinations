@@ -7,6 +7,7 @@ import {
 import { isFreeModel } from "@shared/registry/registry.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
+import { getRequiredSafetyFeatures } from "@/middleware/model.ts";
 import {
     type ModelListHeaders,
     type ModelListQueryParams,
@@ -80,9 +81,13 @@ export async function updateHiddenCommunityModels(
 }
 
 // Every request must be free. Agents are excluded: their own price is zero,
-// but the generations they delegate are billed to the caller.
-const isFreeEntry = ({ definition, info }: GenerationModelEntry) =>
-    isFreeModel(definition) && !info.paid_only && !info.agent;
+// but the generations they delegate are billed to the caller. Required prompt
+// checks add a scan fee.
+const isFreeEntry = (entry: GenerationModelEntry) =>
+    isFreeModel(entry.definition) &&
+    !entry.info.paid_only &&
+    !entry.info.agent &&
+    !getRequiredSafetyFeatures(entry).length;
 
 // A missing feed must not turn discovery into a 502 or label a model
 // healthy; an empty row set makes every lookup resolve to "unknown".

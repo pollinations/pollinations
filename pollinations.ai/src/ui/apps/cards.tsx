@@ -61,7 +61,7 @@ const appHref = (app: DirectoryApp) => app.web_url || app.github_repository_url;
  * broken one shows the art set's placeholder, which never pretends to be the
  * app itself.
  */
-function AppCoverImage({
+export function AppCoverImage({
     src,
     className,
 }: {

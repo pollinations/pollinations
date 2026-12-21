@@ -14,61 +14,78 @@ it.each([
     [20, "complete"],
     [12, "partial"],
     [12, "failed"],
-    [12, "missing exact counts"],
-])("loads exact WAU for %i weeks when usage is %s", async (weeks, scenario) => {
-    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-    const usage = Array.from({ length: weeks + 1 }, (_, index) => ({
-        week: new Date(Date.UTC(2026, 6, 6 + index * 7))
-            .toISOString()
-            .slice(0, 10),
-        wau: 0,
-        wau_all: 7,
-        paying_users: 0,
-        served_users: 98,
-        active_users: 99,
-        served_requests: 0,
-        total_requests: 10,
-        total_tokens: 123,
-    }));
-    if (scenario === "partial") usage.pop();
-    if (scenario === "missing exact counts") delete usage.at(-1).wau;
-    const fallback = [{ week: usage[0].week, served_users: 42 }];
-    const fetch = vi.fn(async (url) => {
-        if (url.includes("/usage?")) {
-            return Response.json(
-                { data: usage },
-                { status: scenario === "failed" ? 503 : 200 },
-            );
-        }
-        return Response.json({ data: url.includes("/wau?") ? fallback : [] });
-    });
-    vi.stubGlobal("fetch", fetch);
-    let state;
-    function Probe() {
-        state = useKpiData(weeks);
-        return null;
-    }
-    await act(async () => {
-        renderer = create(createElement(Probe));
-    });
-    expect(state.done).toEqual(SOURCE_LABELS);
-    const wauCalls = fetch.mock.calls.filter(([url]) => url.includes("/wau?"));
-    if (scenario === "complete") {
-        expect(wauCalls).toHaveLength(0);
-        expect(state.weeklyData).toHaveLength(weeks + 1);
-        expect(state.weeklyData[0]).toMatchObject({
+    [12, "missing wau", "wau"],
+    [12, "missing wau_all", "wau_all"],
+    [12, "missing paying_users", "paying_users"],
+    [12, "old cache"],
+])(
+    "loads exact WAU for %i weeks when usage is %s",
+    async (weeks, scenario, field) => {
+        vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+        const usage = Array.from({ length: weeks + 1 }, (_, index) => ({
+            week: new Date(Date.UTC(2026, 6, 6 + index * 7))
+                .toISOString()
+                .slice(0, 10),
             wau: 0,
-            wauAll: 7,
-            payingUsers: 0,
-            totalRequests: 0,
-            totalRequestsAll: 10,
-            tokens: 123,
+            wau_all: 7,
+            paying_users: 0,
+            served_users: 98,
+            active_users: 99,
+            served_requests: 0,
+            total_requests: 10,
+            total_tokens: 123,
+        }));
+        if (scenario === "partial") usage.pop();
+        if (field) delete usage.at(-1)[field];
+        if (scenario === "old cache") {
+            // A finished week can still be cached when the current week is fresh.
+            const row = usage[0];
+            delete row.wau;
+            delete row.wau_all;
+            delete row.paying_users;
+        }
+        const fallback = [{ week: usage[0].week, served_users: 42 }];
+        const fetch = vi.fn(async (url) => {
+            if (url.includes("/usage?")) {
+                return Response.json(
+                    { data: usage },
+                    { status: scenario === "failed" ? 503 : 200 },
+                );
+            }
+            return Response.json({
+                data: url.includes("/wau?") ? fallback : [],
+            });
         });
-    } else {
-        expect(wauCalls).toHaveLength(1);
-        expect(state.weeklyData[0].wau).toBe(42);
-    }
-});
+        vi.stubGlobal("fetch", fetch);
+        let state;
+        function Probe() {
+            state = useKpiData(weeks);
+            return null;
+        }
+        await act(async () => {
+            renderer = create(createElement(Probe));
+        });
+        expect(state.done).toEqual(SOURCE_LABELS);
+        const wauCalls = fetch.mock.calls.filter(([url]) =>
+            url.includes("/wau?"),
+        );
+        if (scenario === "complete") {
+            expect(wauCalls).toHaveLength(0);
+            expect(state.weeklyData).toHaveLength(weeks + 1);
+            expect(state.weeklyData[0]).toMatchObject({
+                wau: 0,
+                wauAll: 7,
+                payingUsers: 0,
+                totalRequests: 0,
+                totalRequestsAll: 10,
+                tokens: 123,
+            });
+        } else {
+            expect(wauCalls).toHaveLength(1);
+            expect(state.weeklyData[0].wau).toBe(42);
+        }
+    },
+);
 
 it("publishes each source, distinguishes pending from failed, and ignores an old range", async () => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);

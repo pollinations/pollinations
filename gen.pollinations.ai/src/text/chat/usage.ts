@@ -267,11 +267,15 @@ export function createChatStreamUsageValidator(onEmptyFinish?: OnEmptyFinish) {
                     const index = choice.index ?? 0;
                     if (choice.finish_reason != null) {
                         // A repeated finish chunk may omit the native reason.
+                        const previous = finishes.get(index);
                         finishes.set(index, {
                             finish_reason: choice.finish_reason,
                             native_finish_reason:
                                 (choice as ChoiceFinish).native_finish_reason ??
-                                finishes.get(index)?.native_finish_reason,
+                                (previous?.finish_reason ===
+                                choice.finish_reason
+                                    ? previous.native_finish_reason
+                                    : undefined),
                         });
                     } else if (!finishes.has(index)) {
                         finishes.set(index, { finish_reason: null });

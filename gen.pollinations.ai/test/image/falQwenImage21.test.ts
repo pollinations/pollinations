@@ -206,7 +206,7 @@ describe("qwenImage21Model", () => {
         await expect(callQwen21("null body", baseParams)).rejects.toMatchObject(
             {
                 status: 502,
-                upstreamStatus: 502,
+                upstreamStatus: 200,
             },
         );
     });

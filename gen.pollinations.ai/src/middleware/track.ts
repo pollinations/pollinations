@@ -117,6 +117,7 @@ import {
     type FallbackAttempt,
     type FallbackCandidate,
     fallbackCandidates,
+    upstreamStatus,
 } from "../fallback.ts";
 import { cloudflare530Code } from "../utils/upstream-response.ts";
 import { releaseRequestHold } from "../utils/wallet-hold.ts";
@@ -2177,6 +2178,6 @@ function failedAttemptStatus(error: unknown): number {
         | { status?: unknown; upstreamStatus?: unknown }
         | null
         | undefined;
-    const status = failure?.upstreamStatus ?? failure?.status;
+    const status = failure && upstreamStatus(failure);
     return typeof status === "number" ? remapUpstreamStatus(status) : 500;
 }

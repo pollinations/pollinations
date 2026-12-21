@@ -262,3 +262,163 @@ it("preserves a community author's capabilities description when its separator d
         "Multilingual translation - preserves formatting and tone",
     );
 });
+
+it("derives Play options from the catalog, including native formats and paired frames", () => {
+    const [image, video, audio] = getModelPricesFromCatalog([
+        {
+            name: "sample/image",
+            category: "image",
+            input_modalities: ["image"],
+            max_reference_images: 1,
+            resolutions: ["4K"],
+            output_formats: {
+                gif: { mode: "selectable", input_modalities: ["text"] },
+                svg: { mode: "selectable", input_modalities: ["text"] },
+            },
+        },
+        {
+            name: "sample/video",
+            category: "video",
+            video_capabilities: [
+                "end_frame",
+                "audio_output",
+                "reference_videos",
+            ],
+        },
+        {
+            name: "sample/audio",
+            category: "audio",
+            supported_endpoints: [
+                "/v1/audio/speech",
+                "/v1/audio/transcriptions",
+            ],
+        },
+    ]);
+    expect(image.shortcuts).toEqual(["edit", "gif", "4k"]);
+    expect(video.shortcuts).toEqual(["reference_videos", "audio_output"]);
+    expect(audio.shortcuts).toEqual(["transcribe"]);
+});
+
+it("ranks measured peers in the same category and source for Fast", () => {
+    const models = getModelPricesFromCatalog(
+        [0, 1, 2, 3, 4, 5].map((i) => ({
+            name: String(i),
+            category: i === 4 ? "video" : "image",
+            community: i === 5,
+        })),
+        Object.fromEntries(
+            [100, 300, 400, 600, 10, 20].map((avgResponseMs, i) => [
+                String(i),
+                { avgResponseMs, avgCost: 0, requestCount: 1 },
+            ]),
+        ),
+    );
+    expect(
+        models
+            .filter((model) => model.shortcuts?.includes("fast"))
+            .map((model) => model.name),
+    ).toEqual(["0"]);
+});
+
+it("allows edits with unspecified image limits but respects explicit zero and text-only models", () => {
+    const [unspecified, zero, textOnly] = getModelPricesFromCatalog([
+        {
+            name: "community/editor",
+            community: true,
+            category: "image",
+            input_modalities: ["image"],
+        },
+        {
+            name: "community/disabled",
+            community: true,
+            category: "image",
+            input_modalities: ["image"],
+            max_reference_images: 0,
+        },
+        {
+            name: "community/generator",
+            community: true,
+            category: "image",
+            input_modalities: ["text"],
+            max_reference_images: 1,
+        },
+    ]);
+    expect(unspecified.shortcuts).toContain("edit");
+    expect(zero.shortcuts).not.toContain("edit");
+    expect(textOnly.shortcuts).not.toContain("edit");
+});
+
+it("derives additional filters only from explicitly declared metadata", () => {
+    const [image, video, speech, threeD, text, unknown] =
+        getModelPricesFromCatalog([
+            {
+                name: "studio/image",
+                category: "image",
+                input_modalities: ["image"],
+                max_reference_images: 3,
+                resolutions: ["2K"],
+            },
+            {
+                name: "studio/video",
+                category: "video",
+                video_tasks: ["edit", "extend"],
+                resolutions: ["1080p"],
+                video_capabilities: [
+                    "start_frame",
+                    "reference_images",
+                    "reference_audios",
+                ],
+            },
+            {
+                name: "studio/audio",
+                category: "audio",
+                supported_endpoints: [
+                    "/v1/audio/speech",
+                    "/v1/audio/speech/with-timestamps",
+                ],
+                voices: ["a", "b"],
+            },
+            {
+                name: "studio/3d",
+                category: "3d",
+                input_modalities: ["image"],
+                max_reference_images: 2,
+            },
+            {
+                name: "studio/text",
+                category: "text",
+                supported_parameters: [
+                    "structured_outputs",
+                    "parallel_tool_calls",
+                ],
+            },
+            {
+                name: "studio/4k",
+                category: "video",
+                description: "Edit and extend at 1080p",
+                input_modalities: ["image"],
+            },
+        ]);
+    expect(image.shortcuts).toEqual(
+        expect.arrayContaining(["multiple_images", "2k"]),
+    );
+    expect(video.shortcuts).toEqual(
+        expect.arrayContaining([
+            "reference_images",
+            "reference_audios",
+            "start_frame",
+            "1080p",
+            "video_edit",
+            "extend",
+        ]),
+    );
+    expect(video.shortcuts).not.toContain("end_frame");
+    expect(speech.shortcuts).toEqual(
+        expect.arrayContaining(["timestamps", "multiple_voices"]),
+    );
+    expect(threeD.shortcuts).toContain("multiple_images");
+    expect(text.shortcuts).toEqual(
+        expect.arrayContaining(["structured_output", "parallel_tool_calls"]),
+    );
+    expect(unknown.shortcuts).toEqual([]);
+});

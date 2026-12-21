@@ -1,5 +1,5 @@
 import type { DecisionQuestion } from "@pollinations/sdk";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
+import { modelUiOverride } from "../../../../shared/model-ui-overrides";
 import type { PlaySearch } from "../../routes/-play-search";
 
 export const URGENCY_EXAMPLE =
@@ -17,7 +17,7 @@ export function questionTypeLabel(type: string) {
 }
 
 export function decisionForm(model: string, params: PlaySearch) {
-    const allowed = playgroundModelOverride(model)?.decisionQuestionTypes;
+    const allowed = modelUiOverride(model)?.decisionQuestionTypes;
     const types = allowed
         ? questionTypes.filter((type) => allowed.includes(type))
         : questionTypes;

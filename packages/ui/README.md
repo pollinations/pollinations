@@ -185,7 +185,7 @@ Cancel and the alternative payment-method link on the line below.
 - `@pollinations/ui/app-user-menu/sdk` exports the SDK-backed app account
   menu module.
 - `@pollinations/ui/gen` exports generation UI modules and modality helpers:
-  `ModelSelector`, `ModalityChip`, `ModalityDot`, `ModalityTab`,
+  `ModelSelector`, `ModelFilterTabs`, `ModalityChip`, `ModalityDot`, `ModalityTab`,
   `categoryLabel`, and `getModalityKey`.
 - `@pollinations/ui/markdown` exports `Markdown` and `Prose`, kept off the
   root entry so react-markdown only loads where documents render.
@@ -212,6 +212,8 @@ Cancel and the alternative payment-method link on the line below.
   rows for compact forms.
   `EditableCombobox.startContent` renders content inside a wrapping input shell
   and replaces the standalone chevron trigger.
+  `EditableComboboxToken.onRemove` adds a separate remove button.
+  `compact` keeps the label accessible but visually hides it on small screens.
 - **Helpers** — `cn`, `useScrollLock`, `currentPeriod`,
   `getPeriodBucketKeys`, `periodBucketKeyToDate`.
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { fastModelsByTime, formatRunCost, formatRunTime } from "./run-stats";
+import { fastModelsByTime } from "../../../../shared/model-filters";
+import { formatRunCost, formatRunTime } from "./run-stats";
 
 describe("model stat badges", () => {
     it("shows dollars to two significant digits", () => {

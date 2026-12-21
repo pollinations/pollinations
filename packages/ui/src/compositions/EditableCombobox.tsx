@@ -9,7 +9,9 @@ import {
 } from "react";
 import { cn } from "../lib/cn.ts";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
+import { IconButton } from "../primitives/IconButton.tsx";
 import { Input, type InputProps } from "../primitives/Input.tsx";
+import { XIcon } from "../primitives/icons/index.tsx";
 import { ScrollArea } from "../primitives/ScrollArea.tsx";
 
 export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
@@ -40,6 +42,8 @@ export type EditableComboboxTokenProps = Omit<
     label: string;
     value: string;
     highlighted?: boolean;
+    compact?: boolean;
+    onRemove?: () => void;
 };
 
 /** Interactive filter token intended for an EditableCombobox startContent slot. */
@@ -47,25 +51,51 @@ export function EditableComboboxToken({
     label,
     value,
     highlighted = false,
+    compact = false,
+    onRemove,
     className,
     ...buttonProps
 }: EditableComboboxTokenProps) {
-    return (
+    const token = (
         <button
             type="button"
             data-highlighted={highlighted ? "" : undefined}
             className={cn(
                 "polli-control polli:flex polli:h-7 polli:max-w-full polli:shrink-0 polli:items-center polli:gap-1 polli:rounded polli:px-1.5 polli:text-xs polli:transition-colors polli:hover:bg-theme-fill-wash polli:data-[highlighted]:bg-theme-fill-wash",
+                onRemove && "polli:min-w-0 polli:shrink polli:pr-0.5",
                 className,
             )}
             {...buttonProps}
         >
-            <span className="polli:text-theme-text-muted">{label}:</span>
+            <span
+                className={cn(
+                    "polli:text-theme-text-muted",
+                    compact && "polli:max-sm:sr-only",
+                )}
+            >
+                {label}:
+            </span>
             <span className="polli:truncate polli:text-theme-text-base">
                 {value}
             </span>
-            <ChevronIcon className="polli:h-3 polli:w-3 polli:text-theme-text-muted" />
+            {!onRemove && (
+                <ChevronIcon className="polli:h-3 polli:w-3 polli:text-theme-text-muted" />
+            )}
         </button>
+    );
+    if (!onRemove) return token;
+    return (
+        <span className="polli:inline-flex polli:max-w-full polli:items-center polli:rounded-lg polli:bg-theme-bg-active">
+            {token}
+            <IconButton
+                variant="ghost"
+                className="polli:shrink-0"
+                aria-label={`Remove ${label} filter: ${value}`}
+                onClick={onRemove}
+            >
+                <XIcon className="polli:size-3.5" />
+            </IconButton>
+        </span>
     );
 }
 

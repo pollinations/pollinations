@@ -11,6 +11,10 @@ export {
     ModelBrandIcon,
 } from "./ModelBrandIcon.tsx";
 export {
+    ModelFilterTabs,
+    type ModelFilterTabsProps,
+} from "./ModelFilterTabs.tsx";
+export {
     categoryLabel,
     ModelSelector,
     type ModelSelectorCategory,

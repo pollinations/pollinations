@@ -1,4 +1,4 @@
-import { EditableCombobox, TabButton } from "@pollinations/ui";
+import { EditableCombobox, Switch, TabButton } from "@pollinations/ui";
 import { type ReactNode, useState } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -104,28 +104,60 @@ describe.each([
     );
 });
 
-it("keeps Source removed when switching tabs before the search debounce", async () => {
-    vi.useFakeTimers();
-    route = { category: "text", q: "status:all source:official" };
+it("cancels an empty status draft without consuming the preceding search text", async () => {
     const search = await renderSearch(<Models />);
-    const tab = (ariaLabel: string) =>
+    await act(async () => search().onChange("gemini status:"));
+    const preventDefault = vi.fn();
+    await act(async () =>
+        search().onKeyDown({
+            key: "Backspace",
+            currentTarget: { selectionStart: search().value.length },
+            preventDefault,
+        }),
+    );
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(search().value).toBe("gemini");
+    expect(search().startContent.props.draft).toBeUndefined();
+});
+
+it("keeps Hide unavailable usable with the extra filters closed and out of the search chips", async () => {
+    const search = await renderSearch(<Models />);
+    const toggle = () => renderer?.root.findByType(Switch).props;
+    expect(toggle().ariaLabel).toBe("Hide unavailable");
+    expect(toggle().disabled).toBe(false);
+    await act(async () => toggle().onChange(true));
+    expect(toggle().checked).toBe(true);
+    expect(search().startContent.props.tokens).toHaveLength(0);
+    await act(async () => toggle().onChange(false));
+    expect(toggle().checked).toBe(false);
+});
+
+it("keeps a filter removed when changing categories before the search debounce", async () => {
+    vi.useFakeTimers();
+    route = { category: "text", q: "source:official status:unknown" };
+    const search = await renderSearch(<Models />);
+    const tab = (value: string) =>
         renderer?.root
             .findAllByType(TabButton)
-            .find((tab) => tab.props.ariaLabel === ariaLabel)?.props;
-    expect(tab("Image").disabled).toBe(true);
-    expect(tab("Text").disabled).toBe(false);
-    expect(tab("All").disabled).toBe(false);
+            .find((tab) => tab.props["data-value"] === value)?.props;
+    expect(tab("image").disabled).toBe(true);
+    expect(tab("text").disabled).toBe(false);
+    expect(tab("text").active).toBe(true);
+    expect(search().startContent.props.tokens).toHaveLength(1);
     for (let i = 0; i < 2; i++) {
         await act(async () =>
             search().onKeyDown({ key: "Backspace", preventDefault: vi.fn() }),
         );
     }
-    expect(search().startContent.props.tokens).toHaveLength(1);
-    await act(async () => tab("All").onClick());
+    expect(search().startContent.props.tokens).toHaveLength(0);
+    await act(async () => tab("text").onClick());
     await act(async () => renderer?.update(<Models />));
     await act(async () => {
         vi.advanceTimersByTime(250);
     });
-    expect(route).toEqual({ category: undefined, q: "status:all" });
-    expect(search().startContent.props.tokens).toHaveLength(1);
+    expect(route).toEqual({
+        category: undefined,
+        q: "status:all source:official",
+    });
+    expect(search().startContent.props.tokens).toHaveLength(0);
 });

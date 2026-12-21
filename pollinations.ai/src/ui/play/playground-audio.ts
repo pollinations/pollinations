@@ -4,9 +4,8 @@ import type {
     Pollinations,
     StemSeparationOptions,
 } from "@pollinations/sdk";
+import { audioEndpoint } from "../../../../shared/audio-endpoint";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
-import { playgroundModelOverride } from "../../data/playground-model-overrides";
-import { audioEndpoint, audioRoute, audioTaskGroups } from "./audio-endpoint";
 
 type AudioModel = {
     id: string;
@@ -14,30 +13,6 @@ type AudioModel = {
     supportedEndpoints: string[];
     transcriptionOptions?: Readonly<ModelInfo["transcription_options"]>;
 };
-
-type AudioListing = Pick<AudioModel, "id" | "supportedEndpoints">;
-
-export function audioTaskForModel(model: AudioListing) {
-    const task = audioRoute(model)?.[1];
-    // Music and effects share the speech endpoint. Specialist routes take priority.
-    if (
-        task === "speech-generation" &&
-        playgroundModelOverride(model.id)?.audioTask
-    )
-        return "music-and-sound-effects";
-    return task;
-}
-
-export function audioGroupForModel(model: AudioListing) {
-    const task = audioTaskForModel(model);
-    if (!task) return undefined;
-    if (
-        task === "music-and-sound-effects" &&
-        playgroundModelOverride(model.id)?.audioTask === "sound-effects"
-    )
-        return "Tools";
-    return audioTaskGroups[task];
-}
 
 export function transcriptionControls(model: AudioModel) {
     const options = model.transcriptionOptions;

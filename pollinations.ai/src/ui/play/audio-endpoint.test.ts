@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { directUploadLimitMiB } from "./audio-endpoint";
+import { directUploadLimitMiB } from "../../../../shared/audio-endpoint";
 
 describe("directUploadLimitMiB", () => {
     it("matches Gen's 50 MB limit for files it reads directly", () => {

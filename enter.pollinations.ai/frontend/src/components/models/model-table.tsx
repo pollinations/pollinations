@@ -20,21 +20,6 @@ type UnifiedModelTableProps = {
     activeTab: SectionType;
 };
 
-export const sectionLabels: Record<SectionType, string> = {
-    all: "All",
-    image: "Image",
-    video: "Video",
-    "3d": "3D",
-    audio: "Audio",
-    realtime: "Realtime",
-    text: "Text",
-    decision: "Decision",
-    embedding: "Embedding",
-    agent: "Agents",
-    mcp: "MCPs",
-    sandbox: "Sandboxes",
-};
-
 // --- Tab content ---
 
 const INITIAL_MODEL_COUNT = 24;

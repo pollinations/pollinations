@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import type { ModelRunStat } from "./run-stats";
+import type { ModelRunStat } from "../../../../shared/model-filters";
 
 /** Typical cost and time per model. Undefined while loading, empty on failure. */
 export function useModelStats(baseUrl: string): ModelRunStat[] | undefined {

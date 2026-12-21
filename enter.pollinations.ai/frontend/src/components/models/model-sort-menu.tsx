@@ -17,27 +17,31 @@ const MODEL_SORT_LABELS = {
 export function ModelSortMenu({
     value: sort,
     onChange,
+    size = "md",
 }: {
     value: ModelSort;
     onChange: (sort: ModelSort) => void;
+    size?: "sm" | "md";
 }) {
+    const iconSize = size === "sm" ? "size-4" : "size-5";
     return (
         <SortMenu
             compact
+            size={size}
             label="Sort models"
             labels={MODEL_SORT_LABELS}
             value={sort}
             onChange={onChange}
         >
             {sort === "popular" ? (
-                <TrendUpIcon className="h-5 w-5" />
+                <TrendUpIcon className={iconSize} />
             ) : sort === "newest" ? (
-                <ClockIcon className="h-5 w-5" />
+                <ClockIcon className={iconSize} />
             ) : sort === "price-low" || sort === "price-high" ? (
                 <svg
                     aria-hidden="true"
                     viewBox="0 0 24 24"
-                    className="h-5 w-5"
+                    className={iconSize}
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="3"

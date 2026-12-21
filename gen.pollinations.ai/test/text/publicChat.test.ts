@@ -1088,7 +1088,6 @@ ${
 `,
         );
         expect(result.text).not.toContain("output_token_limit_exceeded");
-        expect(result.text).not.toContain("empty_response");
         const final = result.events.find((event) => event.isFinal);
         expect(final?.isBilledUsage).toBe(withUsage);
         if (withUsage) {

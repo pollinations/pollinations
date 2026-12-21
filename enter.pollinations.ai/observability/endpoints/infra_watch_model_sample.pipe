@@ -30,9 +30,9 @@ SQL >
             countIf(response_status >= 500) AS incident_failures
         FROM generation_event_v2
         PREWHERE resolved_model_requested = {{String(model, required=True)}}
+          AND (start_time >= toDateTime({{UInt32(window_from, required=True)}}) OR response_status >= 500)
         WHERE start_time >= toDateTime({{UInt32(incident_from, required=True)}})
           AND start_time < toDateTime({{UInt32(window_until, required=True)}})
-          AND (start_time >= toDateTime({{UInt32(window_from, required=True)}}) OR response_status >= 500)
           AND is_final AND NOT private_model
           AND (response_status < 400 OR response_status >= 500)
         GROUP BY user_id
@@ -81,9 +81,9 @@ SQL >
             start_time, response_status >= 500 AND NOT private_route
         ) AS last_error
     FROM generation_event_v2
-    PREWHERE resolved_model_requested = {{String(model, required=True)}}
     WHERE start_time >= toDateTime({{UInt32(window_from, required=True)}})
       AND start_time < toDateTime({{UInt32(window_until, required=True)}})
+      AND resolved_model_requested = {{String(model, required=True)}}
       AND NOT private_model
     GROUP BY id, provider, fallback
 

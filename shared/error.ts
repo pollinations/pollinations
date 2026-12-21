@@ -266,7 +266,6 @@ const OVERRIDE_ERROR_CODES = {
     ],
     422: ["content_policy_violation"],
     429: ["community_model_rate_limit", "CONCURRENCY_LIMIT"],
-    502: ["empty_response"],
     503: ["provider_rate_limit"],
 } as const;
 

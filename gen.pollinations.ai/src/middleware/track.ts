@@ -102,7 +102,11 @@ import {
 } from "@/middleware/generation-cache.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
-import type { EmptyChatError } from "@/text/chat/usage.ts";
+import {
+    type ChoiceFinish,
+    emptyChatDiagnostic,
+    hasChatOutput,
+} from "@/text/chat/usage.ts";
 import { classifyTextApiError } from "@/text/errors.ts";
 import {
     getResponsesEventUsage,
@@ -128,10 +132,6 @@ export type ModelUsage = {
     pricingInput?: PricingInput;
 };
 
-type EmptyChatStreamError = EmptyChatError & {
-    reasoningForwarded: Promise<boolean>;
-};
-
 type RequestTrackingData = {
     modelRequested: string | null;
     resolvedModelRequested: string;
@@ -144,7 +144,6 @@ type RequestTrackingData = {
     /** The wire protocol of a tracked text stream; Chat unless a route says otherwise. */
     streamProtocol?: StreamProtocol;
     disconnect?: { deadline: AbortSignal; held: number };
-    emptyChatError?: EmptyChatStreamError;
 };
 
 /**
@@ -196,7 +195,6 @@ export type TrackVariables = {
             response: Response,
             streamProtocol?: StreamProtocol,
         ) => void;
-        emptyChatError?: EmptyChatStreamError;
         // Service layers register normalized request facts that affect
         // pricing. Consumed once at billing time by selectCostVariant.
         setPricingInput: (input: PricingInput) => void;
@@ -354,9 +352,6 @@ export const track = (eventType: EventType) =>
             ) => {
                 responseOverride = response;
                 requestTracking.streamProtocol = streamProtocol;
-            },
-            set emptyChatError(error: EmptyChatStreamError | undefined) {
-                requestTracking.emptyChatError = error;
             },
             setPricingInput: (input: PricingInput) => {
                 pricingInput = { ...pricingInput, ...input };
@@ -913,33 +908,18 @@ function trackUnbilledTextUsage(
 ): Partial<ResponseTrackingData> {
     if (eventType !== "generate.text" || !(error instanceof Error)) return {};
 
-    // Empty completions carry validated usage in memory, including attempts
-    // superseded by a fallback. Keep each provider's cost off the caller's bill.
+    // A failed attempt's body can report usage. Keep its cost off the bill.
+    if (!("responseBody" in error) || typeof error.responseBody !== "string")
+        return {};
     let output: { usage?: unknown } | undefined;
-    let usage: Usage;
-    if (
-        error instanceof UpstreamError &&
-        error.errorCode === "empty_response" &&
-        error.billedUsage
-    ) {
-        usage = error.billedUsage;
-        if (isImplausibleProxyUsage(eventType, candidate, usage)) return {};
-        output = error.billedOutput as typeof output;
-    } else {
-        if (
-            !("responseBody" in error) ||
-            typeof error.responseBody !== "string"
-        )
-            return {};
-        try {
-            output = JSON.parse(error.responseBody);
-        } catch {
-            return {};
-        }
-        const parsed = CompletionUsageSchema.safeParse(output?.usage);
-        if (!parsed.success) return {};
-        usage = openaiUsageToUsage(parsed.data);
+    try {
+        output = JSON.parse(error.responseBody);
+    } catch {
+        return {};
     }
+    const parsed = CompletionUsageSchema.safeParse(output?.usage);
+    if (!parsed.success) return {};
+    const usage = openaiUsageToUsage(parsed.data);
     return {
         usage,
         ...calculateUsageBilling({
@@ -990,15 +970,11 @@ export async function trackResponse(
         return notBilled();
     }
     if (!response.ok) {
-        // Absorb empty responses even when the provider charged for them.
-        // Other failures with billed usage retain their existing charge.
+        // A failure the provider charged for is billed from the usage it
+        // reported.
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (
-            !usage ||
-            billed?.errorCode === "empty_response" ||
-            isImplausibleProxyUsage(eventType, candidate, usage)
-        ) {
+        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
             return notBilled({
                 modelUsed,
                 ...trackUnbilledTextUsage(
@@ -1064,10 +1040,7 @@ export async function trackResponse(
         eventType === "generate.text"
             ? finishReasonError(output, !!modelUsage)
             : undefined;
-    // Only the local validator can classify an empty stream. A matching
-    // provider error code alone must never authorize a debit.
-    const emptyChat = modelUsage && requestTracking.emptyChatError;
-    if (finishError && !emptyChat) {
+    if (finishError) {
         // Keep the proxy response untouched; only billing and health reflect
         // the upstream protocol's explicit terminal failure.
         const usage = modelUsage?.usage ?? {};
@@ -1206,12 +1179,9 @@ export async function trackResponse(
         input: billingInput,
     });
     return {
-        responseStatus: emptyChat?.status ?? response.status,
+        responseStatus: response.status,
         cacheHit,
-        isBilledUsage:
-            !emptyChat ||
-            emptyChat.errorCode === "output_token_limit_exceeded" ||
-            (await emptyChat.reasoningForwarded),
+        isBilledUsage: true,
         fallbackUsed,
         cost,
         price,
@@ -1223,22 +1193,14 @@ export async function trackResponse(
         modelProviderUsed,
         usage: modelUsage.usage,
         contentFilterResults,
-        errorTracking: emptyChat
-            ? {
-                  errorResponseCode: emptyChat.errorCode,
-                  // The stream validator only reports empty length finishes.
-                  errorMessage:
-                      emptyChat.errorCode === "empty_response"
-                          ? ("chat_empty_length" satisfies UpstreamError["diagnostic"])
-                          : emptyChat.message,
-              }
-            : eventType === "generate.text"
-              ? zeroUsageNote(
-                    modelProviderUsed,
-                    modelUsage.usage,
-                    modelUsage.output,
-                )
-              : undefined,
+        errorTracking:
+            eventType === "generate.text"
+                ? (zeroUsageNote(
+                      modelProviderUsed,
+                      modelUsage.usage,
+                      modelUsage.output,
+                  ) ?? emptyAnswerNote(modelUsage.output))
+                : undefined,
     };
 }
 
@@ -1287,6 +1249,52 @@ const FinishReason = z.enum([
     "function_call",
     "content_filter",
 ]);
+
+// An empty answer is passed through and billed like any other. Note the
+// provider's finish reason on its row, without the content, so empty answers
+// stay traceable by cause.
+function emptyAnswerNote(output: unknown): ErrorData | undefined {
+    const stream = output as { streamEvents?: unknown[] } | undefined;
+    const events = (
+        Array.isArray(stream?.streamEvents) ? stream.streamEvents : [output]
+    ) as {
+        choices?: (ChoiceFinish & {
+            index?: number;
+            message?: Record<string, unknown>;
+            delta?: Record<string, unknown>;
+        })[];
+    }[];
+    const finishes = new Map<number, ChoiceFinish>();
+    for (const event of events) {
+        const choices = Array.isArray(event?.choices) ? event.choices : [];
+        for (const choice of choices) {
+            if (hasChatOutput(choice?.message ?? choice?.delta))
+                return undefined;
+            if (choice?.finish_reason == null) continue;
+            const index = choice.index ?? 0;
+            finishes.set(index, {
+                finish_reason: choice.finish_reason,
+                // A repeated finish chunk may omit the native reason.
+                native_finish_reason:
+                    choice.native_finish_reason ??
+                    (finishes.get(index)?.finish_reason === choice.finish_reason
+                        ? finishes.get(index)?.native_finish_reason
+                        : undefined),
+            });
+        }
+    }
+    const ended = [...finishes.values()];
+    if (
+        !ended.length ||
+        ended.some(({ finish_reason }) => finish_reason === "content_filter")
+    ) {
+        return undefined;
+    }
+    return {
+        errorResponseCode: "empty_answer",
+        errorMessage: emptyChatDiagnostic(ended),
+    };
+}
 
 // A text answer reporting no tokens is billed at zero. Say why on its row,
 // without the content, so the cause can be traced. Community agents report

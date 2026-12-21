@@ -77,7 +77,7 @@ test("limits FFmpeg calls per account across its keys and separately per account
     const first = await createTestApiKey({ user: { packBalance: 10 } });
     const second = await createTestApiKey({ userId: first.userId });
     const other = await createTestApiKey({ user: { packBalance: 10 } });
-    // The test environment allows 10 actions per minute per account.
+    // The test environment allows 10 FFmpeg calls per minute per account.
     for (let i = 0; i < 5; i++) {
         expect((await toolCall("ffmpeg", first.key, "runFfmpeg")).status).toBe(
             200,

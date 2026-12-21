@@ -377,12 +377,7 @@ export const mcpRoutes = new Hono<Env>()
             // Each FFmpeg call starts its own container from a pool of 100,
             // so one account may not keep the whole pool busy.
             if (server.id === "ffmpeg") {
-                await limit(
-                    c,
-                    "ACTION_RATE_LIMITER",
-                    `ffmpeg:user:${user.id}`,
-                    60,
-                );
+                await limit(c, "FFMPEG_RATE_LIMITER", `user:${user.id}`, 60);
             }
             if (price !== 0) hold = await requireAccountFunds(c, price);
         }

@@ -26,7 +26,7 @@ import {
 } from "react";
 import { genDocsUrl } from "../../config.ts";
 import { CopyDocs } from "../copy-docs.tsx";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { McpServerList } from "./mcp-server-list.tsx";
 import {
     type ApiModelInfo,
@@ -181,7 +181,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     const [catalogModels, setCatalogModels] = useState<ApiModelInfo[]>([]);
     const [catalogLoading, setCatalogLoading] = useState(true);
     const [catalogError, setCatalogError] = useState<string | null>(null);
-    const { stats } = useModelStats();
+    const { stats, loading: statsLoading } = useModelStats();
     const allModels = useMemo(
         () => getModelPricesFromCatalog(catalogModels, stats),
         [catalogModels, stats],
@@ -642,69 +642,64 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 <McpServerList query={query} models={catalogModels} />
             ) : activeTab === "safety" ? (
                 <SafetyCheckList />
-            ) : (
-                <SectionContent loading={catalogLoading}>
-                    {catalogError ? (
-                        <LoadError
-                            paths={["/models"]}
-                            onRetry={loadModelCatalog}
-                        >
-                            {catalogError}
-                        </LoadError>
-                    ) : noMatches ? (
-                        <p className="py-8 text-center text-sm text-theme-text-muted">
-                            No {searchTarget.toLowerCase()} match{" "}
-                            {visibleSearch.trim()
-                                ? `“${visibleSearch.trim()}”`
-                                : "the selected filters"}
-                            .
-                            {suggestion && (
-                                <span className="mt-3 block">
-                                    <Button
-                                        intent="neutral"
-                                        onClick={() =>
-                                            setActiveTab(
-                                                suggestion.category,
-                                                suggestion.q,
-                                            )
-                                        }
-                                    >
-                                        {[
-                                            "Show",
-                                            suggestion.count,
-                                            suggestion.source,
-                                            suggestion.count === 1
-                                                ? "model"
-                                                : "models",
-                                            suggestion.category === "all" &&
-                                                activeTab !== "all" &&
-                                                "in all categories",
-                                        ]
-                                            .filter(Boolean)
-                                            .join(" ")}
-                                    </Button>
-                                </span>
-                            )}
-                        </p>
-                    ) : (
-                        <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
-                            <UnifiedModelTable
-                                listKey={`${explicitModelSource ?? "all-sources"}:${activeTab}:${query}:${activeSort}`}
-                                allModels={sectionModels.all}
-                                imageModels={sectionModels.image}
-                                videoModels={sectionModels.video}
-                                model3dModels={sectionModels["3d"]}
-                                audioModels={sectionModels.audio}
-                                realtimeModels={sectionModels.realtime}
-                                textModels={sectionModels.text}
-                                decisionModels={sectionModels.decision}
-                                embeddingModels={sectionModels.embedding}
-                                agentModels={sectionModels.agent}
-                                activeTab={activeTab}
-                            />
-                        </div>
+            ) : // Usage stats set the default order and the estimates: without
+            // them the list would show, then reshuffle. An error needs neither.
+            catalogLoading || (statsLoading && !catalogError) ? (
+                <CardLoading className="h-40" count={5} />
+            ) : catalogError ? (
+                <LoadError paths={["/models"]} onRetry={loadModelCatalog}>
+                    {catalogError}
+                </LoadError>
+            ) : noMatches ? (
+                <p className="py-8 text-center text-sm text-theme-text-muted">
+                    No {searchTarget.toLowerCase()} match{" "}
+                    {visibleSearch.trim()
+                        ? `“${visibleSearch.trim()}”`
+                        : "the selected filters"}
+                    .
+                    {suggestion && (
+                        <span className="mt-3 block">
+                            <Button
+                                intent="neutral"
+                                onClick={() =>
+                                    setActiveTab(
+                                        suggestion.category,
+                                        suggestion.q,
+                                    )
+                                }
+                            >
+                                {[
+                                    "Show",
+                                    suggestion.count,
+                                    suggestion.source,
+                                    suggestion.count === 1 ? "model" : "models",
+                                    suggestion.category === "all" &&
+                                        activeTab !== "all" &&
+                                        "in all categories",
+                                ]
+                                    .filter(Boolean)
+                                    .join(" ")}
+                            </Button>
+                        </span>
                     )}
-                </SectionContent>
+                </p>
+            ) : (
+                <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
+                    <UnifiedModelTable
+                        listKey={`${explicitModelSource ?? "all-sources"}:${activeTab}:${query}:${activeSort}`}
+                        allModels={sectionModels.all}
+                        imageModels={sectionModels.image}
+                        videoModels={sectionModels.video}
+                        model3dModels={sectionModels["3d"]}
+                        audioModels={sectionModels.audio}
+                        realtimeModels={sectionModels.realtime}
+                        textModels={sectionModels.text}
+                        decisionModels={sectionModels.decision}
+                        embeddingModels={sectionModels.embedding}
+                        agentModels={sectionModels.agent}
+                        activeTab={activeTab}
+                    />
+                </div>
             )}
             {activeTab !== "mcp" && activeTab !== "safety" && (
                 <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">

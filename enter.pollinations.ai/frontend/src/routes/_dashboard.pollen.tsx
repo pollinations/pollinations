@@ -130,7 +130,7 @@ function PollenPage() {
                         />
                     </Surface>
                 )}
-                <Suspense fallback={<CardLoading className="h-110 sm:h-62" />}>
+                <Suspense fallback={<CardLoading className="h-105 sm:h-64" />}>
                     <Await promise={billing}>
                         {(billingState) => (
                             <BuyPollenPanel
@@ -143,7 +143,7 @@ function PollenPage() {
                 </Suspense>
             </Section>
             <Section title="Billing" id="billing" action={<EditOnStripeLink />}>
-                <Suspense fallback={<CardLoading className="h-71 sm:h-41" />}>
+                <Suspense fallback={<CardLoading className="h-77 sm:h-47" />}>
                     <Await promise={billing}>
                         {(billingState) =>
                             billingState ? (

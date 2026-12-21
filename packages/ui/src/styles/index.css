@@ -394,6 +394,25 @@
     }
 }
 
+/* Loading blocks. The base opacity is what reduced motion shows. Skeleton.tsx
+   starts every block on one clock, so they pulse together. */
+.polli-skeleton {
+    display: block;
+    opacity: 0.6;
+    background: color-mix(in oklab, var(--polli-color-text-muted) 20%, transparent);
+    animation: polli-skeleton 2s ease-in-out infinite;
+}
+
+@keyframes polli-skeleton {
+    0%,
+    100% {
+        opacity: 0.4;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
 /* Polli waggles in the icon slot while an action works. It is drawn 1.5x the
    slot, growing left into the padding so the label never moves. */
 .polli-bee {

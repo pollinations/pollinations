@@ -307,10 +307,8 @@ export const LastEventsPanel: FC = () => {
         return () => request.current?.abort();
     }, [load]);
 
-    const loadingMore = state.loading && state.rows.length > 0;
-
     if (state.loading && state.rows.length === 0) {
-        return <CardLoading className="h-64" />;
+        return <CardLoading className="h-[34rem]" />;
     }
 
     if (state.error && state.rows.length === 0) {
@@ -337,10 +335,10 @@ export const LastEventsPanel: FC = () => {
                 as="button"
                 size="sm"
                 onClick={load}
-                disabled={state.loading}
+                loading={state.loading}
             >
                 <StableLabel
-                    text={loadingMore ? "Loading…" : "Show older"}
+                    text={state.loading ? "Loading…" : "Show older"}
                     options={["Show older", "Loading…"]}
                 />
             </Button>

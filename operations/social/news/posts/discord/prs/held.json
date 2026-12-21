@@ -11,7 +11,6 @@
       "merge_sha": "af1bcc24e75b4d2d654b47a0fb1cd203a28052bd",
       "merged_at": "2026-12-21T15:27:15Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mcp",
         "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
         "deploy-cloudflare-production.yml:deploy-gen"
       ]
@@ -23,8 +22,7 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "23636": {
@@ -37,9 +35,7 @@
     "23812": {
       "merge_sha": "3d4f5df92c4296356a70f71fda95570460f69c9c",
       "merged_at": "2026-12-21T15:14:13Z",
-      "required": [
-        "deploy-applications.yml:Deploy apps/mama-barbara"
-      ]
+      "required": []
     },
     "23817": {
       "merge_sha": "6f1f9e7cd3443327720bec7c58dadac022f56f73",
@@ -52,10 +48,6 @@
       "merge_sha": "c8316af002842008aa91d5110fb75f8cfb46046f",
       "merged_at": "2026-12-21T15:11:45Z",
       "required": [
-        "deploy-applications.yml:Deploy apps/mama-barbara",
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
-        "deploy-applications.yml:Deploy operations/dashboards/observability",
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:Deploy apps/composio-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/exa-mcp",

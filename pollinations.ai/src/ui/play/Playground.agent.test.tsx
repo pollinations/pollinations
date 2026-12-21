@@ -104,15 +104,8 @@ it("keeps attachments on cancel and removes them on confirming New chat", async 
         validateSearch: validatePlaySearch,
         component: Page,
     });
-    const router = createRouter({
-        routeTree: root.addChildren([route]),
-        history: createMemoryHistory({
-            initialEntries: ["/play?task=agent&model=community%2Ftest%2Fagent"],
-        }),
-    });
     let view: ReactTestRenderer | undefined;
     try {
-        await router.load();
         vi.stubGlobal("window", {
             location: new URL("https://pollinations.ai/play"),
         });
@@ -120,6 +113,18 @@ it("keeps attachments on cancel and removes them on confirming New chat", async 
             addEventListener() {},
             removeEventListener() {},
         });
+        vi.stubGlobal("self", window);
+        const router = createRouter({
+            // The Node renderer exercises client navigation, not SSR.
+            isServer: false,
+            routeTree: root.addChildren([route]),
+            history: createMemoryHistory({
+                initialEntries: [
+                    "/play?task=agent&model=community%2Ftest%2Fagent",
+                ],
+            }),
+        });
+        await router.load();
         await act(async () => {
             view = create(
                 <PolliProvider storage={storage}>

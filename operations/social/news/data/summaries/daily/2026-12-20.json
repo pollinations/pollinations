@@ -1,0 +1,772 @@
+{
+  "date": "2026-12-20",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-20",
+  "title": "Longer video and more creative control from the CLI",
+  "summary": "A community-heavy day brought longer HappyWan video, new CLI controls, fifteen catalog apps and a lot of careful work on generation charges.\n\nHappyWan Prime's maximum video duration rose from 30 to 45 seconds, while Standard stays at 15. `polli gen image` gained output format and GIF frame controls, and `polli gen audio` gained negative prompts and sampling steps. The CLI also restored its Crumb adapter for Crumb 1.8.0 or newer. Classic text was switched to Nemotron 3.5 Lightning under its existing `openai-fast` name and aliases.\n\nFifteen community projects joined the catalog. They include Blender image tools, voice games, study and singing apps, and several agents that turn prompts into videos. Mama Barbara also gained a pollinations.app address. Catalog additions do not mean older apps rotated out of the README were removed from the catalog.\n\nEnter's model search gained suggestions for matches in other categories or sources, and autocomplete now respects active filters. Dashboard and site changes improved keyboard navigation, screen-reader labels, contrast and button targets. The app directory can clear a no-results search in one click. Direct audio and video links can play in the browser again.",
+  "pr_count": 79,
+  "prs": [
+    {
+      "number": 22419,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22507,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22758,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22770,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22783,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22799,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22825,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22826,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 22848,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23265,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23299,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23300,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23301,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23305,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23349,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23399,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23406,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23448,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23515,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23519,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23520,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23547,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23549,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23579,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23581,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23609,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23620,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23622,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23629,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23639,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23656,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23662,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23664,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23669,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23675,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23676,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23677,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23678,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23682,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23684,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23685,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23686,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23690,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23692,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23693,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23704,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23705,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23706,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23707,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23708,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23711,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23712,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23714,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23718,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23720,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23721,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23722,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23723,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23724,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23725,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23727,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23732,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23733,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23741,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23742,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23745,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23748,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23751,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23752,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23753,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23759,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23763,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23765,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23778,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23779,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23781,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23783,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23785,
+      "date": "2026-12-20"
+    },
+    {
+      "number": 23796,
+      "date": "2026-12-20"
+    }
+  ],
+  "generated_at": "2026-12-21T06:10:52.260435+00:00",
+  "daily": [
+    {
+      "emoji": "🎨",
+      "title": "GIF controls in polli",
+      "text": "`polli gen image` now accepts `--format`, `--frame-count` and `--frame-duration`. Request png, webp or gif output and set GIF frame timing; Gen determines model support and frame bounds. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23265
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🎵",
+      "title": "More audio controls in polli",
+      "text": "`polli gen audio` now accepts `--negative-prompt` and `--steps`. Step limits depend on the selected Stable Audio model, and neither option works with `--timestamps`. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23664
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Crumb harness returns",
+      "text": "`polli harness crumb on/off` is back for Crumb 1.8.0 or newer. Crumb's built-in model packs can use the configured Pollinations key; choose models with `/model` in Crumb. [Explore the CLI](https://www.npmjs.com/package/@pollinations/cli).",
+      "prs": [
+        23349
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Classic text gets Nemotron",
+      "text": "Classic text requests now use Nemotron 3.5 Lightning under the existing `openai-fast` name and aliases. The 16,000-character prompt and 1,500-token reply caps remain.",
+      "prs": [
+        23519,
+        23520
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎨",
+      "title": "HappyWan Prime reaches 45 seconds",
+      "text": "HappyWan Prime can generate videos up to **45 seconds**, up from 30. Standard remains capped at 15 seconds, and extend still accepts only a reference video. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23783
+      ],
+      "kind": "model"
+    }
+  ],
+  "changelog": [
+    {
+      "pr_number": 23656,
+      "url": "https://github.com/pollinations/pollinations/pull/23656",
+      "merged_at": "2026-12-20T00:42:25Z",
+      "api_changes": [
+        {
+          "id": "pr-23656:GET /3d/models",
+          "endpoint": "GET /3d/models",
+          "summary": "List 3D Models",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /3d/{prompt}",
+          "endpoint": "GET /3d/{prompt}",
+          "summary": "Generate 3D Model",
+          "action": "CHANGE",
+          "breaking": true,
+          "changes": [
+            {
+              "field": "parameters:query:effort",
+              "before": null,
+              "after": {
+                "type": "\"low\"|\"high\"|\"max\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:model",
+              "before": {
+                "type": "enum",
+                "required": false
+              },
+              "after": {
+                "type": "string",
+                "required": false
+              },
+              "breaking": true
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /audio/models",
+          "endpoint": "GET /audio/models",
+          "summary": "List Audio Models",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /embeddings/models",
+          "endpoint": "GET /embeddings/models",
+          "summary": "List Embedding Models",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /image/models",
+          "endpoint": "GET /image/models",
+          "summary": "List Image & Video Models",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /image/{prompt}",
+          "endpoint": "GET /image/{prompt}",
+          "summary": "Generate Image",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:task_type",
+              "before": null,
+              "after": {
+                "type": "\"auto\"|\"reference\"|\"edit\"|\"extend\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /models",
+          "endpoint": "GET /models",
+          "summary": "List Models",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /stats/{pipe}",
+          "endpoint": "GET /stats/{pipe}",
+          "summary": "Public Stats",
+          "action": "ADD",
+          "breaking": false,
+          "changes": []
+        },
+        {
+          "id": "pr-23656:GET /text/models",
+          "endpoint": "GET /text/models",
+          "summary": "List Text Models (Detailed)",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /v1/models",
+          "endpoint": "GET /v1/models",
+          "summary": "List Models (OpenAI-compatible)",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /video/models",
+          "endpoint": "GET /video/models",
+          "summary": "List Video Models",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:free",
+              "before": null,
+              "after": {
+                "type": "\"0\"|\"1\"|\"true\"|\"false\"",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:min_success_rate",
+              "before": null,
+              "after": {
+                "type": "number",
+                "required": false
+              },
+              "breaking": false
+            },
+            {
+              "field": "parameters:query:type",
+              "before": null,
+              "after": {
+                "type": "enum",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:GET /video/{prompt}",
+          "endpoint": "GET /video/{prompt}",
+          "summary": "Generate Video",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "parameters:query:task_type",
+              "before": null,
+              "after": {
+                "type": "\"auto\"|\"reference\"|\"edit\"|\"extend\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:POST /3d/{prompt}",
+          "endpoint": "POST /3d/{prompt}",
+          "summary": "Generate 3D Model With JSON",
+          "action": "CHANGE",
+          "breaking": false,
+          "changes": [
+            {
+              "field": "body:effort",
+              "before": null,
+              "after": {
+                "type": "\"low\"|\"high\"|\"max\"",
+                "required": false
+              },
+              "breaking": false
+            }
+          ]
+        },
+        {
+          "id": "pr-23656:POST /account/keys/{id}/rotate",
+          "endpoint": "POST /account/keys/{id}/rotate",
+          "summary": "Rotate API Key",
+          "action": "ADD",
+          "breaking": false,
+          "changes": []
+        }
+      ]
+    }
+  ]
+}

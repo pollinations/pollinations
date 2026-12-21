@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-20",
+  "period_start": "2026-12-20",
+  "period_end": "2026-12-20",
+  "generated_at": "2026-12-21T06:10:52.260435+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/d7cf0b1cafc8fb660ea427968c6ba3a1955305c80926dafec4601fdbce0e333b"
+    }
+  ],
+  "text": "HappyWan Prime's video limit rose from 30 to 45 seconds. Standard stays at 15. `polli gen image` gained output format and GIF frame flags; `polli gen audio` gained negative prompts and sampling steps. More knobs, same keyboard."
+}

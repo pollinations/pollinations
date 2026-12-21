@@ -1,7 +1,12 @@
-import { EditableCombobox, TabButton } from "@pollinations/ui";
+import {
+    EditableCombobox,
+    FilterMenu,
+    SearchInput,
+    TabButton,
+} from "@pollinations/ui";
 import { type ReactNode, useState } from "react";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { BaseModelInput } from "../frontend/src/components/community-endpoints/base-model-input.tsx";
 import { fetchModelCatalog } from "../frontend/src/components/models/model-catalog.ts";
 import type { ModelSearch } from "../frontend/src/components/models/model-search.ts";
@@ -68,79 +73,90 @@ async function renderSearch(element: ReactNode) {
     await act(async () => {
         renderer = create(element);
     });
-    return () => renderer?.root.findByType(EditableCombobox).props;
+    return (type: typeof EditableCombobox | typeof SearchInput = SearchInput) =>
+        renderer?.root.findByType(type).props;
 }
 
-describe.each([
-    ["catalog", <Models key="catalog" />],
-    ["base model", <BaseModel key="base-model" />],
-])("%s search", (name, element) => {
-    it("keeps spaces when typing a multiword search", async () => {
+const menu = (label: string) =>
+    renderer?.root
+        .findAllByType(FilterMenu)
+        .find((menu) => menu.props.label === label)?.props;
+
+it.each([
+    ["catalog", <Models key="catalog" />, SearchInput],
+    ["base model", <BaseModel key="base-model" />, EditableCombobox],
+] as const)(
+    "keeps spaces in a multiword %s search",
+    async (_name, element, type) => {
         const search = await renderSearch(element);
         for (const character of "gemini flash") {
-            await act(async () => {
-                search().onChange(search().value + character);
-            });
-        }
-        expect(search().value).toBe("gemini flash");
-    });
-    it.each(["", "gemini "])(
-        "keeps '%s' when committing No data as a status",
-        async (prefix) => {
-            const search = await renderSearch(element);
-            for (const character of `${prefix}status:no`) {
-                await act(async () =>
-                    search().onChange(search().value + character),
-                );
-            }
-            expect(search().options).toEqual([
-                name === "catalog" ? `${prefix}No data ` : "No data ",
-            ]);
-            await act(async () => search().onChange(search().options[0]));
-            expect(search().value.trim()).toBe(prefix.trim());
-            expect(search().startContent.props.tokens).toContainEqual(
-                expect.objectContaining({ token: "status:unknown" }),
+            await act(async () =>
+                search(type).onChange(search(type).value + character),
             );
-        },
-    );
+        }
+        expect(search(type).value).toBe("gemini flash");
+    },
+);
+
+it.each(["", "gemini "])(
+    "keeps '%s' when committing No data as a base model status",
+    async (prefix) => {
+        const props = await renderSearch(<BaseModel />);
+        const search = () => props(EditableCombobox);
+        for (const character of `${prefix}status:no`) {
+            await act(async () =>
+                search().onChange(search().value + character),
+            );
+        }
+        expect(search().options).toEqual(["No data "]);
+        await act(async () => search().onChange(search().options[0]));
+        expect(search().value.trim()).toBe(prefix.trim());
+        expect(search().startContent.props.tokens).toContainEqual(
+            expect.objectContaining({ token: "status:unknown" }),
+        );
+    },
+);
+
+it("opens an old link with its filters in the menus", async () => {
+    route = { q: "source:official status:healthy flux" };
+    const search = await renderSearch(<Models />);
+    expect(search().value).toBe("flux");
+    expect(menu("Source")?.value).toEqual(["official"]);
+    expect(menu("Status")?.value).toEqual(["healthy"]);
+    await act(async () => search().onChange(""));
+    expect(search().value).toBe("");
+    expect(menu("Status")?.value).toEqual(["healthy"]);
 });
 
-it("keeps Source removed when switching tabs before the search debounce", async () => {
-    vi.useFakeTimers();
-    route = { category: "text", q: "status:all source:official" };
+it("moves a typed filter to its menu when the field loses focus", async () => {
     const search = await renderSearch(<Models />);
+    await act(async () => search().onChange("fox source:community"));
+    expect(menu("Source")?.value).toEqual(["community"]);
+    expect(search().value).toBe("fox source:community");
+    await act(async () => search().onBlur());
+    expect(menu("Source")?.value).toEqual(["community"]);
+    expect(search().value).toBe("fox");
+});
+
+it("keeps a filter picked just before switching tabs", async () => {
+    vi.useFakeTimers();
+    route = { category: "text", q: "source:official" };
+    await renderSearch(<Models />);
     const tab = (ariaLabel: string) =>
         renderer?.root
             .findAllByType(TabButton)
             .find((tab) => tab.props.ariaLabel === ariaLabel)?.props;
-    expect(tab("Image").disabled).toBe(true);
-    expect(tab("Text").disabled).toBe(false);
-    expect(tab("All").disabled).toBe(false);
-    for (let i = 0; i < 2; i++) {
-        await act(async () =>
-            search().onKeyDown({ key: "Backspace", preventDefault: vi.fn() }),
-        );
-    }
-    expect(search().startContent.props.tokens).toHaveLength(1);
-    await act(async () => tab("All").onClick());
+    expect(tab("Image")?.disabled).toBe(true);
+    expect(tab("Text")?.disabled).toBe(false);
+    await act(async () => menu("Status")?.onChange(["unknown"]));
+    await act(async () => tab("All")?.onClick());
     await act(async () => renderer?.update(<Models />));
     await act(async () => {
         vi.advanceTimersByTime(250);
     });
-    expect(route).toEqual({ category: undefined, q: "status:all" });
-    expect(search().startContent.props.tokens).toHaveLength(1);
-});
-
-it("keeps every filter applied when the search text is cleared", async () => {
-    route = { q: "source:official status:healthy flux" };
-    const search = await renderSearch(<Models />);
-    expect(search().value).toBe("flux");
-    await act(async () => search().onChange(""));
-    expect(search().value).toBe("");
-    expect(search().startContent.props.draft).toBeUndefined();
-    expect(
-        search().startContent.props.tokens.map(
-            ({ token }: { token: string }) => token,
-        ),
-    ).toEqual(["source:official", "status:healthy"]);
+    expect(route).toEqual({
+        category: undefined,
+        q: "source:official status:unknown",
+    });
+    expect(menu("Status")?.value).toEqual(["unknown"]);
 });

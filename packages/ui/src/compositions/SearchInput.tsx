@@ -10,6 +10,7 @@ export type SearchInputProps = {
     value: string;
     onChange: (value: string) => void;
     trimOnBlur?: boolean;
+    onBlur?: () => void;
     className?: string;
 };
 
@@ -19,6 +20,7 @@ export function SearchInput({
     value,
     onChange,
     trimOnBlur,
+    onBlur,
     className,
 }: SearchInputProps) {
     const inputRef = useRef<HTMLInputElement>(null);
@@ -39,6 +41,7 @@ export function SearchInput({
                 onBlur={() => {
                     if (trimOnBlur && value !== value.trim())
                         onChange(value.trim());
+                    onBlur?.();
                 }}
             />
             {value && (

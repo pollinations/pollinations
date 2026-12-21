@@ -32,9 +32,6 @@ function formatFilterValue(key: ModelQueryFilter["key"], value: string) {
 }
 
 type ModelFilterTokensProps = {
-    scopeOptions?: (
-        key: "source" | "status",
-    ) => { value: string; disabled: boolean }[];
     tokens: ModelQueryFilterToken[];
     draft?: ModelQueryDraftFilter;
     pendingRemovalIndex?: number;
@@ -44,11 +41,6 @@ type ModelFilterTokensProps = {
 
 export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
     tokens,
-    scopeOptions = (key) =>
-        MODEL_SCOPE_VALUES[key].map((value) => ({
-            value,
-            disabled: false,
-        })),
     draft,
     pendingRemovalIndex,
     onEdit,
@@ -86,33 +78,27 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                             )}
                         >
                             {(close) =>
-                                scopeOptions(key).map(
-                                    ({ value: nextValue, disabled }) => {
-                                        const selected = current === nextValue;
-                                        return (
-                                            <DropdownItem
-                                                key={nextValue}
-                                                type="button"
-                                                disabled={disabled && !selected}
-                                                aria-pressed={selected}
-                                                onClick={() => {
-                                                    onChange(token, nextValue);
-                                                    close();
-                                                }}
-                                                className={`catalog-filter-option disabled:cursor-not-allowed! disabled:opacity-50 ${nextValue === "unknown" ? "" : "capitalize"}`}
-                                            >
-                                                {formatFilterValue(
-                                                    key,
-                                                    nextValue,
-                                                )}
-                                                <CheckIcon
-                                                    aria-hidden="true"
-                                                    className={`ml-auto h-3.5 w-3.5 shrink-0 ${selected ? "" : "invisible"}`}
-                                                />
-                                            </DropdownItem>
-                                        );
-                                    },
-                                )
+                                MODEL_SCOPE_VALUES[key].map((nextValue) => {
+                                    const selected = current === nextValue;
+                                    return (
+                                        <DropdownItem
+                                            key={nextValue}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            onClick={() => {
+                                                onChange(token, nextValue);
+                                                close();
+                                            }}
+                                            className={`catalog-filter-option ${nextValue === "unknown" ? "" : "capitalize"}`}
+                                        >
+                                            {formatFilterValue(key, nextValue)}
+                                            <CheckIcon
+                                                aria-hidden="true"
+                                                className={`ml-auto h-3.5 w-3.5 shrink-0 ${selected ? "" : "invisible"}`}
+                                            />
+                                        </DropdownItem>
+                                    );
+                                })
                             }
                         </Dropdown>
                     );

@@ -1,5 +1,6 @@
 import {
     ClockIcon,
+    FilterBar,
     PulseIcon,
     SearchInput,
     SortIcon,
@@ -23,18 +24,21 @@ export const KeyListToolbar: FC<{
     sort: KeySort;
     onSortChange: (sort: KeySort) => void;
 }> = ({ query, onQueryChange, sort, onSortChange }) => (
-    <div className="flex items-center gap-2">
-        <SearchInput
-            className="min-w-0 flex-1"
-            label="Search keys"
-            value={query}
-            onChange={onQueryChange}
-        />
-        <SortMenu
-            label="Sort keys"
-            options={KEY_SORTS}
-            value={sort}
-            onChange={onSortChange}
-        />
-    </div>
+    <FilterBar
+        search={
+            <SearchInput
+                label="Search keys"
+                value={query}
+                onChange={onQueryChange}
+            />
+        }
+        sort={
+            <SortMenu
+                label="Sort keys"
+                options={KEY_SORTS}
+                value={sort}
+                onChange={onSortChange}
+            />
+        }
+    />
 );

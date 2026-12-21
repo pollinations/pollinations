@@ -150,36 +150,80 @@ export function getExplicitModelQuerySource(
     return query.filters.find((filter) => filter.key === "source")?.value;
 }
 
-/** A typed source or status replaces the corresponding dropdown value. */
-export function commitCatalogScope(query: string) {
-    const seen = new Set<string>();
-    return getModelQueryFilterTokens(query, ["source", "status"]).reduceRight(
-        (text, { filter, index }) => {
-            if (seen.has(filter.key))
-                return removeModelQueryFilterToken(text, index);
-            seen.add(filter.key);
-            return text;
-        },
-        query,
-    );
+/** Filters a catalog page offers as menus. Others, such as `id:`, stay in the search text. */
+export const CATALOG_FILTER_KEYS = [
+    "source",
+    "status",
+    "access",
+    "publisher",
+    "capability",
+] as const satisfies readonly ModelQueryFilterKey[];
+export type CatalogFilterKey = (typeof CATALOG_FILTER_KEYS)[number];
+
+export type CatalogQuery = {
+    filters: { key: CatalogFilterKey; value: string }[];
+    text: string;
+};
+
+/**
+ * Sort a `q` link into menu filters and search text. Only features combine;
+ * for the rest the last value wins, so a typed filter replaces the menu's.
+ */
+export function splitCatalogQuery(
+    query: string,
+    keys: readonly CatalogFilterKey[],
+): CatalogQuery {
+    const words: string[] = [];
+    let filters: CatalogQuery["filters"] = keys.includes("source")
+        ? [{ key: "source", value: "official" }]
+        : [];
+    for (const word of query.split(/\s+/).filter(Boolean)) {
+        const filter = parseModelQueryFilter(word, keys);
+        if (!filter) {
+            words.push(word);
+            continue;
+        }
+        const key = filter.key as CatalogFilterKey;
+        const value =
+            key === "capability"
+                ? filter.value.replaceAll("_", "-")
+                : filter.value;
+        const others = filters.filter((item) =>
+            key === "capability"
+                ? item.key !== key || item.value !== value
+                : item.key !== key,
+        );
+        filters =
+            value === "all" && key === "status"
+                ? others
+                : [...others, { key, value }];
+    }
+    return { filters, text: words.join(" ") };
 }
 
-/** Make default catalog filters visible and editable in the search bar. */
-export function ensureModelQueryDefaults(query: string): string {
-    const normalizedQuery = query.trim();
-    const keys = normalizedQuery
-        .toLowerCase()
-        .split(/\s+/)
-        .filter((token) => token.includes(":"))
-        .map((token) => token.split(":")[0]);
-    return [
-        ...["source:official", "status:all"].filter(
-            (token) => !keys.includes(token.split(":")[0]),
-        ),
-        normalizedQuery,
-    ]
+export function joinCatalogQuery({ filters, text }: CatalogQuery): string {
+    return [...filters.map(({ key, value }) => `${key}:${value}`), text.trim()]
         .filter(Boolean)
         .join(" ");
+}
+
+/** Publishers belong to one source, so a new source drops the publisher. */
+export function setCatalogFilter(
+    { filters, text }: CatalogQuery,
+    key: CatalogFilterKey,
+    values: string[],
+): CatalogQuery {
+    return {
+        filters: [
+            ...filters.filter(
+                (item) =>
+                    item.key !== key &&
+                    !(key === "source" && item.key === "publisher"),
+            ),
+            ...values.map((value) => ({ key, value })),
+        ],
+        text,
+    };
 }
 
 export function getModelQueryFilterTokens(
@@ -321,59 +365,97 @@ function getSearchableCapabilities(model: ModelPrice): string[] {
     );
 }
 
-function getModelPublisher(model: ModelPrice): string | null {
-    if (model.community) {
-        const owner = parseCommunityModelId(model.name)?.ownerGithubUsername;
-        return owner?.toLowerCase() ?? null;
-    }
-    return model.publisher?.trim().toLowerCase().replace(/\s+/g, "-") ?? null;
+function getPublisherName(model: ModelPrice): string | undefined {
+    return model.community
+        ? parseCommunityModelId(model.name)?.ownerGithubUsername
+        : model.publisher?.trim();
 }
 
-/** Scope dropdowns replace their own token. All other constraints still apply. */
-export function catalogScopeOptions(
-    key: "source" | "status",
-    models: ModelPrice[],
-    query: ParsedModelQuery,
-) {
-    const remaining = {
-        ...query,
-        filters: query.filters.filter((filter) => filter.key !== key),
-    };
-    const matching = models.filter((model) =>
-        matchesModelQuery(model, remaining),
-    );
-    const choices: ModelQueryFilter[] =
-        key === "source"
-            ? SOURCE_VALUES.map((value) => ({ key, value }))
-            : STATUS_VALUES.map((value) => ({ key, value }));
-    return choices.map((choice) => ({
-        value: choice.value,
-        disabled:
-            choice.value !== "all" &&
-            !matching.some((model) => matchesFilter(model, choice)),
-    }));
+function getModelPublisher(model: ModelPrice): string | null {
+    return getPublisherName(model)?.toLowerCase().replace(/\s+/g, "-") ?? null;
 }
 
 function getHealthStatus(model: ModelPrice) {
     return model.health?.success_rate == null ? "unknown" : model.health.status;
 }
 
-function getFilterValues(
-    key: string,
-    models: ModelPrice[],
-    catalogQuery?: ParsedModelQuery,
-): string[] {
-    if (catalogQuery) {
-        if (key === "source" || key === "status") {
-            return catalogScopeOptions(key, models, catalogQuery)
-                .filter((option) => !option.disabled)
-                .map((option) => option.value);
+function getCatalogFilterValues(
+    model: ModelPrice,
+    key: CatalogFilterKey,
+): { value: string; label?: string }[] {
+    switch (key) {
+        case "source":
+            return [{ value: model.community ? "community" : "official" }];
+        case "status":
+            return [{ value: getHealthStatus(model) }];
+        case "access":
+            return [{ value: getModelAccess(model) }];
+        case "publisher": {
+            const value = getModelPublisher(model);
+            return value ? [{ value, label: getPublisherName(model) }] : [];
         }
-        models = models.filter((model) =>
-            matchesModelQuery(model, catalogQuery),
-        );
-        if (key === "access") return models.map(getModelAccess);
+        case "capability":
+            // Every agent is an agent; the page already says so.
+            return getSearchableCapabilities(model)
+                .filter((value) => value !== "agent")
+                .map((value) => ({ value: value.replaceAll("_", "-") }));
     }
+}
+
+const CATALOG_FILTER_CHOICES: Partial<
+    Record<CatalogFilterKey, readonly string[]>
+> = {
+    source: SOURCE_VALUES,
+    status: STATUS_VALUES.filter((status) => status !== "all"),
+    access: ["quest", "paid", "free"] satisfies ModelAccess[],
+};
+
+function formatChoice(value: string) {
+    if (value === "unknown") return NO_DATA_LABEL;
+    const words = value.replaceAll("-", " ");
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * What a filter menu offers. Fixed choices stay listed but disabled when they
+ * would leave nothing; publishers and features list only what is there.
+ */
+export function catalogFilterOptions(
+    key: CatalogFilterKey,
+    models: ModelPrice[],
+    query: ParsedModelQuery,
+) {
+    const others = {
+        ...query,
+        filters: query.filters.filter(
+            (filter) =>
+                (filter.key !== key || key === "capability") &&
+                !(key === "source" && filter.key === "publisher"),
+        ),
+    };
+    const labels = new Map<string, string>();
+    for (const model of models) {
+        if (!matchesModelQuery(model, others)) continue;
+        for (const { value, label } of getCatalogFilterValues(model, key))
+            labels.set(value, label ?? formatChoice(value));
+    }
+    const selected = query.filters
+        .filter((filter) => filter.key === key)
+        .map(({ value }) => value);
+    const fixed = CATALOG_FILTER_CHOICES[key];
+    const options = [
+        ...new Set([...(fixed ?? labels.keys()), ...selected]),
+    ].map((value) => ({
+        value,
+        label: labels.get(value) ?? formatChoice(value),
+        disabled: !labels.has(value) && !selected.includes(value),
+    }));
+    return fixed
+        ? options
+        : options.sort((a, b) => a.label.localeCompare(b.label));
+}
+
+function getFilterValues(key: string, models: ModelPrice[]): string[] {
     switch (key) {
         case "access":
             return [...ACCESS_VALUES];
@@ -405,7 +487,6 @@ export function getModelQuerySuggestions(
     query: string,
     models: ModelPrice[],
     supportedKeys: readonly ModelQueryFilterKey[] = MODEL_QUERY_FILTER_KEYS,
-    catalogQuery?: ParsedModelQuery,
 ): string[] {
     const tokenStart = query.lastIndexOf(" ") + 1;
     const prefix = query.slice(0, tokenStart);
@@ -420,7 +501,7 @@ export function getModelQuerySuggestions(
                   .filter((key) => key.startsWith(token))
                   .map((key) => `${key}:`)
             : supportedKeys.includes(key)
-              ? getFilterValues(key, models, catalogQuery)
+              ? getFilterValues(key, models)
                     .filter((value) =>
                         suggestionValue(key, value, partial)
                             .toLowerCase()

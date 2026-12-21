@@ -6,8 +6,13 @@ import {
     AccountIdentityLink,
 } from "../compositions/AccountIdentity.tsx";
 import { AccountMenu } from "../compositions/AccountMenu.tsx";
+import type { Choice } from "../compositions/ChoiceList.tsx";
 import { ConfirmationDialog } from "../compositions/ConfirmationDialog.tsx";
 import { FieldStack } from "../compositions/FieldStack.tsx";
+import {
+    FilterMenu,
+    type FilterMenuProps,
+} from "../compositions/FilterMenu.tsx";
 import { MultiSelect } from "../compositions/MultiSelect.tsx";
 import { PeriodPicker } from "../compositions/PeriodPicker.tsx";
 import { SearchInput } from "../compositions/SearchInput.tsx";
@@ -158,7 +163,8 @@ describe("shared control accessibility", () => {
             onChange,
         });
         const close = vi.fn();
-        const menu = dropdown.props.children(close);
+        const list = dropdown.props.children(close);
+        const menu = list.type(list.props);
         const focus = vi.fn();
         const items = [0, 1, 2].map((index) => ({ focus: () => focus(index) }));
         for (const [key, from, to] of [
@@ -185,6 +191,48 @@ describe("shared control accessibility", () => {
         menu.props.children[2].props.onClick();
         expect(onChange).toHaveBeenCalledWith("budget");
         expect(close).toHaveBeenCalledOnce();
+    });
+
+    it("picks, combines and clears filter choices", () => {
+        const onChange = vi.fn();
+        const close = vi.fn();
+        const list = (props: Partial<FilterMenuProps>) =>
+            FilterMenu({
+                label: "Features",
+                options: [
+                    { value: "tools", label: "Tools" },
+                    { value: "search", label: "Search", disabled: true },
+                ],
+                value: ["tools"],
+                onChange,
+                ...props,
+            }).props.children(close).props;
+
+        const single = list({});
+        expect(
+            single.choices.map(({ label, checked }: Choice) => [
+                label,
+                checked,
+            ]),
+        ).toEqual([
+            ["All", false],
+            ["Tools", true],
+            ["Search", false],
+        ]);
+        single.onPick("search");
+        single.onPick("");
+        expect(onChange.mock.calls).toEqual([[["search"]], [[]]]);
+        expect(close).toHaveBeenCalledTimes(2);
+
+        onChange.mockClear();
+        close.mockClear();
+        const multiple = list({ multiple: true });
+        multiple.onPick("search");
+        multiple.onPick("tools");
+        expect(onChange.mock.calls).toEqual([[["tools", "search"]], [[]]]);
+        expect(close).not.toHaveBeenCalled();
+
+        expect(list({ required: true }).choices).toHaveLength(2);
     });
 
     it("names dropdown dialogs from their own triggers", () => {

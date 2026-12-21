@@ -1,41 +1,10 @@
-import type { ComponentType, KeyboardEvent } from "react";
+import type { ComponentType } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../primitives/Dropdown.tsx";
-import { DropdownItem } from "../primitives/DropdownItem.tsx";
-import { CheckIcon, SortIcon } from "../primitives/icons/index.tsx";
+import { SortIcon } from "../primitives/icons/index.tsx";
 import { StableLabel } from "../primitives/StableLabel.tsx";
-
-function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (
-        event.key !== "ArrowDown" &&
-        event.key !== "ArrowUp" &&
-        event.key !== "Home" &&
-        event.key !== "End"
-    ) {
-        return;
-    }
-
-    const items = Array.from(
-        event.currentTarget.querySelectorAll<HTMLElement>(
-            '[role="menuitemradio"]',
-        ),
-    );
-    if (items.length === 0) return;
-
-    const currentIndex = items.indexOf(event.target as HTMLElement);
-    const nextIndex =
-        event.key === "Home"
-            ? 0
-            : event.key === "End"
-              ? items.length - 1
-              : event.key === "ArrowDown"
-                ? (currentIndex + 1) % items.length
-                : (currentIndex - 1 + items.length) % items.length;
-
-    event.preventDefault();
-    items[nextIndex]?.focus();
-}
+import { ChoiceList } from "./ChoiceList.tsx";
 
 export type SortOption = {
     /** One or two words: the button shows it too. */
@@ -85,32 +54,18 @@ export function SortMenu<T extends string>({
             )}
         >
             {(close) => (
-                <div
-                    role="menu"
-                    aria-label={label}
-                    onKeyDown={handleSortMenuKeyDown}
-                    className="polli:flex polli:flex-col"
-                >
-                    {choices.map(([option, { label }]) => (
-                        <DropdownItem
-                            key={option}
-                            type="button"
-                            role="menuitemradio"
-                            aria-checked={value === option}
-                            onClick={() => {
-                                onChange(option);
-                                close();
-                            }}
-                            className="polli:min-h-8 polli:rounded-md polli:px-2.5 polli:py-1.5 polli:font-normal"
-                        >
-                            {label}
-                            <CheckIcon
-                                aria-hidden="true"
-                                className={`polli:ml-auto polli:size-3.5 polli:shrink-0 ${value === option ? "" : "polli:invisible"}`}
-                            />
-                        </DropdownItem>
-                    ))}
-                </div>
+                <ChoiceList
+                    label={label}
+                    choices={choices.map(([option, { label }]) => ({
+                        value: option,
+                        label,
+                        checked: value === option,
+                    }))}
+                    onPick={(option) => {
+                        onChange(option as T);
+                        close();
+                    }}
+                />
             )}
         </Dropdown>
     );

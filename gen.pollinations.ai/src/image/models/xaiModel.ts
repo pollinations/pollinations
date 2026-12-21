@@ -3,8 +3,8 @@ import debug from "debug";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { closestAspectRatio } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
 
 const logOps = debug("pollinations:xai:ops");
 
@@ -62,7 +62,7 @@ export async function callXaiImageAPI(
         }));
     }
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio = resolveGrokAspectRatio(safeParams);
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
 
     const response = await fetchUpstream(endpoint, {

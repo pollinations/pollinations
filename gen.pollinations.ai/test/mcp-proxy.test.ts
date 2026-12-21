@@ -1817,3 +1817,54 @@ test.for([
         );
     },
 );
+
+test("model-restricted keys reach an MCP server only when its server ID is listed", async () => {
+    const post = (key: string, serverId: string) =>
+        SELF.fetch(`https://gen.pollinations.ai/mcp/${serverId}`, {
+            method: "POST",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(MCP_REQUEST),
+        });
+
+    const { key: fluxOnly } = await createTestApiKey({
+        allowedModels: ["flux"],
+        user: { tierBalance: 1 },
+    });
+    const refused = await post(fluxOnly, "computer");
+    expect(refused.status).toBe(403);
+    const body = await refused.json<{
+        error: { message: string; fixUrl: string };
+    }>();
+    expect(body.error.message).toContain(
+        "MCP server 'computer' is not allowed for this API key, which is limited to black-forest-labs/flux.1-schnell.",
+    );
+    expect(body.error.fixUrl).toMatch(
+        /^https:\/\/enter\.pollinations\.ai\/grant\?id=.+&model=computer&ref=agent_grant$/,
+    );
+
+    const { key: textCategoryOnly } = await createTestApiKey({
+        allowedModels: ["text"],
+        user: { tierBalance: 1 },
+    });
+    const categoryRefused = await post(textCategoryOnly, "exa");
+    expect(categoryRefused.status).toBe(403);
+    expect(await categoryRefused.text()).toContain("model=exa");
+
+    const { key: emptyModels } = await createTestApiKey({
+        allowedModels: [],
+        user: { tierBalance: 1 },
+    });
+    const emptyRefused = await post(emptyModels, "composio");
+    expect(emptyRefused.status).toBe(403);
+    expect(await emptyRefused.text()).toContain("allows no models.");
+
+    const { key: withComputer } = await createTestApiKey({
+        allowedModels: ["flux", "computer"],
+        user: { tierBalance: 1 },
+    });
+    expect((await post(withComputer, "computer")).status).toBe(200);
+    expect((await post(withComputer, "composio")).status).toBe(403);
+});

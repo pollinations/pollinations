@@ -114,7 +114,11 @@ export {
     SocialCount,
     type SocialCountProps,
 } from "./compositions/SocialCount.tsx";
-export { SortMenu, type SortMenuProps } from "./compositions/SortMenu.tsx";
+export {
+    SortMenu,
+    type SortMenuProps,
+    type SortOption,
+} from "./compositions/SortMenu.tsx";
 export { StatCard, type StatCardProps } from "./compositions/StatCard.tsx";
 export {
     ToolCallDetails,

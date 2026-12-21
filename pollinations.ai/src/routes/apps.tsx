@@ -14,6 +14,7 @@ import {
     SearchIcon,
     Skeleton,
     SortMenu,
+    type SortOption,
     StableLabel,
     Surface,
     TabButton,
@@ -53,15 +54,10 @@ export const Route = createFileRoute("/apps")({
     component: AppsPage,
 });
 
-const SORT_LABELS: Record<AppSort, string> = {
-    fresh: "New",
-    buzz: "Popular",
+const APP_SORT_OPTIONS: Record<AppSort, SortOption> = {
+    fresh: { label: "New", icon: ClockIcon },
+    buzz: { label: "Popular", icon: TrendUpIcon },
 };
-
-const SORT_ICONS = {
-    fresh: ClockIcon,
-    buzz: TrendUpIcon,
-} satisfies Record<AppSort, typeof ClockIcon>;
 
 /** Every ranking falls back to freshness, then name for a stable final order. */
 function compareApps(sort: AppSort) {
@@ -366,7 +362,6 @@ function AppsPage() {
         [search.platform],
     );
     const sort = search.sort ?? "fresh";
-    const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
     const { data: apps, loading, failed } = useAppDirectory();
 
@@ -563,20 +558,14 @@ function AppsPage() {
 
                         <SortMenu
                             label="Sort apps"
-                            labels={SORT_LABELS}
+                            options={APP_SORT_OPTIONS}
                             value={sort}
                             onChange={(value) =>
                                 updateSearch({
                                     sort: value === "fresh" ? undefined : value,
                                 })
                             }
-                        >
-                            <StableLabel
-                                text={SORT_LABELS[sort]}
-                                options={Object.values(SORT_LABELS)}
-                                prefix={<SortIcon className="size-4" />}
-                            />
-                        </SortMenu>
+                        />
                     </div>
                 </div>
 

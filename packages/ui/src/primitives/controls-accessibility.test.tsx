@@ -26,6 +26,7 @@ import { DropdownItem } from "./DropdownItem.tsx";
 import { Field } from "./Field.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { Input } from "./Input.tsx";
+import { ClockIcon, SortIcon } from "./icons/index.tsx";
 import { TableHeaderCell } from "./Table.tsx";
 import { Textarea } from "./Textarea.tsx";
 
@@ -123,12 +124,13 @@ describe("shared control accessibility", () => {
                 />
                 <SortMenu
                     label="Sort vendors"
-                    labels={{ name: "Name", added: "Date added" }}
+                    options={{
+                        name: { label: "Name", icon: SortIcon },
+                        added: { label: "New", icon: ClockIcon },
+                    }}
                     value="added"
                     onChange={vi.fn()}
-                >
-                    <span>↓</span>
-                </SortMenu>
+                />
             </>,
         );
         expect(html).toContain('aria-label="Search vendors"');
@@ -140,17 +142,20 @@ describe("shared control accessibility", () => {
                 <SearchInput label="Search" value="" onChange={vi.fn()} />,
             ),
         ).not.toContain("Clear search");
-        expect(html).toContain('aria-label="Sort vendors by Date added"');
+        expect(html).toContain('aria-label="Sort vendors by New"');
     });
 
     it("moves focus through sort options without intercepting selection or dismissal", () => {
         const onChange = vi.fn();
         const dropdown = SortMenu({
             label: "Sort keys",
-            labels: { name: "Name", added: "Date added", budget: "Budget" },
+            options: {
+                name: { label: "Name", icon: SortIcon },
+                added: { label: "New", icon: ClockIcon },
+                budget: { label: "Budget", icon: SortIcon },
+            },
             value: "added",
             onChange,
-            children: "Sort",
         });
         const close = vi.fn();
         const menu = dropdown.props.children(close);

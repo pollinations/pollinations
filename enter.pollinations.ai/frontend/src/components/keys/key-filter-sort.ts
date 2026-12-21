@@ -1,13 +1,7 @@
 import { matchesSearch } from "@pollinations/ui";
 import type { ApiKey } from "./types.ts";
 
-export const KEY_SORT_LABELS = {
-    "recently-used": "Recently used",
-    budget: "Budget left",
-    created: "Date created",
-    name: "Name",
-};
-export type KeySort = keyof typeof KEY_SORT_LABELS;
+export type KeySort = "created" | "recently-used" | "budget" | "name";
 
 const time = (date?: string | null) => (date ? new Date(date).getTime() : 0);
 

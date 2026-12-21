@@ -9640,6 +9640,11 @@ fixtureTest(
             githubId: nextAllowedGithubId(),
             githubUsername: `agent-${crypto.randomUUID().slice(0, 8)}`,
         });
+        const enterEnv = {
+            ...env,
+            BETTER_AUTH_URL: "https://enter.test",
+            GEN_BASE_URL: "https://gen.pollinations.ai",
+        };
         const enterApi = await createEnterFrontendApi();
         const authorization = await sessionAuthorization(callerUserId);
         const createAgent = async (name: string) =>
@@ -9661,11 +9666,7 @@ fixtureTest(
                         ),
                     }),
                 }),
-                {
-                    ...env,
-                    BETTER_AUTH_URL: "https://enter.test",
-                    GEN_BASE_URL: "https://gen.pollinations.ai",
-                },
+                enterEnv,
             );
         const created = await createAgent("unlisted-base");
         expect(created.status, await created.clone().text()).toBe(200);

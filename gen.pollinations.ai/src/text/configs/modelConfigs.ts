@@ -1437,6 +1437,16 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "global.anthropic.claude-sonnet-5-5",
             defaultOptions: { max_tokens: 128000 },
         }),
+    "anthropic/claude-sonnet-5.6": () =>
+        createAnthropicConfig({
+            model: "claude-sonnet-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-sonnet-5.6:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
     "anthropic/claude-haiku-5.5": () =>
         createAnthropicConfig({
             model: "claude-haiku-5-5",

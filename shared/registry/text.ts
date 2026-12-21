@@ -2863,6 +2863,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1000000,
         isSpecialized: false,
     },
+    "anthropic/claude-sonnet-5.6": {
+        supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoForcedTools,
+        aliases: [],
+        provider: "anthropic",
+        publisher: "Anthropic",
+        category: "text",
+        addedDate: new Date("2026-12-21").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Anthropic global standard rates; 5-minute cache writes.
+            promptTextTokens: perMillion(2),
+            promptCachedTokens: perMillion(0.1),
+            promptCacheWriteTokens: perMillion(2.5),
+            completionTextTokens: perMillion(10),
+        },
+        title: "Claude Sonnet 5.6",
+        description:
+            "Balance speed and intelligence on everyday coding and agentic work, with tools and adaptive reasoning.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.
+        tools: true,
+        reasoning: true,
+        contextLength: 1000000,
+        isSpecialized: false,
+    },
     "anthropic/claude-opus-4.6": {
         supportedParameters: CHAT_PARAMETERS.bedrockClaudeSampling,
         aliases: ["claude-opus-4.5", "claude-opus-4.6"],

@@ -8,6 +8,8 @@ import {
     EmptyState,
     ExternalLinkButton,
     LoadingStatus,
+    matchesSearch,
+    NoMatches,
     PlusIcon,
     SearchIcon,
     Skeleton,
@@ -372,7 +374,6 @@ function AppsPage() {
 
     /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
     const filtered = useMemo(() => {
-        const needle = q?.trim().toLowerCase();
         return apps
             .filter((app) => {
                 if (category) {
@@ -386,15 +387,11 @@ function AppsPage() {
                 if (pollenPay !== undefined && isPollen(app) !== pollenPay) {
                     return false;
                 }
-                if (
-                    needle &&
-                    !`${app.name} ${app.description} ${app.github_username}`
-                        .toLowerCase()
-                        .includes(needle)
-                ) {
-                    return false;
-                }
-                return true;
+                return matchesSearch(q ?? "", [
+                    app.name,
+                    app.description,
+                    app.github_username,
+                ]);
             })
             .sort(compareApps(sort));
     }, [apps, category, platform, pollenPay, q, sort]);
@@ -590,26 +587,20 @@ function AppsPage() {
                 ) : loading ? (
                     <LoadingStatus>Loading apps…</LoadingStatus>
                 ) : filtered.length === 0 ? (
-                    <EmptyState>
-                        No apps match that combination yet.
-                        <span className="mt-4 block">
-                            <Button
-                                intent="neutral"
-                                size="md"
-                                onClick={() => {
-                                    setShown(PAGE);
-                                    updateSearch({
-                                        q: undefined,
-                                        category: undefined,
-                                        platform: undefined,
-                                        pollen: undefined,
-                                    });
-                                }}
-                            >
-                                Clear search and filters
-                            </Button>
-                        </span>
-                    </EmptyState>
+                    <NoMatches
+                        things="apps"
+                        query={q ?? ""}
+                        clearLabel="Clear search and filters"
+                        onClear={() => {
+                            setShown(PAGE);
+                            updateSearch({
+                                q: undefined,
+                                category: undefined,
+                                platform: undefined,
+                                pollen: undefined,
+                            });
+                        }}
+                    />
                 ) : (
                     <>
                         <div className="border-t border-transparent">

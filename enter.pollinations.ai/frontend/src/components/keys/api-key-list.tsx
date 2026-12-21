@@ -9,6 +9,7 @@ import {
     InlineLink,
     KeyChip,
     KeyIcon,
+    NoMatches,
     PencilIcon,
     RefreshIcon,
     Section,
@@ -407,11 +408,11 @@ export const ApiKeyList: FC<
                 )}
                 <div className="flex flex-col gap-3">
                     {tabKeys.length > 0 && !shownKeys.length && (
-                        <Surface className="p-6 text-center">
-                            <p className="text-sm text-theme-text-muted">
-                                No keys match “{query.trim()}”.
-                            </p>
-                        </Surface>
+                        <NoMatches
+                            things="keys"
+                            query={query}
+                            onClear={() => setQuery("")}
+                        />
                     )}
                     {!tabKeys.length && (
                         <Surface className="p-6 text-center">

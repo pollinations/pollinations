@@ -11,6 +11,7 @@ import { cn } from "../lib/cn.ts";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { Input, type InputProps } from "../primitives/Input.tsx";
 import { ScrollArea } from "../primitives/ScrollArea.tsx";
+import { SearchClearButton } from "./SearchClearButton.tsx";
 
 export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
     value: string;
@@ -27,7 +28,7 @@ export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
      * the wrapped shell layout and replaces the standalone chevron trigger.
      */
     startContent?: ReactNode;
-    /** Use the rounded search treatment for catalog filters. */
+    /** Use the rounded search treatment, with a button that clears the text. */
     search?: boolean;
     /** Optional class for the suggestions panel. */
     contentClassName?: string;
@@ -141,7 +142,9 @@ export function EditableCombobox({
                     "polli:relative polli:w-full",
                     hasStartContent &&
                         "polli-input-shell polli:flex polli:min-h-10 polli:flex-wrap polli:items-center polli:gap-2 polli:border polli:rounded-lg polli:px-2 polli:py-1",
-                    search && hasStartContent && "polli-search polli:px-3",
+                    search &&
+                        hasStartContent &&
+                        "polli-search polli:pl-3 polli:pr-10",
                 )}
             >
                 {startContent}
@@ -160,7 +163,15 @@ export function EditableCombobox({
                         )}
                     />
                 </Combobox.Input>
-                {hasOptions && !hasStartContent && (
+                {search && value && (
+                    <SearchClearButton
+                        inputRef={inputRef}
+                        onClear={() => onChange("")}
+                        // The text is on the last row when filters wrap.
+                        className="polli:absolute polli:bottom-1 polli:right-1"
+                    />
+                )}
+                {hasOptions && !hasStartContent && !(search && value) && (
                     <Combobox.Trigger
                         aria-label="Show options"
                         className="polli-control polli:absolute polli:right-0 polli:top-0 polli:flex polli:h-full polli:w-10 polli:cursor-pointer polli:items-center polli:justify-center polli:rounded-r-lg polli:text-theme-text-muted polli:hover:text-theme-text-strong"

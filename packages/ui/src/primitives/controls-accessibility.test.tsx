@@ -134,6 +134,12 @@ describe("shared control accessibility", () => {
         expect(html).toContain('aria-label="Search vendors"');
         expect(html).toContain('placeholder="Vendor or account…"');
         expect(html).toContain('value="two words "');
+        expect(html).toContain('aria-label="Clear search"');
+        expect(
+            renderToStaticMarkup(
+                <SearchInput label="Search" value="" onChange={vi.fn()} />,
+            ),
+        ).not.toContain("Clear search");
         expect(html).toContain('aria-label="Sort vendors by Date added"');
     });
 

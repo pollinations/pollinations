@@ -20,6 +20,7 @@ import {
     ImageIcon,
     InlineLink,
     LinkIcon,
+    NoMatches,
     SearchIcon,
     Section,
     Surface,
@@ -298,6 +299,11 @@ export function MediaResults() {
                 source={source}
                 type={type}
                 query={query}
+                onClear={() => {
+                    setSearch("");
+                    setQuery("");
+                    setType("");
+                }}
             />
         </>
     );
@@ -307,10 +313,12 @@ function MediaList({
     source,
     type,
     query,
+    onClear,
 }: {
     source: Source;
     type: TypeFilter;
     query: string;
+    onClear: () => void;
 }) {
     const columns = columnsFor(source);
     const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
@@ -538,7 +546,12 @@ function MediaList({
                                     ) : paused ? (
                                         "No matches in the files searched so far."
                                     ) : query || type ? (
-                                        "No files match your filters."
+                                        <NoMatches
+                                            things="files"
+                                            query={query}
+                                            clearLabel="Clear search and filters"
+                                            onClear={onClear}
+                                        />
                                     ) : source === "uploaded" ? (
                                         "No uploads yet."
                                     ) : (

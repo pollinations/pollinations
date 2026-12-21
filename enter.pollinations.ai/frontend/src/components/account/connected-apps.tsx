@@ -5,6 +5,8 @@ import {
     Button,
     InlineLink,
     LockIcon,
+    matchesSearch,
+    NoMatches,
     SearchInput,
     Section,
     Text,
@@ -242,11 +244,12 @@ export function ConnectedApps() {
         : availableToolkits.slice(0, 6);
     const searchQuery = search.trim();
     const searching = toolkitsLoading || loadedSearch !== searchQuery;
-    const normalizedSearch = searchQuery.toLowerCase();
     const displayedConnections = connections.filter((connection) =>
-        [connection.name, connection.alias, connection.toolkit]
-            .filter(Boolean)
-            .some((value) => value?.toLowerCase().includes(normalizedSearch)),
+        matchesSearch(searchQuery, [
+            connection.name,
+            connection.alias,
+            connection.toolkit,
+        ]),
     );
 
     return (
@@ -353,13 +356,19 @@ export function ConnectedApps() {
                         !connectionsError &&
                         !toolkitsError &&
                         displayedConnections.length === 0 &&
-                        displayedToolkits.length === 0 && (
+                        displayedToolkits.length === 0 &&
+                        (searchQuery ? (
+                            <NoMatches
+                                things="apps"
+                                query={searchQuery}
+                                onClear={() => setSearch("")}
+                            />
+                        ) : (
                             <Text size="sm" tone="muted">
-                                {searchQuery
-                                    ? `No apps found for “${searchQuery}”. Try another search.`
-                                    : "No more apps to show. Search for another app to connect."}
+                                No more apps to show. Search for another app to
+                                connect.
                             </Text>
-                        )}
+                        ))}
                 </div>
             </SectionContent>
 

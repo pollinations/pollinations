@@ -106,9 +106,7 @@ function exchangeCode(code: string, verifier = VERIFIER) {
 }
 
 describe("Better Auth OAuth Provider", () => {
-    test("rejects a wrong PKCE verifier", async ({
-        googleSessionToken: sessionToken,
-    }) => {
+    test("rejects a wrong PKCE verifier", async ({ sessionToken }) => {
         const response = await authorize(sessionToken);
         const callback = await confirmDashboardAccount(
             response,
@@ -123,9 +121,7 @@ describe("Better Auth OAuth Provider", () => {
         });
     });
 
-    test("does not exchange the same code twice", async ({
-        googleSessionToken: sessionToken,
-    }) => {
+    test("does not exchange the same code twice", async ({ sessionToken }) => {
         const { callback } = await completeFlow(sessionToken);
         const replay = await exchangeCode(
             callback.searchParams.get("code") || "",
@@ -178,7 +174,7 @@ describe("Better Auth OAuth Provider", () => {
     });
 
     test("returns the admin role through UserInfo", async ({
-        googleSessionToken: sessionToken,
+        sessionToken,
     }) => {
         const db = drizzle(env.DB, { schema });
         const current = await SELF.fetch(`${BASE}/api/auth/get-session`, {
@@ -221,42 +217,22 @@ describe("Better Auth OAuth Provider", () => {
         });
     });
 
-    test("a linked Google account cannot elevate a GitHub session, even on direct continuation", async ({
-        sessionToken,
-        mocks,
-    }) => {
+    // The GitHub session above reaches admin too; the role decides, not the provider.
+    test("a Google sign-in reaches the admin role", async ({ mocks }) => {
         await mocks.enable("google", "tinybird");
-        const google = await signInWithProvider("google");
-        const db = drizzle(env.DB);
-        await db
+        const login = await signInWithProvider("google");
+        await drizzle(env.DB)
             .update(schema.user)
             .set({ role: "admin" })
             .where(eq(schema.user.email, "test@example.com"));
-        expect((await completeFlow(google)).profile.role).toBe("admin");
-        const Cookie = `better-auth.session_token=${sessionToken}`;
-        const update = await SELF.fetch(`${BASE}/api/auth/update-session`, {
-            method: "POST",
-            headers: {
-                Cookie,
-                Origin: BASE,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({ googleVerified: true }),
-        });
-        expect(update.ok).toBe(false);
-        const redirect = await confirmDashboardAccount(
-            await authorize(sessionToken),
-            Cookie,
-        );
-        expect(redirect.origin + redirect.pathname).toBe(`${BASE}/app/sign-in`);
-        expect(redirect.searchParams.has("code")).toBe(false);
+        expect((await completeFlow(login)).profile.role).toBe("admin");
     });
 
     test("the retired staging client cannot authorize", async ({
-        googleSessionToken,
+        sessionToken,
     }) => {
         const response = await authorize(
-            googleSessionToken,
+            sessionToken,
             `${stagingOrigin}/auth/callback`,
             "pk_internal_staging",
         );
@@ -265,42 +241,31 @@ describe("Better Auth OAuth Provider", () => {
         expect(redirect.searchParams.get("error")).toBe("invalid_client");
     });
 
-    test.for(["unverified", "different email"])(
-        "Google sign-in with %s cannot open internal apps",
-        async (reason, { googleSessionToken: _google, mocks }) => {
-            await mocks.enable("google", "tinybird");
-            if (reason === "unverified")
-                mocks.google.state.user.emailVerified = false;
-            else mocks.google.state.user.email = "other@example.com";
-            const login = await signInWithProvider("google");
-            const redirect = await confirmDashboardAccount(
-                await authorize(login),
-                `better-auth.session_token=${login}`,
-            );
-            expect(redirect.pathname).toBe("/app/sign-in");
-            expect(redirect.searchParams.has("code")).toBe(false);
+    test.for(["signed out", "expired"])(
+        "an admin token loses privileges once its issuing session is %s",
+        async (reason, { sessionToken }) => {
+            const db = drizzle(env.DB);
+            await db
+                .update(schema.user)
+                .set({ role: "admin" })
+                .where(eq(schema.user.email, "test@example.com"));
+            const { token, profile } = await completeFlow(sessionToken);
+            expect(profile.role).toBe("admin");
+            if (reason === "expired")
+                await db
+                    .update(schema.session)
+                    .set({ expiresAt: new Date(Date.now() - 1000) });
+            else await db.delete(schema.session);
+            const info = await SELF.fetch(`${BASE}/api/auth/oauth2/userinfo`, {
+                headers: { Authorization: `Bearer ${token.access_token}` },
+            });
+            const { role } = (await info.json()) as { role?: string };
+            expect(role).not.toBe("admin");
         },
     );
 
-    test("an old dashboard token loses privileges when its issuing session lacks Google proof", async ({
-        googleSessionToken,
-    }) => {
-        const db = drizzle(env.DB);
-        await db
-            .update(schema.user)
-            .set({ role: "admin" })
-            .where(eq(schema.user.email, "test@example.com"));
-        const { token, profile } = await completeFlow(googleSessionToken);
-        expect(profile.role).toBe("admin");
-        await db.update(schema.session).set({ googleVerified: false });
-        const info = await SELF.fetch(`${BASE}/api/auth/oauth2/userinfo`, {
-            headers: { Authorization: `Bearer ${token.access_token}` },
-        });
-        expect(await info.json()).toMatchObject({ role: "user" });
-    });
-
     test("authenticates non-admins with a user role", async ({
-        googleSessionToken: sessionToken,
+        sessionToken,
     }) => {
         const { authorization, tokenResponse, userinfo, profile } =
             await completeFlow(sessionToken);
@@ -356,7 +321,7 @@ test("both private image URLs redirect only raster candidates to Enter", async (
 });
 
 test.for(["google", "github"] as const)(
-    "only a Google sign-in resumes the signed OAuth request (%s)",
+    "a %s sign-in resumes the signed OAuth request",
     async (provider, { sessionToken, mocks }) => {
         await mocks.enable(provider, "tinybird");
         const authorization = await authorize(sessionToken);
@@ -433,14 +398,8 @@ test.for(["google", "github"] as const)(
             redirect: "manual",
         });
         expect(completed.status).toBe(302);
-        // The provider plugin resumes the signed request inside the callback, so
-        // only Google's return may land on the app with a code.
+        // The provider plugin resumes the signed request inside the callback.
         const app = new URL(completed.headers.get("Location") || "", BASE);
-        if (provider === "github") {
-            expect(app.origin + app.pathname).toBe(`${BASE}/app/sign-in`);
-            expect(app.searchParams.has("code")).toBe(false);
-            return;
-        }
         expect(app.origin + app.pathname).toBe(REDIRECT_URI);
         expect(app.searchParams.get("state")).toBe("test-state");
         expect(app.searchParams.get("code")).toBeTruthy();
@@ -456,7 +415,7 @@ for (const [app, clientId] of [
 ]) {
     for (const domain of ["myceli.ai", "pollinations.ai"]) {
         test(`accepts the registered ${app}.${domain} callback`, async ({
-            googleSessionToken: sessionToken,
+            sessionToken,
         }) => {
             const redirectUri = `https://${app}.${domain}/auth/callback`;
             const response = await authorize(
@@ -476,7 +435,7 @@ for (const [app, clientId] of [
 }
 
 test("accepts the registered docs and pitch callbacks", async ({
-    googleSessionToken: sessionToken,
+    sessionToken,
 }) => {
     for (const redirectUri of [
         "https://docs.pollinations.ai/auth/callback",

@@ -10,11 +10,7 @@
     "23820": {
       "merge_sha": "cfef7cbe0c8178aacac057a24e15420280f097fb",
       "merged_at": "2026-12-21T18:15:38Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     }
   },
   "production": "b0595ef4e70fbe41278ff82619ce401a43421534",

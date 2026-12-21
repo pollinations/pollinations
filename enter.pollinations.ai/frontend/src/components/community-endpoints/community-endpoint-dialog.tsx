@@ -58,6 +58,7 @@ import {
     providerModelHelper,
     readError,
     toEndpointPayload,
+    VISIBILITY_LABELS,
 } from "./types.ts";
 
 export function getCommunityEndpointSubmitDisabledReason({
@@ -585,9 +586,10 @@ export function CommunityEndpointDialog({
                             intent="danger"
                             title="Queued changes will be cancelled"
                         >
-                            Saving this model as Private removes its queued
-                            changes. Publishing it again starts a new 3-hour
-                            wait.
+                            Saving this model as{" "}
+                            {VISIBILITY_LABELS[form.visibility]} removes its
+                            queued changes. Publishing it again starts a new
+                            3-hour wait.
                         </Alert>
                     )}
 

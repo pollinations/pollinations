@@ -623,7 +623,7 @@ const percent = (succeeded: number, total: number) =>
 
 function printHealth(
     report: ModelHealthReport,
-    isPublic: boolean,
+    visibility: MyModel["visibility"] | undefined,
     listing?: ListingHealth,
 ) {
     const succeeded = report.days.reduce((sum, d) => sum + d.succeeded, 0);
@@ -636,12 +636,13 @@ function printHealth(
             `${listing.success_rate.toFixed(1)}% success over the last ${listing.requests} calls · ${verdict} (listing needs over 80%; once hidden, it returns above 85%)\n`,
         );
     } else {
-        // No catalog rate: private, or public and listed until calls count.
-        const status = !isPublic
-            ? " · private, not listed"
-            : listing
-              ? " · listed"
-              : "";
+        // No catalog rate: not public, or public and listed until calls count.
+        const status =
+            visibility !== "public"
+                ? ` · ${visibility ?? "private"}, not listed`
+                : listing
+                  ? " · listed"
+                  : "";
         process.stdout.write(
             calls
                 ? `${percent(succeeded, calls)} success over ${calls} calls in 7 days${status}\n`
@@ -724,7 +725,7 @@ const health = new Command("health")
                 : undefined;
             if (getOutputMode() === "json") {
                 printResult({ ...report, listing: listing ?? null });
-            } else printHealth(report, isPublic, listing);
+            } else printHealth(report, model?.visibility, listing);
         } catch (err) {
             fail("Failed to load model health", err);
         }

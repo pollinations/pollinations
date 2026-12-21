@@ -9613,6 +9613,71 @@ fixtureTest(
     },
 );
 
+fixtureTest(
+    "accepts another owner's unlisted model as an agent's base model, but not a private one",
+    async () => {
+        const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
+        const modelName = `base-${crypto.randomUUID().slice(0, 8)}`;
+        const endpointId = crypto.randomUUID();
+        await insertCommunityEndpoints({
+            id: endpointId,
+            ownerUserId: await createTestUser({
+                githubId: nextAllowedGithubId(),
+                githubUsername: ownerGithubUsername,
+            }),
+            visibility: "unlisted",
+            name: modelName,
+            baseUrl: "https://api.example.com/v1",
+            upstreamModel: "gpt-4.1-mini",
+            bearerTokenCiphertext: await encryptSecret(
+                "Bearer sk_saved_token",
+                env.BETTER_AUTH_SECRET,
+            ),
+            createdAt: new Date(),
+            updatedAt: new Date(),
+        });
+        const callerUserId = await createTestUser({
+            githubId: nextAllowedGithubId(),
+            githubUsername: `agent-${crypto.randomUUID().slice(0, 8)}`,
+        });
+        const enterApi = await createEnterFrontendApi();
+        const authorization = await sessionAuthorization(callerUserId);
+        const createAgent = async (name: string) =>
+            fetchEnterApi(
+                enterApi,
+                new Request("https://enter.test/api/account/agents", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: authorization,
+                    },
+                    body: JSON.stringify({
+                        name,
+                        title: "Agent on an unlisted model",
+                        systemPrompt: "Answer briefly.",
+                        baseModel: communityModelId(
+                            ownerGithubUsername,
+                            modelName,
+                        ),
+                    }),
+                }),
+                {
+                    ...env,
+                    BETTER_AUTH_URL: "https://enter.test",
+                    GEN_BASE_URL: "https://gen.pollinations.ai",
+                },
+            );
+        const created = await createAgent("unlisted-base");
+        expect(created.status, await created.clone().text()).toBe(200);
+
+        await db
+            .update(communityEndpointTable)
+            .set({ visibility: "private" })
+            .where(eq(communityEndpointTable.id, endpointId));
+        expect((await createAgent("private-base")).status).toBe(400);
+    },
+);
+
 fixtureTest("creates, edits, routes, and deletes managed agents", async () => {
     const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
     const modelName = `model-${crypto.randomUUID().slice(0, 8)}`;

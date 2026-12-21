@@ -313,7 +313,7 @@ async function queryCommunityModelRegistryEntries(
         const pendingPayload = proxyState?.pending?.payload ?? null;
         if (
             proxyState?.pending &&
-            row.visibility === "public" &&
+            row.visibility !== "private" &&
             pendingPayload
         ) {
             const pendingDefinition = communityModelDefinition({

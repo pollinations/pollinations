@@ -4,6 +4,7 @@ import {
     type CommunityEndpointModality,
     type CommunityEndpointPrices,
     type CommunityModelParts,
+    canAccessCommunityModel,
     communityModelId,
     effectiveCommunityEndpointVisibility,
     isCommunityFallbackBalanceAllowed,
@@ -154,7 +155,18 @@ export async function findReferenceableCommunityModel(
               ),
           })
         : undefined;
-    return target && !shouldConcealTarget(ownerUserId, target)
+    return target &&
+        canAccessCommunityModel(
+            {
+                ownerUserId: target.ownerUserId,
+                visibility: effectiveCommunityEndpointVisibility(
+                    target.visibility,
+                    target.pendingVisibility,
+                    target.pendingAt,
+                ),
+            },
+            ownerUserId,
+        )
         ? target
         : undefined;
 }

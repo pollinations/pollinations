@@ -73,6 +73,8 @@ export const ApiKeyList: FC<
     const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
+    // Hidden at once: the list still holds them until its refresh lands.
+    const [deletedIds, setDeletedIds] = useState<string[]>([]);
     const [rotatingKey, setRotatingKey] = useState<ApiKey | null>(null);
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState<KeySort>("created");
@@ -89,6 +91,7 @@ export const ApiKeyList: FC<
         setDeleteError(null);
         try {
             await onDelete(deletingKey.id);
+            setDeletedIds((ids) => [...ids, deletingKey.id]);
             setDeletingKey(null);
         } catch (error) {
             setDeleteError(
@@ -105,7 +108,9 @@ export const ApiKeyList: FC<
 
     const now = Date.now();
     const visibleKeys = (apiKeys ?? []).filter(
-        (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > now,
+        (k) =>
+            !deletedIds.includes(k.id) &&
+            (!k.expiresAt || new Date(k.expiresAt).getTime() > now),
     );
 
     function renderKeyCard(apiKey: ApiKey) {

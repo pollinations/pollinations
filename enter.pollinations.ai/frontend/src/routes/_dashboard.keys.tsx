@@ -103,7 +103,8 @@ function KeysPage() {
             param: { id },
         });
         if (!response.ok) throw new Error(await readError(response));
-        await refreshKeys();
+        // Deleted either way: don't hold the dialog for the refresh.
+        void refreshKeys().catch(() => {});
     }
 
     async function handleRotateApiKey(id: string): Promise<string> {

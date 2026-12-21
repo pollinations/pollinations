@@ -75,9 +75,10 @@ afterEach(() => {
 });
 
 describe("GenerationCoordinator", () => {
-    it.each([false, true])(
-        "resumes HappyWan after eviction and disconnect (deadline reached=%s)",
-        async (expired) => {
+    it.each(["success", "timeout", "cache hit"])(
+        "resumes HappyWan after eviction and disconnect (%s)",
+        async (outcome) => {
+            const expired = outcome === "timeout";
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
@@ -209,6 +210,14 @@ describe("GenerationCoordinator", () => {
                 .bind(hold)
                 .run();
             expect(aged.meta.changes).toBe(1);
+            if (outcome === "cache hit") {
+                await env.MEDIA.put(
+                    job.cache.key,
+                    new Response("other result", {
+                        headers: { "content-type": "video/mp4" },
+                    }),
+                );
+            }
             clock.mockReturnValue(
                 expired
                     ? job.handle.deadlineAt
@@ -221,6 +230,15 @@ describe("GenerationCoordinator", () => {
                     .bind(hold)
                     .first(),
             ).toBeNull();
+            if (outcome === "cache hit") {
+                expect(await response.text()).toBe("other result");
+                await waitOnExecutionContext(ctx);
+                expect(calls).toEqual([submit, poll, poll, poll]);
+                expect(
+                    tinybird.state.events.filter((e) => e.isBilledUsage),
+                ).toHaveLength(0);
+                return;
+            }
             if (expired) {
                 expect(response.status).toBe(504);
                 expect(await response.text()).toContain("timed out");

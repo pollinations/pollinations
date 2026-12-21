@@ -122,6 +122,8 @@ function generationExecutor(
             async (c, next) => {
                 if (c.var.model.resolved !== model)
                     throw new Error("Prediction model changed");
+                // A cache hit can end execution before the first attempt.
+                c.set("walletHold", completion.job.hold);
                 c.set("safetyHeaders", safetyHeaders);
                 await next();
             },

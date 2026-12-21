@@ -360,6 +360,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         } catch {
             this.step = undefined;
             const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            if (pending?.handle) {
+                await this.schedulePoll(pending.handle);
+                return;
+            }
             if (
                 pending?.providerJob &&
                 pending.admittedAt &&

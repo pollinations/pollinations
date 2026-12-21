@@ -68,7 +68,7 @@ async function validateAgainstRegistry(modelName, fetcher, kind, context) {
             model: find(models, names[0]) ?? find(publicModels, names[0]),
         };
 
-        // A key that can pay for none of this kind (e.g. quest credit and
+    // A key that can pay for none of this kind (e.g. quest credit and
     // paid-only video models) sees an empty list; suggest from the public
     // list instead so the message can still name the closest model.
     const suggestionSource = models.length > 0 ? models : publicModels;

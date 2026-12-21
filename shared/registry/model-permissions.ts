@@ -4,6 +4,7 @@ import { HTTPException } from "hono/http-exception";
 import { isUserBanned } from "../auth/ban.ts";
 import {
     COMMUNITY_MODALITY_SPEC,
+    canAccessCommunityModel,
     communityModelId,
     effectiveCommunityEndpointVisibility,
     legacyCommunityModelId,
@@ -62,10 +63,12 @@ async function modelPermissions(
     values: readonly string[],
     strict: boolean,
     ownerUserId?: string,
+    appOwnerId?: string,
 ): Promise<string[]> {
     const permissions = await resolveModelPermissions(dbBinding, values, {
         strict,
         ownerUserId,
+        appOwnerId,
     });
     return [
         ...MODEL_CATEGORIES.filter((category) => permissions.has(category)),
@@ -77,8 +80,9 @@ export async function toModelPermissions(
     dbBinding: D1Database,
     values: readonly string[],
     ownerUserId?: string,
+    appOwnerId?: string,
 ): Promise<string[]> {
-    return modelPermissions(dbBinding, values, true, ownerUserId);
+    return modelPermissions(dbBinding, values, true, ownerUserId, appOwnerId);
 }
 
 /**
@@ -92,11 +96,13 @@ export async function keyAllowsModelPermissions(
     {
         strict = true,
         ownerUserId,
-    }: { strict?: boolean; ownerUserId?: string } = {},
+        appOwnerId,
+    }: { strict?: boolean; ownerUserId?: string; appOwnerId?: string } = {},
 ): Promise<boolean> {
     const permissions = await resolveModelPermissions(dbBinding, values, {
         strict,
         ownerUserId,
+        appOwnerId,
     });
     return [...permissions].every(([value, model]) =>
         model ? keyAllowsModel(models, value, model) : models.includes(value),
@@ -144,7 +150,8 @@ async function resolveModelPermissions(
     {
         strict = true,
         ownerUserId,
-    }: { strict?: boolean; ownerUserId?: string } = {},
+        appOwnerId,
+    }: { strict?: boolean; ownerUserId?: string; appOwnerId?: string } = {},
 ): Promise<Map<string, ModelMatch | null>> {
     const permissions = new Map<string, ModelMatch | null>();
     const communityIds: string[] = [];
@@ -164,6 +171,7 @@ async function resolveModelPermissions(
         dbBinding,
         communityIds,
         ownerUserId,
+        appOwnerId,
     );
     const unknown = communityIds.find((id) => !community.has(id));
     if (unknown !== undefined && strict) {
@@ -182,6 +190,7 @@ async function communityModels(
     dbBinding: D1Database,
     ids: readonly string[],
     ownerUserId?: string,
+    appOwnerId?: string,
 ): Promise<Map<string, ModelMatch & { id: string }>> {
     const parsed = ids.flatMap((id) => {
         const model = parseCommunityModelId(id);
@@ -228,17 +237,23 @@ async function communityModels(
                 row.owner === ownerGithubUsername && row.name === modelName,
         );
         if (!row) continue;
-        // Private models of other users (and any model of a banned owner)
+        // Inaccessible models (and any model of a banned owner)
         // must look identical to a missing model: no existence or modality
         // oracle through key creation, editing or delegated grants.
         if (
             isUserBanned(row) ||
-            (row.ownerUserId !== ownerUserId &&
-                effectiveCommunityEndpointVisibility(
-                    row.visibility,
-                    row.pendingVisibility,
-                    row.pendingAt,
-                ) === "private")
+            !canAccessCommunityModel(
+                {
+                    ownerUserId: row.ownerUserId,
+                    visibility: effectiveCommunityEndpointVisibility(
+                        row.visibility,
+                        row.pendingVisibility,
+                        row.pendingAt,
+                    ),
+                },
+                ownerUserId,
+                appOwnerId,
+            )
         )
             continue;
         // As in gen's catalog: agents are text models and a proxy's modality

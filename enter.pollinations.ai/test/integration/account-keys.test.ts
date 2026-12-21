@@ -1549,6 +1549,14 @@ describe("Account Key Management API", () => {
                     ...base,
                 },
                 {
+                    id: "other-app",
+                    ownerUserId: "other-owner",
+                    name: "app-model",
+                    upstreamModel: "app-model",
+                    visibility: "app",
+                    ...base,
+                },
+                {
                     id: "other-public",
                     ownerUserId: "other-owner",
                     name: "public-model",
@@ -1577,6 +1585,7 @@ describe("Account Key Management API", () => {
             ]);
 
             const secret = communityModelId("model-owner", "secret-model");
+            const appModel = communityModelId("model-owner", "app-model");
             const create = (token: string, allowedModels: string[]) =>
                 call(token, "/keys", "POST", {
                     name: "scoped",
@@ -1588,6 +1597,7 @@ describe("Account Key Management API", () => {
             // and a delegated key cannot grant it either.
             for (const model of [
                 secret,
+                appModel,
                 communityModelId("model-owner", "missing-model"),
                 communityModelId("banned-owner", "banned-model"),
             ]) {
@@ -1634,6 +1644,35 @@ describe("Account Key Management API", () => {
             const own = await create(ownerToken, [secret]);
             expect(own.status).toBe(200);
             expect((await own.json()).permissions.models).toEqual([secret]);
+
+            const redirectUri = "https://app.example/callback";
+            const app = await call(ownerToken, "/keys", "POST", {
+                name: "client",
+                type: "publishable",
+                redirectUris: [redirectUri],
+            });
+            const consent = {
+                requestedClientId: (await app.json()).key,
+                redirectUri,
+            };
+            const visitor = await call(accountToken, "/keys", "POST", {
+                name: "visitor",
+                consent,
+                allowedModels: [appModel],
+            });
+            expect(visitor.status).toBe(200);
+            const url = `/keys/${(await visitor.json()).id}`;
+            const edit = (model: string) =>
+                call(accountToken, url, "PATCH", { allowedModels: [model] });
+            expect((await edit(secret)).status).toBe(400);
+            expect((await edit(appModel)).status).toBe(200);
+            expect(
+                (
+                    await call(accountToken, `/keys/${target.id}`, "PATCH", {
+                        allowedModels: [appModel],
+                    })
+                ).status,
+            ).toBe(400);
         });
     });
 

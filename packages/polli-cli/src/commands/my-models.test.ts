@@ -193,6 +193,9 @@ describe("modelBody", () => {
     });
 
     it("sends the paid-only choice only when the flag is given", () => {
+        expect(modelBody({ visibility: "app" }, false)).toEqual({
+            visibility: "app",
+        });
         expect(modelBody({ visibility: "public" }, false)).toEqual({
             visibility: "public",
         });

@@ -277,11 +277,11 @@ async function queryCommunityModelRegistryEntries(
                 };
             }
         }
-        // The stored public configuration survives Private, but private calls
-        // are free. Fallback linking compares prices, so a private model only
+        // The stored public configuration survives unpublishing. Nonpublic calls
+        // are free. Fallback linking compares prices, so a nonpublic model only
         // reaches free targets.
         const runtimeEndpoint =
-            effectiveVisibility === "private"
+            effectiveVisibility !== "public"
                 ? {
                       ...communityEndpoint,
                       paidOnly: false,

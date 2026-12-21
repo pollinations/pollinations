@@ -10,10 +10,11 @@ import {
 import {
     COMMUNITY_ENDPOINT_DESCRIPTION_MAX_LENGTH,
     COMMUNITY_ENDPOINT_TITLE_MAX_LENGTH,
+    COMMUNITY_ENDPOINT_VISIBILITIES,
 } from "@shared/community-endpoints.ts";
 import type { ReactElement, ReactNode } from "react";
 import { ModelFormRow } from "./model-form-row.tsx";
-import type { ModelListingFormState } from "./types.ts";
+import { type ModelListingFormState, VISIBILITY_LABELS } from "./types.ts";
 
 function ListingInputRow({
     label,
@@ -65,37 +66,34 @@ export function ModelListingFields({
         value: string,
     ) => void;
 }) {
-    const isPublic = form.visibility === "public";
-    const visibilityHelp = isPublic
-        ? isAgent
+    const visibilityHelp = {
+        app: isAgent
+            ? "You and anyone with a key issued through any of your apps can find and call this agent. Callers pay for models, tools and safety checks."
+            : "You and anyone with a key issued through any of your apps can find and call this model. Generation costs $0. Callers pay safety fees and your provider may charge you for every call.",
+        public: isAgent
             ? "Listed in /models and callable by anyone. Calls use the caller’s balance and key permissions."
-            : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at $0 for free generation. Safety fees still apply."
-        : isAgent
-          ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
-          : canPublish
-            ? "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
-            : "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. It appears in /models only with your key. Public publishing requires approval.";
+            : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at $0 for free generation. Safety fees still apply.",
+        private: isAgent
+            ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
+            : "Only you can use it. Generation costs $0, but safety fees still apply and your provider may charge you. Your public prices and fallbacks are saved.",
+    }[form.visibility];
     const visibilityOptions = (
         <ButtonGroup aria-label="Model visibility">
-            <TabButton
-                active={!isPublic}
-                onClick={() => onChange("visibility", "private")}
-                size="sm"
-                className="min-w-24 gap-1.5"
-            >
-                {!isPublic && <CheckIcon className="h-3.5 w-3.5" />}
-                Private
-            </TabButton>
-            <TabButton
-                active={isPublic}
-                disabled={!canPublish}
-                onClick={() => onChange("visibility", "public")}
-                size="sm"
-                className="min-w-24 gap-1.5"
-            >
-                {isPublic && <CheckIcon className="h-3.5 w-3.5" />}
-                Public
-            </TabButton>
+            {COMMUNITY_ENDPOINT_VISIBILITIES.map((visibility) => (
+                <TabButton
+                    key={visibility}
+                    active={form.visibility === visibility}
+                    disabled={visibility === "public" && !canPublish}
+                    onClick={() => onChange("visibility", visibility)}
+                    size="sm"
+                    className="gap-1.5 sm:min-w-24"
+                >
+                    {form.visibility === visibility && (
+                        <CheckIcon className="h-3.5 w-3.5" />
+                    )}
+                    {VISIBILITY_LABELS[visibility]}
+                </TabButton>
+            ))}
         </ButtonGroup>
     );
     return (
@@ -185,7 +183,14 @@ export function ModelListingFields({
                 </>
             )}
 
-            <ModelFormRow label="Visibility" help={visibilityHelp}>
+            <ModelFormRow
+                label="Visibility"
+                help={
+                    canPublish
+                        ? visibilityHelp
+                        : `${visibilityHelp} Public publishing requires approval.`
+                }
+            >
                 {visibilityOptions}
             </ModelFormRow>
         </div>

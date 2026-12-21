@@ -62,7 +62,7 @@ interface MyModelBase {
     url?: string;
     baseUrl?: string;
     upstreamModel?: string;
-    visibility: "private" | "public";
+    visibility: "private" | "app" | "public";
     // Queued visibility/pricing that only applies at effectiveAt.
     pending: { effectiveAt: string; [key: string]: unknown } | null;
     createdAt: string;
@@ -175,8 +175,12 @@ export function modelBody(
     }
 
     if (opts.visibility !== undefined) {
-        if (opts.visibility !== "private" && opts.visibility !== "public") {
-            fail("--visibility must be 'private' or 'public'");
+        if (
+            opts.visibility !== "private" &&
+            opts.visibility !== "app" &&
+            opts.visibility !== "public"
+        ) {
+            fail("--visibility must be 'private', 'app' or 'public'");
         }
         body.visibility = opts.visibility;
     }
@@ -351,7 +355,7 @@ const create = addPriceOptions(
         .option("--bearer-token <token>", "Upstream bearer token")
         .option(
             "--visibility <visibility>",
-            "Model visibility: private (default) or public",
+            "Model visibility: private (default), app or public",
         )
         .option(
             "--paid-only",
@@ -424,7 +428,7 @@ const update = addPriceOptions(
         .option("--bearer-token <token>", "Upstream bearer token")
         .option(
             "--visibility <visibility>",
-            "Model visibility: private or public",
+            "Model visibility: private, app or public",
         )
         .option(
             "--paid-only",
@@ -619,7 +623,7 @@ const percent = (succeeded: number, total: number) =>
 
 function printHealth(
     report: ModelHealthReport,
-    isPublic: boolean,
+    visibility: MyModel["visibility"] | undefined,
     listing?: ListingHealth,
 ) {
     const succeeded = report.days.reduce((sum, d) => sum + d.succeeded, 0);
@@ -633,11 +637,14 @@ function printHealth(
         );
     } else {
         // No catalog rate: private, or public and listed until calls count.
-        const status = !isPublic
-            ? " · private, not listed"
-            : listing
-              ? " · listed"
-              : "";
+        const status =
+            visibility === "app"
+                ? " · app, not publicly listed"
+                : visibility !== "public"
+                  ? " · private, not listed"
+                  : listing
+                    ? " · listed"
+                    : "";
         process.stdout.write(
             calls
                 ? `${percent(succeeded, calls)} success over ${calls} calls in 7 days${status}\n`
@@ -720,7 +727,7 @@ const health = new Command("health")
                 : undefined;
             if (getOutputMode() === "json") {
                 printResult({ ...report, listing: listing ?? null });
-            } else printHealth(report, isPublic, listing);
+            } else printHealth(report, model?.visibility, listing);
         } catch (err) {
             fail("Failed to load model health", err);
         }
@@ -728,7 +735,7 @@ const health = new Command("health")
 
 export const myModelsCommand = new Command("my-models")
     .description(
-        "Manage private and published community text, image, video, transcription, and embedding models",
+        "Manage private, app and public community text, image, video, transcription, and embedding models",
     )
     .addCommand(list)
     .addCommand(create)

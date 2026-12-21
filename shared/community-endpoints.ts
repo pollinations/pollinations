@@ -635,11 +635,31 @@ export function normalizeCommunityEndpointInputModalities(
 // Access/visibility of a registered endpoint. Private is the default; choosing
 // public on create or update is allowlist-gated.
 //   private → owner-only callable, shown only to the owner, no owner-set price
+//   app     → owner and keys issued through any of their apps, no owner-set price
 //   public  → anyone callable, listed in the model catalog, priced
-export const COMMUNITY_ENDPOINT_VISIBILITIES = ["private", "public"] as const;
+export const COMMUNITY_ENDPOINT_VISIBILITIES = [
+    "private",
+    "app",
+    "public",
+] as const;
 
 export type CommunityEndpointVisibility =
     (typeof COMMUNITY_ENDPOINT_VISIBILITIES)[number];
+
+export function canAccessCommunityModel(
+    {
+        visibility,
+        ownerUserId,
+    }: Pick<CommunityEndpointRuntime, "visibility" | "ownerUserId">,
+    userId?: string,
+    appOwnerId?: string,
+): boolean {
+    return (
+        visibility === "public" ||
+        ownerUserId === userId ||
+        (visibility === "app" && ownerUserId === appOwnerId)
+    );
+}
 
 /* -------------------------------------------------------------------------
  * Listing storage

@@ -158,9 +158,9 @@ export function CommunityEndpointCard({
 
             {endpoint.type === "proxy" && !isPublic && (
                 <p className="mt-3 px-2 text-sm text-theme-text-muted">
-                    Private calls cost $0 for generation; safety fees still
-                    apply. Your prices, accepted balance, and fallbacks are
-                    saved for when you publish.
+                    Generation costs $0. Safety fees still apply. Your prices,
+                    accepted balance, and fallbacks are saved for when you
+                    publish.
                 </p>
             )}
 

@@ -8,6 +8,7 @@ import { verifyGrantAgent } from "@shared/auth/agent-run-token.ts";
 import {
     API_KEY_START_LENGTH,
     type AuthenticatedApiKey,
+    activeAppOwnerId,
     generateApiKey,
 } from "@shared/auth/api-key.ts";
 import {
@@ -301,6 +302,7 @@ async function grantFromCallerKey(
             grant.allowedModels &&
             (await keyAllowsModelPermissions(db, models, grant.allowedModels, {
                 strict: strictModels,
+                appOwnerId: callerKey.activeAppOwnerId,
                 ownerUserId,
             }))
         )
@@ -2336,10 +2338,23 @@ export const accountRoutes = new Hono<Env>()
             const permissions = parsePermissions(key.permissions) ?? {};
             if (allowedModels !== undefined) {
                 if (allowedModels) {
+                    const app = key.byopClientKeyId
+                        ? await db
+                              .select({
+                                  referenceId: apikeyTable.referenceId,
+                                  prefix: apikeyTable.prefix,
+                                  enabled: apikeyTable.enabled,
+                                  expiresAt: apikeyTable.expiresAt,
+                              })
+                              .from(apikeyTable)
+                              .where(eq(apikeyTable.id, key.byopClientKeyId))
+                              .get()
+                        : undefined;
                     permissions.models = await toModelPermissions(
                         c.env.DB,
                         allowedModels,
                         user.id,
+                        app && activeAppOwnerId(app),
                     );
                 } else delete permissions.models;
             }

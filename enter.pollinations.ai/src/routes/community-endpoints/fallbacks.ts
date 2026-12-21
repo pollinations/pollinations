@@ -44,7 +44,7 @@ function missingTargetMessage(modelId: string): string {
     return `Fallback target ${modelId} does not exist`;
 }
 
-// Private rows owned by someone else must look identical to a
+// Nonpublic rows owned by someone else must look identical to a
 // missing row. Distinct validation errors would expose whether a model exists.
 function shouldConcealTarget(
     ownerUserId: string,
@@ -56,7 +56,7 @@ function shouldConcealTarget(
             target.visibility,
             target.pendingVisibility,
             target.pendingAt,
-        ) === "private"
+        ) !== "public"
     );
 }
 

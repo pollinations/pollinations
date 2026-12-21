@@ -381,7 +381,8 @@ export function linkFallbackEntries(
             if (entry.communityEndpoint) {
                 const targetEndpoint = target.communityEndpoint;
                 if (
-                    targetEndpoint?.visibility === "private" &&
+                    targetEndpoint &&
+                    targetEndpoint.visibility !== "public" &&
                     entry.communityEndpoint.ownerUserId !==
                         targetEndpoint.ownerUserId
                 ) {

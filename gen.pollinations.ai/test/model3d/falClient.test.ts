@@ -1,5 +1,6 @@
 import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { providerJob } from "../../src/image/utils/providerJob.ts";
 import { syncModel3dEnvironment } from "../../src/model3d/env.ts";
 import {
     extractFalModelMesh,
@@ -126,11 +127,12 @@ describe("runFalJob", () => {
             { endpoint: "fal-ai/triposr", input: {} },
             "fal_override_key",
         );
-        await vi.advanceTimersByTimeAsync(4_999);
+        // Polls every second at first, so fast jobs return quickly.
+        await vi.advanceTimersByTimeAsync(999);
         expect(fetchSpy).toHaveBeenCalledTimes(1);
         await vi.advanceTimersByTimeAsync(1);
         expect(fetchSpy).toHaveBeenCalledTimes(2);
-        await vi.advanceTimersByTimeAsync(4_999);
+        await vi.advanceTimersByTimeAsync(999);
         expect(fetchSpy).toHaveBeenCalledTimes(2);
         await vi.advanceTimersByTimeAsync(1);
 
@@ -148,6 +150,78 @@ describe("runFalJob", () => {
                 "Key fal_override_key",
             );
         }
+    });
+
+    it("saves the submitted job, and a rejoin polls it without submitting again", async () => {
+        vi.useFakeTimers();
+        const job = {
+            status_url: "https://queue.fal.run/app/requests/r1/status",
+            response_url: "https://queue.fal.run/app/requests/r1",
+        };
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input) =>
+                String(input) === "https://queue.fal.run/fal-ai/triposr"
+                    ? Response.json({ request_id: "r1", ...job })
+                    : String(input) === job.status_url
+                      ? Response.json({ status: "COMPLETED" })
+                      : Response.json({ ok: true }),
+            );
+        const saved: string[] = [];
+        const run = (id?: string) =>
+            providerJob.run(
+                {
+                    admittedAt: Date.now(),
+                    id,
+                    onSubmitted: async (submitted) => {
+                        saved.push(submitted);
+                    },
+                },
+                () => runFalJob({ endpoint: "fal-ai/triposr", input: {} }),
+            );
+
+        const first = run();
+        await vi.advanceTimersByTimeAsync(1000);
+        await expect(first).resolves.toEqual({ ok: true });
+        expect(saved).toEqual([JSON.stringify(job)]);
+
+        fetchSpy.mockClear();
+        const resumed = run(saved[0]);
+        await vi.advanceTimersByTimeAsync(1000);
+        await expect(resumed).resolves.toEqual({ ok: true });
+        expect(fetchSpy.mock.calls.map(([url]) => url)).toEqual([
+            job.status_url,
+            job.response_url,
+        ]);
+        expect(saved).toHaveLength(1);
+    });
+
+    it("retries a failed status read and fails a FAILED job", async () => {
+        vi.useFakeTimers();
+        const statuses = [
+            new Response("bad gateway", { status: 502 }),
+            Response.json({ status: "FAILED", error: "model crashed" }),
+        ];
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input) =>
+                String(input) === "https://queue.fal.run/fal-ai/triposr"
+                    ? Response.json({
+                          status_url: "https://queue.fal.run/status",
+                          response_url: "https://queue.fal.run/result",
+                      })
+                    : (statuses.shift() as Response),
+            );
+
+        const result = runFalJob({ endpoint: "fal-ai/triposr", input: {} });
+        const failed = expect(result).rejects.toMatchObject({
+            name: "FalError",
+            status: 502,
+            message: "model crashed",
+        });
+        await vi.advanceTimersByTimeAsync(2000);
+        await failed;
+        expect(fetchSpy).toHaveBeenCalledTimes(3);
     });
 
     it("keeps polling a slow job without submitting it again", async () => {

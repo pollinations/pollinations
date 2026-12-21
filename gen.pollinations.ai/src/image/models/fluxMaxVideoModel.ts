@@ -1,9 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
 import { FLUX31_VIDEO_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -12,7 +13,6 @@ import { videoBody } from "../utils/videoBody.ts";
 const FLUX_MAX_MODEL = "black-forest-labs/flux-3-max";
 const FLUX_MAX_TEXT_ENDPOINT_ID = "blackforestlabs/flux-3-max/text-to-video";
 const FLUX_MAX_IMAGE_ENDPOINT_ID = "blackforestlabs/flux-3-max/image-to-video";
-const FLUX_MAX_POLL_INTERVAL_MS = 3_000;
 const FLUX_MAX_ASPECT_RATIOS = [
     "21:9",
     "2:1",
@@ -23,16 +23,6 @@ const FLUX_MAX_ASPECT_RATIOS = [
     "9:16",
 ] as const;
 const FLUX31_MODEL = "black-forest-labs/flux-3.1-video";
-
-interface FalQueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface FalQueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
 
 interface FluxMaxResult {
     video?: {
@@ -46,27 +36,6 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
         return (await response.json()) as T;
     } catch {
         throw UpstreamError.fromProvider(502, { message });
-    }
-}
-
-// Retrying a status/result GET is safe; never retry the paid submission.
-// fal can keep running and billing the job after a polling connection drops.
-async function fetchFluxMaxRead(
-    url: string,
-    options: Parameters<typeof fetchUpstream>[1],
-) {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            return await fetchUpstream(url, options);
-        } catch (error) {
-            if (
-                !(error instanceof UpstreamError) ||
-                error.status < 500 ||
-                attempt >= 2
-            )
-                throw error;
-            await sleep(FLUX_MAX_POLL_INTERVAL_MS);
-        }
     }
 }
 
@@ -107,56 +76,15 @@ async function runFluxVideoJob(
             message: "FAL_KEY environment variable is required",
         });
     }
-    const authorization = { Authorization: `Key ${apiKey}` };
     // fal's units are resolution-weighted, not seconds: charge them at fal's
     // live unit price, fetched before the paid submission.
     const unitCost = await falUnitPrice(endpointId, apiKey);
 
-    const submissionResponse = await fetchUpstream(
-        `https://queue.fal.run/${endpointId}`,
-        {
-            method: "POST",
-            headers: { ...authorization, "Content-Type": "application/json" },
-            body: JSON.stringify(requestBody),
-            errorLabel: `${label} submission failed`,
-        },
-    );
-    const submission = await readJson<FalQueueSubmission>(
-        submissionResponse,
-        `${label} returned an invalid submission`,
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: `${label} returned an invalid submission`,
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchFluxMaxRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: `${label} status check failed`,
-        });
-        const status = await readJson<FalQueueStatus>(
-            statusResponse,
-            `${label} returned an invalid status`,
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || `${label} generation failed`,
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: `${label} returned an invalid status`,
-            });
-        }
-        await sleep(FLUX_MAX_POLL_INTERVAL_MS);
-    }
-
-    const resultResponse = await fetchFluxMaxRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: `${label} result fetch failed`,
+    const resultResponse = await runFalJobResponse(
+        { endpoint: endpointId, input: requestBody },
+        apiKey,
+    ).catch((error) => {
+        throw toUpstreamError(error, `${label} generation failed`);
     });
     const units = falBillableUnits(resultResponse);
     const result = await readJson<FluxMaxResult>(
@@ -169,7 +97,7 @@ async function runFluxVideoJob(
         });
     }
 
-    const videoResponse = await fetchFluxMaxRead(result.video.url, {
+    const videoResponse = await fetchUpstream(result.video.url, {
         errorLabel: `Failed to download ${label} output`,
     });
 

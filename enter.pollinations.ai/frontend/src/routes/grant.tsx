@@ -341,7 +341,7 @@ function GrantPage() {
                     </Text>
                 </div>
             </Surface>
-            {permission === "keys" && (
+            {(permission === "keys" || permission === "machines:all") && (
                 <Text size="sm">
                     <KeysPermissionWarning />
                 </Text>

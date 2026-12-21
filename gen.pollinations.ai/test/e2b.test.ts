@@ -386,9 +386,13 @@ test("create pays the lease up front and hides the sandbox from other users", as
     const owner = await sandboxKey();
     const other = await sandboxKey();
 
-    // The owner tag cannot be spoofed.
+    // The owner and creator-key tags cannot be spoofed.
     const created = await createSandbox(owner.key, {
-        metadata: { app: "demo", pollinations_user: other.userId },
+        metadata: {
+            app: "demo",
+            pollinations_user: other.userId,
+            pollinations_api_key_id: other.id,
+        },
     });
     expect(created.status).toBe(201);
     // E2B's SDKs then reach the sandbox through gen.
@@ -400,6 +404,7 @@ test("create pays the lease up front and hides the sandbox from other users", as
     expect(e2b.sandboxes[0].metadata).toEqual({
         app: "demo",
         pollinations_user: owner.userId,
+        pollinations_api_key_id: owner.id,
     });
     // envd in the sandbox needs its access token.
     expect(e2b.sandboxes[0].secure).toBe(true);
@@ -516,6 +521,83 @@ test("a running sandbox pays only past its lease; pausing gives up the rest", as
     expect(await questPollen(owner.userId)).toBeCloseTo(10 - 3 * LEASE_300S, 5);
 });
 
+test("scoped machines keys only reach their own sandboxes while machines:all reaches all account sandboxes", async () => {
+    const e2b = stubE2b();
+    const keyA = await sandboxKey();
+    const keyB = await createTestApiKey({
+        userId: keyA.userId,
+        accountPermissions: ["machines"],
+    });
+    const allKey = await createTestApiKey({
+        userId: keyA.userId,
+        accountPermissions: ["machines:all"],
+    });
+
+    // Key A creates a sandbox; attempting to spoof key B as creator is ignored.
+    const created = await createSandbox(keyA.key, {
+        metadata: { pollinations_api_key_id: keyB.id },
+    });
+    expect(created.status).toBe(201);
+    const { sandboxID } = await created.json<{ sandboxID: string }>();
+
+    // Simulate a pre-existing or dashboard-created sandbox with no creator key.
+    e2b.sandboxes.push({
+        sandboxID: "legacy-box",
+        startedAt: inSeconds(-60),
+        endAt: inSeconds(240),
+        cpuCount: 2,
+        memoryMB: 512,
+        state: "running",
+        metadata: { pollinations_user: keyA.userId },
+    });
+
+    // Key A only sees its own sandbox, not the dashboard/legacy sandbox.
+    const listA = await (await call(keyA.key, "/v2/sandboxes")).json<
+        { sandboxID: string }[]
+    >();
+    expect(listA.map((s) => s.sandboxID)).toEqual([sandboxID]);
+    expect((await call(keyA.key, "/sandboxes/legacy-box")).status).toBe(404);
+
+    // Key B (same user, scoped machines) cannot see or touch key A's sandbox,
+    // even if it tries to pass key A's ID in the metadata filter.
+    const spoofedFilter = new URLSearchParams({
+        metadata: `pollinations_api_key_id=${keyA.id}`,
+    });
+    expect(
+        await (await call(keyB.key, `/v2/sandboxes?${spoofedFilter}`)).json(),
+    ).toEqual([]);
+    expect((await call(keyB.key, `/sandboxes/${sandboxID}`)).status).toBe(404);
+    expect((await post(keyB.key, `/sandboxes/${sandboxID}/pause`)).status).toBe(
+        404,
+    );
+    expect(
+        (
+            await call(keyB.key, `/sandboxes/${sandboxID}`, {
+                method: "DELETE",
+            })
+        ).status,
+    ).toBe(404);
+
+    // Account-wide machines:all sees and manages both key A's and legacy sandboxes.
+    const listAll = await (await call(allKey.key, "/v2/sandboxes")).json<
+        { sandboxID: string }[]
+    >();
+    expect(listAll.map((s) => s.sandboxID).sort()).toEqual(
+        [sandboxID, "legacy-box"].sort(),
+    );
+    expect((await call(allKey.key, `/sandboxes/${sandboxID}`)).status).toBe(
+        200,
+    );
+    expect((await call(allKey.key, "/sandboxes/legacy-box")).status).toBe(200);
+    expect(
+        (
+            await call(allKey.key, `/sandboxes/${sandboxID}`, {
+                method: "DELETE",
+            })
+        ).status,
+    ).toBe(204);
+});
+
 test("the E2B CLI's deprecated v1 create and connect are paid the same way", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();
@@ -525,6 +607,7 @@ test("the E2B CLI's deprecated v1 create and connect are paid the same way", asy
     const { sandboxID } = await created.json<{ sandboxID: string }>();
     expect(e2b.sandboxes[0].metadata).toEqual({
         pollinations_user: owner.userId,
+        pollinations_api_key_id: owner.id,
     });
     const connected = await post(owner.key, `/sandboxes/${sandboxID}/connect`, {
         timeout: 600,
@@ -674,9 +757,7 @@ test("concurrent creates share one key budget even when the wallet covers both",
 test("a failed resume returns its key reservation for the next lease", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey(10, LEASE_300S);
-    e2b.sandboxes.push(
-        keptSandbox("paused", owner.userId, { state: "paused" }),
-    );
+    e2b.sandboxes.push(keptSandbox("paused", owner, { state: "paused" }));
     const path = "/v2/sandboxes/paused/connect";
     const providerFetch = globalThis.fetch;
     let heldBudget: number | null | undefined;
@@ -714,7 +795,7 @@ test("provider expiry frees a confirmed slot for the next create", async () => {
 test("v1 and v2 reconnect to a running sandbox without an action or capacity check", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();
-    const sandbox = keptSandbox("active", owner.userId);
+    const sandbox = keptSandbox("active", owner);
     e2b.sandboxes.push(sandbox);
     const limit = vi.fn(async () => ({ success: false }));
     const providerFetch = globalThis.fetch;
@@ -766,7 +847,7 @@ test.each([7, 8])(
     async (otherRunning) => {
         const e2b = stubE2b();
         const owner = await sandboxKey();
-        const sandbox = keptSandbox("racing", owner.userId);
+        const sandbox = keptSandbox("racing", owner);
         e2b.sandboxes.push(sandbox);
         const providerFetch = globalThis.fetch;
         let raced = false;
@@ -779,9 +860,7 @@ test.each([7, 8])(
                 raced = true;
                 sandbox.state = "paused";
                 for (let i = 0; i < otherRunning; i++)
-                    e2b.sandboxes.push(
-                        keptSandbox(`running${i}`, owner.userId),
-                    );
+                    e2b.sandboxes.push(keptSandbox(`running${i}`, owner));
             }
             return providerFetch(request);
         });
@@ -807,7 +886,7 @@ test.each([
     async ({ outcome, deletes: expectedDeletes, state }) => {
         const e2b = stubE2b();
         const owner = await sandboxKey();
-        const sandbox = keptSandbox("racing", owner.userId, {
+        const sandbox = keptSandbox("racing", owner, {
             endAt: inSeconds(10),
         });
         e2b.sandboxes.push(sandbox);
@@ -874,7 +953,7 @@ test.each(["create", "resume", "extend"])(
         const endAt = inSeconds(60);
         if (operation !== "create") {
             e2b.sandboxes.push(
-                keptSandbox("existing", owner.userId, {
+                keptSandbox("existing", owner, {
                     state: operation === "resume" ? "paused" : "running",
                     endAt,
                 }),
@@ -1027,7 +1106,7 @@ test("a timeout over 10 minutes keeps the sandbox, paying 10 minutes at a time",
     // As on E2B, `endAt` says when the timeout ends, in the list and for
     // the one sandbox.
     expect((await createSandbox(owner.key)).status).toBe(201);
-    const listed = await (await call(owner.key, "/v2/sandboxes")).json<
+    const listed = await (await call(token, "/v2/sandboxes")).json<
         { endAt: string }[]
     >();
     expect(listed.map((sandbox) => Date.parse(sandbox.endAt))).toEqual([
@@ -1309,7 +1388,10 @@ test("the cron keeps the keeps while E2B blocks our team, and renews them after"
             cpuCount: 2,
             memoryMB: 512,
             state: "running",
-            metadata: { pollinations_user: owner.userId },
+            metadata: {
+                pollinations_user: owner.userId,
+                pollinations_api_key_id: owner.id,
+            },
         },
         {
             sandboxID: "paused",
@@ -1897,7 +1979,7 @@ test("a cold shared-port cache does not buy more time before the lease is nearly
     vi.setSystemTime(now);
     try {
         const endAt = new Date(now + 180_000).toISOString();
-        e2b.sandboxes.push(keptSandbox("coldlease", owner.userId, { endAt }));
+        e2b.sandboxes.push(keptSandbox("coldlease", owner, { endAt }));
         await sharePort(owner.key, "coldlease", 8080);
         const balance = await questPollen(owner.userId);
 
@@ -1921,14 +2003,14 @@ test("a cold shared-port cache does not buy more time before the lease is nearly
         // a new keep paid by the key that shared the port.
         const portPayer = await createTestApiKey({
             userId: owner.userId,
-            accountPermissions: ["machines"],
+            accountPermissions: ["machines:all"],
         });
         const longEndAt = inSeconds(610);
         const until = new Date(
             Math.floor(Date.now() / 1000) * 1000 + 86_400_000,
         );
         e2b.sandboxes.push(
-            keptSandbox("longlease", owner.userId, { endAt: longEndAt }),
+            keptSandbox("longlease", owner, { endAt: longEndAt }),
         );
         await drizzle(env.DB).insert(sandboxKeep).values({
             sandboxId: "longlease",
@@ -1957,7 +2039,7 @@ test("a cold shared-port cache does not buy more time before the lease is nearly
         // into a lease charge.
         const delayedEndAt = inSeconds(120.5);
         e2b.sandboxes.push(
-            keptSandbox("latencylease", owner.userId, { endAt: delayedEndAt }),
+            keptSandbox("latencylease", owner, { endAt: delayedEndAt }),
         );
         await sharePort(owner.key, "latencylease", 8080);
         const beforeDelayedVisit = await questPollen(owner.userId);
@@ -1995,7 +2077,7 @@ test("an idle pause racing a shared-port connect gets a full resumed lease and d
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(now);
     try {
-        const sandbox = keptSandbox("racedlease", owner.userId, {
+        const sandbox = keptSandbox("racedlease", owner, {
             endAt: inSeconds(610),
         });
         e2b.sandboxes.push(sandbox);
@@ -2236,7 +2318,10 @@ test.each(
             cpuCount: 2,
             memoryMB: 512,
             state: "paused",
-            metadata: { pollinations_user: owner.userId },
+            metadata: {
+                pollinations_user: owner.userId,
+                pollinations_api_key_id: owner.id,
+            },
         });
         expect((await sharePort(owner.key, "asleep", 4002)).status).toBe(200);
 
@@ -2461,7 +2546,7 @@ test("an idle timeout is opt-in, needs a kept E2B sandbox, and stays until turne
 // A kept sandbox of `userId`'s that started an hour ago.
 const keptSandbox = (
     sandboxID: string,
-    userId: string,
+    owner: string | { userId: string; id?: string },
     fields: Partial<Sandbox> = {},
 ): Sandbox => ({
     sandboxID,
@@ -2470,7 +2555,13 @@ const keptSandbox = (
     cpuCount: 2,
     memoryMB: 512,
     state: "running",
-    metadata: { pollinations_user: userId },
+    metadata:
+        typeof owner === "string"
+            ? { pollinations_user: owner }
+            : {
+                  pollinations_user: owner.userId,
+                  ...(owner.id && { pollinations_api_key_id: owner.id }),
+              },
     ...fields,
 });
 
@@ -2539,23 +2630,23 @@ test("the cron pauses a kept sandbox idle past its idle timeout, leaves it pause
     // An idle CPU, unless said otherwise.
     const quiet = { cpuUsedPct: 2 };
     e2b.sandboxes.push(
-        keptSandbox("idle", owner.userId, quiet),
-        keptSandbox("active", owner.userId, quiet),
-        keptSandbox("agent", owner.userId, quiet),
-        keptSandbox("busy", owner.userId, { cpuUsedPct: 80 }),
+        keptSandbox("idle", owner, quiet),
+        keptSandbox("active", owner, quiet),
+        keptSandbox("agent", owner, quiet),
+        keptSandbox("busy", owner, { cpuUsedPct: 80 }),
         // Resumed a minute ago, by a wake.
-        keptSandbox("woken", owner.userId, {
+        keptSandbox("woken", owner, {
             ...quiet,
             startedAt: inSeconds(-60),
         }),
         // No metrics yet: a job may run.
-        keptSandbox("unmeasured", owner.userId),
-        keptSandbox("asleep", owner.userId, {
+        keptSandbox("unmeasured", owner),
+        keptSandbox("asleep", owner, {
             state: "paused",
             endAt: inSeconds(-600),
         }),
         // Paused without being idle, as by a failed restart.
-        keptSandbox("stalled", owner.userId, {
+        keptSandbox("stalled", owner, {
             state: "paused",
             endAt: inSeconds(-600),
         }),
@@ -2624,12 +2715,12 @@ test("a request to a shared port wakes a sandbox paused while idle, and a connec
     const db = drizzle(env.DB);
     const owner = await sandboxKey();
     e2b.sandboxes.push(
-        keptSandbox("dozing", owner.userId, {
+        keptSandbox("dozing", owner, {
             state: "paused",
             endAt: inSeconds(-600),
         }),
-        keptSandbox("sshed", owner.userId),
-        keptSandbox("scripted", owner.userId),
+        keptSandbox("sshed", owner),
+        keptSandbox("scripted", owner),
     );
     const longAgo = new Date(Date.now() - 1000_000);
     await db.insert(sandboxKeep).values(
@@ -2720,7 +2811,7 @@ test("failed or public envd requests do not keep an idle sandbox awake", async (
     ];
     for (const { id, paused } of requests) {
         e2b.sandboxes.push(
-            keptSandbox(id, owner.userId, {
+            keptSandbox(id, owner, {
                 state: paused ? "paused" : "running",
                 ...(paused && { endAt: inSeconds(-600) }),
                 cpuUsedPct: 2,
@@ -2760,7 +2851,7 @@ test("failed or public envd requests do not keep an idle sandbox awake", async (
 test("provider-accepted signed file requests count as envd activity without a token header", async () => {
     const e2b = stubE2b();
     const owner = await sandboxKey();
-    e2b.sandboxes.push(keptSandbox("signedfiles", owner.userId));
+    e2b.sandboxes.push(keptSandbox("signedfiles", owner));
     const longAgo = new Date(Date.now() - 1000_000);
     await drizzle(env.DB)
         .insert(sandboxKeep)
@@ -2811,7 +2902,7 @@ test("failed activity writes do not hide paid connect or port responses and are 
             Math.floor((Date.now() - 1000_000) / 1000) * 1000,
         );
         e2b.sandboxes.push(
-            keptSandbox(id, owner.userId, {
+            keptSandbox(id, owner, {
                 state: "paused",
                 endAt: inSeconds(-600),
             }),

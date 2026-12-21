@@ -23,6 +23,11 @@ export const accountPermissions = [
         section: "tools",
         label: "Run hosted sandboxes",
     },
+    {
+        id: "machines:all",
+        section: "tools",
+        label: "Manage all account sandboxes and sites",
+    },
 ] as const;
 
 /**
@@ -68,9 +73,13 @@ export function AccountPermissionsInput({
                 key={id}
                 checked={value?.includes(id) ?? false}
                 disabled={disabled}
-                details={id === "keys" ? <KeysPermissionWarning /> : undefined}
+                details={
+                    id === "keys" || id === "machines:all" ? (
+                        <KeysPermissionWarning />
+                    ) : undefined
+                }
                 info={
-                    id === "machines" ? (
+                    id === "machines" || id === "machines:all" ? (
                         <Tooltip
                             content="Alpha. Experimental and may be unstable."
                             ariaLabel="Sandboxes are in alpha"

@@ -167,11 +167,8 @@ export function dailyDigest(rows, official, day) {
             continue;
         }
 
-        // A 503 handed off from a full primary queue counts as capacity spill.
-        const saved = Math.max(
-            0,
-            Number(row.fallback_rescues) - Number(row.primary_spills),
-        );
+        // The pipe counts only rescues of a failed attempt, not 503 spills.
+        const saved = Number(row.fallback_rescues);
         if (listed(saved, total)) rescued.push({ model, count: saved, total });
     }
     const sections = [

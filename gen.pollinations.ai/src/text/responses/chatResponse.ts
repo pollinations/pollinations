@@ -19,6 +19,7 @@ import {
 } from "../agents/mcp.ts";
 import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
+import { createResponsesStreamUsageValidator } from "./stream.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -791,6 +792,53 @@ export function responsesToChatStream(
         );
 }
 
+/**
+ * Close instead of erroring when the provider resets after its terminal
+ * event: an error would discard converted events not yet read, [DONE] among
+ * them. Bytes pass through unchanged; the converter still judges every event
+ * and reports its own errors.
+ */
+function endAfterTerminal(
+    source: ReadableStream<Uint8Array<ArrayBuffer>>,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const validator = createResponsesStreamUsageValidator();
+    const reader = source.getReader();
+    const observe = (chunk: Uint8Array) => {
+        try {
+            validator.feed(chunk);
+        } catch {}
+    };
+    let endsWithCR = false;
+    return new ReadableStream({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (!done) {
+                    observe(value);
+                    endsWithCR = value.at(-1) === 13;
+                    controller.enqueue(value);
+                    return;
+                }
+                reader.releaseLock();
+                controller.close();
+            } catch (error) {
+                reader.releaseLock();
+                // The input has ended, so a final CR is a whole line end.
+                if (endsWithCR) observe(new Uint8Array([10]));
+                if (!validator.ended) throw error;
+                controller.close();
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason);
+            } finally {
+                reader.releaseLock();
+            }
+        },
+    });
+}
+
 export function streamingChatCompletion(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
     model: string,
@@ -803,7 +851,10 @@ export function streamingChatCompletion(
             created: Math.floor(Date.now() / 1000),
             model,
             stream: true,
-            responseStream: responsesToChatStream(source, model),
+            responseStream: responsesToChatStream(
+                endAfterTerminal(source),
+                model,
+            ),
             choices: [{ index: 0, delta: {}, finish_reason: null }],
         },
         requestUrl,

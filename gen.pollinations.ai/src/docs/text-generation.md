@@ -121,6 +121,8 @@ Media uses its normal billing units, not text tokens: Responses returns `usage: 
 
 Use `reasoning_effort` to control reasoning on models that advertise reasoning support.
 
+DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the output token budget with the answer. If reasoning uses up the budget before an answer appears, raise `max_tokens` or set `"reasoning_effort": "none"` to skip reasoning. A low `max_tokens` value does not disable reasoning automatically.
+
 ```bash
 # POST /v1/chat/completions — OpenAI-compatible response
 curl https://gen.pollinations.ai/v1/chat/completions \

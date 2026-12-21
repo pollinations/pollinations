@@ -1,11 +1,18 @@
 import { UpstreamError } from "@shared/error.ts";
-import { CompletionUsageSchema } from "@shared/schemas/openai.ts";
+import {
+    type CompletionUsage,
+    CompletionUsageSchema,
+} from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
 import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
 } from "../../image/utils/contentModeration.ts";
-import type { ChatCompletion, RequestData } from "../types.js";
+import type {
+    ChatCompletion,
+    CompletionChoice,
+    RequestData,
+} from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import { hasReasoningText } from "./public.ts";
 
@@ -13,8 +20,11 @@ import { hasReasoningText } from "./public.ts";
 export const CONTENT_FILTERED_MESSAGE =
     "Upstream rejected generation for content policy";
 
-export function requireChatCompletionUsage(completion: ChatCompletion): void {
-    if (CompletionUsageSchema.safeParse(completion.usage).success) return;
+export function requireChatCompletionUsage(
+    completion: ChatCompletion,
+): CompletionUsage {
+    const usage = CompletionUsageSchema.safeParse(completion.usage);
+    if (usage.success) return usage.data;
 
     if (
         completion.choices?.some(
@@ -65,35 +75,103 @@ export function hasChatOutput(message?: Record<string, unknown>): boolean {
     );
 }
 
+// Compare the labels so native "STOP" and normalized "stop" agree.
+export function emptyChatDiagnostic(
+    choices: CompletionChoice[],
+): UpstreamError["diagnostic"] {
+    const [first, ...others] = choices.map(emptyChoiceDiagnostic);
+    return first && others.every((label) => label === first)
+        ? first
+        : "chat_empty_unknown";
+}
+
+// OpenRouter can preserve a more specific provider reason alongside "stop".
+// Never copy a provider string into telemetry.
+function emptyChoiceDiagnostic(
+    choice: CompletionChoice,
+): UpstreamError["diagnostic"] {
+    switch (choice.native_finish_reason ?? choice.finish_reason) {
+        case "STOP":
+        case "stop":
+        case "end_turn":
+        case "completed":
+            return "chat_empty_stop";
+        case "MAX_TOKENS":
+        case "max_tokens":
+        case "length":
+            return "chat_empty_length";
+        case "tool_calls":
+        case "tool_use":
+        case "function_call":
+            return "chat_empty_tool_calls";
+        case "MALFORMED_FUNCTION_CALL":
+        case "UNEXPECTED_TOOL_CALL":
+            return "chat_empty_invalid_tool_call";
+        case "SAFETY":
+        case "PROHIBITED_CONTENT":
+        case "BLOCKLIST":
+        case "SPII":
+        case "MODEL_ARMOR":
+            return "chat_empty_filtered";
+        case "RECITATION":
+            return "chat_empty_recitation";
+        default:
+            return "chat_empty_unknown";
+    }
+}
+
 export function emptyChatError(
     request: RequestData,
     endedOnLength: boolean,
-    streamedReasoning = false,
+    model: string,
+    usage: CompletionUsage,
+    sawReasoning: boolean,
 ) {
-    return endedOnLength &&
+    const deepSeekLimit =
+        endedOnLength &&
+        (model === "deepseek/deepseek-v4.1-flash-1017" ||
+            model === "deepseek/deepseek-v4.1-flash-1017:fireworks") &&
+        (sawReasoning ||
+            usage.completion_tokens_details?.reasoning_tokens ||
+            usage.reasoning_tokens);
+    const retry = deepSeekLimit
+        ? "DeepSeek exhausted the output token limit during reasoning before producing an answer. Raise max_tokens or set reasoning_effort=none and retry."
+        : undefined;
+    if (
+        endedOnLength &&
         (request.max_tokens != null || request.max_completion_tokens != null)
-        ? ({
-              status: 400,
-              message:
-                  "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort before retrying.",
-              errorCode: "output_token_limit_exceeded",
-          } as const)
-        : ({
-              status: 502,
-              message:
-                  request.stream && endedOnLength
-                      ? `The model reached its output limit before answering. ${streamedReasoning ? "This attempt is billed because the stream included reasoning text." : "This attempt is free because no reasoning text was sent."} Retry the request with a higher output limit or lower reasoning effort where supported.`
-                      : "Chat Completions provider returned an empty response. Retry the request.",
-              errorCode: "empty_response",
-          } as const);
+    ) {
+        return {
+            status: 400,
+            message:
+                retry ??
+                "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort before retrying.",
+            errorCode: "output_token_limit_exceeded",
+        } as const;
+    }
+
+    let message =
+        retry ??
+        "Chat Completions provider returned an empty response. Retry the request.";
+    if (request.stream && endedOnLength) {
+        const billing = sawReasoning
+            ? "This attempt is billed because the stream included reasoning text."
+            : "This attempt is free because no reasoning text was sent.";
+        message = retry
+            ? `${retry} ${billing}`
+            : `The model reached its output limit before answering. ${billing} Retry the request with a higher output limit or lower reasoning effort where supported.`;
+    }
+    return { status: 502, message, errorCode: "empty_response" } as const;
 }
 
 export type EmptyChatError = ReturnType<typeof emptyChatError>;
+type OnEmptyLength = (
+    sawReasoning: boolean,
+    usage: CompletionUsage,
+) => EmptyChatError;
 
 // Adapted Responses use their own response.incomplete event for length finishes.
-export function createChatStreamUsageValidator(
-    onEmptyLength?: (sawReasoning: boolean) => EmptyChatError,
-) {
+export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
     const decoder = new TextDecoder();
     let lastUsage: unknown;
     let doneSeen = false;
@@ -114,15 +192,16 @@ export function createChatStreamUsageValidator(
         onEvent(message) {
             if (doneSeen) return;
             if (message.data.trim() === "[DONE]") {
-                if (
-                    !errorSeen &&
-                    !CompletionUsageSchema.safeParse(lastUsage).success
-                ) {
+                if (errorSeen) {
+                    doneSeen = true;
+                    return;
+                }
+                const finalUsage = CompletionUsageSchema.safeParse(lastUsage);
+                if (!finalUsage.success) {
                     throw missingUsage(CHAT_USAGE_MISSING_AT_DONE_MESSAGE);
                 }
                 if (
                     onEmptyLength &&
-                    !errorSeen &&
                     !contentFiltered &&
                     !hasOutputOrFailure &&
                     finishReasons.size > 0 &&
@@ -130,8 +209,10 @@ export function createChatStreamUsageValidator(
                         (reason) => reason === "length",
                     )
                 ) {
-                    const { message, errorCode, status } =
-                        onEmptyLength(sawReasoning);
+                    const { message, errorCode, status } = onEmptyLength(
+                        sawReasoning,
+                        finalUsage.data,
+                    );
                     throw new ChatUsageError(message, errorCode, status);
                 }
                 doneSeen = true;
@@ -207,6 +288,10 @@ export function createChatStreamUsageValidator(
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));
         },
+        // [DONE] arrives only after the final usage was validated.
+        get ended() {
+            return doneSeen || errorSeen;
+        },
         finish() {
             // Some compatible providers close after one newline instead of an
             // empty SSE separator. Flush that final event for validation only;
@@ -237,7 +322,7 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
 
 export function requireChatStreamUsage(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    onEmptyLength?: (sawReasoning: boolean) => EmptyChatError,
+    onEmptyLength?: OnEmptyLength,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     return validatedSSEStream(
         body,

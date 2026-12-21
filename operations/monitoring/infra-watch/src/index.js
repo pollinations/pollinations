@@ -904,10 +904,11 @@ export class Watch extends DurableObject {
         }
     }
 
-    // Read the completed UTC day once the catalog is available. If Tinybird
-    // fails, retry the same day. Once built, keep the card until Discord accepts it.
+    // Read the completed UTC day at 01:00 UTC, once its late attempts have
+    // arrived and the catalog is available. If Tinybird fails, retry the same
+    // day. Once built, keep the card until Discord accepts it.
     async daily(now, official) {
-        const today = new Date(now).toISOString().slice(0, 10);
+        const today = new Date(now - HOUR_MS).toISOString().slice(0, 10);
         let daily = await this.ctx.storage.get("daily");
         try {
             if (daily?.card) {
@@ -916,7 +917,8 @@ export class Watch extends DurableObject {
                 daily = { day: daily.day };
                 await this.ctx.storage.put("daily", daily);
             }
-            if (daily?.day === today || !official.size) return;
+            // `>=`: a day stored by a Watch without the 01:00 shift is not built twice.
+            if (daily?.day >= today || !official.size) return;
             const card =
                 daily &&
                 dailyDigest(

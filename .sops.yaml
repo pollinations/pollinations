@@ -1,23 +1,35 @@
 creation_rules:
-    - path_regex: operations/infrastructure/cpu/secrets/itachi-operator\.vars\.json$
+    - path_regex: ^enter\.pollinations\.ai/secrets/x402-holding-account\.vars\.json$
       age: >-
-        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd
-    - path_regex: operations/infrastructure/cpu/secrets/elixpo-operator\.vars\.json$
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
+    - path_regex: ^apps/discord-bots/(catgpt|family|opposite-prompt|polli)/secrets/env\.json$
       age: >-
-        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd
-    - path_regex: (enter|gen)\.pollinations\.ai/secrets/(dev|staging)\.vars\.json$
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
+    - path_regex: ^operations/monitoring/model-evals/secrets/prod\.vars\.json$
       age: >-
-        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
+    - path_regex: ^apps/(mama-barbara|mcp/(composio|computer|exa))/secrets\.vars\.json$
+      age: >-
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
+    - path_regex: ^operations/dashboards/kpi/secrets/env\.json$
+      age: >-
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
+    - path_regex: ^operations/(dashboards/observability|monitoring/infra-watch)/secrets/secrets\.vars\.json$
+      age: >-
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906
+    - path_regex: ^((enter|gen)\.pollinations\.ai/secrets/(dev|staging)|media\.pollinations\.ai/secrets/staging)\.vars\.json$
+      age: >-
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1cqjjr2euyamueysre6a409ftdz75pxt3hw28dw679dalq3jp44eqp5qcdq,age1v4nu7eq4z0ray0adr86tdn8sqn84z28mcg6z3zl6asv7h6uu99kqepfl0u
     - path_regex: operations/infrastructure/cpu/secrets/polli-prod\.vars\.json$
-      age: >-
-        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6
-    - path_regex: operations/infrastructure/cpu/secrets/lixsearch-prod\.vars\.json$
       age: >-
         age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6
     - path_regex: operations/dashboards/economics/ingest/secrets/.*
       age: age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt
     - path_regex: operations/dashboards/economics/secrets/.*
       age: age1djc5mjmpvfaqzw5pgujfeqglrrqw05fmjmnnu4zcv2h7xkn2av2q67c7rt
+    - path_regex: ^(enter|gen|media)\.pollinations\.ai/secrets/prod\.vars\.json$
+      age: >-
+        age1gz6ce5gca6xvx0n8unp4vjt2mgcs40vuc2t7rrnhvgdmvugk0aysjespdj,age17p0s5ld6yuyjr9myndngfdvsyn0fnyteqxr8p8ax39fwu0c6x9usfcn906,age1nuf5msgmnd5qptxpgvw8dlyn6v9x50pj86snjvzga6l0qvwttugqtge7h7
     - path_regex: (\.env$|\.encrypted\.env$|\.vars.json$|env\.json$)
       age: >-
         age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6

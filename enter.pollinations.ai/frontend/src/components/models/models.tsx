@@ -38,6 +38,8 @@ import {
     ModelFilterTokens,
 } from "./model-filter-tokens.tsx";
 import {
+    catalogScopeOptions,
+    commitCatalogScope,
     ensureModelQueryDefaults,
     getExplicitModelQuerySource,
     getModelQueryDraftFilter,
@@ -54,6 +56,7 @@ import {
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
     suggestModelSearch,
+    updateModelQueryInput,
 } from "./model-query.ts";
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
@@ -183,10 +186,6 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         () => getModelPricesFromCatalog(catalogModels, stats),
         [catalogModels, stats],
     );
-    const agentModels = useMemo(
-        () => allModels.filter((model) => model.agent),
-        [allModels],
-    );
     const allFilterTokens = useMemo(
         () => getModelQueryFilterTokens(search, supportedFilterKeys),
         [search, supportedFilterKeys],
@@ -219,43 +218,23 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     // Keep the space while the user types the next word. The query sent to
     // the router and the filters above still use the trimmed value.
     const visibleSearch =
-        visibleSearchText && search.endsWith(" ")
+        visibleSearchText && (search.endsWith(" ") || draftFilter?.value === "")
             ? `${visibleSearchText} `
             : visibleSearchText;
-    const renderedFilterTokens = filterTokens;
-    const renderedDraftFilter = draftFilter;
-    const modelModels = useMemo(() => {
-        const statusQuery = {
-            terms: [],
-            filters: parsedQuery.filters.filter(({ key }) => key === "status"),
-        };
-        return allModels.filter(
-            (model) =>
-                !model.agent &&
-                matchesModelQuery(model, statusQuery) &&
-                (explicitModelSource === undefined ||
-                    Boolean(model.community) ===
-                        (explicitModelSource === "community")),
-        );
-    }, [allModels, explicitModelSource, parsedQuery]);
-    const modelSections = useMemo(
-        () => categorizeModels(modelModels),
-        [modelModels],
-    );
-    const activeTabModels = useMemo(() => {
-        if (activeTab === "mcp") return [];
-        if (activeTab === "agent") return agentModels;
-        return modelSections[activeTab];
-    }, [activeTab, agentModels, modelSections]);
-    const filteredModels = useMemo(
+    const sections = useMemo(() => categorizeModels(allModels), [allModels]);
+    const activeTabModels = sections[activeTab];
+    const matchingSections = useMemo(
         () =>
-            query
-                ? activeTabModels.filter((model) =>
-                      matchesModelQuery(model, parsedQuery),
-                  )
-                : activeTabModels,
-        [activeTabModels, parsedQuery, query],
+            categorizeModels(
+                allModels.filter((model) =>
+                    matchesModelQuery(model, parsedQuery),
+                ),
+            ),
+        [allModels, parsedQuery],
     );
+
+    const scopeOptions = (key: "source" | "status") =>
+        catalogScopeOptions(key, activeTabModels, parsedQuery);
     const searchOptions = useMemo(() => {
         let options = getModelQuerySuggestions(
             draftFilter
@@ -263,6 +242,12 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 : visibleSearch,
             activeTabModels,
             supportedFilterKeys,
+            kind === "models" && draftFilter
+                ? parseModelQuery(
+                      removeModelQueryFilterToken(search, draftFilter.index),
+                      supportedFilterKeys,
+                  )
+                : undefined,
         );
         if (explicitModelSource && draftFilter?.key !== "source") {
             options = options.filter((option) => !isSourceSuggestion(option));
@@ -278,6 +263,8 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             : options;
     }, [
         activeTabModels,
+        kind,
+        search,
         draftFilter,
         explicitModelSource,
         supportedFilterKeys,
@@ -316,8 +303,11 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     }, [loadModelCatalog]);
 
     const sectionModels = useMemo(
-        () => categorizeModels(sortModels(filteredModels, activeSort)),
-        [activeSort, filteredModels],
+        () => ({
+            ...matchingSections,
+            [activeTab]: sortModels(matchingSections[activeTab], activeSort),
+        }),
+        [activeSort, activeTab, matchingSections],
     );
     const noMatches = Boolean(query) && sectionModels[activeTab].length === 0;
     const suggestion = useMemo(
@@ -359,28 +349,23 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [navigate],
     );
 
+    const commitSearch = (value: string) =>
+        kind === "models" ? commitCatalogScope(value) : value;
+
     const setVisibleSearch = (nextSearch: string) => {
         setPendingRemovalIndex(undefined);
-        const preservedFilters = filterTokens.map(({ token }) => token);
-        const editableTokens = nextSearch.trim().split(/\s+/).filter(Boolean);
-        const nextQuery = draftFilter
-            ? [
-                  ...preservedFilters,
-                  ...editableTokens.slice(0, -1),
-                  `${draftFilter.key}:${editableTokens.at(-1) ?? ""}`,
-              ]
-                  .filter(Boolean)
-                  .join(" ")
-            : [...preservedFilters, nextSearch.trimStart()]
-                  .filter(Boolean)
-                  .join(" ");
+        const nextQuery = updateModelQueryInput(
+            filterTokens,
+            draftFilter,
+            nextSearch,
+        );
 
         const nextDraftFilter = nextSearch.endsWith(" ")
             ? undefined
             : getModelQueryDraftFilter(nextQuery, true, supportedFilterKeys);
         setDraftFilter(nextDraftFilter);
         if (!nextDraftFilter) setEditingFilterToken(undefined);
-        setSearch(nextQuery);
+        setSearch(nextDraftFilter ? nextQuery : commitSearch(nextQuery));
     };
 
     const removeFilter = (filterToken: ModelQueryFilterToken) => {
@@ -435,7 +420,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             return;
         }
 
-        const lastFilter = renderedFilterTokens.at(-1);
+        const lastFilter = filterTokens.at(-1);
         if (!draftFilter && !lastFilter) return;
 
         event.preventDefault();
@@ -530,15 +515,16 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 {kind === "models" && (
                     <div className="flex w-full flex-wrap items-center justify-between gap-2">
                         <div className="flex flex-wrap gap-1.5">
-                            {MODEL_SECTION_ORDER.filter(
-                                (section) =>
-                                    section === "all" ||
-                                    section === "safety" ||
-                                    modelSections[section].length > 0,
-                            ).map((section) => (
+                            {MODEL_SECTION_ORDER.map((section) => (
                                 <TabButton
                                     key={section}
                                     active={activeTab === section}
+                                    disabled={
+                                        section !== "all" &&
+                                        section !== "safety" &&
+                                        section !== activeTab &&
+                                        !matchingSections[section].length
+                                    }
                                     onClick={() => setActiveTab(section)}
                                     ariaLabel={sectionLabels[section]}
                                 >
@@ -567,15 +553,15 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                         const normalizedSearch =
                                             draftFilter && !draftFilter.value
                                                 ? getCancelledDraftSearch()
-                                                : search.trim();
+                                                : commitSearch(search.trim());
                                         setDraftFilter(undefined);
                                         setEditingFilterToken(undefined);
                                         setSearch(normalizedSearch);
                                         pushSearch(normalizedSearch);
                                     }}
                                     placeholder={
-                                        renderedDraftFilter
-                                            ? `${MODEL_FILTER_LABELS[renderedDraftFilter.key]} value…`
+                                        draftFilter
+                                            ? `${MODEL_FILTER_LABELS[draftFilter.key]} value…`
                                             : `Search ${searchTarget}…`
                                     }
                                     aria-label={`Search ${searchTarget}`}
@@ -583,8 +569,13 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                     contentClassName="catalog-search-panel"
                                     startContent={
                                         <ModelFilterTokens
-                                            tokens={renderedFilterTokens}
-                                            draft={renderedDraftFilter}
+                                            tokens={filterTokens}
+                                            scopeOptions={
+                                                kind === "models"
+                                                    ? scopeOptions
+                                                    : undefined
+                                            }
+                                            draft={draftFilter}
                                             pendingRemovalIndex={
                                                 pendingRemovalIndex
                                             }

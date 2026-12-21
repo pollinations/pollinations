@@ -575,13 +575,6 @@ const models: ModelDefinition[] = [
         useResponsesApi: true,
     },
     {
-        name: "openai/gpt-6-luna:classic",
-        config: portkeyConfig["gpt-6-luna-classic"],
-        transform: omitOpenAISampling,
-        reasoningEffortMap: minimalToLow,
-        useResponsesApi: true,
-    },
-    {
         name: "openai/gpt-6-luna:aws",
         config: portkeyConfig["gpt-6-luna-bedrock"],
         transform: omitOpenAISampling,
@@ -715,11 +708,6 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3-vl-30b-a3b-instruct:openrouter:deepinfra",
         config: portkeyConfig["qwen3-vl-30b-openrouter"],
         transform: stripReasoning,
-    },
-    {
-        name: "stepfun/step-3.5-flash",
-        config: portkeyConfig["stepfun/step-3.5-flash"],
-        transform: mandatoryReasoning,
     },
     {
         name: "stepfun/step-3.7-flash",
@@ -1528,16 +1516,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "poolside/laguna-s-2.1",
-        config: portkeyConfig["poolside/laguna-s-2.1"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
-        name: "meituan/longcat-2.0",
-        config: portkeyConfig["meituan/longcat-2.0"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
         name: "reflection/beam-1.0",
         config: portkeyConfig["reflection/beam-1.0"],
     },
@@ -1595,6 +1573,11 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "nvidia/nemotron-3.5-lightning:classic",
+        config: portkeyConfig["azure/Nemotron-3.5-Lightning"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
         name: "nvidia/nemotron-3.5-lightning:deepinfra",
         config: portkeyConfig["nvidia/NVIDIA-Nemotron-3.5-Lightning"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1608,10 +1591,6 @@ const models: ModelDefinition[] = [
         name: "nvidia/nemotron-3.5-super-vl:openrouter:together",
         config: portkeyConfig["nemotron-3.5-super-vl-openrouter-together"],
         transform: fireworksThinking,
-    },
-    {
-        name: "xiaomi/mimo-v2.5",
-        config: portkeyConfig["xiaomi/mimo-v2.5"],
     },
     {
         name: "xiaomi/mimo-v2.6-flash",

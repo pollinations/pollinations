@@ -1843,7 +1843,13 @@ test("a shared port wakes its paused sandbox, paid in advance by the key that sh
     expect(await questPollen(owner.userId)).toBeCloseTo(10 - 2 * LEASE_300S, 5);
 
     // A sandbox its owner paused inside the cached lease wakes again, and
-    // still gets the request.
+    // still gets the request, whichever 502 E2B's edge answers.
+    e2b.edge.htmlFor502 = true;
+    await post(owner.key, `/sandboxes/${sandboxID}/pause`);
+    const head = await visit(host, "/", { method: "HEAD" });
+    expect(head.status).toBe(200);
+    expect(e2b.sandboxes[0].state).toBe("running");
+    await vi.waitFor(() => expect(e2b.leases()).toHaveLength(3));
     await post(owner.key, `/sandboxes/${sandboxID}/pause`);
     const again = await visit(host, "/update", {
         method: "POST",
@@ -1855,7 +1861,7 @@ test("a shared port wakes its paused sandbox, paid in advance by the key that sh
         path: "/update",
         body: "again",
     });
-    await vi.waitFor(() => expect(e2b.leases()).toHaveLength(3));
+    await vi.waitFor(() => expect(e2b.leases()).toHaveLength(4));
 });
 
 test("a WebSocket to a shared port wakes the sandbox and passes through", async () => {

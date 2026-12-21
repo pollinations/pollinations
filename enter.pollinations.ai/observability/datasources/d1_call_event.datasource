@@ -1,4 +1,6 @@
 TOKEN tinybird_ingest APPEND
+TOKEN tinybird_gen_append APPEND
+TOKEN tinybird_media_append APPEND
 TOKEN tinybird_read READ
 
 DESCRIPTION >

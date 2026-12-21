@@ -56,7 +56,7 @@ test("the first job whitelists callers before allocating a runner", () => {
     const gate = full.split(/ {4}if: \|\r?\n/)[1].split("    runs-on:")[0];
     assert.match(
         gate,
-        /contains\(fromJSON\('\[5099901,36901823,158852059,74301576\]'\), github\.event\.sender\.id\)/,
+        /contains\(fromJSON\('\[5099901,36901823\]'\), github\.event\.sender\.id\)/,
     );
     assert.match(gate, /github\.triggering_actor == github\.actor/);
     assert.match(gate, /github\.event\.sender\.login == github\.actor/);
@@ -80,7 +80,7 @@ const bash =
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 
 for (const [name, source, command, ids] of [
-    ["polli", full, "!polli", [158852059, 189873015]],
+    ["polli", full, "!polli", [36901823, 158852059, 74301576, 189873015]],
 ]) {
     test(`${name} actual run blocks parse in Bash`, () => {
         const scripts = runScripts(source);

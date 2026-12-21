@@ -3,7 +3,7 @@ import test from "node:test";
 
 import { authorizePolli } from "./polli-authorization.mjs";
 
-const writeIds = [5099901, 36901823, 158852059, 74301576];
+const writeIds = [5099901, 36901823];
 const prOnlyIds = [34513273, 204561696, 182555207, 189873015, 228371309];
 
 function invoke({
@@ -28,7 +28,7 @@ function invoke({
     });
 }
 
-test("write authorizes all four IDs on each supported event", () => {
+test("write authorizes both founders on each supported event", () => {
     const events = [
         [
             "issue_comment",
@@ -64,7 +64,7 @@ test("write authorizes all four IDs on each supported event", () => {
     }
 });
 
-test("read authorizes four IDs on issues and PRs", () => {
+test("read authorizes both founders on issues and PRs", () => {
     for (const id of writeIds) {
         assert.equal(
             invoke({
@@ -78,6 +78,19 @@ test("read authorizes four IDs on issues and PRs", () => {
             }),
             true,
         );
+    }
+});
+
+test("former maintainers cannot invoke either command on a PR", () => {
+    for (const id of [158852059, 74301576]) {
+        for (const mode of ["read", "write"]) {
+            const event = {
+                sender: { id, login: "maintainer" },
+                issue: { number: 1, pull_request: {} },
+                comment: { body: mode === "read" ? "!askpolli" : "!polli" },
+            };
+            assert.equal(invoke({ id, mode, event }), false);
+        }
     }
 });
 

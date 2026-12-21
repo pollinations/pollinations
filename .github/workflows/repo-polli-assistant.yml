@@ -16,7 +16,7 @@ on:
 jobs:
   authorize-write:
     if: |
-      contains(fromJSON('[5099901,36901823,158852059,74301576]'), github.event.sender.id) &&
+      contains(fromJSON('[5099901,36901823]'), github.event.sender.id) &&
       github.triggering_actor == github.actor && github.event.sender.login == github.actor &&
       (
         (github.event_name == 'issue_comment' && contains(github.event.comment.body, '!polli')) ||

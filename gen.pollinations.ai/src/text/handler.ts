@@ -35,6 +35,7 @@ import {
     emptyChatDiagnostic,
     emptyChatError,
     hasChatOutput,
+    openRouterWaives,
     requireChatCompletionUsage,
     requireChatStreamUsage,
 } from "./chat/usage.js";
@@ -230,14 +231,12 @@ export async function generateChatAttempt(
             ) {
                 return buffered ? completionToChatStream(result) : result;
             }
-            // OpenRouter waives an answer with no output tokens and a blank or
-            // error finish, so only a charged empty answer carries its usage.
-            const waived =
-                !(usage.completion_tokens > 0) &&
-                emptyChoices.every(
-                    ({ finish_reason }) =>
-                        !finish_reason || finish_reason === "error",
-                );
+            // Only an empty answer the provider charged for carries its usage.
+            const waived = openRouterWaives(
+                result.upstreamRequestUrl,
+                emptyChoices,
+                usage,
+            );
             const { status, ...details } = emptyChatError(
                 requestData,
                 emptyChoices.length > 0 &&
@@ -552,6 +551,11 @@ async function generateTextResponse(
                         c.var.track.emptyChatError = {
                             ...error,
                             diagnostic: emptyChatDiagnostic(finishes),
+                            billed: !openRouterWaives(
+                                completion.upstreamRequestUrl,
+                                finishes,
+                                usage,
+                            ),
                         };
                     return error;
                 },

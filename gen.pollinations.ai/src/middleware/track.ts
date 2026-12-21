@@ -130,6 +130,7 @@ export type ModelUsage = {
 
 type EmptyChatStreamError = EmptyChatError & {
     diagnostic: UpstreamError["diagnostic"];
+    billed: boolean;
 };
 
 type RequestTrackingData = {
@@ -1216,7 +1217,7 @@ export async function trackResponse(
         cacheHit,
         // Providers charge for empty answers, so they are billed like any
         // other answer, from the usage the provider reported.
-        isBilledUsage: true,
+        isBilledUsage: emptyChat?.billed ?? true,
         fallbackUsed,
         cost,
         price,

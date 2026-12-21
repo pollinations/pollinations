@@ -76,6 +76,23 @@ type ChoiceFinish = {
     native_finish_reason?: unknown;
 };
 
+// OpenRouter charges nothing for an answer with an error finish, or with a
+// blank finish and no completion tokens (its zero completion insurance).
+export function openRouterWaives(
+    upstreamUrl: URL | undefined,
+    finishes: ChoiceFinish[],
+    usage: CompletionUsage,
+): boolean {
+    return (
+        upstreamUrl?.hostname === "openrouter.ai" &&
+        finishes.every(
+            ({ finish_reason }) =>
+                finish_reason === "error" ||
+                (!finish_reason && !(usage.completion_tokens > 0)),
+        )
+    );
+}
+
 // Compare the labels so native "STOP" and normalized "stop" agree.
 export function emptyChatDiagnostic(
     choices: ChoiceFinish[],

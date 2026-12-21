@@ -87,6 +87,8 @@ polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 
 `gen text` streams by default. File-output commands pick a sensible default path if `--output` is omitted.
 
+On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-line `polli gen text "..."` prompt can lose every flag after the first line. Pipe multi-line prompts through stdin instead (`echo ... | polli gen text "question" --image <url>`), or call `polli` from a wrapper that passes an argv array without a shell.
+
 ## Discover
 
 ```bash

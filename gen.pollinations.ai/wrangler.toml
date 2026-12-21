@@ -292,6 +292,13 @@ name = "INVALID_KEY_RATE_LIMITER"
 namespace_id = "1032"
 simple = { limit = 120, period = 60 }
 
+# Each FFmpeg call starts its own container from a pool of 100; see the
+# FFmpeg check in src/routes/mcp.ts.
+[[env.production.ratelimits]]
+name = "FFMPEG_RATE_LIMITER"
+namespace_id = "1062"
+simple = { limit = 30, period = 60 }
+
 [[env.production.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1024"
@@ -442,6 +449,13 @@ name = "INVALID_KEY_RATE_LIMITER"
 namespace_id = "1033"
 simple = { limit = 120, period = 60 }
 
+# Each FFmpeg call starts its own container from a pool of 100; see the
+# FFmpeg check in src/routes/mcp.ts.
+[[env.staging.ratelimits]]
+name = "FFMPEG_RATE_LIMITER"
+namespace_id = "1063"
+simple = { limit = 30, period = 60 }
+
 [[env.staging.ratelimits]]
 name = "ACTION_RATE_LIMITER"
 namespace_id = "1025"
@@ -542,6 +556,13 @@ entrypoint = "MediaUpload"
 [[env.test.r2_buckets]]
 binding = "TEXT_BUCKET"
 bucket_name = "pollinations-text-enter"
+
+# Each FFmpeg call starts its own container from a pool of 100; see the
+# FFmpeg check in src/routes/mcp.ts.
+[[env.test.ratelimits]]
+name = "FFMPEG_RATE_LIMITER"
+namespace_id = "1064"
+simple = { limit = 10, period = 60 }
 
 [[env.test.ratelimits]]
 name = "ACTION_RATE_LIMITER"

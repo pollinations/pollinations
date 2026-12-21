@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import { handleError } from "@shared/error.ts";
 import {
@@ -577,19 +576,7 @@ async function isAutoTopUpRequest(
     if (!header.startsWith("Bearer ")) return false;
 
     const token = header.slice("Bearer ".length);
-    if (token.length < 32) return false;
-    if (await secretEquals(token, expectedToken)) return true;
-
-    // Remove this overlap once Gen has switched to the new token in #23863.
-    const hash = env.AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256;
-    const until = env.AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL;
-    if (env.ENVIRONMENT !== "production" || !hash || !until) return false;
-    const expiry = new Date(until);
-    return (
-        expiry.getTime() > Date.now() &&
-        expiry.toISOString() === until &&
-        secretEquals(createHash("sha256").update(token).digest("hex"), hash)
-    );
+    return token.length >= 32 && secretEquals(token, expectedToken);
 }
 
 function normalizeStripePortalError(error: unknown): string {

@@ -6,10 +6,16 @@ export function extractProviderErrorMessage(details: unknown): string | null {
     if (!details || typeof details !== "object") return null;
 
     const { error, message } = details as {
-        error?: { message?: unknown };
+        error?: unknown;
         message?: unknown;
     };
-    for (const candidate of [error?.message, message]) {
+    const errorMessage =
+        typeof error === "string"
+            ? error
+            : error && typeof error === "object"
+              ? (error as { message?: unknown }).message
+              : undefined;
+    for (const candidate of [errorMessage, message]) {
         const text = typeof candidate === "string" ? candidate.trim() : "";
         if (text) return text;
     }

@@ -14,6 +14,7 @@ export default defineConfig({
             "shared/agent-json.test.ts",
             "shared/community-media.test.ts",
             "shared/error.test.ts",
+            "shared/http/chat-completion-error.test.ts",
             "shared/image-mime.test.ts",
             "shared/response-bytes.test.ts",
             "shared/mcp-usage.test.ts",

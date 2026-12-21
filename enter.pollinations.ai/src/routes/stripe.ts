@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import { handleError } from "@shared/error.ts";
 import {
@@ -289,7 +290,7 @@ export const stripeRoutes = new Hono<Env>()
      * Internal endpoint called by gen after billing deductions.
      */
     .post("/auto-top-up/trigger", async (c) => {
-        if (!(await isInternalRequest(c.req.raw, c.env))) {
+        if (!(await isAutoTopUpRequest(c.req.raw, c.env))) {
             return c.json({ error: "Unauthorized" }, 401);
         }
 
@@ -565,9 +566,9 @@ async function requireSessionUser(c: Context<Env>) {
     return session.user;
 }
 
-async function isInternalRequest(
+async function isAutoTopUpRequest(
     request: Request,
-    env: CloudflareBindings,
+    env: Env["Bindings"],
 ): Promise<boolean> {
     const expectedToken = env.PLN_ENTER_TOKEN;
     if (!expectedToken || expectedToken.length < 32) return false;
@@ -575,7 +576,20 @@ async function isInternalRequest(
     const header = request.headers.get("Authorization") ?? "";
     if (!header.startsWith("Bearer ")) return false;
 
-    return secretEquals(header.slice("Bearer ".length), expectedToken);
+    const token = header.slice("Bearer ".length);
+    if (token.length < 32) return false;
+    if (await secretEquals(token, expectedToken)) return true;
+
+    // Remove this overlap once Gen has switched to the new token in #23863.
+    const hash = env.AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256;
+    const until = env.AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL;
+    if (env.ENVIRONMENT !== "production" || !hash || !until) return false;
+    const expiry = new Date(until);
+    return (
+        expiry.getTime() > Date.now() &&
+        expiry.toISOString() === until &&
+        secretEquals(createHash("sha256").update(token).digest("hex"), hash)
+    );
 }
 
 function normalizeStripePortalError(error: unknown): string {

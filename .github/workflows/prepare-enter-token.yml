@@ -1,4 +1,4 @@
-name: Maintenance / Prepare Enter token rotation
+name: Maintenance / Prepare automatic top-up overlap
 
 on:
   workflow_dispatch:
@@ -15,56 +15,74 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           persist-credentials: false
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          ref: 2ae3912ba08859d3c8de93da65fb9a16563f5d29 # Reviewed encrypted pair in #23863
+          path: draft
+          persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /enter.pollinations.ai/secrets/prod.vars.json
+            /gen.pollinations.ai/secrets/prod.vars.json
       - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
         with:
           version: "3.13.3"
-      - name: Prepare and verify the two encrypted files
+      - name: Add a two-hour overlap to the encrypted Enter draft
         shell: python
         env:
           SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
         run: |
           import hashlib
           import json
-          import secrets
           import subprocess
+          from datetime import datetime, timedelta, timezone
           from pathlib import Path
+
+          def read(path, digest):
+              if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                  raise SystemExit("Unexpected encrypted input")
+              return decrypt(path)
 
           def decrypt(path):
               return json.loads(subprocess.check_output(["sops", "decrypt", path], stderr=subprocess.DEVNULL))
 
-          # Pin the complete inputs, including the reviewed recipients.
-          sources = {
-              "enter": "3dbc3739fcf27f627540017eace812871e13f16a9c66171550918010a4b517ff",
-              "gen": "5d19eddc46c1a264e3e2550d32cef4895e00341d4724c8dbea4ceed8393e63e3",
-          }
+          # Only read the four pinned SOPS files. Never execute code from the draft.
           field = "PLN_ENTER_TOKEN"
-          token = secrets.token_urlsafe(32)
-          previous = set()
-          for service, digest in sources.items():
-              path = Path(f"{service}.pollinations.ai/secrets/prod.vars.json")
-              if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
-                  raise SystemExit(f"Unexpected {service} input")
-              before = json.loads(path.read_bytes())
-              expected = decrypt(path)
-              previous.add(expected[field])
-              expected[field] = token
+          source = Path("enter.pollinations.ai/secrets/prod.vars.json")
+          target = Path("draft") / source
+          before = read(source, "3dbc3739fcf27f627540017eace812871e13f16a9c66171550918010a4b517ff")
+          expected = read(target, "a2a8ee3b10ceb4e8c85b3d1d49622fd8c92d41fe64a85ba6551b9240ef1edbe8")
+          gen = Path("gen.pollinations.ai/secrets/prod.vars.json")
+          old_gen = read(gen, "5d19eddc46c1a264e3e2550d32cef4895e00341d4724c8dbea4ceed8393e63e3")
+          new_gen = read(Path("draft") / gen, "40bca0bba71f76a8a0fe21ed703edad122ee79ac802b351ebbed14cdcffa22e0")
+          old, new = before[field], expected[field]
+          if min(len(old), len(new)) < 32 or old == new or old_gen[field] != old or new_gen[field] != new:
+              raise SystemExit("Unexpected token pair")
+          if expected != {**before, field: new} or new_gen != {**old_gen, field: new}:
+              raise SystemExit("Unexpected draft changes")
+
+          until = datetime.now(timezone.utc) + timedelta(hours=2)
+          settings = {
+              "AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256": hashlib.sha256(old.encode()).hexdigest(),
+              "AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL": until.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+          }
+          original = json.loads(target.read_bytes())
+          for name, value in settings.items():
+              if name in original:
+                  raise SystemExit("Overlap already configured")
               subprocess.run(
-                  ["sops", "set", "--value-stdin", path, '["PLN_ENTER_TOKEN"]'],
-                  input=json.dumps(token).encode(), check=True, capture_output=True,
+                  ["sops", "set", "--value-stdin", target, f'["{name}"]'],
+                  input=json.dumps(value).encode(), check=True, capture_output=True,
               )
-              after = json.loads(path.read_bytes())
-              if decrypt(path) != expected or before["sops"]["age"] != after["sops"]["age"]:
-                  raise SystemExit(f"Unexpected {service} values or recipients")
-              if not after[field].startswith("ENC[") or token in path.read_text():
-                  raise SystemExit("Expected encrypted output")
-          if len(previous) != 1 or token in previous:
-              raise SystemExit("Unexpected token match")
-          print("Both encrypted copies match. Other values and recipients unchanged.")
+          after = json.loads(target.read_bytes())
+          if decrypt(target) != {**expected, **settings} or original["sops"]["age"] != after["sops"]["age"]:
+              raise SystemExit("Unexpected output or recipients")
+          if any(not after[k].startswith("ENC[") or v in target.read_text() for k, v in settings.items()):
+              raise SystemExit("Expected encrypted output")
+          print("Verified both pairs and encrypted overlap. UTC cutoff:", settings["AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL"])
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: encrypted-enter-token
-          path: |
-            enter.pollinations.ai/secrets/prod.vars.json
-            gen.pollinations.ai/secrets/prod.vars.json
+          name: encrypted-enter-overlap
+          path: draft/enter.pollinations.ai/secrets/prod.vars.json
           if-no-files-found: error
           retention-days: 1

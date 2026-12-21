@@ -24,7 +24,6 @@ import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
-    hasReasoningText,
     publicChatChoices,
     publicChatStream,
     publicUsage,
@@ -32,10 +31,6 @@ import {
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
-    emptyChatDiagnostic,
-    emptyChatError,
-    hasChatOutput,
-    openRouterWaives,
     requireChatCompletionUsage,
     requireChatStreamUsage,
 } from "./chat/usage.js";
@@ -133,40 +128,7 @@ async function gatewayContext(
     };
 }
 
-/**
- * Whether the request asked the provider to stop on a sequence. A completion
- * truncated by one of these is valid even when no text survives.
- */
-function hasStopSequences(stop: unknown): boolean {
-    if (typeof stop === "string") return stop.length > 0;
-    return Array.isArray(stop) && stop.length > 0;
-}
-
 /** One Chat provider call for one candidate, shared by Chat and adapted Responses. */
-// Gemini can finish normally with no text when a blank image has nothing to
-// transcribe. Both Vertex routes report an explicit stop.
-function isBlankImageTranscription(
-    candidateId: string | undefined,
-    messages: RequestData["messages"],
-): boolean {
-    const lastUserContent = messages.findLast(
-        ({ role }) => role === "user",
-    )?.content;
-    return (
-        (candidateId === "google/gemini-3.8-flash" ||
-            candidateId ===
-                "google/gemini-3.8-flash:openrouter:vertex-global") &&
-        Array.isArray(lastUserContent) &&
-        lastUserContent.some(
-            (part) =>
-                part &&
-                typeof part === "object" &&
-                "type" in part &&
-                part.type === "image_url",
-        )
-    );
-}
-
 export async function generateChatAttempt(
     c: TextContext,
     requestData: RequestData,
@@ -191,80 +153,9 @@ export async function generateChatAttempt(
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
-    if (!attemptData.stream) {
-        const usage = requireChatCompletionUsage(result);
-        // A stop sequence can truncate the answer to nothing. That is the
-        // completion the caller asked for, not a provider failure, so it must
-        // not be reported as an empty response.
-        const stopsOnRequest = hasStopSequences(attemptData.stop);
-        // Reasoning is not an answer. Tool calls, refusals and media can be
-        // valid without text, but a blank completion must never become a cache hit.
-        const emptyChoices = (result.choices ?? []).filter(
-            ({ message, finish_reason }) =>
-                finish_reason !== "content_filter" && !hasChatOutput(message),
-        );
-        if (
-            !result.choices?.length ||
-            emptyChoices.length === result.choices.length
-        ) {
-            if (
-                emptyChoices.length > 0 &&
-                emptyChoices.every(
-                    ({ message, finish_reason }) =>
-                        message?.role === "assistant" &&
-                        finish_reason === "stop",
-                ) &&
-                isBlankImageTranscription(candidate.id, attemptData.messages)
-            ) {
-                for (const { message } of emptyChoices) {
-                    if (message) message.content = "";
-                }
-                c.set("generationCacheSkipWrite", true);
-                return buffered ? completionToChatStream(result) : result;
-            }
-            if (
-                stopsOnRequest &&
-                emptyChoices.some(
-                    ({ message, finish_reason }) =>
-                        message && finish_reason === "stop",
-                )
-            ) {
-                return buffered ? completionToChatStream(result) : result;
-            }
-            // Only an empty answer the provider charged for carries its usage.
-            const waived = openRouterWaives(
-                result.upstreamRequestUrl,
-                emptyChoices,
-                usage,
-            );
-            const { status, ...details } = emptyChatError(
-                requestData,
-                emptyChoices.length > 0 &&
-                    emptyChoices.every(
-                        ({ finish_reason }) => finish_reason === "length",
-                    ),
-                candidate.id,
-                usage,
-                emptyChoices.some(({ message }) => hasReasoningText(message)),
-            );
-            throw new UpstreamError(status, {
-                ...details,
-                diagnostic:
-                    status === 502
-                        ? emptyChatDiagnostic(emptyChoices)
-                        : undefined,
-                requestUrl: result.upstreamRequestUrl,
-                ...(!waived && {
-                    billedUsage: openaiUsageToUsage(
-                        result.usage as Parameters<
-                            typeof openaiUsageToUsage
-                        >[0],
-                    ),
-                    billedOutput: result,
-                }),
-            });
-        }
-    }
+    // An empty answer is returned as the provider sent it and billed from
+    // the usage it reported, like any other answer.
+    if (!attemptData.stream) requireChatCompletionUsage(result);
     return buffered ? completionToChatStream(result) : result;
 }
 
@@ -519,46 +410,6 @@ async function generateTextResponse(
             }
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
-                (finishes, sawReasoning, usage) => {
-                    const endedOnLength = finishes.every(
-                        ({ finish_reason }) => finish_reason === "length",
-                    );
-                    // An empty stop can be the requested answer, as in the
-                    // non-streaming path above.
-                    if (
-                        (hasStopSequences(requestData.stop) &&
-                            finishes.some(
-                                ({ finish_reason }) => finish_reason === "stop",
-                            )) ||
-                        (finishes.every(
-                            ({ finish_reason }) => finish_reason === "stop",
-                        ) &&
-                            isBlankImageTranscription(
-                                candidate.id,
-                                requestData.messages,
-                            ))
-                    ) {
-                        return undefined;
-                    }
-                    const error = emptyChatError(
-                        requestData,
-                        endedOnLength,
-                        candidate.id,
-                        usage,
-                        sawReasoning,
-                    );
-                    if (c.var.track)
-                        c.var.track.emptyChatError = {
-                            ...error,
-                            diagnostic: emptyChatDiagnostic(finishes),
-                            billed: !openRouterWaives(
-                                completion.upstreamRequestUrl,
-                                finishes,
-                                usage,
-                            ),
-                        };
-                    return error;
-                },
             ).tee();
             completion.responseStream = publicChatStream(clientBody);
             const response = sendTextStreamResponse(completion, servedModelId);

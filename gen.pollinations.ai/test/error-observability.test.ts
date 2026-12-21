@@ -523,7 +523,6 @@ describe("error observability", () => {
         [400, "unsupported_parameter"],
         [402, "QUEST_POLLEN_RESTRICTED"],
         [429, "community_model_rate_limit"],
-        [502, "empty_response"],
     ] as const)("publishes the %s %s error code", (status, code) => {
         const body = {
             status,

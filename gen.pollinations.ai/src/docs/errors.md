@@ -15,7 +15,7 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 
 | Status | `error.code` | Meaning |
 |--------|--------------|---------|
-| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an explicit output-token limit exhausted without an answer (`output_token_limit_exceeded`) |
+| `400` | `BAD_REQUEST` | Invalid parameters, malformed request, or an output-token limit below the model's minimum (`output_token_limit_exceeded`) |
 | `401` | `UNAUTHORIZED` | Missing or invalid API key |
 | `402` | `PAYMENT_REQUIRED` | Key budget or account balance cannot cover the request |
 | `403` | `FORBIDDEN` | API key lacks required permission, or an x402 prepaid key used something other than generation |
@@ -28,8 +28,8 @@ Pollinations HTTP errors usually include a status and a machine-readable `error.
 
 Some failures replace the generic code with a more specific one, such as the
 budget codes below, `unsupported_parameter` on `400`,
-`community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`,
-`content_policy_violation` on `422`, and `empty_response` on `502`.
+`community_model_rate_limit` and `CONCURRENCY_LIMIT` on `429`, and
+`content_policy_violation` on `422`.
 
 A `429 community_model_rate_limit` can indicate a model-specific rate or a shared free-model limit. Zero-price models share 20 requests per minute and 2,000 requests per rolling 24 hours per account. This includes paid-only models and excludes agents. Check the message for the limit reached and wait the number of seconds in `Retry-After` before retrying. If you reach the rolling 24-hour limit, you can switch to a [priced model](https://enter.pollinations.ai/models) your balance covers.
 
@@ -56,17 +56,9 @@ A realtime provider can return its own HTTP status and body when it refuses a We
 
 ### Output token limits and billing
 
-Non-streaming Chat Completions and Chat-adapted Responses return `400 output_token_limit_exceeded` when the caller supplied a token limit and every choice is empty with `finish_reason: "length"`. Messages returns the same guidance as `400 invalid_request_error`. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, or reduce reasoning effort before retrying.
+A provider can reject the output token limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return `400 output_token_limit_exceeded` without charge. Increase `max_tokens`, `max_completion_tokens`, or `max_output_tokens`, as appropriate, before retrying.
 
-A provider can also reject the limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return the same `400 output_token_limit_exceeded` without charge. Increase the limit before retrying.
-
-An exhausted output limit is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A `502 empty_response` is retryable. Providers charge for the tokens of an empty answer, so it is billed from provider-reported usage too. OpenRouter answers covered by its zero completion insurance are the exception and carry no charge. If a fallback answers, only that answer is billed.
-
-When every Chat Completions stream choice finishes without an answer, the error event carries `400 output_token_limit_exceeded` if they ended with `finish_reason: "length"` under a caller-supplied limit, and `502 empty_response` otherwise. The stream may already have HTTP status `200`. The error follows validated usage and replaces `[DONE]`.
-
-Both errors are billed from provider-reported usage, as in non-streaming responses. OpenRouter answers covered by its zero completion insurance are not billed. An answer cut to nothing by a caller's `stop` sequence is returned normally. Neither error is cached. A retry starts a new generation and can incur its own charge. Partial answers, tool calls, refusals and media retain their normal behavior.
-
-For non-streaming Gemini 3.8 Flash requests with an image in the last user message, an empty assistant completion with an explicit `stop` and valid usage is returned as an uncached `200` with empty text. This can occur when an image contains no text to transcribe. The request skips fallback. Retrying starts a new generation and bills its usage again.
+An answer the provider completes is returned as the provider sent it, with its `finish_reason` and usage, and billed from the usage it reports. This includes an answer with no text, for example one that reached its output limit (`finish_reason: "length"`) during reasoning. Such an answer is not retried on a fallback model.
 
 ### Timeouts and retries
 

@@ -74,22 +74,6 @@ export function publicChatChoices(
     }));
 }
 
-export function hasReasoningText(
-    delta: Record<string, unknown> | undefined,
-): boolean {
-    if (!delta) return false;
-    const text = (value: unknown) =>
-        typeof value === "string" && value.trim().length > 0;
-    return (
-        text(delta.reasoning_content) ||
-        text(delta.reasoning) ||
-        (Array.isArray(delta.reasoning_details) &&
-            delta.reasoning_details.some((detail) => text(detail?.text))) ||
-        (Array.isArray(delta.content_blocks) &&
-            delta.content_blocks.some((block) => text(block?.delta?.thinking)))
-    );
-}
-
 export function publicChatStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {

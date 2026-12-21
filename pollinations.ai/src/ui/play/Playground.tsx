@@ -37,6 +37,7 @@ import {
     MicIcon,
     RobotIcon,
     ScrollArea,
+    SearchInput,
     Slider,
     StableLabel,
     Surface,
@@ -118,6 +119,7 @@ import {
     modelAbilities,
     takesFileLinks,
 } from "./model-abilities";
+import { modelMatchesPickerQuery } from "./model-picker-search";
 import {
     model3dImageError,
     model3dInput,
@@ -692,6 +694,8 @@ function ModelPicker({
     onSelectModel: (model: PlaygroundModel, filter?: string) => void;
 }) {
     const [filter, setFilter] = useState("All");
+    const [query, setQuery] = useState("");
+    const [menuOpen, setMenuOpen] = useState(false);
     const modelMenu = useRef<HTMLDivElement>(null);
     const category = models[0]?.category;
     const imageModels = category === "image";
@@ -723,9 +727,34 @@ function ModelPicker({
         ...filterOptions.filter((value) => value !== "All"),
     ].filter((value) => models.some((model) => matches(model, value)));
     const activeFilter = filters.includes(filter) ? filter : "All";
-    const visible = eligibleModels.filter((model) =>
-        matches(model, activeFilter),
+    const visible = eligibleModels.filter(
+        (model) =>
+            matches(model, activeFilter) &&
+            modelMatchesPickerQuery(model, query),
     );
+    useEffect(() => {
+        if (!menuOpen) return;
+        const frame = requestAnimationFrame(() => {
+            const menu = modelMenu.current;
+            const option = menu?.querySelector<HTMLElement>(
+                ".play-model-option[aria-pressed='true']",
+            );
+            if (!menu || !option) return;
+            const menuBox = menu.getBoundingClientRect();
+            const optionBox = option.getBoundingClientRect();
+            const header = menu.querySelector<HTMLElement>(
+                "[data-model-picker-toolbar]",
+            );
+            const headerHeight = header?.offsetHeight ?? 0;
+            const visibleTop = menuBox.top + headerHeight;
+            if (optionBox.top < visibleTop) {
+                menu.scrollTop -= visibleTop - optionBox.top;
+            } else if (optionBox.bottom > menuBox.bottom) {
+                menu.scrollTop += optionBox.bottom - menuBox.bottom;
+            }
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [menuOpen]);
     const swipeStart = useRef<{ x: number; y: number } | null>(null);
     const swiped = useRef(false);
     const index = models.findIndex((model) => model.id === selectedModel);
@@ -763,9 +792,11 @@ function ModelPicker({
                     <Dropdown
                         portalled={false}
                         onOpenChange={(open) => {
+                            setMenuOpen(open);
                             if (!open) {
                                 setFilter("All");
                                 setQuestOnly(false);
+                                setQuery("");
                             }
                         }}
                         className="w-[var(--reference-width)] overscroll-y-contain rounded-card! bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))]! p-2"
@@ -856,72 +887,113 @@ function ModelPicker({
                                 ref={modelMenu}
                                 className="max-h-[min(26rem,60dvh)] overscroll-y-contain"
                             >
-                                {filters.length > 1 && (
-                                    <fieldset
-                                        aria-label={`Filter ${category} models`}
-                                        className="sticky top-0 z-10 mb-1 flex flex-wrap gap-1 border-b border-theme-text-muted/20 bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))] pt-1 pr-px pb-2 pl-1"
+                                {(models.length > 1 || filters.length > 1) && (
+                                    <div
+                                        data-model-picker-toolbar=""
+                                        className="sticky top-0 z-10 mb-1 border-b border-theme-text-muted/20 bg-[linear-gradient(var(--polli-color-bg-subtle),var(--polli-color-bg-subtle)),linear-gradient(var(--polli-color-surface-opaque),var(--polli-color-surface-opaque))] pt-1 pr-px pb-2 pl-1"
                                     >
-                                        {filters.map((value) => (
-                                            <TabButton
-                                                key={value}
-                                                active={value === activeFilter}
-                                                title={
-                                                    value === "Fast"
-                                                        ? "Fastest quarter by measured response time"
-                                                        : undefined
+                                        {models.length > 1 && (
+                                            <SearchInput
+                                                label={
+                                                    category
+                                                        ? `Search ${category} models`
+                                                        : "Search models"
                                                 }
-                                                className="max-sm:px-2 max-sm:text-xs"
-                                                size="sm"
-                                                disabled={
-                                                    questOnly &&
-                                                    !eligibleModels.some(
-                                                        (model) =>
-                                                            matches(
-                                                                model,
-                                                                value,
-                                                            ),
-                                                    )
-                                                }
-                                                onClick={() => {
-                                                    setFilter(value);
+                                                placeholder="Search models…"
+                                                value={query}
+                                                onChange={(value) => {
+                                                    setQuery(value);
                                                     modelMenu.current?.scrollTo(
                                                         0,
                                                         0,
                                                     );
                                                 }}
-                                            >
-                                                {value}
-                                            </TabButton>
-                                        ))}
-                                        <TabButton
-                                            active={questOnly}
-                                            size="sm"
-                                            intent="green"
-                                            ariaLabel="Quests"
-                                            className="ml-auto size-9 shrink-0 p-0"
-                                            title="Show models that accept Quest balance"
-                                            disabled={
-                                                !questOnly &&
-                                                !visible.some(
-                                                    (model) => !model.paidOnly,
-                                                )
-                                            }
-                                            onClick={() => {
-                                                setQuestOnly(!questOnly);
-                                                modelMenu.current?.scrollTo(
-                                                    0,
-                                                    0,
-                                                );
-                                            }}
-                                        >
-                                            <WalletKindIcon
-                                                kind="tier"
-                                                className="size-4"
+                                                className={
+                                                    filters.length > 1
+                                                        ? "mb-2"
+                                                        : undefined
+                                                }
                                             />
-                                        </TabButton>
-                                    </fieldset>
+                                        )}
+                                        {filters.length > 1 && (
+                                            <fieldset
+                                                aria-label={`Filter ${category} models`}
+                                                className="flex flex-wrap gap-1"
+                                            >
+                                                {filters.map((value) => (
+                                                    <TabButton
+                                                        key={value}
+                                                        active={
+                                                            value ===
+                                                            activeFilter
+                                                        }
+                                                        title={
+                                                            value === "Fast"
+                                                                ? "Fastest quarter by measured response time"
+                                                                : undefined
+                                                        }
+                                                        className="max-sm:px-2 max-sm:text-xs"
+                                                        size="sm"
+                                                        disabled={
+                                                            questOnly &&
+                                                            !eligibleModels.some(
+                                                                (model) =>
+                                                                    matches(
+                                                                        model,
+                                                                        value,
+                                                                    ),
+                                                            )
+                                                        }
+                                                        onClick={() => {
+                                                            setFilter(value);
+                                                            modelMenu.current?.scrollTo(
+                                                                0,
+                                                                0,
+                                                            );
+                                                        }}
+                                                    >
+                                                        {value}
+                                                    </TabButton>
+                                                ))}
+                                                <TabButton
+                                                    active={questOnly}
+                                                    size="sm"
+                                                    intent="green"
+                                                    ariaLabel="Quests"
+                                                    className="ml-auto size-9 shrink-0 p-0"
+                                                    title="Show models that accept Quest balance"
+                                                    disabled={
+                                                        !questOnly &&
+                                                        !visible.some(
+                                                            (model) =>
+                                                                !model.paidOnly,
+                                                        )
+                                                    }
+                                                    onClick={() => {
+                                                        setQuestOnly(
+                                                            !questOnly,
+                                                        );
+                                                        modelMenu.current?.scrollTo(
+                                                            0,
+                                                            0,
+                                                        );
+                                                    }}
+                                                >
+                                                    <WalletKindIcon
+                                                        kind="tier"
+                                                        className="size-4"
+                                                    />
+                                                </TabButton>
+                                            </fieldset>
+                                        )}
+                                    </div>
                                 )}
                                 <div className="flex flex-col gap-1">
+                                    {visible.length === 0 && (
+                                        <p className="px-3 py-4 text-sm text-theme-text-muted">
+                                            No matching models.
+                                        </p>
+                                    )}
                                     {visible.map((model, index) => (
                                         <Fragment key={model.id}>
                                             {isCommunityRun(model) &&

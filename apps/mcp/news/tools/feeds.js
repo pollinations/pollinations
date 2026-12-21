@@ -77,9 +77,49 @@ const guidPermalink = (guid) => {
     return link(guid, undefined);
 };
 
+// CDATA sections and comments are inert text. A DOCTYPE or ENTITY string
+// inside one is not a declaration and must not trip the DTD check below.
+// Scan left to right so the earliest opener wins: a comment opener inside
+// CDATA and a CDATA opener inside a comment stay inert. Processing
+// instructions are copied verbatim. That keeps DOCTYPE text inside one
+// rejected as before and stops an opener inside an instruction from hiding
+// a real declaration that follows it. An unterminated section is also copied
+// verbatim so nothing inside it is hidden. The validator then rejects it.
+const withoutInertSections = (xml) => {
+    const parts = [];
+    let index = 0;
+    while (index < xml.length) {
+        const start = xml.indexOf("<", index);
+        if (start === -1) {
+            parts.push(xml.slice(index));
+            break;
+        }
+        const isCdata = xml.startsWith("<![CDATA[", start);
+        const isComment = !isCdata && xml.startsWith("<!--", start);
+        const isInstruction =
+            !isCdata && !isComment && xml.startsWith("<?", start);
+        if (!isCdata && !isComment && !isInstruction) {
+            parts.push(xml.slice(index, start + 1));
+            index = start + 1;
+            continue;
+        }
+        const terminator = isCdata ? "]]>" : isComment ? "-->" : "?>";
+        const contentStart = start + (isCdata ? 9 : isComment ? 4 : 2);
+        const end = xml.indexOf(terminator, contentStart);
+        if (end === -1) {
+            parts.push(xml.slice(index));
+            break;
+        }
+        parts.push(xml.slice(index, start));
+        parts.push(isInstruction ? xml.slice(start, end + 2) : " ");
+        index = end + terminator.length;
+    }
+    return parts.join("");
+};
+
 export function parseFeed(xml, base, limit) {
     if (
-        /<!DOCTYPE|<!ENTITY/i.test(xml) ||
+        /<!DOCTYPE|<!ENTITY/i.test(withoutInertSections(xml)) ||
         XMLValidator.validate(xml) !== true
     ) {
         throw new Error(

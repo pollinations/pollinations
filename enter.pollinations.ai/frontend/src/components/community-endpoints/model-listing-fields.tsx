@@ -70,14 +70,16 @@ export function ModelListingFields({
     const visibilityHelp = isPublic
         ? isAgent
             ? "Listed in /models and callable by anyone. Calls use the caller’s balance and key permissions."
-            : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at 0 for free."
+            : "Callable by anyone. Listed in /models while recent request success stays above 80% (or before any requests). Set prices below, or leave them at $0 for free generation. Safety fees still apply."
         : isUnlisted
           ? isAgent
-              ? "Callable by anyone who knows the model id, without a catalog listing. Calls use the caller’s balance and key permissions."
-              : "Callable by anyone who knows the model id, without a catalog listing. Set prices below, or leave them at 0 for free."
-          : canPublish
-            ? "Only you can use it, at no Pollinations cost; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
-            : "Only you can use it, at no Pollinations cost; your upstream provider may still charge you. It appears in /models only with your key. Public publishing requires approval.";
+              ? "Callable by anyone who knows its id, but not listed in /models. Callers pay for its model, tools and any selected safety checks. IDs are easy to guess, so keep confidential prompts private."
+              : "Callable by anyone who knows its id, but not listed in /models. Generation costs $0 and callers pay any safety fees; your upstream provider may charge you for every call. IDs are easy to guess, so keep metered or confidential endpoints private."
+          : isAgent
+            ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
+            : canPublish
+              ? "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
+              : "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. It appears in /models only with your key. Public publishing requires approval.";
     const visibilityOptions = (
         <ButtonGroup aria-label="Model visibility">
             <TabButton

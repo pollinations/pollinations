@@ -18,6 +18,7 @@ import {
     type GenerationModelEntry,
     type GenerationModelRegistry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
 import type { AuthVariables } from "./auth.ts";
 
@@ -127,7 +128,9 @@ function resolveModelEntry(
     const entry = registry.resolve(model);
     if (!entry) {
         throw new HTTPException(400, {
-            message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
+            message:
+                getRetiredModelMessage(model) ??
+                `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
     }
 

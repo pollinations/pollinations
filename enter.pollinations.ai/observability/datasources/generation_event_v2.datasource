@@ -1,5 +1,8 @@
 TOKEN tinybird_ingest APPEND
+TOKEN tinybird_gen_append APPEND
 TOKEN tinybird_read READ
+TOKEN tinybird_grafana_read READ
+TOKEN tinybird_developer_read READ
 
 DESCRIPTION >
 Principal generation-event datasource for direct ingestion and analytics.
@@ -144,6 +147,7 @@ SCHEMA >
 `cache_key`                  String                  `json:$.cacheKey` DEFAULT '',
 
 -- Error
+`upstream_status`            UInt16                  `json:$.upstreamStatus` DEFAULT 0,
 `error_response_code`        LowCardinality(String)  `json:$.errorResponseCode` DEFAULT 'undefined',
 `error_source`               LowCardinality(String)  `json:$.errorSource` DEFAULT 'undefined',
 `error_message`              String                  `json:$.errorMessage` DEFAULT 'undefined',

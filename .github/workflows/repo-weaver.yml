@@ -31,9 +31,13 @@ jobs:
   organize:
     # A label only matters when it changes the Source. Edits and comments count from people, comments only on open items.
     if: >-
+      github.ref == 'refs/heads/main' &&
       (github.event.action != 'labeled' || github.event.label.name == 'APP-SUBMISSION' || github.event.label.name == 'QUEST') &&
       (github.event.action != 'edited' || github.event.sender.type != 'Bot') &&
       (github.event_name != 'issue_comment' || (github.event.comment.user.type != 'Bot' && github.event.issue.state == 'open'))
+    environment:
+      name: repo-weaver
+      deployment: false
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -76,7 +80,7 @@ jobs:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
           POLLINATIONS_TOKEN: ${{ secrets.PLN_GITHUB_POLLY_KEY }}
           # Paying customers' community items are at least High.
-          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
+          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_WEAVER_READ_TOKEN }}
           NUMBER: ${{ inputs.number }}
           DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && '1' || '' }}
         run: bash apps/agents/weaver/run.sh

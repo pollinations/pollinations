@@ -15,6 +15,8 @@ const AZURE_RESOURCE_BLOCK =
 // recent_server_errors, 2026-06). Every one of these must classify as a
 // content-policy violation so it surfaces as a 4xx, not a 5xx.
 const REAL_MODERATION_MESSAGES = [
+    "The response was filtered due to the prompt triggering Azure OpenAI's content management policy.",
+    '{"error":{"code":"content_filter"}}',
     "Exception: The output audio may be related to copyright restrictions.",
     '{"code":"permission-denied","error":"I can\'t help with that request."}',
     // Alibaba DashScope (wan, wan-pro, wan-fast)
@@ -46,6 +48,7 @@ const REAL_MODERATION_MESSAGES = [
 // content policy.
 const NON_MODERATION_MESSAGES = [
     '{"code":"permission-denied","error":"API key lacks access to this model"}',
+    '{"content_filter_results":{},"error":{"code":"service_unavailable"}}',
     "Copyright detection service unavailable",
     "The service is currently experiencing high load and cannot process your request. Please try again later.",
     "No image URL in Wan-Image response",

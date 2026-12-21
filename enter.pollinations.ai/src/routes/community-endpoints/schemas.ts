@@ -44,7 +44,7 @@ export const RequiredSafetyFeaturesSchema = z
     .array(z.enum(SAFETY_FEATURES))
     .max(SAFETY_FEATURES.length)
     .describe(
-        "Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider.",
+        "Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection.",
     );
 const AdvertisedSchema = z
     .object(CommunityEndpointAdvertisedSchema.shape)
@@ -80,7 +80,7 @@ const FallbacksSchema = z
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
     .describe(
-        '"private": owner-only and free at runtime; saved prices and fallbacks are retained. "unlisted": callable by anyone who knows the model id, billed to the caller, and not listed in the catalog; no publishing approval is required. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
+        '"private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "unlisted": callable by anyone who knows the model ID but not listed; generation costs $0, callers pay for agent usage and safety checks, and the owner covers upstream charges. IDs are easy to guess, so keep confidential listings private. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
     );
 const PaidOnlySchema = z
     .boolean()

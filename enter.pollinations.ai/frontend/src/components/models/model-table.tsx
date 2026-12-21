@@ -33,6 +33,7 @@ export const sectionLabels: Record<SectionType, string> = {
     agent: "Agents",
     mcp: "MCPs",
     sandbox: "Sandboxes",
+    safety: "Safety",
 };
 
 // --- Tab content ---

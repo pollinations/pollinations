@@ -178,10 +178,7 @@ function fromGeminiResponse(body: unknown, model: string): SystemOneResponse {
     };
 }
 
-function toTypedDecisionRequest(
-    request: SystemOneRequest,
-    protocol: "gemini" | "d3",
-) {
+function toGeminiDecisionRequest(request: SystemOneRequest) {
     const parsed = CreateDecisionRequestSchema.safeParse(request);
     if (!parsed.success) {
         throw serviceError(
@@ -189,20 +186,8 @@ function toTypedDecisionRequest(
             400,
         );
     }
-    const content = protocol === "gemini" ? geminiInput : decisionText;
-    const state = content(parsed.data.state);
-    if (
-        protocol === "d3" &&
-        ((typeof state === "string" && [...state].length > 32000) ||
-            Object.keys(parsed.data.questions).length > 64)
-    ) {
-        throw serviceError(
-            "d3 accepts up to 32,000 state characters and 64 questions.",
-            400,
-        );
-    }
     return {
-        ...(protocol === "gemini" ? { input: state } : { state }),
+        input: geminiInput(parsed.data.state),
         questions: Object.fromEntries(
             Object.entries(parsed.data.questions).map(([name, question]) => {
                 const criteria = question.criteria;
@@ -210,7 +195,7 @@ function toTypedDecisionRequest(
                     const count = Object.keys(criteria).length;
                     if (count < 2 || count > 255) {
                         throw serviceError(
-                            `${protocol} questions require between 2 and 255 criteria.`,
+                            "gemini questions require between 2 and 255 criteria.",
                             400,
                         );
                     }
@@ -219,17 +204,17 @@ function toTypedDecisionRequest(
                     name,
                     {
                         ...question,
-                        instructions: content(question.instructions),
+                        instructions: geminiInput(question.instructions),
                         ...(criteria && {
                             criteria: Array.isArray(criteria)
-                                ? criteria.map(content)
+                                ? criteria.map(geminiInput)
                                 : Object.fromEntries(
                                       Object.entries(criteria).map(
                                           ([key, value]) => [
                                               key,
                                               value === null
                                                   ? null
-                                                  : content(value),
+                                                  : geminiInput(value),
                                           ],
                                       ),
                                   ),
@@ -475,7 +460,6 @@ export async function requestDecision(
     }
     const gemini = options.modelConfig?.decisionsProtocol === "gemini";
     const openai = options.modelConfig?.decisionsProtocol === "openai";
-    const d3 = options.modelConfig?.decisionsProtocol === "vllm-sr";
     const requestUrl = new URL(endpoint);
     try {
         const response = await fetch(requestUrl, {
@@ -490,7 +474,7 @@ export async function requestDecision(
             },
             body: JSON.stringify(
                 gemini
-                    ? { model, ...toTypedDecisionRequest(request, "gemini") }
+                    ? { model, ...toGeminiDecisionRequest(request) }
                     : openai
                       ? {
                             ...defaultOptions,
@@ -500,9 +484,7 @@ export async function requestDecision(
                         }
                       : {
                             ...defaultOptions,
-                            ...(d3
-                                ? toTypedDecisionRequest(request, "d3")
-                                : request),
+                            ...request,
                             model,
                         },
             ),
@@ -531,28 +513,6 @@ export async function requestDecision(
                 `${model} returned a response without valid answers or usage.`,
                 502,
             );
-        }
-        if (d3) {
-            for (const [name, question] of Object.entries(questions)) {
-                const answer = result.answers[name];
-                if (
-                    isPlainObject(question) &&
-                    question.type === "score" &&
-                    isPlainObject(answer) &&
-                    answer.type === "score" &&
-                    Array.isArray(question.criteria)
-                ) {
-                    result.answers[name] = {
-                        ...answer,
-                        legend: Object.fromEntries(
-                            question.criteria.map((criterion, index) => [
-                                String(index),
-                                criterion,
-                            ]),
-                        ),
-                    };
-                }
-            }
         }
         const cost = result.usage.cost;
         if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) {

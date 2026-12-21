@@ -398,12 +398,9 @@ def post_files(raw: dict) -> dict[str, bytes]:
     files = {summary_path(job, date): json_file(artifact)}
     for post in posts:
         output = outputs[post["name"]]
-        for index, (name, prompt) in enumerate(pictures(post, output)):
-            picture = {"url": raw["pictures"][name], "prompt": prompt}
-            if len(post["pictures"]) == 1:
-                output["image"] = picture
-            else:
-                output["images"][index].update(picture)
+        # A post carries only the pictures made for it, never picture links the model wrote.
+        output["images"] = [{"url": raw["pictures"][name], "prompt": prompt} for name, prompt in pictures(post, output)]
+        output.pop("image", None)
         if (
             "max_chars" in post
             and len(build_linkedin_post_text(output)) > post["max_chars"]

@@ -21,7 +21,7 @@
       }
     ]
   },
-  "description": "User growth, current exact wallet state, and Paid versus Quest consumption. Current values come from the latest D1 snapshot.",
+  "description": "Current credit balances and overdrafts, recent holder activity, reward claims and daily spending. Snapshot panels are independent of the selected date range.",
   "editable": true,
   "fiscalYearStartMonth": 0,
   "graphTooltip": 1,
@@ -34,34 +34,119 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Exact current values from the latest d1_user snapshot, excluding banned accounts. Registrations use the selected time range and exclude accounts deleted before the latest snapshot. Quest debt and Paid overdraft are allowed by design: a request is charged in full after it runs, so the charge can take a balance below zero. Most of these balances are a fraction of a dollar; Current balance extremes lists the largest.",
+      "description": "Latest complete snapshot of non-banned accounts from the past 48 hours, independent of the date picker. Positive credit excludes overdrafts. Net credit includes them. Both rows cover the same accounts.",
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "mode": "thresholds"
+          "custom": {
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
           },
-          "decimals": 0,
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "red",
-                "value": null
-              },
-              {
-                "color": "green",
-                "value": 0
-              }
-            ]
-          },
-          "unit": "short"
+          "noValue": "—"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "total_users"
+              "options": "balance"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Balance"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "holders"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Positive holders"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "positive"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Positive credit"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "below_zero"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Below zero"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "overdraft"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Overdraft"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "net"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Net credit"
+              },
+              {
+                "id": "unit",
+                "value": "currencyUSD"
+              },
+              {
+                "id": "decimals",
+                "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "accounts"
             },
             "properties": [
               {
@@ -73,90 +158,16 @@
           {
             "matcher": {
               "id": "byName",
-              "options": "registrations"
+              "options": "snapshot"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "New registrations"
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "current_quest_balance"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Current Quest balance"
+                "value": "Snapshot UTC"
               },
               {
-                "id": "unit",
-                "value": "suffix: USD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "current_paid_balance"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Current Paid balance"
-              },
-              {
-                "id": "unit",
-                "value": "suffix: USD"
-              },
-              {
-                "id": "decimals",
-                "value": 2
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "negative_quest_accounts"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Accounts in Quest debt"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "blue",
-                  "mode": "fixed"
-                }
-              }
-            ]
-          },
-          {
-            "matcher": {
-              "id": "byName",
-              "options": "negative_paid_accounts"
-            },
-            "properties": [
-              {
-                "id": "displayName",
-                "value": "Accounts in Paid overdraft"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "blue",
-                  "mode": "fixed"
-                }
+                "id": "custom.width",
+                "value": 185
               }
             ]
           }
@@ -170,20 +181,9 @@
       },
       "id": 1,
       "options": {
-        "colorMode": "background",
-        "graphMode": "none",
-        "justifyMode": "auto",
-        "orientation": "vertical",
-        "reduceOptions": {
-          "calcs": [
-            "lastNotNull"
-          ],
-          "fields": "",
-          "values": false
-        },
-        "showPercentChange": false,
-        "textMode": "auto",
-        "wideLayout": false
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
       },
       "targets": [
         {
@@ -193,12 +193,12 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  count() AS total_users,\n  countIf(\n    created_at IS NOT NULL\n    AND fromUnixTimestamp(assumeNotNull(created_at)) >= $__fromTime\n    AND fromUnixTimestamp(assumeNotNull(created_at)) < $__toTime\n  ) AS registrations,\n  round(sum(coalesce(tier_balance, 0)), 2) AS current_quest_balance,\n  round(sum(coalesce(pack_balance, 0)), 2) AS current_paid_balance,\n  countIf(coalesce(tier_balance, 0) < 0) AS negative_quest_accounts,\n  countIf(coalesce(pack_balance, 0) < 0) AS negative_paid_accounts\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\nHAVING count() > 0",
+          "rawSql": "SELECT\n  wallet.1 AS balance,\n  countIf(wallet.2 > 0) AS holders,\n  sumIf(wallet.2, wallet.2 > 0) AS positive,\n  countIf(wallet.2 < 0) AS below_zero,\n  sumIf(wallet.2, wallet.2 < 0) AS overdraft,\n  sum(wallet.2) AS net,\n  count() AS accounts,\n  toString(max(synced_at)) AS snapshot\nFROM current_d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE banned = 0\nGROUP BY balance\nORDER BY balance DESC",
           "refId": "A"
         }
       ],
-      "title": "User and wallet overview",
-      "type": "stat"
+      "title": "Current balances and overdrafts",
+      "type": "table"
     },
     {
       "datasource": {
@@ -345,7 +345,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Current non-banned accounts ranked by the largest absolute Quest or Paid balance in the latest d1_user snapshot. Negative extremes are intentionally included because they can expose billing errors or abuse.",
+      "description": "Top 10 in each direction per balance, excluding banned accounts. Last success is the latest authenticated, uncached generation in the 30 days before the snapshot.",
       "fieldConfig": {
         "defaults": {
           "custom": {
@@ -355,31 +355,82 @@
             },
             "inspect": false
           },
-          "mappings": [],
-          "thresholds": {
-            "mode": "absolute",
-            "steps": [
-              {
-                "color": "green",
-                "value": null
-              }
-            ]
-          }
+          "noValue": "—"
         },
         "overrides": [
           {
             "matcher": {
-              "id": "byRegexp",
-              "options": "/.*_balance|magnitude/"
+              "id": "byName",
+              "options": "balance"
             },
             "properties": [
               {
+                "id": "displayName",
+                "value": "Balance"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "side"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Group"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "account"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Account"
+              },
+              {
+                "id": "custom.width",
+                "value": 260
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "amount"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Credit"
+              },
+              {
                 "id": "unit",
-                "value": "suffix: USD"
+                "value": "currencyUSD"
               },
               {
                 "id": "decimals",
                 "value": 2
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "last_seen"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Last success UTC"
+              },
+              {
+                "id": "custom.width",
+                "value": 200
               }
             ]
           }
@@ -394,21 +445,8 @@
       "id": 6,
       "options": {
         "cellHeight": "sm",
-        "footer": {
-          "countRows": false,
-          "fields": "",
-          "reducer": [
-            "sum"
-          ],
-          "show": false
-        },
         "showHeader": true,
-        "sortBy": [
-          {
-            "desc": true,
-            "displayName": "magnitude"
-          }
-        ]
+        "sortBy": []
       },
       "targets": [
         {
@@ -418,11 +456,11 @@
           },
           "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS user,\n  round(coalesce(tier_balance, 0), 2) AS quest_balance,\n  round(coalesce(pack_balance, 0), 2) AS paid_balance,\n  round(coalesce(tier_balance, 0) + coalesce(pack_balance, 0), 2) AS total_balance,\n  round(greatest(abs(coalesce(tier_balance, 0)), abs(coalesce(pack_balance, 0))), 2) AS magnitude\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\nORDER BY magnitude DESC\nLIMIT 50",
+          "rawSql": "SELECT\n  ranked.balance AS balance,\n  ranked.side AS side,\n  ranked.account AS account,\n  ranked.amount AS amount,\n  if(last_success > toDateTime(0), toString(last_success), 'None in 30 days') AS last_seen\nFROM (\n  SELECT\n    id,\n    wallet.1 AS balance,\n    if(wallet.2 > 0, 'Positive', 'Overdraft') AS side,\n    coalesce(nullIf(github_username, ''), nullIf(name, ''), id) AS account,\n    wallet.2 AS amount\n  FROM current_d1_user\n  ARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\n  WHERE banned = 0\n    AND wallet.2 != 0\n  ORDER BY abs(amount) DESC, id\n  LIMIT 10 BY balance, side\n) AS ranked\nLEFT JOIN (\n  SELECT user_id, max(start_time) AS last_success\n  FROM generation_event_v2\n  WHERE environment IN ('production', 'debug-prod-copy')\n    AND start_time >= (SELECT max(synced_at) FROM current_d1_user) - INTERVAL 30 DAY\n    AND start_time < (SELECT max(synced_at) FROM current_d1_user)\n    AND is_final AND response_status >= 200 AND response_status < 300\n  GROUP BY user_id\n) AS activity ON activity.user_id = ranked.id\nORDER BY balance DESC, side DESC, abs(amount) DESC, ranked.id",
           "refId": "A"
         }
       ],
-      "title": "Current balance extremes",
+      "title": "Largest balances and overdrafts by wallet",
       "type": "table"
     },
     {
@@ -430,7 +468,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Daily registrations from the latest d1_user snapshot, excluding banned accounts. This is current surviving-account history: accounts deleted before the latest sync are absent. The latest day can be partial until the daily d1_user sync (about 03:20 UTC).",
+      "description": "Daily registrations for non-banned accounts in the latest complete snapshot. The last bar can be partial until the next four-hour sync. The legend totals the selected period.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -480,7 +518,7 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM d1_user\nWHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n  AND banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
+          "rawSql": "SELECT\n  toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n  count() AS registrations\nFROM current_d1_user\nWHERE banned = 0\n  AND created_at IS NOT NULL\n  AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\nGROUP BY time\nORDER BY time",
           "refId": "A"
         }
       ],
@@ -492,7 +530,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Running total of registrations inside the selected range from the latest d1_user snapshot. It is not the platform's all-time user count and excludes accounts deleted before the latest sync.",
+      "description": "Rewards by claim date in UTC. Includes all reward destinations because the claims feed does not identify the credited balance. Excludes unclaimed rewards.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -509,9 +547,30 @@
             }
           },
           "min": 0,
-          "unit": "short"
+          "unit": "currencyUSD",
+          "decimals": 2
         },
-        "overrides": []
+        "overrides": [
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "claimed"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Claimed credit"
+              },
+              {
+                "id": "color",
+                "value": {
+                  "mode": "fixed",
+                  "fixedColor": "orange"
+                }
+              }
+            ]
+          }
+        ]
       },
       "gridPos": {
         "h": 8,
@@ -523,7 +582,7 @@
       "options": {
         "legend": {
           "calcs": [
-            "lastNotNull"
+            "sum"
           ],
           "displayMode": "table",
           "placement": "bottom",
@@ -542,11 +601,11 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  time,\n  sum(registrations) OVER (ORDER BY time) AS cumulative_registrations\nFROM (\n  SELECT\n    toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS time,\n    count() AS registrations\n  FROM d1_user\n  WHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n    AND banned = 0\n    AND created_at IS NOT NULL\n    AND $__timeFilter(fromUnixTimestamp(assumeNotNull(created_at)))\n  GROUP BY time\n)\nORDER BY time",
+          "rawSql": "SELECT\n  toStartOfDay(assumeNotNull(claimed_at)) AS time,\n  sum(pollen_amount) AS claimed\nFROM quest_reward FINAL\nWHERE environment = 'production'\n  AND claimed_at IS NOT NULL\n  AND $__timeFilter(claimed_at)\nGROUP BY time\nORDER BY time",
           "refId": "A"
         }
       ],
-      "title": "Cumulative registrations in range",
+      "title": "Daily reward credit claimed",
       "type": "timeseries"
     },
     {
@@ -671,96 +730,84 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Registration-day cohorts that completed their first authenticated generation within seven days. Only cohorts whose full seven-day window has elapsed are included, so the 7-day range shows none. The D7 rate (right axis) is activated ÷ registered for each cohort day; the legend shows daily means. Registration history is based on current surviving d1_user accounts.",
+      "description": "Active holders had a successful authenticated, uncached generation in the 30 days before the snapshot. Share is the fraction of each wallet’s positive credit. An account can hold both balances.",
       "fieldConfig": {
         "defaults": {
-          "color": {
-            "mode": "palette-classic-by-name"
-          },
           "custom": {
-            "barAlignment": 0,
-            "drawStyle": "bars",
-            "fillOpacity": 75,
-            "lineWidth": 0,
-            "stacking": {
-              "group": "A",
-              "mode": "none"
-            }
+            "align": "auto",
+            "cellOptions": {
+              "type": "auto"
+            },
+            "inspect": false
           },
-          "min": 0,
-          "unit": "short"
+          "noValue": "—"
         },
         "overrides": [
           {
             "matcher": {
               "id": "byName",
-              "options": "registrations"
+              "options": "balance"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "Registered"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "green",
-                  "mode": "fixed"
-                }
+                "value": "Balance"
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "d7_activated"
+              "options": "activity"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "Activated within 7d"
+                "value": "Activity"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "holders"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Holders"
+              }
+            ]
+          },
+          {
+            "matcher": {
+              "id": "byName",
+              "options": "positive"
+            },
+            "properties": [
+              {
+                "id": "displayName",
+                "value": "Credit"
               },
               {
-                "id": "color",
-                "value": {
-                  "fixedColor": "yellow",
-                  "mode": "fixed"
-                }
+                "id": "unit",
+                "value": "currencyUSD"
               },
               {
-                "id": "custom.drawStyle",
-                "value": "line"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.lineWidth",
+                "id": "decimals",
                 "value": 2
-              },
-              {
-                "id": "custom.showPoints",
-                "value": "auto"
               }
             ]
           },
           {
             "matcher": {
               "id": "byName",
-              "options": "d7_rate"
+              "options": "share"
             },
             "properties": [
               {
                 "id": "displayName",
-                "value": "D7 activation rate"
-              },
-              {
-                "id": "color",
-                "value": {
-                  "fixedColor": "purple",
-                  "mode": "fixed"
-                }
+                "value": "Share"
               },
               {
                 "id": "unit",
@@ -775,28 +822,8 @@
                 "value": 1
               },
               {
-                "id": "custom.axisLabel",
-                "value": "Rate"
-              },
-              {
-                "id": "custom.axisPlacement",
-                "value": "right"
-              },
-              {
-                "id": "custom.drawStyle",
-                "value": "line"
-              },
-              {
-                "id": "custom.fillOpacity",
-                "value": 0
-              },
-              {
-                "id": "custom.lineWidth",
-                "value": 2
-              },
-              {
-                "id": "custom.showPoints",
-                "value": "auto"
+                "id": "decimals",
+                "value": 1
               }
             ]
           }
@@ -810,18 +837,9 @@
       },
       "id": 10,
       "options": {
-        "legend": {
-          "calcs": [
-            "mean"
-          ],
-          "displayMode": "table",
-          "placement": "bottom",
-          "showLegend": true
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
+        "cellHeight": "sm",
+        "showHeader": true,
+        "sortBy": []
       },
       "targets": [
         {
@@ -829,14 +847,14 @@
             "type": "grafana-clickhouse-datasource",
             "uid": "PAD1A0A25CD30D456"
           },
-          "format": 0,
+          "format": 1,
           "range": true,
-          "rawSql": "SELECT\n  r.registration_day AS time,\n  count() AS registrations,\n  countIf(\n    a.first_activity_time IS NOT NULL\n    AND a.first_activity_time >= fromUnixTimestamp(r.created_at_ts)\n    AND a.first_activity_time <= fromUnixTimestamp(r.created_at_ts) + INTERVAL 7 DAY\n  ) AS d7_activated,\n  round(d7_activated / registrations, 3) AS d7_rate\nFROM (\n  SELECT\n    id AS user_id,\n    assumeNotNull(created_at) AS created_at_ts,\n    toStartOfDay(fromUnixTimestamp(assumeNotNull(created_at))) AS registration_day\n  FROM d1_user\n  WHERE synced_at = (SELECT max(synced_at) FROM d1_user)\n    AND banned = 0\n    AND created_at IS NOT NULL\n    AND fromUnixTimestamp(assumeNotNull(created_at)) >= $__fromTime\n    AND fromUnixTimestamp(assumeNotNull(created_at)) < $__toTime - INTERVAL 7 DAY\n) r\nLEFT JOIN (\n  SELECT\n    user_id,\n    minMerge(first_activity_time) AS first_activity_time\n  FROM user_first_activity_mv\n  GROUP BY user_id\n) a ON r.user_id = a.user_id\nGROUP BY r.registration_day\nORDER BY r.registration_day",
+          "rawSql": "SELECT\n  wallet.1 AS balance,\n  if(id IN (\n    SELECT user_id\n    FROM generation_event_v2\n    WHERE environment IN ('production', 'debug-prod-copy')\n      AND start_time >= (SELECT max(synced_at) FROM current_d1_user) - INTERVAL 30 DAY\n      AND start_time < (SELECT max(synced_at) FROM current_d1_user)\n      AND is_final AND response_status >= 200 AND response_status < 300\n  ), 'Active', 'No success') AS activity,\n  count() AS holders,\n  sum(wallet.2) AS positive,\n  positive / nullIf(sum(positive) OVER (PARTITION BY balance), 0) AS share\nFROM current_d1_user\nARRAY JOIN [('Quest', ifNull(tier_balance, 0.)), ('Paid', ifNull(pack_balance, 0.))] AS wallet\nWHERE banned = 0\n  AND wallet.2 > 0\nGROUP BY balance, activity\nORDER BY balance DESC, activity",
           "refId": "A"
         }
       ],
-      "title": "D7 activation",
-      "type": "timeseries"
+      "title": "Positive balances by 30-day activity",
+      "type": "table"
     }
   ],
   "refresh": "1h",

@@ -51,11 +51,13 @@ const REQUIRED_SECRET_KEYS = [
     "PORTKEY_GATEWAY_URL",
     "REPLICATE_API_TOKEN",
     "STABILITY_API_KEY",
+    "TINYBIRD_GEN_STATS_READ_TOKEN",
     "TINYBIRD_INGEST_TOKEN",
     "XAI_API_KEY",
 ];
 
 const OPTIONAL_SECRET_KEYS = [
+    "FIREWORKS_API_KEY_2",
     "DEEPINFRA_TEAM_API_KEY",
     "ANTHROPIC_API_KEY",
     "NOVITA_API_KEY",
@@ -96,6 +98,7 @@ const filtered = {};
 const missing = [];
 
 const skipDeployKey = (key) =>
+    (environment !== "production" && key === "PLN_ENTER_TOKEN") ||
     ((environment === "staging" || environment === "production") &&
         DEPLOY_UNUSED_KEYS.has(key)) ||
     (environment === "production" && key === "WEFT_SELLER_API_KEY");

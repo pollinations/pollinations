@@ -20,7 +20,7 @@ const pr = (number, day, closes = []) =>
     item(number, day, { pull_request: {}, closes });
 const review = { labels: [{ name: LABEL }] };
 const numbers = (items) => items.map((i) => i.number);
-const settle = (items, quests = new Set()) => plan(items, quests, NOW);
+const settle = (items, quests = new Map()) => plan(items, quests, NOW);
 
 test("labels only the oldest item and leaves the rest waiting", () => {
     const result = settle([item(5, 5), item(1, 1), item(3, 3)]);
@@ -76,18 +76,34 @@ test("an oldest PR is paired with the issue it fixes", () => {
 
 test("quest work is exempt: a QUEST item or a PR that closes a QUEST issue", () => {
     const quest = item(1, 1, { labels: [{ name: "QUEST" }] });
-    const result = settle([quest, pr(2, 2, [99]), item(3, 3)], new Set([99]));
+    const result = settle(
+        [quest, pr(2, 2, [99]), item(3, 3)],
+        new Map([[99, "closed"]]),
+    );
     assert.deepEqual(numbers(result.label), [3]);
     assert.deepEqual(result.waiting, []);
     const nowQuest = settle(
         [pr(1, 1, [99]), item(2, 2)].map((i) => ({ ...i, ...review })),
-        new Set([99]),
+        new Map([[99, "open"]]),
     );
     assert.deepEqual(numbers(nowQuest.unlabel), [1]);
 });
 
+test('an entry "Part of" an open quest is exempt, not one for a closed quest', () => {
+    const quests = new Map([
+        [98, "open"],
+        [99, "closed"],
+    ]);
+    const entry = (n, body) => ({ ...pr(n, n), body });
+    assert.ok(isExempt(entry(1, "Small fix.\n\nPart of #98"), quests));
+    assert.ok(isExempt(entry(2, "part of #98, screenshots below"), quests));
+    assert.ok(!isExempt(entry(3, "Part of #99"), quests));
+    assert.ok(!isExempt(entry(4, "Part of #97"), quests));
+    assert.ok(!isExempt(entry(5, null), quests));
+});
+
 test("app submissions, publisher access, team and bots are exempt", () => {
-    const none = new Set();
+    const none = new Map();
     const exempt = [
         item(1, 1, { labels: [{ name: "APP-SUBMISSION" }] }),
         item(1, 1, { title: "[community model publisher access]: me" }),

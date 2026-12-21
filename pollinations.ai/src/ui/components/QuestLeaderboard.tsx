@@ -32,7 +32,7 @@ export function QuestLeaderboard() {
             <ContentHeader
                 eyebrow={null}
                 title="Quest leaderboard"
-                subtitle="People completing Quests and contributing to Pollinations."
+                subtitle="Ranked by all-time Quest credits claimed, then by Quests completed."
                 action={
                     <ExternalLinkButton
                         href={QUESTS_PAGE_URL}
@@ -137,7 +137,7 @@ export function QuestLeaderboard() {
                                                     )}
                                                     <span className="sr-only">
                                                         {" "}
-                                                        earned
+                                                        in Quest credits
                                                     </span>
                                                 </Text>
                                             </span>

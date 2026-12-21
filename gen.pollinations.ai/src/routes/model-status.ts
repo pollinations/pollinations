@@ -35,8 +35,8 @@ export async function fetchHealthRows(
     return body.data;
 }
 
-// Private community models are owner-only, so a public listing must not name
-// one, as the model asked for or as a fallback route that served it. Any ID or
+// Private and unlisted community models stay out of public lists, so a public
+// listing must not name one, as the model asked for or as a fallback route that served it. Any ID or
 // alias of a community model must resolve to a public one; a community ID the
 // registry cannot resolve is dropped too, so a degraded registry hides rows
 // instead of leaking them.
@@ -250,7 +250,7 @@ export const modelStatsRoutes = new Hono<Env>().get(
         description: [
             "Pollinations-specific usage statistics for the last 7 days, from the public Tinybird `public_model_stats` pipe: a `data` array with one row per model.",
             "",
-            "`avg_cost_usd` is the median cost in US dollars of successful priced requests, 0 until a model has three. `user_count` counts distinct callers with a successful request. Models appear once they have three successful requests from at least two callers. Private community models are never listed.",
+            "`avg_cost_usd` is the median cost in US dollars of successful priced requests, 0 until a model has three. `user_count` counts distinct callers with a successful request. Models appear once they have three successful requests from at least two callers. Private and unlisted community models are never listed.",
             "",
             "Refreshed hourly.",
         ].join("\n"),

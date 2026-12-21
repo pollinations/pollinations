@@ -29,9 +29,13 @@ function applyBaseModelMetadata(
         ...(config.mcpServers.includes("exa") ? (["web_search"] as const) : []),
     ];
 
+    // An unlisted (or private) base stays out of the catalogs that list the
+    // agent; callers still reach it through the agent.
+    const endpoint = baseEntry?.communityEndpoint;
+    const listsBase = !endpoint || endpoint.visibility === "public";
     entry.info = {
         ...entry.info,
-        base_model: config.baseModel,
+        ...(listsBase && { base_model: config.baseModel }),
         mcp_servers: config.mcpServers,
         capabilities: [
             ...new Set([...entry.info.capabilities, ...agentCapabilities]),

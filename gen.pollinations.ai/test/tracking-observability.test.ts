@@ -495,6 +495,18 @@ describe("selectCommunityModelReward", () => {
             basePrice: undefined,
         });
     });
+
+    it("rewards only public listings, not unlisted ones", () => {
+        const unlisted = createCommunityEndpoint("community-owner", {
+            visibility: "unlisted",
+        });
+        const publicPrimary = createCommunityEndpoint("community-owner");
+
+        expect(selectCommunityModelReward(undefined, unlisted, 0)).toBeNull();
+        expect(
+            selectCommunityModelReward(publicPrimary, unlisted, 0.01),
+        ).toMatchObject({ userId: "community-owner", basePrice: 0.01 });
+    });
 });
 
 describe("tracking observability", () => {

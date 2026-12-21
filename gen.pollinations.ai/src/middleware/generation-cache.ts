@@ -8,6 +8,10 @@ import type { RequestIdVariables } from "hono/request-id";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
+import type {
+    ProviderJob,
+    UpdateProviderJob,
+} from "./generation-deduplication.ts";
 import type { ModelVariables } from "./model.ts";
 
 /** Caller-specific attempts must not share another payer's refusal or result. */
@@ -115,6 +119,9 @@ export type GenerationCacheVariables = {
     generationCacheBody?: string;
     /** The detached executor writes to the identity chosen by its caller. */
     generationExecution?: {
+        admittedAt?: number;
+        providerJob?: ProviderJob;
+        updateProviderJob?: UpdateProviderJob;
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;

@@ -9,6 +9,7 @@ import type {
     GenerationErrorSnapshot,
     GenerationJob,
     GenerationOutcome,
+    UpdateProviderJob,
 } from "@/middleware/generation-deduplication.ts";
 import { logger } from "@/middleware/logger.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
@@ -70,6 +71,7 @@ function generationExecutor(
     job: GenerationJob,
     registerCacheWrite: (promise: Promise<void>) => void,
     refusal: RefusalDetails,
+    updateProviderJob?: UpdateProviderJob,
 ): Hono<Env> {
     const executor = new Hono<Env>()
         .use("*", async (c, next) => {
@@ -83,6 +85,9 @@ function generationExecutor(
         .use("*", authFromSnapshot(job.auth))
         .use("*", async (c, next) => {
             c.set("generationExecution", {
+                admittedAt: job.admittedAt,
+                providerJob: job.providerJob,
+                updateProviderJob,
                 cacheKey: job.cache.key,
                 originalPath: job.request.originalPath,
                 originalModel: job.request.originalModel,
@@ -132,6 +137,7 @@ export async function executeGeneration(
     job: GenerationJob,
     body: ReadableStream<Uint8Array> | undefined,
     env: CloudflareBindings,
+    updateProviderJob?: UpdateProviderJob,
 ): Promise<DetachedGeneration> {
     let cacheWrite: Promise<void> | undefined;
     const refusal: RefusalDetails = {};
@@ -151,6 +157,7 @@ export async function executeGeneration(
                     cacheWrite = promise;
                 },
                 refusal,
+                updateProviderJob,
             ).fetch(request, env, executionCtx),
     );
     const settlement = settled();
@@ -244,11 +251,9 @@ export const generationHandoffRoutes = new Hono<Env>().post(
             return c.notFound();
         }
         // RPC typing can't map the auth snapshot; the value is unchanged.
-        const job = (await coordinators
-            .get(id)
-            .takeHandoff(
-                c.req.header(GENERATION_HANDOFF_HEADER) ?? "",
-            )) as GenerationJob | null;
+        const stub = coordinators.get(id);
+        const nonce = c.req.header(GENERATION_HANDOFF_HEADER) ?? "";
+        const job = (await stub.takeHandoff(nonce)) as GenerationJob | null;
         if (!job) return c.notFound();
         // Correlate handoff errors with the verified job's billing event.
         c.set("requestId", job.requestId);
@@ -260,6 +265,8 @@ export const generationHandoffRoutes = new Hono<Env>().post(
                 ? undefined
                 : (c.req.raw.body ?? undefined),
             c.env,
+            (expectedId, providerJob) =>
+                stub.updateProviderJob(nonce, expectedId, providerJob),
         );
         c.executionCtx.waitUntil(settlement);
         return c.json(handoffOutcome(result));

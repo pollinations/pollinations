@@ -1255,7 +1255,9 @@ const FinishReason = z.enum([
 // stay traceable by cause.
 function emptyAnswerNote(output: unknown): ErrorData | undefined {
     const stream = output as { streamEvents?: unknown[] } | undefined;
-    const events = (stream?.streamEvents ?? [output]) as {
+    const events = (
+        Array.isArray(stream?.streamEvents) ? stream.streamEvents : [output]
+    ) as {
         choices?: (ChoiceFinish & {
             index?: number;
             message?: Record<string, unknown>;

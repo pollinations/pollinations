@@ -351,7 +351,14 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            const models = catalog.map((entry) => entry.info);
+            const models = catalog.map((entry) =>
+                entry.fallbackEntries?.length
+                    ? {
+                          ...entry.info,
+                          required_safety: getRequiredSafetyFeatures(entry),
+                      }
+                    : entry.info,
+            );
             // An agent picking a model pays for every byte it reads, and the
             // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
             // gets one line per model instead; anything else keeps the JSON.

@@ -181,8 +181,8 @@ describe("System One adapter", () => {
     );
 
     it.each([
-        "perplexity/pplx-decider-v1.2",
-        "perplexity/pplx-decider-v1.2:perplexity",
+        "perplexity/pplx-decider-v1.3",
+        "perplexity/pplx-decider-v1.3:perplexity",
     ])("uses the native PPLX route config for %s", async (model) => {
         const config = findModelByName(model)?.config();
         const fetchSpy = vi

@@ -129,6 +129,8 @@ export type ModelUsage = {
 };
 
 type EmptyChatStreamError = EmptyChatError & {
+    diagnostic: UpstreamError["diagnostic"];
+    endedOnLength: boolean;
     reasoningForwarded: Promise<boolean>;
 };
 
@@ -1211,7 +1213,8 @@ export async function trackResponse(
         isBilledUsage:
             !emptyChat ||
             emptyChat.errorCode === "output_token_limit_exceeded" ||
-            (await emptyChat.reasoningForwarded),
+            // Like a non-streaming empty answer, an empty stop is never billed.
+            (emptyChat.endedOnLength && (await emptyChat.reasoningForwarded)),
         fallbackUsed,
         cost,
         price,
@@ -1226,10 +1229,9 @@ export async function trackResponse(
         errorTracking: emptyChat
             ? {
                   errorResponseCode: emptyChat.errorCode,
-                  // The stream validator only reports empty length finishes.
                   errorMessage:
                       emptyChat.errorCode === "empty_response"
-                          ? ("chat_empty_length" satisfies UpstreamError["diagnostic"])
+                          ? (emptyChat.diagnostic satisfies UpstreamError["diagnostic"])
                           : emptyChat.message,
               }
             : eventType === "generate.text"

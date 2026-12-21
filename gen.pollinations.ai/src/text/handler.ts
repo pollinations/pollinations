@@ -142,6 +142,30 @@ function hasStopSequences(stop: unknown): boolean {
 }
 
 /** One Chat provider call for one candidate, shared by Chat and adapted Responses. */
+// Gemini can finish normally with no text when a blank image has nothing to
+// transcribe. Both Vertex routes report an explicit stop.
+function isBlankImageTranscription(
+    candidateId: string | undefined,
+    messages: RequestData["messages"],
+): boolean {
+    const lastUserContent = messages.findLast(
+        ({ role }) => role === "user",
+    )?.content;
+    return (
+        (candidateId === "google/gemini-3.8-flash" ||
+            candidateId ===
+                "google/gemini-3.8-flash:openrouter:vertex-global") &&
+        Array.isArray(lastUserContent) &&
+        lastUserContent.some(
+            (part) =>
+                part &&
+                typeof part === "object" &&
+                "type" in part &&
+                part.type === "image_url",
+        )
+    );
+}
+
 export async function generateChatAttempt(
     c: TextContext,
     requestData: RequestData,
@@ -182,11 +206,6 @@ export async function generateChatAttempt(
             !result.choices?.length ||
             emptyChoices.length === result.choices.length
         ) {
-            const lastUserContent = attemptData.messages.findLast(
-                ({ role }) => role === "user",
-            )?.content;
-            // Gemini can finish normally with no text when a blank image has
-            // nothing to transcribe. Both Vertex routes report an explicit stop.
             if (
                 emptyChoices.length > 0 &&
                 emptyChoices.every(
@@ -194,17 +213,7 @@ export async function generateChatAttempt(
                         message?.role === "assistant" &&
                         finish_reason === "stop",
                 ) &&
-                (candidate.id === "google/gemini-3.8-flash" ||
-                    candidate.id ===
-                        "google/gemini-3.8-flash:openrouter:vertex-global") &&
-                Array.isArray(lastUserContent) &&
-                lastUserContent.some(
-                    (part) =>
-                        part &&
-                        typeof part === "object" &&
-                        "type" in part &&
-                        part.type === "image_url",
-                )
+                isBlankImageTranscription(candidate.id, attemptData.messages)
             ) {
                 for (const { message } of emptyChoices) {
                     if (message) message.content = "";
@@ -502,12 +511,34 @@ async function generateTextResponse(
             const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
-                (sawReasoning, usage) => {
-                    // With no reasoning to forward, an unread client cannot change settlement.
-                    if (!sawReasoning) reasoning.resolve(false);
+                (finishes, sawReasoning, usage) => {
+                    const endedOnLength = finishes.every(
+                        ({ finish_reason }) => finish_reason === "length",
+                    );
+                    // An empty stop can be the requested answer, as in the
+                    // non-streaming path above.
+                    if (
+                        (hasStopSequences(requestData.stop) &&
+                            finishes.some(
+                                ({ finish_reason }) => finish_reason === "stop",
+                            )) ||
+                        (finishes.every(
+                            ({ finish_reason }) => finish_reason === "stop",
+                        ) &&
+                            isBlankImageTranscription(
+                                candidate.id,
+                                requestData.messages,
+                            ))
+                    ) {
+                        return undefined;
+                    }
+                    // Only an empty length finish can be billed for forwarded
+                    // reasoning; with none, an unread client cannot change settlement.
+                    if (!sawReasoning || !endedOnLength)
+                        reasoning.resolve(false);
                     const error = emptyChatError(
                         requestData,
-                        true,
+                        endedOnLength,
                         candidate.id,
                         usage,
                         sawReasoning,
@@ -515,6 +546,8 @@ async function generateTextResponse(
                     if (c.var.track)
                         c.var.track.emptyChatError = {
                             ...error,
+                            diagnostic: emptyChatDiagnostic(finishes),
+                            endedOnLength,
                             reasoningForwarded: reasoning.promise,
                         };
                     return error;

@@ -1429,6 +1429,107 @@ data: [DONE]
     },
 );
 
+it.each<{
+    name: string;
+    delta: Record<string, unknown>;
+    visible: boolean;
+    native?: string;
+    diagnostic: string;
+}>([
+    {
+        name: "no reasoning",
+        delta: {},
+        visible: false,
+        diagnostic: "chat_empty_stop",
+    },
+    {
+        name: "forwarded reasoning",
+        delta: { reasoning_content: "visible thinking" },
+        visible: true,
+        diagnostic: "chat_empty_stop",
+    },
+    {
+        name: "a native malformed tool call",
+        delta: {},
+        visible: false,
+        native: "MALFORMED_FUNCTION_CALL",
+        diagnostic: "chat_empty_invalid_tool_call",
+    },
+])(
+    "fails an empty streamed stop finish like a non-streaming one with $name",
+    async ({ delta, visible, native, diagnostic }) => {
+        const model = "openai/gpt-5-nano";
+        const host = "myceli-prod-eastus.openai.azure.com";
+        const receipt = {
+            prompt_tokens: 50,
+            completion_tokens: 60,
+            total_tokens: 110,
+            completion_tokens_details: { reasoning_tokens: 10 },
+        };
+        const wire = `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "" }, finish_reason: "stop", native_finish_reason: native }] })}
+
+data: ${JSON.stringify({ choices: [], usage: receipt })}
+
+data: [DONE]
+
+`;
+        const stream = async (prompt: string, stop?: string[]) =>
+            chatThroughHandler(
+                model,
+                host,
+                async () =>
+                    new Response(wire, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+                true,
+                prompt,
+                {
+                    path: "/v1/chat/completions",
+                    expectSettlementBeforeRead: !stop,
+                    body: {
+                        model,
+                        stream: true,
+                        ...(stop && { stop }),
+                        messages: [{ role: "user", content: prompt }],
+                    },
+                },
+            );
+
+        const prompt = `Chat stream empty stop ${crypto.randomUUID()}`;
+        const { response, text, events, balance } = await stream(prompt);
+        expect(response.status, text).toBe(200);
+        expect(text.includes("visible thinking")).toBe(visible);
+        expect(text).not.toContain("[DONE]");
+        const frames = text
+            .split("\n")
+            .filter((line) => line.startsWith("data: "))
+            .map((line) => JSON.parse(line.slice(6)));
+        expect(frames.at(-1)?.error).toMatchObject({
+            status: 502,
+            code: "empty_response",
+            message: expect.stringContaining("returned an empty response"),
+        });
+        // Like a non-streaming empty answer, it is never billed.
+        const final = events.filter((event) => event.isFinal);
+        expect(final).toHaveLength(1);
+        expect(final[0]).toMatchObject({
+            isBilledUsage: false,
+            responseStatus: 502,
+            errorResponseCode: "empty_response",
+            errorMessage: diagnostic,
+            totalPrice: 0,
+        });
+        expect(balance.packBalance).toBe(100);
+
+        // A stop sequence can truncate the answer to nothing on purpose.
+        const stopped = await stream(`${prompt} stopped`, ["1"]);
+        expect(stopped.text).toContain("[DONE]");
+        expect(stopped.text).not.toContain("empty_response");
+    },
+);
+
 it.each(["output_token_limit_exceeded", "empty_response"])(
     "does not bill a provider error that uses the gateway code %s",
     async (code) => {

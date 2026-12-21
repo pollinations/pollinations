@@ -152,13 +152,13 @@ export async function generateCacheKey(
     }
     if (streams) {
         parts.push(STREAM_CACHE_VERSION);
-        // Earlier Chat streams could cache an empty length finish as a success.
+        // Earlier Chat streams could cache an empty length or stop finish as a success.
         if (
             url.pathname === "/v1/chat/completions" ||
             url.pathname === "/text" ||
             url.pathname.startsWith("/text/")
         ) {
-            parts.push("empty-length-v1");
+            parts.push("empty-finish-v2");
         }
     }
     if (url.pathname === "/v1/chat/completions")

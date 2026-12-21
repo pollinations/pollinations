@@ -8,11 +8,7 @@ import {
     CONTENT_POLICY_ERROR_CODE,
     CONTENT_POLICY_STATUS,
 } from "../../image/utils/contentModeration.ts";
-import type {
-    ChatCompletion,
-    CompletionChoice,
-    RequestData,
-} from "../types.js";
+import type { ChatCompletion, RequestData } from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 import { hasReasoningText } from "./public.ts";
 
@@ -75,9 +71,14 @@ export function hasChatOutput(message?: Record<string, unknown>): boolean {
     );
 }
 
+type ChoiceFinish = {
+    finish_reason?: string | null;
+    native_finish_reason?: unknown;
+};
+
 // Compare the labels so native "STOP" and normalized "stop" agree.
 export function emptyChatDiagnostic(
-    choices: CompletionChoice[],
+    choices: ChoiceFinish[],
 ): UpstreamError["diagnostic"] {
     const [first, ...others] = choices.map(emptyChoiceDiagnostic);
     return first && others.every((label) => label === first)
@@ -88,7 +89,7 @@ export function emptyChatDiagnostic(
 // OpenRouter can preserve a more specific provider reason alongside "stop".
 // Never copy a provider string into telemetry.
 function emptyChoiceDiagnostic(
-    choice: CompletionChoice,
+    choice: ChoiceFinish,
 ): UpstreamError["diagnostic"] {
     switch (choice.native_finish_reason ?? choice.finish_reason) {
         case "STOP":
@@ -165,13 +166,15 @@ export function emptyChatError(
 }
 
 export type EmptyChatError = ReturnType<typeof emptyChatError>;
-type OnEmptyLength = (
+// Returns undefined when an empty stop is the answer the caller asked for.
+type OnEmptyFinish = (
+    finishes: ChoiceFinish[],
     sawReasoning: boolean,
     usage: CompletionUsage,
-) => EmptyChatError;
+) => EmptyChatError | undefined;
 
 // Adapted Responses use their own response.incomplete event for length finishes.
-export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
+export function createChatStreamUsageValidator(onEmptyFinish?: OnEmptyFinish) {
     const decoder = new TextDecoder();
     let lastUsage: unknown;
     let doneSeen = false;
@@ -179,7 +182,7 @@ export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
     let contentFiltered = false;
     let hasOutputOrFailure = false;
     let sawReasoning = false;
-    const finishReasons = new Map<number, string | null>();
+    const finishes = new Map<number, ChoiceFinish>();
     const missingUsage = (message: string) =>
         contentFiltered && !CompletionUsageSchema.safeParse(lastUsage).success
             ? new ChatUsageError(
@@ -200,20 +203,23 @@ export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
                 if (!finalUsage.success) {
                     throw missingUsage(CHAT_USAGE_MISSING_AT_DONE_MESSAGE);
                 }
-                if (
-                    onEmptyLength &&
+                const ended = [...finishes.values()];
+                // Like a non-streaming answer, a stream whose choices all
+                // finished without any output is a failed attempt, not a reply.
+                const error =
+                    onEmptyFinish &&
                     !contentFiltered &&
                     !hasOutputOrFailure &&
-                    finishReasons.size > 0 &&
-                    [...finishReasons.values()].every(
-                        (reason) => reason === "length",
-                    )
-                ) {
-                    const { message, errorCode, status } = onEmptyLength(
-                        sawReasoning,
-                        finalUsage.data,
+                    ended.length > 0 &&
+                    ended.every(({ finish_reason }) => finish_reason != null)
+                        ? onEmptyFinish(ended, sawReasoning, finalUsage.data)
+                        : undefined;
+                if (error) {
+                    throw new ChatUsageError(
+                        error.message,
+                        error.errorCode,
+                        error.status,
                     );
-                    throw new ChatUsageError(message, errorCode, status);
                 }
                 doneSeen = true;
                 return;
@@ -241,7 +247,7 @@ export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
                 contentFiltered = true;
             }
             if (
-                onEmptyLength &&
+                onEmptyFinish &&
                 !hasOutputOrFailure &&
                 Array.isArray(choices)
             ) {
@@ -259,12 +265,17 @@ export function createChatStreamUsageValidator(onEmptyLength?: OnEmptyLength) {
                     }
                     sawReasoning ||= hasReasoningText(choice.delta);
                     const index = choice.index ?? 0;
-                    finishReasons.set(
-                        index,
-                        choice.finish_reason ??
-                            finishReasons.get(index) ??
-                            null,
-                    );
+                    if (choice.finish_reason != null) {
+                        // A repeated finish chunk may omit the native reason.
+                        finishes.set(index, {
+                            finish_reason: choice.finish_reason,
+                            native_finish_reason:
+                                (choice as ChoiceFinish).native_finish_reason ??
+                                finishes.get(index)?.native_finish_reason,
+                        });
+                    } else if (!finishes.has(index)) {
+                        finishes.set(index, { finish_reason: null });
+                    }
                 }
             }
             // Some providers append cost/cache metadata after their token totals.
@@ -322,11 +333,11 @@ function chatUsageErrorEvent(error: ChatUsageError): Uint8Array<ArrayBuffer> {
 
 export function requireChatStreamUsage(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    onEmptyLength?: OnEmptyLength,
+    onEmptyFinish?: OnEmptyFinish,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     return validatedSSEStream(
         body,
-        createChatStreamUsageValidator(onEmptyLength),
+        createChatStreamUsageValidator(onEmptyFinish),
         (error) => {
             if (!(error instanceof ChatUsageError)) throw error;
             return chatUsageErrorEvent(error);

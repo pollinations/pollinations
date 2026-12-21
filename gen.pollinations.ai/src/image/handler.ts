@@ -1,6 +1,7 @@
 import { typedContentRefusal, UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
 import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
@@ -317,6 +318,36 @@ async function generateImageResult(
     );
 }
 
+/**
+ * Whether an internal fallback route can honor the request the primary model
+ * accepted. Routes inherit the model's contract but may narrow a limit, like
+ * the reference cap on the fal Klein/Seedream routes; sending the primary's
+ * larger request to such a route turns a provider failure into a bad request.
+ */
+function imageFallbackSupportsParams(
+    definition: ModelDefinition,
+    params: RuntimeImageParams,
+): boolean {
+    const maxImages = definition.maxReferenceImages;
+    if (maxImages !== undefined) {
+        const followsStartFrame =
+            definition.videoCapabilities?.includes("start_frame");
+        if (!followsStartFrame && params.image.length > maxImages) return false;
+        if ((params.reference_images?.length ?? 0) > maxImages) return false;
+    }
+    if (
+        definition.maxReferenceVideos !== undefined &&
+        (params.reference_videos?.length ?? 0) > definition.maxReferenceVideos
+    )
+        return false;
+    if (
+        definition.maxReferenceAudios !== undefined &&
+        (params.reference_audios?.length ?? 0) > definition.maxReferenceAudios
+    )
+        return false;
+    return true;
+}
+
 /** Tries the requested model and its fallbacks through one modality-neutral loop. */
 async function generateMediaWithFallback(
     c: ImageContext,
@@ -346,8 +377,20 @@ async function generateMediaWithFallback(
         }
         return isRetryableFallbackError(error);
     };
+    const candidates = fallbackCandidates(c.var.model)
+        .map((candidate, originalIndex) => ({
+            ...candidate,
+            originalIndex,
+        }))
+        .filter(
+            (candidate) =>
+                candidate.originalIndex === 0 ||
+                candidate.entry?.definition.fallbackOnly !== true ||
+                !candidate.definition ||
+                imageFallbackSupportsParams(candidate.definition, safeParams),
+        );
     const { result, index } = await withModelFallback(
-        fallbackCandidates(c.var.model),
+        candidates,
         async (attempt) => {
             let params = { ...safeParams, model: attempt.id };
             if (c.var.model.requested.includes(",") && attempt.entry) {
@@ -404,7 +447,7 @@ async function generateMediaWithFallback(
     );
     return {
         ...result,
-        servedIndex: index,
+        servedIndex: candidates[index]?.originalIndex ?? index,
     };
 }
 

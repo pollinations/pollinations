@@ -5670,7 +5670,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionImageTokens": 0.002,
     },
   },
-  "perplexity/pplx-decider-v1.2": {
+  "perplexity/pplx-decider-v1.3": {
     "cost": {
       "completionTextTokens": 0,
       "promptTextTokens": 0.00000002,
@@ -5680,7 +5680,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000002,
     },
   },
-  "perplexity/pplx-decider-v1.2:perplexity": {
+  "perplexity/pplx-decider-v1.3:perplexity": {
     "cost": {
       "completionTextTokens": 0,
       "promptTextTokens": 0.00000002,

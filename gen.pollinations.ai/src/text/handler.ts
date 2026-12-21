@@ -230,6 +230,14 @@ export async function generateChatAttempt(
             ) {
                 return buffered ? completionToChatStream(result) : result;
             }
+            // OpenRouter waives an answer with no output tokens and a blank or
+            // error finish, so only a charged empty answer carries its usage.
+            const waived =
+                !(usage.completion_tokens > 0) &&
+                emptyChoices.every(
+                    ({ finish_reason }) =>
+                        !finish_reason || finish_reason === "error",
+                );
             const { status, ...details } = emptyChatError(
                 requestData,
                 emptyChoices.length > 0 &&
@@ -247,10 +255,14 @@ export async function generateChatAttempt(
                         ? emptyChatDiagnostic(emptyChoices)
                         : undefined,
                 requestUrl: result.upstreamRequestUrl,
-                billedUsage: openaiUsageToUsage(
-                    result.usage as Parameters<typeof openaiUsageToUsage>[0],
-                ),
-                billedOutput: result,
+                ...(!waived && {
+                    billedUsage: openaiUsageToUsage(
+                        result.usage as Parameters<
+                            typeof openaiUsageToUsage
+                        >[0],
+                    ),
+                    billedOutput: result,
+                }),
             });
         }
     }

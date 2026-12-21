@@ -1018,7 +1018,17 @@ export async function trackResponse(
                     candidate.definition ?? requestTracking.modelDefinition,
                 quotedBy,
                 output: billed?.billedOutput,
-                input: { ...pricingInput, ...billed?.billedPricingInput },
+                input: {
+                    ...pricingInput,
+                    hasExplicitCacheHit: hasExplicitPromptCacheHit(
+                        (
+                            billed?.billedOutput as
+                                | { usage?: unknown }
+                                | undefined
+                        )?.usage,
+                    ),
+                    ...billed?.billedPricingInput,
+                },
             }),
             modelUsed,
             modelProviderUsed,

@@ -702,6 +702,38 @@ it.each([null, "", " \n\t"])(
     },
 );
 
+it("does not bill an empty answer OpenRouter waives", async () => {
+    const model = "cohere/command-a-plus";
+    const { response, text, balance, events } = await chatThroughHandler(
+        model,
+        "openrouter.ai",
+        JSON.stringify({
+            model,
+            choices: [
+                {
+                    index: 0,
+                    message: { role: "assistant", content: "" },
+                    finish_reason: null,
+                },
+            ],
+            usage: {
+                prompt_tokens: 1000,
+                completion_tokens: 0,
+                total_tokens: 1000,
+            },
+        }),
+        false,
+        `Waived empty ${crypto.randomUUID()}`,
+    );
+    expect(response.status, text).toBe(502);
+    expect(JSON.parse(text).error.code).toBe("empty_response");
+    expect(events.find((event) => event.isFinal)).toMatchObject({
+        isBilledUsage: false,
+        totalPrice: 0,
+    });
+    expect(balance.packBalance).toBe(100);
+});
+
 it("compares native and normalized empty finishes by diagnostic", () => {
     expect(
         emptyChatDiagnostic([

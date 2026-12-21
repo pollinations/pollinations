@@ -15,7 +15,7 @@ import {
 } from "../../lib/outage.ts";
 
 /**
- * The one sign that content is loading: quiet pulsing blocks about the size of
+ * The one sign that content is loading: pulsing blocks about the size of
  * what replaces them (`className` sets the size, `count` how many a list
  * shows), so nothing jumps. Keep headings, tabs and controls outside it.
  * Actions use Button's `loading`; work behind visible content, LoadingStatus.

@@ -16,19 +16,16 @@ export type SkeletonProps = {
 };
 
 /**
- * A quiet pulsing block that holds the place of content still loading, at
- * the size of what replaces it. Decorative: mark the loading region with
- * aria-busy. Still under reduced motion.
+ * A pulsing block that holds the place of content still loading, at the size
+ * of what replaces it. Siblings pulse one after another, so a list reads as a
+ * wave. Decorative: mark the loading region with aria-busy. Still under
+ * reduced motion.
  */
 export function Skeleton({ shape = "card", className }: SkeletonProps) {
     return (
         <span
             aria-hidden="true"
-            className={cn(
-                "polli:block polli:animate-pulse polli:bg-theme-bg-subtle polli:motion-reduce:animate-none",
-                shapeClasses[shape],
-                className,
-            )}
+            className={cn("polli-skeleton", shapeClasses[shape], className)}
         />
     );
 }

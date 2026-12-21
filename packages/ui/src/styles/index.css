@@ -394,6 +394,31 @@
     }
 }
 
+/* Loading blocks. The base opacity is what reduced motion shows. */
+.polli-skeleton {
+    display: block;
+    opacity: 0.6;
+    background: color-mix(in oklab, var(--polli-color-text-muted) 28%, transparent);
+    animation: polli-skeleton 1.5s ease-in-out infinite;
+}
+
+/* Each sibling runs 0.3s behind the one before it; five make a full wave.
+   Negative delays, so every block is already moving on the first frame. */
+.polli-skeleton:nth-child(5n + 2) { animation-delay: -1.2s; }
+.polli-skeleton:nth-child(5n + 3) { animation-delay: -0.9s; }
+.polli-skeleton:nth-child(5n + 4) { animation-delay: -0.6s; }
+.polli-skeleton:nth-child(5n + 5) { animation-delay: -0.3s; }
+
+@keyframes polli-skeleton {
+    0%,
+    100% {
+        opacity: 0.3;
+    }
+    50% {
+        opacity: 1;
+    }
+}
+
 /* Polli waggles in the icon slot while an action works. It is drawn 1.5x the
    slot, growing left into the padding so the label never moves. */
 .polli-bee {

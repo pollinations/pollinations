@@ -1,3 +1,4 @@
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DirectoryApp } from "../../data/publicStats";
 import { SpotlightCarousel } from "./AppCarousel";
@@ -40,6 +41,27 @@ afterEach(() => {
 });
 
 describe("Featured Apps rotation", () => {
+    it("announces the current position only while the carousel has focus", () => {
+        vi.stubGlobal("window", { matchMedia: () => ({ matches: true }) });
+        const render = () => {
+            hooks.position = 0;
+            const carousel = SpotlightCarousel({ apps });
+            if (!carousel) throw new Error("Expected featured apps");
+            return carousel.props;
+        };
+        const controls = () => render().children.props.action;
+        const markup = () => renderToStaticMarkup(controls());
+        expect(markup()).toContain('aria-live="off"');
+        render().onFocusCapture();
+        controls().props.children[1].props.onClick();
+        const status = markup();
+        expect(status).toContain('aria-live="polite"');
+        expect(status).toContain("2 of 2");
+        expect(status).toContain("Second");
+        render().onBlurCapture({ currentTarget: { contains: () => false } });
+        expect(markup()).toContain('aria-live="off"');
+    });
+
     it.each([
         [
             "focus, then hover/leave",

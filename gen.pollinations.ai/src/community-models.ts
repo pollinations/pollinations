@@ -47,18 +47,40 @@ export type CommunityModelSnapshot = {
     expiresAt: number;
 };
 
-/** Null when KV is empty, unreadable or expired: serve static models only. */
+// The last snapshot this isolate read. The catalog is several MB, so a read
+// can miss the 2-second wait; without this, every community model would
+// briefly vanish ("Invalid model") until a later read succeeds.
+let lastRead: { kv: KVNamespace; snapshot: CommunityModelSnapshot } | null =
+    null;
+
+/**
+ * Null when KV is empty or expired, or unreadable with no unexpired snapshot
+ * read before: serve static models only.
+ */
 export async function getCommunityModelSnapshot(
     env: CommunityModelEnv,
 ): Promise<CommunityModelSnapshot | null> {
-    const cached = await waitForCatalogRead(
+    const read = await waitForCatalogRead(
         env.KV.get<CommunityModelSnapshot>(COMMUNITY_CATALOG_CACHE_KEY, {
             type: "json",
             cacheTtl: 30,
-        }).catch(() => null),
+        }).then(
+            (snapshot) => ({ snapshot }),
+            () => null,
+        ),
         Date.now() + CATALOG_READ_WAIT_MS,
     );
-    return cached && cached.expiresAt > Date.now() ? cached : null;
+    if (read) {
+        lastRead = read.snapshot
+            ? { kv: env.KV, snapshot: read.snapshot }
+            : null;
+    }
+    const snapshot = read
+        ? read.snapshot
+        : lastRead?.kv === env.KV
+          ? lastRead.snapshot
+          : null;
+    return snapshot && snapshot.expiresAt > Date.now() ? snapshot : null;
 }
 
 /** A slow KV read must not hold up the static models. */

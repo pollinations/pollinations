@@ -674,6 +674,23 @@ describe("getGenerationModelRegistry", () => {
         ).toBe(true);
     });
 
+    it("keeps community models when a catalog read stalls", async () => {
+        await resetGenerationModelRegistryCache(env);
+        const { model } = await insertCatalogAgent();
+        const ctx = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            env,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        const before = await getCommunityModelSnapshot(env);
+        expect(before?.entries.some((entry) => entry.id === model)).toBe(true);
+
+        vi.spyOn(env.KV, "get").mockReturnValue(new Promise(() => {}));
+        expect(await getCommunityModelSnapshot(env)).toEqual(before);
+    });
+
     it("keeps the published catalog and heartbeat when the KV write fails", async () => {
         await resetGenerationModelRegistryCache(env);
         const { model } = await insertCatalogAgent();

@@ -17,7 +17,7 @@ export function SearchClearButton({
             type="button"
             aria-label="Clear search"
             className={cn(
-                "polli-control polli:flex polli:size-8 polli:shrink-0 polli:cursor-pointer polli:items-center polli:justify-center polli:rounded-full polli:text-theme-text-muted polli:hover:text-theme-text-strong",
+                "polli-control polli:flex polli:size-7 polli:shrink-0 polli:cursor-pointer polli:items-center polli:justify-center polli:rounded polli:text-theme-text-muted polli:transition-colors polli:hover:bg-theme-text-muted/12 polli:hover:text-theme-text-strong",
                 className,
             )}
             // Pressing the button must not blur the field first.

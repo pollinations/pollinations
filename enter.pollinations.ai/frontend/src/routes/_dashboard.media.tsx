@@ -254,7 +254,6 @@ export function MediaResults() {
                                         <EditableComboboxToken
                                             label="Type"
                                             value={typeLabel}
-                                            className="catalog-filter-trigger"
                                             aria-label={`Change Type filter: ${typeLabel}`}
                                         />
                                     )}

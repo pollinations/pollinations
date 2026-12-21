@@ -45,7 +45,7 @@ export function SearchInput({
                 <SearchClearButton
                     inputRef={inputRef}
                     onClear={() => onChange("")}
-                    className="polli:absolute polli:right-1 polli:top-1/2 polli:z-10 polli:-translate-y-1/2"
+                    className="polli:absolute polli:right-1.5 polli:top-1/2 polli:z-10 polli:-translate-y-1/2"
                 />
             )}
         </div>

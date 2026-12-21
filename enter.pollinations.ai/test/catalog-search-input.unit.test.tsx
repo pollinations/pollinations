@@ -16,6 +16,7 @@ vi.mock("@pollinations/ui", async (importOriginal) => ({
 }));
 let route: ModelSearch = {};
 vi.mock("@tanstack/react-router", () => ({
+    Link: ({ children }: { children: ReactNode }) => children,
     useNavigate:
         () =>
         ({ search }: { search: (previous: ModelSearch) => ModelSearch }) => {

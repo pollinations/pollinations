@@ -44,6 +44,7 @@ SQL >
         start_time >= now() - INTERVAL least(greatest({{Int32(weeks_back, 12)}}, 0), 12) WEEK
         {% end %}
         AND is_final  -- one row per request; attempts counted separately
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND model_provider_used != 'community'
     GROUP BY week
     ORDER BY week ASC

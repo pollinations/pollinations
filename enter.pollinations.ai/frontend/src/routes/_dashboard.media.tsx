@@ -1,27 +1,24 @@
 import {
     AudioIcon,
     Button,
-    CheckIcon,
     Chip,
     ClockIcon,
     ConfirmationDialog,
     CopyButton,
     CopyStateIcon,
     DownloadIcon,
-    Dropdown,
-    DropdownItem,
-    EditableCombobox,
-    EditableComboboxToken,
     ExternalLinkIcon,
     EyeIcon,
     EyeOffIcon,
     FileIcon,
+    FilterBar,
+    FilterMenu,
     IconButton,
     ImageIcon,
     InlineLink,
     LinkIcon,
     NoMatches,
-    SearchIcon,
+    SearchInput,
     Section,
     Surface,
     TabButton,
@@ -147,14 +144,12 @@ const sources = [
 // Automatic requests per "Show more"; each reads up to one page of files.
 const autoPages = 4;
 const typeFilters = [
-    { value: "", label: "All" },
     { value: "image", label: "Image" },
     { value: "video", label: "Video" },
     { value: "audio", label: "Audio" },
-    // Generated files are always image, video or audio.
     { value: "other", label: "Other" },
 ] as const;
-type TypeFilter = (typeof typeFilters)[number]["value"];
+type TypeFilter = "" | (typeof typeFilters)[number]["value"];
 const typeIcons = { image: ImageIcon, audio: AudioIcon, video: VideoIcon };
 const formatNames: Record<string, string> = {
     "audio/mpeg": "MP3",
@@ -202,8 +197,6 @@ export function MediaResults() {
     const [query, setQuery] = useState("");
     const searchLabel =
         source === "generated" ? "Search by model" : "Search by name or tag";
-    const typeLabel =
-        typeFilters.find(({ value }) => value === type)?.label ?? "All";
     useEffect(() => {
         const timer = setTimeout(() => setQuery(search.trim()), 300);
         return () => clearTimeout(timer);
@@ -230,67 +223,31 @@ export function MediaResults() {
                         </TabButton>
                     ))}
                 </div>
-                {/* Type sits in the search box, like Status on Models. */}
-                <div className="w-full">
-                    <EditableCombobox
-                        search
-                        value={search}
-                        options={[]}
-                        onChange={setSearch}
-                        onBlur={() => setSearch(search.trim())}
-                        placeholder={`${searchLabel}…`}
-                        maxLength={100}
-                        aria-label={searchLabel}
-                        autoComplete="off"
-                        startContent={
-                            <>
-                                <SearchIcon
-                                    aria-hidden="true"
-                                    className="pointer-events-none ml-1 mr-0.5 h-4 w-4 shrink-0 text-theme-text-muted"
-                                />
-                                <Dropdown
-                                    className="catalog-filter-menu min-w-32 p-1"
-                                    trigger={() => (
-                                        <EditableComboboxToken
-                                            label="Type"
-                                            value={typeLabel}
-                                            aria-label={`Change Type filter: ${typeLabel}`}
-                                        />
-                                    )}
-                                >
-                                    {(close) =>
-                                        typeFilters
-                                            .filter(
-                                                ({ value }) =>
-                                                    source === "uploaded" ||
-                                                    value !== "other",
-                                            )
-                                            .map(({ value, label }) => (
-                                                <DropdownItem
-                                                    key={value || "all"}
-                                                    type="button"
-                                                    aria-pressed={
-                                                        type === value
-                                                    }
-                                                    onClick={() => {
-                                                        setType(value);
-                                                        close();
-                                                    }}
-                                                    className="catalog-filter-option"
-                                                >
-                                                    {label}
-                                                    <CheckIcon
-                                                        aria-hidden="true"
-                                                        className={`ml-auto h-3.5 w-3.5 shrink-0 ${type === value ? "" : "invisible"}`}
-                                                    />
-                                                </DropdownItem>
-                                            ))
-                                    }
-                                </Dropdown>
-                            </>
+                <FilterBar
+                    search={
+                        <SearchInput
+                            label={searchLabel}
+                            value={search}
+                            onChange={setSearch}
+                            trimOnBlur
+                            maxLength={100}
+                        />
+                    }
+                    onClearFilters={type ? () => setType("") : undefined}
+                >
+                    <FilterMenu
+                        label="Type"
+                        // Generated files are always image, video or audio.
+                        options={typeFilters.filter(
+                            ({ value }) =>
+                                source === "uploaded" || value !== "other",
+                        )}
+                        value={type ? [type] : []}
+                        onChange={([value]) =>
+                            setType((value ?? "") as TypeFilter)
                         }
                     />
-                </div>
+                </FilterBar>
             </div>
             {/* A new filter starts again from the first page. */}
             <MediaList
@@ -548,7 +505,13 @@ function MediaList({
                                         <NoMatches
                                             things="files"
                                             query={query}
-                                            clearLabel="Clear search and filters"
+                                            clearLabel={
+                                                query && type
+                                                    ? "Clear search and filters"
+                                                    : type
+                                                      ? "Clear filters"
+                                                      : undefined
+                                            }
                                             onClear={onClear}
                                         />
                                     ) : source === "uploaded" ? (

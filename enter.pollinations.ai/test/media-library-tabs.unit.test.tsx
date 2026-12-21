@@ -1,5 +1,4 @@
-import { Dropdown, EditableCombobox, TabButton } from "@pollinations/ui";
-import type { ReactElement, ReactNode } from "react";
+import { FilterMenu, SearchInput, TabButton } from "@pollinations/ui";
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { MediaResults } from "../frontend/src/routes/_dashboard.media.tsx";
@@ -12,10 +11,8 @@ vi.mock("../frontend/src/api.ts", () => ({
 }));
 vi.mock("@pollinations/ui", async (importOriginal) => ({
     ...(await importOriginal<typeof import("@pollinations/ui")>()),
-    Dropdown: () => null,
-    EditableCombobox: ({ startContent }: { startContent?: ReactNode }) => (
-        <>{startContent}</>
-    ),
+    FilterMenu: () => null,
+    SearchInput: () => null,
     TabButton: () => null,
 }));
 vi.mock("../frontend/src/components/copy-docs.tsx", () => ({
@@ -39,7 +36,7 @@ describe("Media library source tabs", () => {
         await act(async () => {
             renderer = create(<MediaResults />);
         });
-        const search = () => renderer.root.findByType(EditableCombobox).props;
+        const search = () => renderer.root.findByType(SearchInput).props;
         const chooseTab = async (ariaLabel: string) => {
             await act(async () => {
                 const tab = renderer.root
@@ -53,11 +50,11 @@ describe("Media library source tabs", () => {
         };
         try {
             await chooseTab("Uploaded");
-            const other = renderer.root
-                .findByType(Dropdown)
-                .props.children(() => {})
-                .find((item: ReactElement) => item.key === "other");
-            await act(async () => other.props.onClick());
+            const type = () => renderer.root.findByType(FilterMenu).props;
+            const offered = () =>
+                type().options.map(({ value }: { value: string }) => value);
+            expect(offered()).toContain("other");
+            await act(async () => type().onChange(["other"]));
             await act(async () => search().onChange("launch notes"));
             await act(async () => vi.advanceTimersByTime(300));
             expect(mediaGet).toHaveBeenLastCalledWith(
@@ -78,6 +75,7 @@ describe("Media library source tabs", () => {
 
             await chooseTab("Generated");
             expect(search().value).toBe("");
+            expect(offered()).not.toContain("other");
             expect(mediaGet).toHaveBeenLastCalledWith(
                 {
                     query: {

@@ -11,7 +11,6 @@ import { cn } from "../lib/cn.ts";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { Input, type InputProps } from "../primitives/Input.tsx";
 import { ScrollArea } from "../primitives/ScrollArea.tsx";
-import { SearchClearButton } from "./SearchClearButton.tsx";
 
 export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
     value: string;
@@ -28,10 +27,6 @@ export type EditableComboboxProps = Omit<InputProps, "onChange" | "value"> & {
      * the wrapped shell layout and replaces the standalone chevron trigger.
      */
     startContent?: ReactNode;
-    /** Use the rounded search treatment, with a button that clears the text. */
-    search?: boolean;
-    /** Optional class for the suggestions panel. */
-    contentClassName?: string;
 };
 
 export type EditableComboboxTokenProps = Omit<
@@ -80,8 +75,6 @@ export function EditableCombobox({
     onOpenChange,
     closeOnSelect,
     startContent,
-    search,
-    contentClassName,
     className,
     disabled,
     name,
@@ -106,8 +99,6 @@ export function EditableCombobox({
     );
     const hasOptions = options.length > 0;
     const hasStartContent = Boolean(startContent);
-    const canClear =
-        search && value !== "" && !disabled && !inputProps.readOnly;
     const inputRef = useRef<HTMLInputElement>(null);
 
     // Zag renders the field with defaultValue. Keep its DOM value aligned when
@@ -144,9 +135,6 @@ export function EditableCombobox({
                     "polli:relative polli:w-full",
                     hasStartContent &&
                         "polli-input-shell polli:flex polli:min-h-10 polli:flex-wrap polli:items-center polli:gap-2 polli:border polli:rounded-lg polli:px-2 polli:py-1",
-                    search &&
-                        hasStartContent &&
-                        "polli-search polli:pl-3 polli:pr-10",
                 )}
             >
                 {startContent}
@@ -160,20 +148,11 @@ export function EditableCombobox({
                             hasStartContent
                                 ? "polli:min-w-28 polli:flex-1 polli:px-1 polli:py-1"
                                 : "polli:w-full polli:pr-10",
-                            search && !hasStartContent && "polli-search",
                             className,
                         )}
                     />
                 </Combobox.Input>
-                {canClear && (
-                    <SearchClearButton
-                        inputRef={inputRef}
-                        onClear={() => onChange("")}
-                        // The text is on the last row when filters wrap.
-                        className="polli:absolute polli:bottom-1.5 polli:right-1.5"
-                    />
-                )}
-                {hasOptions && !hasStartContent && !canClear && (
+                {hasOptions && !hasStartContent && (
                     <Combobox.Trigger
                         aria-label="Show options"
                         className="polli-control polli:absolute polli:right-0 polli:top-0 polli:flex polli:h-full polli:w-10 polli:cursor-pointer polli:items-center polli:justify-center polli:rounded-r-lg polli:text-theme-text-muted polli:hover:text-theme-text-strong"
@@ -190,12 +169,7 @@ export function EditableCombobox({
                 )}
             </Combobox.Control>
             <Combobox.Positioner>
-                <Combobox.Content
-                    className={cn(
-                        "polli:z-[120] polli:overflow-hidden polli:rounded-lg polli:bg-surface-menu polli:p-1 polli:shadow-lg polli:focus:outline-none",
-                        contentClassName,
-                    )}
-                >
+                <Combobox.Content className="polli:z-[120] polli:overflow-hidden polli:rounded-lg polli:bg-surface-menu polli:p-1 polli:shadow-lg polli:focus:outline-none">
                     <ScrollArea className="polli:max-h-64">
                         <Combobox.List className="polli:flex polli:flex-col">
                             {visibleOptions.map((option) => (
@@ -204,9 +178,7 @@ export function EditableCombobox({
                                     item={option}
                                     className={cn(
                                         "polli-control polli:flex polli:w-full polli:cursor-pointer polli:items-center polli:rounded-lg polli:bg-transparent polli:px-3 polli:py-2 polli:text-left polli:text-sm polli:font-medium polli:text-theme-text-base polli:transition-colors",
-                                        search
-                                            ? "polli:hover:bg-theme-text-muted/12 polli:data-[highlighted]:bg-theme-text-muted/12"
-                                            : "polli:hover:bg-theme-fill-wash polli:data-[highlighted]:bg-theme-fill-wash",
+                                        "polli:hover:bg-theme-fill-wash polli:data-[highlighted]:bg-theme-fill-wash",
                                         value === option &&
                                             "polli:bg-theme-fill polli:text-theme-on-fill polli:hover:bg-theme-fill polli:data-[highlighted]:bg-theme-fill",
                                     )}

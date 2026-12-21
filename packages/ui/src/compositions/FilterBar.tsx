@@ -10,6 +10,8 @@ export type FilterBarProps = {
     children?: ReactNode;
     /** Pass while there are filters to clear. */
     onClearFilters?: () => void;
+    /** Such as how many items are left, at the end of the filter row. */
+    status?: ReactNode;
 };
 
 /** Search, sort and filters above a list, in the same place on every page. */
@@ -18,6 +20,7 @@ export function FilterBar({
     sort,
     children,
     onClearFilters,
+    status,
 }: FilterBarProps) {
     return (
         <div className="polli:flex polli:w-full polli:flex-col polli:gap-2">
@@ -39,6 +42,7 @@ export function FilterBar({
                             Clear filters
                         </InlineLink>
                     )}
+                    {status && <div className="polli:ml-auto">{status}</div>}
                 </div>
             )}
         </div>

@@ -105,6 +105,7 @@ export function guardrailReceipt(
 // This route calls ApplyGuardrail directly, outside the chat model registry.
 export const GUARDRAILS_MODEL = "amazon/bedrock-guardrails";
 export const GUARDRAILS_DEFINITION: ModelDefinition = {
+    supportedParameters: [],
     supportedEndpoints: ["/v1/moderations"],
     aliases: ["guardrails"],
     provider: "aws",

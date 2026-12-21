@@ -31,21 +31,21 @@ import { Textarea } from "./Textarea.tsx";
 
 describe("shared control accessibility", () => {
     it.each([false, true])(
-        "honors cancelDisabled=%s for dialog dismissal",
-        (cancelDisabled) => {
+        "honors loading=%s for dialog dismissal",
+        (loading) => {
             const onCancel = vi.fn();
             const dialog = ConfirmationDialog({
                 open: true,
                 title: "Delete item?",
                 confirmLabel: "Delete",
-                cancelDisabled,
+                loading,
                 onConfirm: () => {},
                 onCancel,
             });
             dialog.props.onOpenChange(true);
             expect(onCancel).not.toHaveBeenCalled();
             dialog.props.onOpenChange(false);
-            expect(onCancel).toHaveBeenCalledTimes(cancelDisabled ? 0 : 1);
+            expect(onCancel).toHaveBeenCalledTimes(loading ? 0 : 1);
         },
     );
 

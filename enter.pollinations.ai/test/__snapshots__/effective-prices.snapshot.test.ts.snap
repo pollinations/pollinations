@@ -210,6 +210,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptVideoSeconds": 0.068,
     },
   },
+  "amazon/bedrock-guardrails": {
+    "cost": {},
+    "price": {},
+  },
   "amazon/ergo-1.0": {
     "cost": {
       "completionTextTokens": 0.000003,

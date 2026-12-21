@@ -143,6 +143,7 @@ export function AgentDialog({
             icon={<BotIcon />}
             type="submit"
             intent="commit"
+            loading={isSubmitting}
             disabled={!canSubmit}
         >
             {isSubmitting ? (agent ? "Saving…" : "Creating…") : submitLabel}

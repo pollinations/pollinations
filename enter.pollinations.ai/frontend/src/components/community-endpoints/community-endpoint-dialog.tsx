@@ -480,7 +480,7 @@ export function CommunityEndpointDialog({
             icon={<BeakerIcon />}
             type="submit"
             intent="commit"
-            className="disabled:opacity-50"
+            loading={isSubmitting}
             disabled={!canSubmit}
         >
             {isSubmitting
@@ -797,12 +797,14 @@ export function CommunityEndpointDialog({
                                                         size="sm"
                                                         intent="info"
                                                         className="shrink-0 text-sm"
+                                                        loading={
+                                                            modelListState.status ===
+                                                            "loading"
+                                                        }
                                                         disabled={
                                                             !hasToken ||
                                                             form.url.trim() ===
-                                                                "" ||
-                                                            modelListState.status ===
-                                                                "loading"
+                                                                ""
                                                         }
                                                         onClick={() =>
                                                             void handleFetchModels()
@@ -880,10 +882,9 @@ export function CommunityEndpointDialog({
                                         type="button"
                                         intent="info"
                                         onClick={() => void handleTest()}
+                                        loading={testState.status === "loading"}
                                         disabled={
-                                            !hasToken ||
-                                            form.url.trim() === "" ||
-                                            testState.status === "loading"
+                                            !hasToken || form.url.trim() === ""
                                         }
                                     >
                                         {testState.status === "loading"

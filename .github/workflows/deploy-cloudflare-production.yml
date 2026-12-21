@@ -457,6 +457,25 @@ jobs:
           curl -fsS -X POST https://enter.pollinations.ai/api/admin/code-agents/redeploy \
             -H "Authorization: Bearer $token"
 
+      # Empty JSON must reach the missing-user check, before any billing work.
+      - name: Verify Gen can authorize automatic top-ups
+        if: needs.deploy-gen.result == 'success'
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+        run: |
+          set -euo pipefail
+          token=$(sops -d --extract '["PLN_ENTER_TOKEN"]' gen.pollinations.ai/secrets/prod.vars.json)
+          echo "::add-mask::$token"
+          # The previous token may still be accepted during a rotation.
+          test "$token" = "$(sops -d --extract '["PLN_ENTER_TOKEN"]' enter.pollinations.ai/secrets/prod.vars.json)"
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          status=$(printf 'Authorization: Bearer %s\n' "$token" | curl -q -sS --max-time 15 \
+            --header @- --json '{}' --output "$body" --write-out '%{http_code}' \
+            https://enter.pollinations.ai/api/stripe/auto-top-up/trigger)
+          test "$status" = 400
+          jq -e '.error == "Missing userId"' "$body" >/dev/null
+
   deploy-zonos:
     needs: changes
     if: needs.changes.outputs.zonos == 'true'

@@ -5,9 +5,9 @@ creation_rules:
     - path_regex: operations/infrastructure/cpu/secrets/elixpo-operator\.vars\.json$
       age: >-
         age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd
-    - path_regex: (enter|gen)\.pollinations\.ai/secrets/(dev|staging)\.vars\.json$
+    - path_regex: ^((enter|gen)\.pollinations\.ai/secrets/(dev|staging)|media\.pollinations\.ai/secrets/staging)\.vars\.json$
       age: >-
-        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6
+        age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6,age1cqjjr2euyamueysre6a409ftdz75pxt3hw28dw679dalq3jp44eqp5qcdq
     - path_regex: operations/infrastructure/cpu/secrets/polli-prod\.vars\.json$
       age: >-
         age1k85e3hjd2tv3wtjv7npjtmp9pwr5cfda22hyz9ajg06uqel3cc5s6c34rd,age1ry4pg28f38yrnd5nhdl2zrkh8f7vgfu0p6hdu8lwpvpa7vz8ag6qqxy4d6

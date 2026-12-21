@@ -17,9 +17,7 @@
     "23834": {
       "merge_sha": "3c848f71ecbc570694ae3752da33b2d23bdc026c",
       "merged_at": "2026-12-21T16:51:02Z",
-      "required": [
-        "deploy-applications.yml:Deploy apps/mama-barbara"
-      ]
+      "required": []
     },
     "23837": {
       "merge_sha": "27979410519869a0205608a56c4384ff8490c8e7",

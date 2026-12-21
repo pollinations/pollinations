@@ -212,10 +212,10 @@ export function CommunityEndpoints({
         await onChange?.();
     }
 
-    // The listing goes at once and the dialog closes; the refresh runs behind.
+    // Removed here, not reloaded: a reload would reset unsaved publisher edits,
+    // and a slow one could bring a deleted listing back.
     function finishDelete(id: string): void {
         setEndpoints((current) => current.filter((item) => item.id !== id));
-        void loadEndpoints();
         void onChange?.();
     }
 

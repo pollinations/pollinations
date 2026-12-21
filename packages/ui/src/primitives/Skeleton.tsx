@@ -15,15 +15,20 @@ export type SkeletonProps = {
     className?: string;
 };
 
+/** Every block follows the same clock, so all pulse together whenever they appear. */
+function joinPulse(block: HTMLSpanElement | null) {
+    for (const pulse of block?.getAnimations() ?? []) pulse.startTime = 0;
+}
+
 /**
  * A pulsing block that holds the place of content still loading, at the size
- * of what replaces it. Siblings pulse one after another, so a list reads as a
- * wave. Decorative: mark the loading region with aria-busy. Still under
- * reduced motion.
+ * of what replaces it. All blocks on a page pulse together. Decorative: mark
+ * the loading region with aria-busy. Still under reduced motion.
  */
 export function Skeleton({ shape = "card", className }: SkeletonProps) {
     return (
         <span
+            ref={joinPulse}
             aria-hidden="true"
             className={cn("polli-skeleton", shapeClasses[shape], className)}
         />

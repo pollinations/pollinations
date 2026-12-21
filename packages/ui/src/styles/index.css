@@ -394,20 +394,14 @@
     }
 }
 
-/* Loading blocks. The base opacity is what reduced motion shows. */
+/* Loading blocks. The base opacity is what reduced motion shows. Skeleton.tsx
+   starts every block on one clock, so they pulse together. */
 .polli-skeleton {
     display: block;
     opacity: 0.6;
     background: color-mix(in oklab, var(--polli-color-text-muted) 20%, transparent);
     animation: polli-skeleton 2s ease-in-out infinite;
 }
-
-/* Each sibling runs 0.4s behind the one before it; five make a full wave.
-   Negative delays, so every block is already moving on the first frame. */
-.polli-skeleton:nth-child(5n + 2) { animation-delay: -1.6s; }
-.polli-skeleton:nth-child(5n + 3) { animation-delay: -1.2s; }
-.polli-skeleton:nth-child(5n + 4) { animation-delay: -0.8s; }
-.polli-skeleton:nth-child(5n + 5) { animation-delay: -0.4s; }
 
 @keyframes polli-skeleton {
     0%,

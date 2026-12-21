@@ -684,11 +684,17 @@ describe("getGenerationModelRegistry", () => {
             ctx,
         );
         await waitOnExecutionContext(ctx);
-        const before = await getCommunityModelSnapshot(env);
-        expect(before?.entries.some((entry) => entry.id === model)).toBe(true);
+        expect((await getGenerationModelRegistry(env)).resolve(model)).toBeTruthy();
 
+        // Past the registry's 30-second cache, KV stops answering in time.
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
         vi.spyOn(env.KV, "get").mockReturnValue(new Promise(() => {}));
-        expect(await getCommunityModelSnapshot(env)).toEqual(before);
+        expect((await getGenerationModelRegistry(env)).resolve(model)).toBeTruthy();
+
+        // Once its snapshot expires, the stalled isolate drops them.
+        vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+        expect((await getGenerationModelRegistry(env)).resolve(model)).toBeFalsy();
     });
 
     it("keeps the published catalog and heartbeat when the KV write fails", async () => {

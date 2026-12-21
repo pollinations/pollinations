@@ -47,54 +47,37 @@ export type CommunityModelSnapshot = {
     expiresAt: number;
 };
 
-// The last snapshot this isolate read. The catalog is several MB, so a read
-// can miss the 2-second wait; without this, every community model would
-// briefly vanish ("Invalid model") until a later read succeeds.
-let lastRead: { kv: KVNamespace; snapshot: CommunityModelSnapshot } | null =
-    null;
-
 /**
- * Null when KV is empty or expired, or unreadable with no unexpired snapshot
- * read before: serve static models only.
+ * Null when KV has no unexpired catalog: serve static models only. Undefined
+ * when the read failed or missed its wait: the catalog is several MB, so a
+ * read can stall while the snapshot is still fine.
  */
 export async function getCommunityModelSnapshot(
     env: CommunityModelEnv,
-): Promise<CommunityModelSnapshot | null> {
-    const read = await waitForCatalogRead(
+): Promise<CommunityModelSnapshot | null | undefined> {
+    const cached = await waitForCatalogRead(
         env.KV.get<CommunityModelSnapshot>(COMMUNITY_CATALOG_CACHE_KEY, {
             type: "json",
             cacheTtl: 30,
-        }).then(
-            (snapshot) => ({ snapshot }),
-            () => null,
-        ),
+        }).catch(() => undefined),
         Date.now() + CATALOG_READ_WAIT_MS,
     );
-    if (read) {
-        lastRead = read.snapshot
-            ? { kv: env.KV, snapshot: read.snapshot }
-            : null;
-    }
-    const snapshot = read
-        ? read.snapshot
-        : lastRead?.kv === env.KV
-          ? lastRead.snapshot
-          : null;
-    return snapshot && snapshot.expiresAt > Date.now() ? snapshot : null;
+    if (cached === undefined) return undefined;
+    return cached && cached.expiresAt > Date.now() ? cached : null;
 }
 
 /** A slow KV read must not hold up the static models. */
 async function waitForCatalogRead<T>(
     read: Promise<T>,
     deadline: number,
-): Promise<T | null> {
+): Promise<T | undefined> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
             read,
-            new Promise<null>((resolve) => {
+            new Promise<undefined>((resolve) => {
                 timer = setTimeout(
-                    () => resolve(null),
+                    () => resolve(undefined),
                     Math.max(0, deadline - Date.now()),
                 );
             }),

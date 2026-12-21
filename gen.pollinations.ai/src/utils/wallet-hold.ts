@@ -239,14 +239,15 @@ const roundUp = (amount: number) => {
  * budget sets aside the same amount, or for an unsized cost what it has left
  * down to the least cost: the key budget limits the user's spending, the
  * hold limits ours. Returns undefined only when the cost is zero.
- * `balances` is for routes without the balance middleware.
+ * `balances` is for routes without the balance middleware. `safetyScan` holds
+ * the safety fee, which carries no app markup.
  */
 export async function reserveFunds(
     c: Context<Env>,
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
-    applyMarkup = Boolean(c.var.auth?.apiKey?.byopMarkupApplies),
+    safetyScan = false,
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -263,6 +264,7 @@ export async function reserveFunds(
     const balance = (bucket: HoldBucket) =>
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
+    const applyMarkup = !safetyScan && Boolean(apiKey?.byopMarkupApplies);
     const priced = (amount: number) =>
         roundUp(withByopMarkup(amount, applyMarkup));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
@@ -306,6 +308,7 @@ export async function reserveFunds(
     throw walletHoldRefused(c, {
         needed: amount,
         paidOnly,
+        safetyScan,
         balance: {
             tierBalance: balance("tier") ?? 0,
             packBalance: balance("pack") ?? 0,

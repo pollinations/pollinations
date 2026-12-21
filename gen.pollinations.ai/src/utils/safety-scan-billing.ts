@@ -1,8 +1,4 @@
-import {
-    createBalanceCheckResult,
-    payerBucketToMeter,
-} from "@shared/billing/balance.ts";
-import { balanceFromAuthenticatedUser } from "@shared/billing/internal-automation.ts";
+import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     releaseWalletHold,
@@ -19,31 +15,13 @@ import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { requestIdentity } from "@/middleware/track.ts";
-import { fallbackCandidates } from "../fallback.ts";
 import { reserveFunds, type WalletHold } from "./wallet-hold.ts";
 
+/** Safety checks spend the paid balance only, whichever model they run for. */
 export async function reserveSafetyScan(c: Context<Env>, maximum: number) {
-    const auth = c.var.auth;
-    const user = auth.requireUser();
-    auth.requireModelAccess();
-    // The scan runs before a caller's list picks a model: if quest credit can
-    // pay for any listed model, it can pay for the scan.
-    const candidates = fallbackCandidates(c.var.model);
-    const listed = c.var.model.requested.includes(",")
-        ? candidates
-        : candidates.slice(0, 1);
-    const paidOnly = listed.every(
-        (candidate) => candidate.definition?.paidOnly,
-    );
-    // Admission read the wallet for the first model in the list it could
-    // afford. A paid-only one hid quest credit another listed model accepts.
-    const balance = c.var.balance;
-    if (!paidOnly && listed.length > 1 && balance)
-        balance.balanceCheckResult = createBalanceCheckResult(
-            balanceFromAuthenticatedUser(user) ??
-                (await balance.getBalance(user.id)),
-        );
-    return reserveFunds(c, paidOnly, maximum, undefined, false);
+    c.var.auth.requireUser();
+    c.var.auth.requireModelAccess();
+    return reserveFunds(c, true, maximum, undefined, true);
 }
 
 export async function finishSafetyScan(

@@ -67,6 +67,8 @@ type FundsOptions = {
     reservesFunds?: boolean;
     free?: boolean;
     realtimeMedian?: boolean;
+    /** The refused charge is the safety fee, not the model. */
+    safetyScan?: boolean;
 };
 
 /** "$0.0123", or "about $0.0123" when rounding hides digits. */
@@ -182,7 +184,7 @@ function balanceRefusal(
     options: FundsOptions,
     running = false,
 ): PaymentRequiredError {
-    const { paidOnly = false, free = false } = options;
+    const { paidOnly = false, free = false, safetyScan = false } = options;
     const apiKey = c.var.auth?.apiKey;
     const questOnly = apiKey?.questPollenOnly ?? false;
     const canViewAccount = hasAccountPermission(apiKey, "usage");
@@ -190,7 +192,9 @@ function balanceRefusal(
         id: apiKey?.id,
         ref: "agent_quest_pollen_only",
     });
-    const paidOnlyModel = "This model uses the paid balance only.";
+    const paidOnlyReason = safetyScan
+        ? "Safety checks use the paid balance only."
+        : "This model uses the paid balance only.";
     if (balance.questPollenRestricted && !running) {
         const url = fixLink(c, "/top-up", { ref: "quest_pollen_restricted" });
         return new PaymentRequiredError(
@@ -201,7 +205,7 @@ function balanceRefusal(
                     "contact support",
                     "mailto:hello@pollinations.ai",
                 );
-                const model = paidOnly ? ` ${paidOnlyModel}` : "";
+                const model = paidOnly ? ` ${paidOnlyReason}` : "";
                 const edit = questOnly
                     ? ` ${link("Allow paid balance", allowPaidUrl)} for this key to use paid funds.`
                     : "";
@@ -226,7 +230,7 @@ function balanceRefusal(
             "QUEST_POLLEN_ONLY",
             (link, isApiResponse) => {
                 if (paidOnly)
-                    return `${paidOnlyModel} This key only spends Quest balance. ${link("Allow paid balance", allowPaidUrl)} for this key.`;
+                    return `${paidOnlyReason} This key only spends Quest balance. ${link("Allow paid balance", allowPaidUrl)} for this key.`;
                 const fix = `${link("Complete a Quest", quests)} or ${link("allow paid balance", allowPaidUrl)} for this key.`;
                 if (free)
                     return `Free requests need a positive Quest balance. ${fix}`;
@@ -262,7 +266,7 @@ function balanceRefusal(
                       ? ` You have ${usd(packBalance, cost)}.`
                       : " That is more than your paid balance.";
                 const shown = showBalances ? [packBalance] : [];
-                return `${paidOnlyModel} ${needs(c, cost, options, ...shown)}${reason} ${fix}`;
+                return `${paidOnlyReason} ${needs(c, cost, options, ...shown)}${reason} ${fix}`;
             }
             const fix = `${link("Complete a Quest", quests)} or ${link("top up", topUp)}.`;
             if (free)
@@ -331,10 +335,12 @@ export function walletHoldRefused(
     {
         needed,
         paidOnly,
+        safetyScan,
         balance,
     }: {
         needed: number;
         paidOnly: boolean;
+        safetyScan: boolean;
         balance: Pick<UserBalance, "tierBalance" | "packBalance">;
     },
 ): PaymentRequiredError {
@@ -345,7 +351,13 @@ export function walletHoldRefused(
         paidOnly,
         reservesFunds: true,
     });
-    return balanceRefusal(c, needed, balance, { paidOnly }, running);
+    return balanceRefusal(
+        c,
+        needed,
+        balance,
+        { paidOnly, safetyScan },
+        running,
+    );
 }
 
 /** An account that has never bought a pack already runs its limit of requests. */

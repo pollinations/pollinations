@@ -124,7 +124,7 @@ API key model permissions list model categories and model IDs. A category (`text
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
 
-For a listing with publisher-selected safety checks, `required_safety` lists the checks it runs, including those of its configured fallbacks. Callers pay the safety fee on top of the model price, even when the generation price is $0, at the rates listed under [Safety](https://gen.pollinations.ai/docs/tag/safety). Checks a caller enables with `safe` cost the same.
+For a listing with publisher-selected safety checks, `required_safety` lists the checks it runs, including those of its configured fallbacks. Callers pay the safety fee on top of the model price, even when the generation price is $0, from their paid balance only, at the rates listed under [Safety](https://gen.pollinations.ai/docs/tag/safety). Checks a caller enables with `safe` cost the same.
 
 For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs/tag/community-models) under Resources.
 
@@ -134,7 +134,7 @@ Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?fre
 require a **positive Quest or paid balance** that the API key can use.
 The filter excludes paid-only models, which require a positive paid balance
 even at zero price. Free requests do not reserve or deduct credit, except for
-safety checks enabled with `safe`.
+safety checks enabled with `safe`, which use the paid balance only.
 
 All zero-price models, including paid-only models, share two limits per account
 across all API keys. Agents are excluded because they can bill for delegated work.

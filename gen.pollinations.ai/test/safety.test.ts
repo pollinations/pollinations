@@ -213,9 +213,8 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
 
     // A community model whose publisher requires `features`, or an official
     // model when `official` is set, called by a payer with `balance`. `legacy`
-    // calls the Legacy Image API's model with its key. `questList` gives the
-    // balance as both quest and paid credit and lists a paid-only model
-    // before a free one.
+    // calls the Legacy Image API's model with its key. `quest` is the payer's
+    // Quest balance.
     // `keyBudget` calls through a key with that budget.
     async function scanApp(
         features: SafetyFeature[],
@@ -224,7 +223,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
             official = false,
             balance = 1,
             legacy = false,
-            questList = false,
+            quest = 0,
             keyBudget,
             nullQuest = false,
         }: {
@@ -232,18 +231,16 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
             official?: boolean;
             balance?: number;
             legacy?: boolean;
-            questList?: boolean;
+            quest?: number;
             keyBudget?: number;
             /** The auth snapshot carries the wallet, with a NULL quest
              * balance, and the scan runs before admission reads it. */
             nullQuest?: boolean;
         } = {},
     ) {
-        const wallet = questList
-            ? { tierBalance: balance, packBalance: balance }
-            : { tierBalance: 0, packBalance: balance };
         const payer = await createTestUser({
-            ...wallet,
+            tierBalance: quest,
+            packBalance: balance,
             ...(legacy && { id: INTERNAL_AUTOMATION_USER_ID }),
         });
         const owner = await createTestUser({ packBalance: 1 });
@@ -290,15 +287,12 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                 const model = legacy ? "lykon/dreamshaper-8-lcm" : "test/safe";
                 c.set("model", {
                     resolved: model,
-                    requested: questList ? `${model},test/free` : model,
+                    requested: model,
                     definition: {
                         requiredSafetyFeatures: features,
-                        paidOnly: questList,
                         cost: { completionTextTokens: 0.00001 },
                     },
-                    fallbackEntries: questList
-                        ? [{ id: "test/free", definition: {} }]
-                        : [],
+                    fallbackEntries: [],
                     ...(!official && {
                         communityEndpoint: {
                             requiredSafetyFeatures: features,
@@ -307,11 +301,9 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
                     }),
                 } as unknown as ModelVariables["model"]);
                 // Admission reads the wallet once; later checks reuse that read.
-                // A list led by a paid-only model hides quest credit there.
                 if (!nullQuest)
                     c.var.balance.balanceCheckResult = createBalanceCheckResult(
                         await c.var.balance.getBalance(payer),
-                        questList,
                     );
                 await next();
             })
@@ -532,18 +524,41 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         );
     });
 
-    it("lets quest credit pay the scan when a listed model accepts it", async () => {
+    it("charges the scan to paid balance even when Quest balance covers it", async () => {
         guardrailResponse = {
             action: "NONE",
             usage: { sensitiveInformationPolicyUnits: 1 },
         };
-        const { payer, scan } = await scanApp([], { questList: true });
+        const { payer, scan } = await scanApp([], { quest: 1 });
         expect((await scan(["hello"], "privacy")).status).toBe(200);
         expect(await getUserBalance(drizzle(env.DB), payer)).toMatchObject({
-            tierBalance: 0.9999,
-            packBalance: 1,
+            tierBalance: 1,
+            packBalance: 0.9999,
         });
     });
+
+    it.each([
+        { check: "caller-enabled", required: [], safe: "privacy" },
+        { check: "publisher-required", required: ["privacy"], safe: "" },
+    ] as const)(
+        "refuses a $check scan without paid balance before calling Bedrock",
+        async ({ required, safe }) => {
+            const { payer, scan } = await scanApp([...required], {
+                quest: 1,
+                balance: 0,
+            });
+            const refused = await scan(["hello"], safe);
+            expect(refused.status).toBe(402);
+            expect(JSON.stringify(await refused.json())).toContain(
+                "Safety checks use the paid balance only.",
+            );
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(await getUserBalance(drizzle(env.DB), payer)).toMatchObject({
+                tierBalance: 1,
+                packBalance: 0,
+            });
+        },
+    );
 
     it("bills the characters sent when the provider reports no usage", async () => {
         guardrailResponse = { action: "NONE" };

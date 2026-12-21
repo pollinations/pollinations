@@ -13,6 +13,8 @@ Base URL: `https://gen.pollinations.ai`
 | `GET /stats/app_top_weekly` | `limit` (10) | Listed apps ranked by successful, billable requests made through Pollinations Pay over the rolling last 7 days, refreshed hourly. Credits each registered App Key to the owner's catalog listing whose URL covers its redirect URI, or to the owner's only listing; excludes failed/unbilled requests and banned users. Returns catalog `app_url`, `app_name`, `owner`, `request_count`, and `last_seen` |
 | `GET /stats/app_directory_public` | `category`, `platform`, `limit` (1000) | The community app directory ([app.json](https://github.com/pollinations/pollinations/blob/main/operations/app-management/app.json)) |
 
+The catalog’s requests-per-$1 estimate includes the safety fee of each successful priced generation. A separate safety fee receipt does not count as another model or app request.
+
 Responses are JSON: a `data` array of rows plus a `meta` array typing each
 column. `/stats/*` responses are cached for 5 minutes.
 

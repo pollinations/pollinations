@@ -1,10 +1,12 @@
 import {
     Button,
+    Chip,
     ClockIcon,
     CloudUploadIcon,
     ExternalLinkIcon,
     formatCount,
     InlineLink,
+    ShieldCheckIcon,
     Tooltip,
 } from "@pollinations/ui";
 import {
@@ -15,7 +17,9 @@ import {
 import { isNewModel } from "@shared/model-recency.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
 import { freeModelAccess } from "@shared/registry/free-model-limits.ts";
+import { Link } from "@tanstack/react-router";
 import { type FC, Fragment } from "react";
+import { safetyNames } from "../../lib/safety-options.ts";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
 import { formatModelDuration } from "./formatters.ts";
@@ -79,16 +83,17 @@ export const PerPollenEstimate: FC<{
     const tooltipLabel = isFree
         ? freeModelAccess(isPaidOnly(model))
         : isUnavailable
-          ? "Usage data from the last 7 days is unavailable, so this estimate cannot be calculated."
-          : `About ${value} ${requestLabel} per $1. Estimated from the median observed cost over the last 7 days.`;
+          ? "The estimate needs 3 successful paid requests and 2 distinct successful callers in the last 7 days."
+          : `About ${value} ${requestLabel} per $1. Estimated from the median price of successful paid requests over the last 7 days.`;
     const tooltip = isFree ? (
         tooltipLabel
     ) : isUnavailable ? (
         <span>
             <strong className="font-semibold text-theme-text-strong">
-                Usage data from the last 7 days is unavailable
+                Awaiting pricing data
             </strong>
-            , so this estimate cannot be calculated.
+            . The estimate needs 3 successful paid requests and 2 distinct
+            successful callers in the last 7 days.
         </span>
     ) : (
         <span className="flex flex-col gap-0.5">
@@ -96,7 +101,8 @@ export const PerPollenEstimate: FC<{
                 About {value} {requestLabel} per $1
             </strong>
             <span className="text-theme-text-muted">
-                Estimated from the median observed cost over the last 7 days.
+                Estimated from the median price of successful paid requests over
+                the last 7 days.
             </span>
         </span>
     );
@@ -204,6 +210,11 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 label={`Context window: ${model.contextLength.toLocaleString("en")} tokens`}
             />
         ),
+        model.users7d != null && (
+            <span className="text-xs">
+                {formatCount(model.users7d)} users in 7 days
+            </span>
+        ),
         duration && (
             <ModelFact
                 Icon={ClockIcon}
@@ -212,7 +223,10 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             />
         ),
         model.perUserRpm != null && (
-            <PerUserRateLimit value={model.perUserRpm} shared={model.free} />
+            <PerUserRateLimit
+                value={model.perUserRpm}
+                shared={model.freeGeneration}
+            />
         ),
     ].filter(Boolean);
 
@@ -233,6 +247,8 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 <ModelPricingLedger
                     modelName={model.displayName ?? model.name}
                     pricing={pricing}
+                    showZeroGeneration={model.freeGeneration && !model.free}
+                    safetyChecks={model.requiredSafety}
                     className="w-full"
                     align="left"
                     requestBadge={
@@ -283,6 +299,31 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                             showAlpha={showAlpha}
                             verified={Boolean(model.agent && model.verified)}
                         />
+                        {model.requiredSafety?.length ? (
+                            <Tooltip
+                                triggerAs="span"
+                                content={`Required checks: ${safetyNames(model.requiredSafety).join(", ")}. Priced in the Safety line.`}
+                                ariaLabel="Required safety checks"
+                                displayContents
+                            >
+                                <Link
+                                    to="/models"
+                                    search={{ category: "safety" }}
+                                    aria-label={`${model.requiredSafety.length} required safety ${model.requiredSafety.length === 1 ? "check" : "checks"}, see prices`}
+                                >
+                                    <Chip
+                                        intent="info"
+                                        size="sm"
+                                        className="inline-flex items-center gap-1"
+                                    >
+                                        <ShieldCheckIcon className="h-3 w-3" />
+                                        {model.requiredSafety.length === 1
+                                            ? "1 check"
+                                            : `${model.requiredSafety.length} checks`}
+                                    </Chip>
+                                </Link>
+                            </Tooltip>
+                        ) : null}
                         {/* Live, beside the tags: the bars and the state. */}
                         {model.health && (
                             <ModelHealthIndicator

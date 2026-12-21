@@ -18,6 +18,7 @@ SQL >
     FROM generation_events_classified
     WHERE
         traffic_group = 'regular'  -- exclude legacy, company operations and development tests
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND
         {% if defined(start_date) %}
         start_time >= toDate({{ String(start_date) }})
@@ -53,6 +54,7 @@ SQL >
     FROM generation_events_classified
     WHERE
         traffic_group = 'regular'  -- exclude legacy, company operations and development tests
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND
         {% if defined(start_date) %}
         start_time >= toDate({{ String(start_date) }})

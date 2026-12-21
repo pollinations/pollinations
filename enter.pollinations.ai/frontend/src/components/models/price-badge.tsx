@@ -16,6 +16,7 @@ import {
     McpIcon,
     MicIcon,
     SearchIcon,
+    ShieldCheckIcon,
     SparklesIcon,
     TokensIcon,
     ToolIcon,
@@ -23,7 +24,10 @@ import {
     VideoIcon,
     WalletIcon,
 } from "@pollinations/ui";
+import type { SafetyFeature } from "@shared/schemas/safety.ts";
+import { Link } from "@tanstack/react-router";
 import { type FC, type ReactNode, useState } from "react";
+import { formatSafetyPrice, safetyNames } from "../../lib/safety-options.ts";
 import { formatDisplayPrice } from "./formatters.ts";
 import { ContextIcon, PRICE_ICON } from "./model-icons.tsx";
 import { getFixedResolution } from "./model-info.ts";
@@ -416,7 +420,7 @@ const COMPACT_ADJUSTMENT_LABELS: Record<string, string> = {
     "azure.flux_2_pro.initial_output_megapixel.v1": "Initial output MP",
 };
 
-const LedgerLabel: FC<{
+export const LedgerLabel: FC<{
     label: string;
     displayLabel?: string;
     Icon?: FC<{ className?: string }>;
@@ -565,6 +569,9 @@ export const ModelPricingLedger: FC<{
     className?: string;
     align?: "left" | "right";
     hasTools?: boolean;
+    showZeroGeneration?: boolean;
+    /** Prompt checks the publisher requires on every request. */
+    safetyChecks?: readonly SafetyFeature[];
     requestEstimate?: ReactNode;
     requestBadge?: ReactNode;
 }> = ({
@@ -573,6 +580,8 @@ export const ModelPricingLedger: FC<{
     className,
     align = "right",
     hasTools = false,
+    showZeroGeneration = false,
+    safetyChecks = [],
     requestEstimate,
     requestBadge,
 }) => {
@@ -581,7 +590,8 @@ export const ModelPricingLedger: FC<{
         !pricing.prices.length &&
         !pricing.adjustments.length &&
         !hasTools &&
-        !requestEstimate
+        !requestEstimate &&
+        !safetyChecks.length
     ) {
         return null;
     }
@@ -785,6 +795,14 @@ export const ModelPricingLedger: FC<{
                     />
                 </div>
             )}
+            {showZeroGeneration && (
+                <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                    {align === "right" && <span aria-hidden="true" />}
+                    <LedgerLabel Icon={SparklesIcon} label="Generation" />
+                    <LedgerPriceValue value="$0" />
+                    <span aria-hidden="true" />
+                </div>
+            )}
             {(pricing.dropdowns.length > 0 ||
                 extraFees.length > 0 ||
                 hasTools) && (
@@ -842,6 +860,51 @@ export const ModelPricingLedger: FC<{
                     {renderRateRows(outputRateRows)}
                 </div>
             )}
+            {safetyChecks.length > 0 && (
+                <SafetyPriceRow checks={safetyChecks} align={align} />
+            )}
+        </div>
+    );
+};
+
+/** The publisher's required checks, priced like any other usage line. */
+const SafetyPriceRow: FC<{
+    checks: readonly SafetyFeature[];
+    align: "left" | "right";
+}> = ({ checks, align }) => {
+    const start = align === "right" ? "col-start-2" : "col-start-1";
+    return (
+        <div className="grid col-span-full grid-cols-subgrid">
+            <span
+                aria-hidden="true"
+                className={cn(
+                    "col-end-[-1] my-1 border-t border-dotted border-divider opacity-70",
+                    start,
+                )}
+            />
+            <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                {align === "right" && <span aria-hidden="true" />}
+                <LedgerLabel Icon={ShieldCheckIcon} label="Safety" />
+                <LedgerPriceValue value={formatSafetyPrice(checks)} />
+                <span className="whitespace-nowrap text-xs font-normal text-theme-text-muted">
+                    /M chars
+                </span>
+            </div>
+            <p
+                className={cn(
+                    "col-end-[-1] pb-0.5 pl-5 text-xs leading-snug text-theme-text-muted",
+                    start,
+                )}
+            >
+                {safetyNames(checks).join(", ")} ·{" "}
+                <Link
+                    to="/models"
+                    search={{ category: "safety" }}
+                    className="underline underline-offset-2 hover:text-theme-text-strong"
+                >
+                    Check prices
+                </Link>
+            </p>
         </div>
     );
 };

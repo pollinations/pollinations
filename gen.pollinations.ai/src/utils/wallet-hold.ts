@@ -246,6 +246,7 @@ export async function reserveFunds(
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
+    applyMarkup = Boolean(c.var.auth?.apiKey?.byopMarkupApplies),
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -263,7 +264,7 @@ export async function reserveFunds(
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
     const priced = (amount: number) =>
-        roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
+        roundUp(withByopMarkup(amount, applyMarkup));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
     const amount =
         typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
@@ -331,6 +332,9 @@ export async function reserveKeyBudget(
     const least = roundPollenLedgerAmount(atLeast);
     if (least <= (hold.keyReserved ?? 0) && amount <= (hold.keyReserved ?? 0))
         return;
+    // A safety fee earlier in the request may have spent the rest.
+    if (apiKey.pollenBalance <= 0)
+        throw keyReservationFailed(c, least, undefined);
     const db = drizzle(c.env.DB);
     const reserved = await reserveKeyHold(db, {
         id: hold.id,

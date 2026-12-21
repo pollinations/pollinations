@@ -33,9 +33,7 @@ describe("LegalPage", () => {
                 "could not be loaded",
             );
             const retry = renderer.root.findByType("button");
-            expect(JSON.stringify(retry.props.children)).toContain(
-                "Try again",
-            );
+            expect(JSON.stringify(retry.props.children)).toContain("Try again");
 
             await act(async () => {
                 retry.props.onClick();

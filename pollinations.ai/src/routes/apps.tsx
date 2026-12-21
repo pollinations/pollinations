@@ -16,9 +16,9 @@ import {
     SortMenu,
     type SortOption,
     Surface,
-    Switch,
     TabButton,
     TrendUpIcon,
+    WalletIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
@@ -335,18 +335,22 @@ function AppsPage() {
                                 })
                             }
                         />
-                        {/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is a button, which a label can name and press */}
-                        <label className="flex min-h-8 cursor-pointer items-center gap-2 px-1.5 text-sm text-theme-text-base">
-                            <Switch
-                                size="sm"
-                                ariaLabel="Only apps with Pollinations Pay"
-                                checked={Boolean(pollen)}
-                                onChange={(on) =>
-                                    updateSearch({ pollen: on || undefined })
-                                }
-                            />
-                            Pollinations Pay
-                        </label>
+                        {/* The wallet marks these apps in the list too. */}
+                        <TabButton
+                            size="sm"
+                            className="min-h-8"
+                            icon={<WalletIcon />}
+                            active={Boolean(pollen)}
+                            ariaLabel="Only apps with Pollinations Pay"
+                            title="Only apps with Pollinations Pay"
+                            onClick={() =>
+                                updateSearch({
+                                    pollen: pollen ? undefined : true,
+                                })
+                            }
+                        >
+                            Pay
+                        </TabButton>
                     </FilterBar>
                 </div>
 

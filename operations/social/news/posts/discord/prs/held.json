@@ -6,8 +6,78 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "23322": {
+      "merge_sha": "c08c8537d2beb23e587cb72292b434ecd494237c",
+      "merged_at": "2026-12-21T15:29:58Z",
+      "required": []
+    },
+    "23521": {
+      "merge_sha": "af1bcc24e75b4d2d654b47a0fb1cd203a28052bd",
+      "merged_at": "2026-12-21T15:27:15Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp",
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "23573": {
+      "merge_sha": "e06b23fa626b518f59c07fa44de97478329e61f1",
+      "merged_at": "2026-12-21T15:15:39Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23636": {
+      "merge_sha": "506d48b57b6d812869fb03b4bbc0dcf619428caf",
+      "merged_at": "2026-12-21T15:15:40Z",
+      "required": [
+        "deploy-cloudflare-production.yml:Deploy apps/news-mcp"
+      ]
+    },
+    "23730": {
+      "merge_sha": "a3fbc8a37dbdfd847d8d69e4937dff461370e917",
+      "merged_at": "2026-12-21T15:16:39Z",
+      "required": []
+    },
+    "23734": {
+      "merge_sha": "3f1a2eee44d6b2cf1d02659638c28807cdd0c677",
+      "merged_at": "2026-12-21T15:18:14Z",
+      "required": []
+    },
+    "23812": {
+      "merge_sha": "3d4f5df92c4296356a70f71fda95570460f69c9c",
+      "merged_at": "2026-12-21T15:14:13Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/mama-barbara"
+      ]
+    },
+    "23817": {
+      "merge_sha": "6f1f9e7cd3443327720bec7c58dadac022f56f73",
+      "merged_at": "2026-12-21T15:11:28Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "23823": {
+      "merge_sha": "c8316af002842008aa91d5110fb75f8cfb46046f",
+      "merged_at": "2026-12-21T15:11:45Z",
+      "required": [
+        "deploy-applications.yml:Deploy apps/mama-barbara",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:Deploy apps/composio-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
+        "deploy-cloudflare-production.yml:Deploy apps/exa-mcp",
+        "deploy-cloudflare-production.yml:deploy-infra-watch"
+      ]
     }
   },
-  "production": "e8a93cb1aab7c33b1ea796f13306b58d995af9d9",
+  "production": "835f33c9ee00d0833d77a9fe23bcf6b098b22be6",
   "master": "affaf8b115ae3632f50bfdebfd8a41ed589d1f79"
 }

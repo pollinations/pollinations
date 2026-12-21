@@ -400,6 +400,7 @@ describe("applySafetyToInput text", { timeout: 30000 }, () => {
         const receipts = scanReceipts();
         expect(receipts).toHaveLength(2);
         for (const receipt of receipts) {
+            expect(receipt.requestPath).toBe("/scan");
             expect(receipt.devPrice).toBe(receipt.totalPrice);
         }
         expect(receipts[0]).toMatchObject({

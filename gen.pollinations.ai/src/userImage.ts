@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { ImageInputErrorCode } from "@shared/error.ts";
 import { UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
+import { STAGING_WORKERS } from "@shared/public-urls.ts";
 import {
     readResponseBytes,
     readResponsePrefix,
@@ -208,6 +209,11 @@ function decodeDataUri(
     return bytes;
 }
 
+const STORED_INPUT_ORIGINS = new Set([
+    "https://media.pollinations.ai",
+    STAGING_WORKERS.media,
+]);
+
 /** Our storage failing is not the caller's error: it stays retryable. */
 const storageUnavailable = (upstreamStatus?: number) =>
     new UpstreamError(502, {
@@ -251,7 +257,7 @@ export async function fetchUserImage(
 
     const url = assertAllowedImageUrl(imageUrl);
     const storedInput =
-        url.hostname === "media.pollinations.ai" &&
+        STORED_INPUT_ORIGINS.has(url.origin) &&
         /^\/i_[0-9a-f]{64}$/.test(url.pathname);
 
     let response: Response;

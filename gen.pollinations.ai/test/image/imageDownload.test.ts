@@ -436,4 +436,42 @@ describe("readImageDimensions", () => {
             upstreamStatus: 502,
         });
     });
+
+    it("treats a staging media.pollinations.dev /i_<hex> URL 5xx as retryable 502", async () => {
+        const storedLikePath = `/i_${"b".repeat(64)}`;
+        const imageUrl = `https://media.pollinations.dev${storedLikePath}`;
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("Bad Gateway", { status: 502 }),
+        );
+
+        const error = await downloadUserImage(imageUrl).catch((cause) => cause);
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({
+            status: 502,
+            message: "An uploaded image is temporarily unavailable",
+            upstreamStatus: 502,
+        });
+    });
+
+    it("does not treat a non-HTTPS media.pollinations.ai /i_<hex> URL 5xx as internal storage unavailable", async () => {
+        const storedLikePath = `/i_${"c".repeat(64)}`;
+        const imageUrl = `http://media.pollinations.ai${storedLikePath}`;
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("Internal Server Error", {
+                status: 500,
+                statusText: "Internal Server Error",
+            }),
+        );
+
+        const error = await downloadUserImage(imageUrl).catch((cause) => cause);
+
+        expect(error).toBeInstanceOf(UpstreamError);
+        expect(error).toMatchObject({
+            name: "UserImageError",
+            status: 400,
+            errorCode: "failed_to_download_image",
+            upstreamStatus: 500,
+        });
+    });
 });

@@ -154,8 +154,19 @@ export async function generateChatAttempt(
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
     // An empty answer is returned as the provider sent it and billed from
-    // the usage it reported, like any other answer.
-    if (!attemptData.stream) requireChatCompletionUsage(result);
+    // the usage it reported, like any other answer. A provider error finish
+    // stays an error, so the next route can answer.
+    if (!attemptData.stream) {
+        requireChatCompletionUsage(result);
+        const finishError = chatCompletionChoiceError(result);
+        if (finishError) {
+            throw new UpstreamError(502, {
+                message: finishError,
+                requestUrl: result.upstreamRequestUrl,
+                responseBody: JSON.stringify(publicChatCompletion(result)),
+            });
+        }
+    }
     return buffered ? completionToChatStream(result) : result;
 }
 
@@ -204,9 +215,7 @@ function usageHeaders(
     return headers;
 }
 
-export function publicChatCompletion(
-    completion: ChatCompletion,
-): ChatCompletion {
+function publicChatCompletion(completion: ChatCompletion): ChatCompletion {
     // InferencePort also attaches its `payg_*` ledger to the top level of
     // non-streaming responses; the stream path strips it in public.ts.
     const publicCompletion = withoutPayg({
@@ -374,24 +383,7 @@ async function generateTextResponse(
             );
         const { result: completion, candidate } = await withModelFallback(
             candidates,
-            async (attempt) => {
-                const completion = await generateChatAttempt(
-                    c,
-                    requestData,
-                    attempt,
-                );
-                const finishError = chatCompletionChoiceError(completion);
-                if (finishError) {
-                    throw new UpstreamError(502, {
-                        message: finishError,
-                        requestUrl: completion.upstreamRequestUrl,
-                        responseBody: JSON.stringify(
-                            publicChatCompletion(completion),
-                        ),
-                    });
-                }
-                return completion;
-            },
+            (attempt) => generateChatAttempt(c, requestData, attempt),
             c.var.track?.attempts,
             (attempt) => requireModelAttemptAccess(c, attempt),
         );

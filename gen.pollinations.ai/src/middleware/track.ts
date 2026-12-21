@@ -1275,7 +1275,9 @@ function emptyAnswerNote(output: unknown): ErrorData | undefined {
                 // A repeated finish chunk may omit the native reason.
                 native_finish_reason:
                     choice.native_finish_reason ??
-                    finishes.get(index)?.native_finish_reason,
+                    (finishes.get(index)?.finish_reason === choice.finish_reason
+                        ? finishes.get(index)?.native_finish_reason
+                        : undefined),
             });
         }
     }

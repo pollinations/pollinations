@@ -1,5 +1,4 @@
 import { UpstreamError } from "@shared/error.ts";
-import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -40,7 +39,7 @@ import {
     supportsTextFallbackRequest,
     textCapabilityError,
 } from "../fallbackCompatibility.js";
-import { generateChatAttempt, publicChatCompletion } from "../handler.ts";
+import { generateChatAttempt } from "../handler.ts";
 import type { RequestData, ServiceError } from "../types.js";
 import {
     chatCompletionToResponse,
@@ -178,15 +177,6 @@ async function callAdaptedChat(
             usage: null,
             trackingBody: tracking,
         };
-    }
-    // A provider error finish stays an error, so the next route can answer.
-    const finishError = chatCompletionChoiceError(completion);
-    if (finishError) {
-        throw new UpstreamError(502, {
-            message: finishError,
-            requestUrl,
-            responseBody: JSON.stringify(publicChatCompletion(completion)),
-        });
     }
     const data = chatCompletionToResponse(request, attempt.id, completion);
     return {

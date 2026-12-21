@@ -320,6 +320,12 @@ export const DashboardShell: FC<DashboardShellProps> = ({
 
     return (
         <PendingCount.Provider value={setPendingCount}>
+            <a
+                href="#main-content"
+                className="sr-only focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-app-bg focus:px-3 focus:py-2 focus:text-sm focus:font-medium focus:text-theme-text-strong focus:ring-2 focus:ring-theme-text-strong/40"
+            >
+                Aller au contenu principal
+            </a>
             <div className="flex h-dvh overflow-hidden bg-app-bg text-theme-text-strong">
                 <div className="hidden lg:block">{rail}</div>
                 <div
@@ -390,7 +396,11 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                             signInBanner ? "pt-3" : "pt-16",
                         )}
                     >
-                        <main className="mx-auto flex max-w-[800px] flex-col gap-3">
+                        <main
+                            id="main-content"
+                            tabIndex={-1}
+                            className="mx-auto flex max-w-[800px] flex-col gap-3 focus:outline-none"
+                        >
                             {signInBanner}
                             {children}
                         </main>

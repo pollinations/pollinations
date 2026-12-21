@@ -60,6 +60,7 @@ import {
     readImageDimensions,
 } from "./utils/imageDownload.ts";
 import { setImagesBinding } from "./utils/imageTransform.ts";
+import { runProviderAttempt } from "./utils/providerJob.ts";
 import { buildTrackingHeaders } from "./utils/trackingHeaders.ts";
 
 type ImageContext = Context<Env>;
@@ -346,8 +347,14 @@ async function generateMediaWithFallback(
         }
         return isRetryableFallbackError(error);
     };
+    const candidates = fallbackCandidates(c.var.model);
+    const resume = c.var.generationExecution?.providerJob;
+    const start = resume
+        ? candidates.findIndex((candidate) => candidate.id === resume.model)
+        : 0;
+    if (start < 0) throw new Error("Submitted model is no longer available");
     const { result, index } = await withModelFallback(
-        fallbackCandidates(c.var.model),
+        candidates.slice(start),
         async (attempt) => {
             let params = { ...safeParams, model: attempt.id };
             if (c.var.model.requested.includes(",") && attempt.entry) {
@@ -387,24 +394,36 @@ async function generateMediaWithFallback(
                 );
                 return { result: generated, params };
             }
-            if (isVideoModel(params.model)) {
-                const generated = await generateVideoResult(prompt, params);
-                if ("buffer" in generated) {
-                    assertNonEmptyMedia(generated.buffer, "Video provider");
-                }
-                return { result: generated, params };
-            }
-            const generated = await generateImageResult(c, prompt, params);
-            assertNonEmptyMedia(generated.buffer, "Image provider");
+            const video = isVideoModel(params.model);
+            const generated = await runProviderAttempt<
+                | ImageGenerationResult
+                | VideoGenerationResult
+                | StreamedVideoGenerationResult
+            >(c, attempt.id, () =>
+                video
+                    ? generateVideoResult(prompt, params)
+                    : generateImageResult(c, prompt, params),
+            );
+            if ("buffer" in generated)
+                assertNonEmptyMedia(
+                    generated.buffer,
+                    video ? "Video provider" : "Image provider",
+                );
             return { result: generated, params };
         },
         c.var.track?.attempts,
-        (attempt) => requireModelAttemptAccess(c, attempt),
+        async (attempt) => {
+            if (resume && attempt === candidates[start]) {
+                c.set("walletHold", resume.hold);
+                return;
+            }
+            await requireModelAttemptAccess(c, attempt);
+        },
         shouldFallback,
     );
     return {
         ...result,
-        servedIndex: index,
+        servedIndex: start + index,
     };
 }
 

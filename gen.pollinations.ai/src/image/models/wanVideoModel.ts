@@ -48,7 +48,6 @@ interface WanVariantConfig {
     extendModel?: string;
     trackingName: string;
     displayName: string;
-    predictionDeadlineMinutes?: number;
     /**
      * Build the Replicate input for the chosen mode. `frames` holds the
      * already-downloaded data URIs: frames[0] = first frame, frames[1] = last.
@@ -67,7 +66,6 @@ const WAN_FAST_RATIOS = ["16:9", "9:16"] as const;
 const WAN_PRO_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4"] as const;
 const WAN_PRO_R2V_MAX_DURATION =
     MEDIA_INPUTS["alibaba/wan-2.7"].maxReferenceSeconds;
-const WAN_PRO_PREDICTION_DEADLINE_MINUTES = 15;
 
 /** Pick the supported aspect ratio closest to the request. */
 function pickAspect<T extends string>(
@@ -162,7 +160,6 @@ function makeWan27Config(
         extendModel: "wan-video/wan-2.7-i2v",
         trackingName,
         displayName: `Wan 2.7${resolution === "1080p" ? " 1080p" : ""}`,
-        predictionDeadlineMinutes: WAN_PRO_PREDICTION_DEADLINE_MINUTES,
         buildInput(mode, prompt, safeParams, frames) {
             const duration = safeParams.duration ?? 5;
             if (mode === "i2v") {
@@ -307,7 +304,6 @@ async function generateWanVideo(
         const result = await runReplicatePrediction<typeof input, string>({
             model,
             input,
-            predictionDeadlineMinutes: config.predictionDeadlineMinutes,
         });
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;

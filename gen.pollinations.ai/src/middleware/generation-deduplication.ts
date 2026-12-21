@@ -20,6 +20,7 @@ import {
     readCache,
 } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import type { WalletHold } from "@/utils/wallet-hold.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -45,11 +46,25 @@ export type GenerationRequestSnapshot = {
     headers: [string, string][];
 };
 
+/** Resume the admitted attempt, including its original wallet reservation. */
+export type ProviderJob = {
+    id: string;
+    model: string;
+    hold?: WalletHold;
+};
+
+export type UpdateProviderJob = (
+    expectedId: string | undefined,
+    job: ProviderJob | undefined,
+) => Promise<boolean>;
+
 /**
  * Job metadata sent to the coordinator. The body travels separately as a
  * stream because serialized RPC values are capped at 32 MiB.
  */
 export type GenerationJob = {
+    admittedAt?: number;
+    providerJob?: ProviderJob;
     cache: GenerationCacheIdentity;
     request: GenerationRequestSnapshot;
     auth: GenerationAuthSnapshot;

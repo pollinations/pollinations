@@ -989,6 +989,17 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
+        name: "anthropic/claude-opus-5.6",
+        config: portkeyConfig["anthropic/claude-opus-5.6"],
+        // Adaptive thinking is always enabled for this model.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-opus-5.6:aws",
+        config: portkeyConfig["anthropic/claude-opus-5.6:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
         name: "anthropic/claude-opus-5.5:fast",
         config: portkeyConfig["claude-opus-5.5-fast-vercel"],
         transform: pipe(mandatoryReasoning, omitClaudeSampling),

@@ -22,9 +22,9 @@ function run(rows) {
         request_id TEXT, start_time INTEGER, is_final INTEGER,
         resolved_model_requested TEXT, response_status INTEGER,
         model_provider_used TEXT, user_id TEXT, fallback_used INTEGER,
-        error_message TEXT, private_model INTEGER)`);
+        error_message TEXT, private_model INTEGER, event_type TEXT)`);
     const insert = db.prepare(
-        "INSERT INTO generation_event_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO generation_event_v2 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     );
     for (const row of rows)
         insert.run(
@@ -38,6 +38,7 @@ function run(rows) {
             row.fallback ? 1 : 0,
             row.error ?? "undefined",
             row.private ? 1 : 0,
+            row.type ?? "generate.text",
         );
     const sql = readFileSync(
         new URL("../endpoints/infra_watch_daily_models.pipe", import.meta.url),
@@ -240,4 +241,12 @@ test("final outcomes count requests, and accounts count distinct known users", (
             }),
         },
     );
+});
+
+test("a safety fee's receipt is not a request", () => {
+    const result = run([
+        { request: "r1", ...served, fallback: false },
+        { request: "r1", final: true, status: 200, type: "safety.scan" },
+    ]);
+    assert.deepEqual(result["m/a"].final_requests, 1);
 });

@@ -32,6 +32,7 @@ function envWithEnter(
             fetch: async () => new Response("Not Found", { status: 404 }),
         } as unknown as Fetcher,
         ENTER: { fetch } as unknown as Fetcher,
+        TINYBIRD_GEN_STATS_READ_TOKEN: env.TINYBIRD_GEN_STATS_READ_TOKEN,
         ENVIRONMENT: "test",
         LOG_LEVEL: "debug",
         LOG_FORMAT: "text",
@@ -157,6 +158,30 @@ describe("gen worker routing", () => {
                 url: "https://worker.test",
             }),
         );
+    });
+
+    it("rejects incomplete or mistyped tunnel health reports", async () => {
+        const report = {
+            url: "https://dreamshaper-backend.test",
+            type: "sana",
+            directUrl: "https://dreamshaper-backup.test",
+        };
+        for (const body of [
+            report,
+            { ...report, tunnelHealthy: "false" },
+            { ...report, type: "unknown", tunnelHealthy: false },
+            { ...report, directUrl: 42, tunnelHealthy: false },
+        ]) {
+            const response = await fetchWorker("/register", env, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${env.PLN_GPU_TOKEN}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+            });
+            expect(response.status).toBe(400);
+        }
     });
 
     it("accepts either GPU token during a rotation", async () => {
@@ -752,6 +777,35 @@ describe("gen worker routing", () => {
         expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
     });
 
+    it("keeps account paths inside /account", async () => {
+        let proxiedUrl: string | undefined;
+        const env = envWithEnter(async (request) => {
+            proxiedUrl = new Request(request).url;
+            return new Response("enter");
+        });
+
+        for (const path of [
+            "/account/%2e%2e/x402/keys",
+            "/account/%2E%2E/x402/keys",
+            "/account/.%2e/x402/keys",
+            "/account/../x402/keys",
+        ]) {
+            // Cloudflare passes the path as sent; new Request() would resolve
+            // the dot segments before the worker sees them.
+            const request = new Request(
+                "https://staging.gen.pollinations.ai/account/x",
+            );
+            Object.defineProperty(request, "url", {
+                value: `https://staging.gen.pollinations.ai${path}`,
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(request, env, ctx);
+            await waitOnExecutionContext(ctx);
+            expect(response.status, path).toBe(404);
+        }
+        expect(proxiedUrl).toBeUndefined();
+    });
+
     it("forwards account root to enter unchanged", async () => {
         let proxiedUrl: string | undefined;
         const env = envWithEnter(async (request) => {
@@ -1222,7 +1276,11 @@ describe("model status", () => {
             expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
-            expect(init.cf).toEqual({ cacheTtl: 60, cacheEverything: true });
+            expect(url.searchParams.has("token")).toBe(false);
+            expect(init.cf).toEqual({
+                cacheEverything: true,
+                cacheTtlByStatus: { "200-299": 60, "300-599": -1 },
+            });
         },
     );
 
@@ -1258,6 +1316,65 @@ describe("model status", () => {
         expect(await response.json()).toEqual({ error: "upstream exploded" });
     });
 
+    it("proxies allowlisted public stats pipes with only their declared params", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ data: [{ app: "a" }] }));
+
+        const response = await fetchWorker(
+            "/stats/app_top_weekly?limit=5&token=x&offset=9",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual({ data: [{ app: "a" }] });
+
+        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
+        expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
+        expect(url.searchParams.get("limit")).toBe("5");
+        expect(url.searchParams.get("offset")).toBeNull();
+        expect(url.searchParams.has("token")).toBe(false);
+        expect(init).toMatchObject({
+            headers: {
+                Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,
+            },
+            redirect: "manual",
+        });
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
+    });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects pipes outside the public stats allowlist", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const pipe of ["generation_event_v2", "constructor", "toString"]) {
+            const response = await fetchWorker(`/stats/${pipe}`);
+            expect(response.status).toBe(404);
+        }
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
     it("serves the 7-day model usage stats the dashboard prices models with", async () => {
         await env.KV.delete("model-stats-v3");
         const stats = { data: [{ model: "test", avg_cost_usd: 0.001 }] };
@@ -1271,9 +1388,29 @@ describe("model status", () => {
             "public, max-age=300",
         );
         expect(await response.json()).toEqual(stats);
-        expect(String(upstream.mock.calls[0]?.[0])).toContain(
-            "/v0/pipes/public_model_stats.json",
-        );
+        const url = new URL(String(upstream.mock.calls[0]?.[0]));
+        expect(url.pathname).toBe("/v0/pipes/public_model_stats.json");
+        expect(url.searchParams.get("limit")).toBe("5000");
+        expect(url.searchParams.has("token")).toBe(false);
+        expect(upstream.mock.calls[0]?.[1]).toMatchObject({
+            headers: {
+                Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,
+            },
+            redirect: "manual",
+        });
+    });
+
+    it("skips Tinybird when the stats credential is missing", async () => {
+        await env.KV.delete("model-stats-v3");
+        const upstream = vi.spyOn(globalThis, "fetch");
+        const response = await fetchWorker("/models/stats", {
+            ...envWithEnter(),
+            KV: env.KV,
+            TINYBIRD_GEN_STATS_READ_TOKEN: "",
+        });
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.json()).toEqual({ data: [] });
+        expect(upstream).not.toHaveBeenCalled();
     });
 
     it("retries model usage stats after a failed read instead of caching it", async () => {
@@ -2219,6 +2356,91 @@ fixtureTest(
         await waitOnExecutionContext(ctx);
         expect(calls).toEqual(
             expect.arrayContaining([referenceAudioUrl, uploadUrl, composeUrl]),
+        );
+    },
+);
+
+fixtureTest(
+    "ends a music model list on the first compose failure after a paid reference upload",
+    async ({ paidApiKey }) => {
+        const calls: string[] = [];
+        const events: Record<string, unknown>[] = [];
+        const referenceAudioUrl =
+            "https://cdn.example.com/test-music-reference";
+        const uploadUrl = "https://api.elevenlabs.io/v1/music/upload";
+        const composeUrl = "https://api.elevenlabs.io/v1/music";
+
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                calls.push(request.url);
+                if (request.url === referenceAudioUrl) {
+                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                        headers: { "Content-Type": "audio/mpeg" },
+                    });
+                }
+                if (request.url === uploadUrl) {
+                    return Response.json({
+                        song_id: "reference-song",
+                        composition_plan: {
+                            chunks: [{ duration_ms: 20_000 }],
+                        },
+                    });
+                }
+                if (request.url === composeUrl) {
+                    return new Response("upstream busy", { status: 503 });
+                }
+                if (request.url.startsWith("http://localhost:7181/v0/events")) {
+                    for (const line of (await request.text()).split("\n")) {
+                        if (line) events.push(JSON.parse(line));
+                    }
+                    return Response.json({});
+                }
+                if (
+                    request.url.startsWith(
+                        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json",
+                    ) ||
+                    request.url.startsWith("http://localhost:7181/")
+                ) {
+                    return Response.json({ data: [] });
+                }
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://staging.gen.pollinations.ai/v1/audio/speech", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${paidApiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: "elevenlabs/music-v2,elevenlabs/music-v2",
+                    input: "warm indie disco",
+                    duration: 30,
+                    reference_audio: referenceAudioUrl,
+                }),
+            }),
+            withInlineGenerationCoordinator({
+                ...env,
+                ELEVENLABS_API_KEY: "test-eleven-key",
+            } as unknown as CloudflareBindings),
+            ctx,
+        );
+
+        expect(response.status).toBe(503);
+        await response.text();
+        await waitOnExecutionContext(ctx);
+        // The second list entry would pay for another upload nobody is billed for.
+        expect(calls.filter((url) => url === uploadUrl)).toHaveLength(1);
+        expect(calls.filter((url) => url === composeUrl)).toHaveLength(1);
+        expect(events).toContainEqual(
+            expect.objectContaining({
+                isBilledUsage: true,
+                tokenCountPromptAudioSeconds: 20,
+            }),
         );
     },
 );

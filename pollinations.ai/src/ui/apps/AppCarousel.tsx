@@ -89,7 +89,10 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
         startScroll: number;
     } | null>(null);
     const suppressClick = useRef(false);
-    const [paused, setPaused] = useState(false);
+    const [hovered, setHovered] = useState(false);
+    const [focusWithin, setFocusWithin] = useState(false);
+    const [interacting, setInteracting] = useState(false);
+    const paused = hovered || focusWithin || interacting;
 
     useEffect(() => {
         if (
@@ -132,15 +135,22 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
             aria-roledescription="carousel"
             aria-label="Apps built on Pollinations"
             className="flex min-w-0 flex-col gap-3"
-            onMouseEnter={() => setPaused(true)}
-            onMouseLeave={() => setPaused(false)}
-            onFocus={() => setPaused(true)}
-            onBlur={() => setPaused(false)}
+            onMouseEnter={() => setHovered(true)}
+            onMouseLeave={() => setHovered(false)}
+            onFocusCapture={() => setFocusWithin(true)}
+            onBlurCapture={(event) => {
+                if (
+                    !event.currentTarget.contains(event.relatedTarget as Node)
+                ) {
+                    setFocusWithin(false);
+                }
+            }}
         >
             <ScrollArea
                 ref={scroller}
                 axis="x"
                 tabIndex={0}
+                aria-label="Featured apps"
                 className="apps-featured-rail cursor-grab select-none pb-4 active:cursor-grabbing"
                 onClickCapture={(event) => {
                     if (suppressClick.current) {
@@ -150,7 +160,7 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
                     }
                 }}
                 onPointerDown={(event) => {
-                    setPaused(true);
+                    setInteracting(true);
                     suppressClick.current = false;
                     if (event.pointerType === "mouse" && event.button === 0) {
                         drag.current = {
@@ -185,11 +195,11 @@ export function AppCarousel({ apps }: { apps: DirectoryApp[] }) {
                             );
                         }
                     }
-                    setPaused(false);
+                    setInteracting(false);
                 }}
                 onPointerCancel={() => {
                     drag.current = null;
-                    setPaused(false);
+                    setInteracting(false);
                 }}
             >
                 <div className="flex items-stretch gap-4">

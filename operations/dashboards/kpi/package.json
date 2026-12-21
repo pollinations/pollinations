@@ -9,7 +9,7 @@
         "test": "vitest run",
         "prebuild": "npm run build --prefix ../../../packages/ui",
         "build": "vite build",
-        "deploy": "npm run build && npx wrangler deploy",
+        "deploy": "bash scripts/deploy.sh",
         "preview": "vite preview"
     },
     "dependencies": {

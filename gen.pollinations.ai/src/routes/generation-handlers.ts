@@ -16,6 +16,7 @@ import {
     generateEmbeddings,
     getEmbeddingProviderModelId,
 } from "@/embeddings/handler.ts";
+import { hasImageInput } from "@/embeddings/input.ts";
 import type { Env } from "@/env.ts";
 import { handleImagePrompt } from "@/image/handler.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
@@ -27,7 +28,7 @@ import {
     handleSimpleTextLocal,
     handleTextContentLocal,
 } from "@/text/handler.ts";
-import { withModelFallbackResponse } from "../fallback.ts";
+import { skipsModel, withModelFallbackResponse } from "../fallback.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
 import { textAttemptCost } from "../utils/wallet-hold.ts";
@@ -230,7 +231,22 @@ export async function generateEmbeddingsResponse(
             );
         },
         c.var.track?.attempts,
-        (candidate) => requireModelAttemptAccess(c, candidate),
+        async (candidate) => {
+            // A text-only provider route skips image input without an upstream
+            // call. Caller-listed models keep their own 400.
+            if (
+                candidate.definition?.fallbackOnly === true &&
+                !candidate.definition.inputModalities?.includes("image") &&
+                hasImageInput(requestBody.input)
+            ) {
+                throw skipsModel(
+                    new UpstreamError(400, {
+                        message: `${candidate.id} supports text input only`,
+                    }),
+                );
+            }
+            return requireModelAttemptAccess(c, candidate);
+        },
     );
 }
 

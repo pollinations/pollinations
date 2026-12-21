@@ -34,6 +34,49 @@ import {
 import { linkFallbackEntries } from "./fallback.ts";
 import { mediaPromptRoute } from "./media/prompt-route.ts";
 
+const RETIRED_QWEN_THINKING_IDS = new Set([
+    "qwen/qwen3-vl-235b-a22b-thinking",
+    "qwen3-vl-pro",
+    "qwen3-vl-235b",
+    "qwen3-vl-235b-a22b-thinking",
+    "qwen-vl-pro",
+    "qwen-vision-pro",
+]);
+
+const MODELS_LINK =
+    "See https://gen.pollinations.ai/v1/models for current models.";
+const STEP = 'Use "stepfun/step-3.7-flash" instead.';
+const MIMO = 'Use "xiaomi/mimo-v2.6-flash" instead.';
+
+// Gone from OpenRouter; no successful request in December 2026.
+const RETIRED_OPENROUTER_HINTS = new Map([
+    ["poolside/laguna-s-2.1", MODELS_LINK],
+    ["laguna-s-2.1", MODELS_LINK],
+    ["laguna-s2.1", MODELS_LINK],
+    ["poolside-laguna-s-2.1", MODELS_LINK],
+    ["laguna", MODELS_LINK],
+    ["meituan/longcat-2.0", MODELS_LINK],
+    ["longcat-2.0", MODELS_LINK],
+    ["longcat-2", MODELS_LINK],
+    ["longcat", MODELS_LINK],
+    ["stepfun/step-3.5-flash", STEP],
+    ["stepfun-3.5-flash", STEP],
+    ["step-flash-3.5", STEP],
+    ["step-3.5-flash", STEP],
+    ["xiaomi/mimo-v2.5", MIMO],
+    ["mimo", MIMO],
+    ["mimo-2.5", MIMO],
+    ["mimo-v2.5", MIMO],
+]);
+
+export function getRetiredModelMessage(model: string): string | undefined {
+    if (RETIRED_QWEN_THINKING_IDS.has(model)) {
+        return `Model "${model}" has been retired. Use "qwen/qwen3.7-plus" instead.`;
+    }
+    const hint = RETIRED_OPENROUTER_HINTS.get(model);
+    if (hint) return `Model "${model}" has been retired. ${hint}`;
+}
+
 const REGISTRY_TTL_MS = 30_000;
 // A static-only registry is cached briefly so the community models come back
 // seconds after the shared snapshot recovers, instead of being missing for a full TTL.
@@ -98,7 +141,11 @@ export type GenerationModelRegistry = {
 
 type CachedRegistry = {
     dbBinding: CloudflareBindings["DB"] | undefined;
+    kvBinding: CloudflareBindings["KV"];
     expiresAt: number;
+    // When the community snapshot behind this registry expires; undefined
+    // for a static-only registry.
+    communityExpiresAt?: number;
     registry: GenerationModelRegistry;
 };
 
@@ -283,12 +330,30 @@ function buildRegistry(
 
 async function loadGenerationModelRegistry(
     env: CommunityModelEnv,
-): Promise<{ registry: GenerationModelRegistry; expiresAt: number }> {
+    previous: CachedRegistry | null,
+): Promise<Omit<CachedRegistry, "dbBinding" | "kvBinding">> {
     let communityEntries: GenerationModelEntry[] = [];
     let expiresAt: number | undefined;
+    let communityExpiresAt: number | undefined;
     try {
         const snapshot = await getCommunityModelSnapshot(env);
+        // A stalled read keeps the community models this isolate already
+        // has, until their snapshot expires, and tries KV again shortly.
+        if (
+            snapshot === undefined &&
+            previous?.communityExpiresAt &&
+            previous.communityExpiresAt > Date.now()
+        ) {
+            return {
+                ...previous,
+                expiresAt: Math.min(
+                    previous.communityExpiresAt,
+                    Date.now() + DEGRADED_REGISTRY_TTL_MS,
+                ),
+            };
+        }
         if (snapshot && snapshot.expiresAt > Date.now()) {
+            communityExpiresAt = snapshot.expiresAt;
             communityEntries = snapshot.entries.map(
                 communityEntryToGenerationEntry,
             );
@@ -309,6 +374,7 @@ async function loadGenerationModelRegistry(
     return {
         registry: buildRegistry([...STATIC_ENTRIES, ...communityEntries]),
         expiresAt: expiresAt ?? Date.now() + DEGRADED_REGISTRY_TTL_MS,
+        communityExpiresAt,
     };
 }
 
@@ -318,6 +384,7 @@ export async function getGenerationModelRegistry(
     if (
         cachedRegistry &&
         cachedRegistry.dbBinding === env.DB &&
+        cachedRegistry.kvBinding === env.KV &&
         cachedRegistry.expiresAt > Date.now()
     ) {
         return cachedRegistry.registry;
@@ -328,13 +395,15 @@ export async function getGenerationModelRegistry(
     // cancelled the promise can never settle, wedging the isolate for good.
     // Requests only read the cron's KV snapshot, never D1.
     const dbBinding = env.DB;
-    const { registry, expiresAt } = await loadGenerationModelRegistry(env);
-    cachedRegistry = {
-        dbBinding,
-        expiresAt,
-        registry,
-    };
-    return registry;
+    const kvBinding = env.KV;
+    const previous =
+        cachedRegistry?.dbBinding === dbBinding &&
+        cachedRegistry.kvBinding === kvBinding
+            ? cachedRegistry
+            : null;
+    const loaded = await loadGenerationModelRegistry(env, previous);
+    cachedRegistry = { ...loaded, dbBinding, kvBinding };
+    return loaded.registry;
 }
 
 export async function resetGenerationModelRegistryCache(

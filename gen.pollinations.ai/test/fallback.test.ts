@@ -33,6 +33,7 @@ import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
 } from "../src/model-registry.ts";
+import { UserImageError } from "../src/userImage.ts";
 
 function registryEntry(
     id: string,
@@ -989,11 +990,72 @@ describe("withModelFallback", () => {
         expect(seen(attempts)).toEqual(["primary", "aws", "openai"]);
     });
 
+    // Production 2026-12-20: a Seedance 2.5 Flash edit failed on Vercel because
+    // ByteDance rejected a reference image, and the caller saw only the
+    // OpenRouter route's refusal.
+    it("keeps the first failure's provider error when a fallback ends the request", async () => {
+        const seedance = registryEntry("bytedance/seedance-2.5-flash");
+        seedance.definition.provider = "vercel";
+        const openrouter = registryEntry(
+            "bytedance/seedance-2.5-flash:openrouter",
+        );
+        openrouter.definition.fallbackOnly = true;
+        const vercel = UpstreamError.fromProvider(502, {
+            message:
+                "Vercel Seedance generation failed: expected the aspect ratio to be between 0.39 and 2.50, but received image with aspect ratio: 2.64",
+        });
+        const refusal = UpstreamError.fromProvider(400, {
+            message:
+                "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit.",
+        });
+
+        const failure = await withModelFallback(
+            [seedance, openrouter],
+            async (c) => {
+                throw c === seedance ? vercel : refusal;
+            },
+        ).catch((error) => error);
+
+        expect(failure).toBeInstanceOf(UpstreamError);
+        expect(failure).toMatchObject({ status: 400, upstreamStatus: 400 });
+        expect(failure.message).toBe(
+            "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit. First attempt (bytedance/seedance-2.5-flash via vercel) failed with 502: Vercel Seedance generation failed: expected the aspect ratio to be between 0.39 and 2.50, but received image with aspect ratio: 2.64",
+        );
+        // The provider's own error object is left as it was.
+        expect(refusal.message).toBe(
+            "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit.",
+        );
+    });
+
+    it("does not reveal a first failure that was not an HTTP error", async () => {
+        const failure = await withModelFallback(
+            [candidate("primary"), aws],
+            async (c) => {
+                if (c.id === "primary") {
+                    throw Object.assign(new Error("https://internal/x"), {
+                        status: 503,
+                    });
+                }
+                throw rejected;
+            },
+        ).catch((error) => error);
+        expect(failure.message).toBe(
+            "Unsupported parameter. First attempt (primary) failed",
+        );
+    });
+
     it.each([
         {
             reason: "a caller-listed model's 400",
             second: candidate("alternate"),
             error: rejected,
+        },
+        {
+            reason: "an Azure content_filter code without a detailed message",
+            second: aws,
+            error: UpstreamError.fromProvider(400, {
+                responseBody: '{"error":{"code":"content_filter"}}',
+            }),
         },
         {
             reason: "a moderation refusal",
@@ -1011,6 +1073,16 @@ describe("withModelFallback", () => {
             }),
         },
         {
+            reason: "the caller's image host returns 400",
+            second: aws,
+            error: new UserImageError(
+                "Couldn't download the reference image",
+                "failed_to_download_image",
+                new URL("https://images.example.com/reference.png"),
+                400,
+            ),
+        },
+        {
             reason: "a billed completion that exhausted its token limit",
             second: aws,
             error: new UpstreamError(400, {
@@ -1022,17 +1094,24 @@ describe("withModelFallback", () => {
         "stops after $reason even if the primary broke",
         async ({ second, error }) => {
             const attempts: FallbackAttempt[] = [];
-            await expect(
-                withModelFallback(
-                    [candidate("primary"), second, candidate("third")],
-                    async (c) => {
-                        if (c.id === "primary") throw blocked;
-                        if (c.id === second.id) throw error;
-                        return c.id;
-                    },
-                    attempts,
-                ),
-            ).rejects.toBe(error);
+            const thrown = await withModelFallback(
+                [candidate("primary"), second, candidate("third")],
+                async (c) => {
+                    if (c.id === "primary") throw blocked;
+                    if (c.id === second.id) throw error;
+                    return c.id;
+                },
+                attempts,
+            ).catch((failure) => failure);
+            // The second model's error answers, with the primary's appended.
+            expect(Object.getPrototypeOf(thrown)).toBe(
+                Object.getPrototypeOf(error),
+            );
+            expect({ ...thrown }).toEqual({ ...error });
+            expect(thrown.message.startsWith(error.message)).toBe(true);
+            expect(thrown.message).toContain(
+                `First attempt (primary) failed with 403: ${blocked.message}`,
+            );
             expect(seen(attempts)).toEqual(["primary", `${second.id}!`]);
         },
     );

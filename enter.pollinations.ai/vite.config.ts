@@ -7,6 +7,7 @@ import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { createElement } from "react";
 import { defineConfig } from "vite";
+import { STAGING_WORKERS } from "../shared/public-urls";
 import { parseHelp } from "./frontend/src/components/help/parse-help.ts";
 import {
     NOT_FOUND_META,
@@ -31,7 +32,7 @@ const rootReactDom = fileURLToPath(
 // (content identity). `.env` is gitignored here, so this lives in the config.
 const publicOrigin = (mode: string) =>
     mode === "staging"
-        ? "https://staging.enter.myceli.ai"
+        ? STAGING_WORKERS.enter
         : "https://enter.pollinations.ai";
 
 // Account emails load these from fixed URLs, so the build copies them from the

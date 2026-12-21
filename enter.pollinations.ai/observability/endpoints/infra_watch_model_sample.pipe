@@ -55,12 +55,22 @@ SQL >
             concat('HTTP ', toString(response_status),
                 if(error_response_code IN (
                     'INTERNAL_ERROR', 'BAD_GATEWAY', 'SERVICE_UNAVAILABLE', 'GATEWAY_TIMEOUT',
-                    'usage_missing', 'usage_invalid', 'usage_zero', 'upstream_stream_error',
-                    'content_policy_violation', 'rate_limit_exceeded'
+                    'usage_missing', 'usage_invalid', 'usage_zero', 'upstream_stream_error', 'empty_response',
+                    'content_policy_violation', 'rate_limit_exceeded', 'provider_rate_limit'
                 ), concat(' ', error_response_code), ''),
+                if(upstream_status BETWEEN 400 AND 599 AND upstream_status != response_status,
+                    concat(' · upstream ', toString(upstream_status)), ''),
                 if(error_message IN (
-                    'rate_limited', 'quota_or_billing', 'content_filtered', 'authentication',
+                    'chat_empty_stop', 'chat_empty_length', 'chat_empty_tool_calls',
+                    'chat_empty_invalid_tool_call', 'chat_empty_filtered',
+                    'chat_empty_recitation', 'chat_empty_unknown',
+                    'gemini_no_image', 'gemini_stop_without_image', 'gemini_max_tokens',
+                    'gemini_image_other', 'gemini_safety', 'gemini_prohibited_content',
+                    'gemini_recitation', 'gemini_content_filter', 'gemini_prompt_blocked',
+                    'gemini_missing_image_unknown', 'gemini_invalid_usage',
+                    'rate_limited', 'quota_or_billing', 'content_filtered', 'provider_account_blocked', 'authentication',
                     'timeout', 'overloaded', 'network', 'config', 'upstream_error',
+                    'output_limit_too_low', 'unsupported_parameter',
                     'D1_ERROR', 'D1_ERROR: reset', 'D1_ERROR: overloaded',
                     'D1_ERROR: resource_limit', 'D1_ERROR: network',
                     'put: R2 error (10001)', 'put: R2 error (10043)',

@@ -55,6 +55,17 @@ describe("callAssetHarvester", () => {
         expect(headers.get("x-usage-completion-image-tokens")).toBe("1");
     });
 
+    it("bills the charge when the PLY is missing or not base64", async () => {
+        for (const ply of ["", "!!!"]) {
+            mockAsyncSuccess(ply, 0.043);
+            await expect(callAssetHarvester(params())).rejects.toMatchObject({
+                billedPricingInput: {
+                    providerBilling: { units: 0.043, unitCost: 1 },
+                },
+            });
+        }
+    });
+
     it("rejects invalid provider charges", async () => {
         mockAsyncSuccess("cGx5X2RhdGE=", -1);
         await expect(callAssetHarvester(params())).rejects.toThrow(

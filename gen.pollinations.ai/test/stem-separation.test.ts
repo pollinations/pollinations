@@ -18,6 +18,7 @@ import { stemInputSeconds } from "../src/audio/stem-separation.ts";
 import worker from "../src/index.ts";
 import fixture from "./fixtures/stem-input.json";
 import { withInlineGenerationCoordinator } from "./helpers/inline-generation-coordinator.ts";
+import { silentWav } from "./helpers/silent-wav.ts";
 
 const input = () =>
     new File(
@@ -373,32 +374,6 @@ test("retries a repeated stem-separation list and bills only the successful atte
     const [storedKey] = await db.select().from(apikey).where(eq(apikey.id, id));
     expect(storedKey.pollenBalance).toBeCloseTo(1 - 0.0025 * 0.25, 10);
 });
-
-function silentWav(seconds: number, sampleRate = 800): File {
-    const dataSize = seconds * sampleRate;
-    const buffer = new ArrayBuffer(44 + dataSize);
-    const view = new DataView(buffer);
-    const write = (offset: number, value: string) => {
-        for (let i = 0; i < value.length; i++) {
-            view.setUint8(offset + i, value.charCodeAt(i));
-        }
-    };
-    write(0, "RIFF");
-    view.setUint32(4, 36 + dataSize, true);
-    write(8, "WAVE");
-    write(12, "fmt ");
-    view.setUint32(16, 16, true);
-    view.setUint16(20, 1, true);
-    view.setUint16(22, 1, true);
-    view.setUint32(24, sampleRate, true);
-    view.setUint32(28, sampleRate, true);
-    view.setUint16(32, 1, true);
-    view.setUint16(34, 8, true);
-    write(36, "data");
-    view.setUint32(40, dataSize, true);
-    return new File([buffer], "tone.wav", { type: "audio/wav" });
-}
-
 test("sizes stem-separation holds from input audio duration and variation before calling ElevenLabs", async () => {
     let calls = 0;
     const mocks = createFetchMock({
@@ -480,4 +455,80 @@ test("sizes stem-separation holds from input audio duration and variation before
         (await getUserBalance(drizzle(env.DB), twoStemBalance.userId))
             .packBalance,
     ).toBe(0);
+});
+
+test("sizes voice and transcription holds from the uploaded audio's duration", async () => {
+    let calls = 0;
+    const provider = async () => {
+        calls++;
+        return new Response(new Uint8Array([255, 251]), {
+            headers: { "content-type": "audio/mpeg", "character-cost": "12" },
+        });
+    };
+    const mocks = createFetchMock({
+        tinybird: createMockTinybird(),
+        providers: {
+            state: {},
+            reset() {},
+            handlerMap: {
+                "api.elevenlabs.io": provider,
+                "oai.endpoints.kepler.ai.cloud.ovh.net": provider,
+            },
+        },
+    });
+    await mocks.enable("providers", "tinybird");
+    const bindings = withInlineGenerationCoordinator({
+        ...env,
+        ELEVENLABS_API_KEY: "test",
+    });
+    const send = async (path: string, key: string, file: File) => {
+        const form = new FormData();
+        form.set("file", file);
+        // Only stem separation reads this field; it must not switch off the
+        // estimate elsewhere.
+        form.set("stem_variation_id", "invalid");
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request(`https://gen.pollinations.ai${path}`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${key}` },
+                body: form,
+            }),
+            bindings,
+            ctx,
+        );
+        await response.arrayBuffer();
+        await waitOnExecutionContext(ctx);
+        return response.status;
+    };
+
+    // An hour lists at $7.20 for voice tools and $0.163 for Whisper, all above
+    // a $0.15 balance, so none reaches the provider.
+    for (const [path, model] of [
+        ["/v1/audio/voice-isolator", "elevenlabs/voice-isolator"],
+        ["/v1/audio/voice-changer", "elevenlabs/eleven-multilingual-sts-v2"],
+        ["/v1/audio/transcriptions", "openai/whisper-large-v3"],
+    ]) {
+        const { key } = await createTestApiKey({
+            user: { packBalance: 0.15 },
+            allowedModels: [model],
+        });
+        expect(await send(path, key, silentWav(3600)), path).toBe(402);
+    }
+    expect(calls).toBe(0);
+
+    // A file without a readable duration is never refused for lacking an
+    // estimate: it keeps the usual unsized hold.
+    const { key } = await createTestApiKey({
+        user: { packBalance: 0.15 },
+        allowedModels: ["elevenlabs/voice-isolator"],
+    });
+    expect(
+        await send(
+            "/v1/audio/voice-isolator",
+            key,
+            new File(["not audio"], "clip.mp4", { type: "video/mp4" }),
+        ),
+    ).toBe(200);
+    expect(calls).toBe(1);
 });

@@ -183,7 +183,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                         id: "Q42",
                         label: "Douglas Adams",
                         description: "writer",
-                        concepturi: "https://www.wikidata.org/wiki/Q42",
+                        concepturi: "http://www.wikidata.org/entity/Q42",
                     },
                 ],
             });
@@ -236,6 +236,10 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     let result = await call(c, "search_entities", { query: "Douglas Adams" });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).results[0].id, "Q42");
+    assert.equal(
+        value(result).results[0].url,
+        "https://www.wikidata.org/wiki/Q42",
+    );
     result = await call(c, "get_entity", {
         id: "Q42",
         language: "de",
@@ -1237,6 +1241,48 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(workVal.work.published, "2020-01-02");
 });
 
+test("CrossRef resolves encoded DOI links and preserves literal percent signs in bare DOIs", async (t) => {
+    const legacy = "10.1000/(SICI)<135>;2-T#table";
+    const literalPercent = "10.1000/price%25";
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        requests.push(url.href);
+        assert.equal(url.hostname, "api.crossref.org");
+        assert.equal(url.searchParams.get("mailto"), "hello@pollinations.ai");
+        const doi = decodeURIComponent(url.pathname.slice("/works/".length));
+        if (doi !== legacy && doi !== literalPercent)
+            return new Response("Not found", { status: 404 });
+        return Response.json({
+            message: { DOI: doi, title: ["Example work"] },
+        });
+    });
+
+    const c = await client(t);
+    const lookups = [
+        [legacy, legacy],
+        [
+            "https://doi.org/10.1000/(SICI)%3C135%3E%3B2-T%23table?source=example#citation",
+            legacy,
+        ],
+        [literalPercent, literalPercent],
+        ["http://dx.doi.org/10.1000/price%2525", literalPercent],
+    ];
+    for (const [doi, expected] of lookups) {
+        const result = await call(c, "crossref_work", { doi });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.equal(value(result).work.doi, expected);
+    }
+    assert.equal(requests[0], requests[1]);
+    assert.equal(requests[2], requests[3]);
+    const malformed = await call(c, "crossref_work", {
+        doi: "https://doi.org/10.1000/%ZZ",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /invalid percent encoding/);
+    assert.equal(requests.length, 4);
+});
+
 test("CrossRef abstracts are cut on character boundaries", async (t) => {
     const abstract = `${"a".repeat(7999)}😀`;
     mock.method(globalThis, "fetch", async () =>
@@ -1692,6 +1738,9 @@ test("DataCite search supports resource_type filtering and formats dataset and s
     for (const doiInput of [
         "10.5281/zenodo.1234567",
         "https://doi.org/10.5281/zenodo.1234567",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example",
+        "https://doi.org/10.5281/zenodo.1234567#citation",
+        "https://doi.org/10.5281/zenodo.1234567?utm_source=example#citation",
     ]) {
         const doiRes = await call(c, "datacite_doi", { doi: doiInput });
         assert.notEqual(doiRes.isError, true, JSON.stringify(doiRes));
@@ -1710,7 +1759,7 @@ test("DataCite search supports resource_type filtering and formats dataset and s
             subjects: ["climate", "earth science"],
         });
     }
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 6);
 });
 
 test("DataCite search accepts every DataCite resource type", async (t) => {
@@ -2115,6 +2164,44 @@ test("rfc_section finds the indented subsection headings of older RFCs", () => {
     assert.deepEqual(read("1"), [1, 12]);
     assert.deepEqual(read("C.1"), [17, 18]);
     assert.deepEqual(read("C.2"), [19, 19]);
+});
+
+test("rfc_section finds indented top-level headings of older RFCs", () => {
+    const text = [
+        "     RFC #  822",
+        "",
+        "     1.  INTRODUCTION ...........................................    1",
+        "",
+        "         1.1.  Scope ............................................    1",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS .................................    3",
+        "",
+        "     1.  INTRODUCTION",
+        "",
+        "         1.1.  SCOPE",
+        "",
+        "              This standard specifies a syntax.",
+        "",
+        "     2.  NOTATIONAL CONVENTIONS",
+        "",
+        "             This specification uses ABNF.",
+        "",
+        "     A.  EXAMPLES",
+        "",
+        "             Example text.",
+        "",
+        "     B.  SIMPLE FIELD PARSING",
+        "",
+        "             Parse text.",
+    ].join("\n");
+    const read = (section) => {
+        const { startLine, endLine } = extractSection(text, { section });
+        return [startLine, endLine];
+    };
+    assert.deepEqual(read("1"), [9, 14]);
+    assert.deepEqual(read("1.1"), [11, 14]);
+    assert.deepEqual(read("2"), [15, 18]);
+    assert.deepEqual(read("A"), [19, 22]);
 });
 
 test("RFC sections keep Appendix-prefixed descendants until the next sibling", () => {

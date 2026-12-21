@@ -6,6 +6,8 @@ describe("isCollectiveMemoryUrl", () => {
         for (const url of [
             "https://github.com/pollinations/collective-memory",
             "https://github.com/pollinations/collective-memory.git",
+            "https://github.com:443/pollinations/collective-memory",
+            "https://www.github.com/pollinations/collective-memory",
             "https://github.com/pollinations/collective-memory/",
             "https://github.com/pollinations/collective-memory.git/",
             "https://GitHub.com/Pollinations/Collective-Memory",

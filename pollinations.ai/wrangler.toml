@@ -18,13 +18,8 @@ run_worker_first = ["/*", "!/assets/*", "!/art/*", "!/supporters/*", "!/data/*"]
 name = "pollinations-ai-website-v2"
 workers_dev = true
 
-# Public hostnames are attached directly in the Myceli account.
+# Public hostnames are attached directly in the production account.
 [env.production]
-
-[[env.production.routes]]
-pattern = "pollinations.myceli.ai"
-zone_name = "myceli.ai"
-custom_domain = true
 
 [[env.production.routes]]
 pattern = "pollinations.ai"

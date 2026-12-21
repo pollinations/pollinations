@@ -69,7 +69,6 @@ case "$TARGET" in
         [[ -n "$DEPLOY" ]] || { echo "worker target requires deploy" >&2; exit 1; }
         run_command "$DEPLOY"
         if [[ -n "$SUBDOMAIN" ]]; then
-            verify_url "https://$SUBDOMAIN.myceli.ai"
             verify_url "https://$SUBDOMAIN.pollinations.ai"
         fi
         ;;

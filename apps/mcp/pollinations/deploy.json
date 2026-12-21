@@ -10,7 +10,6 @@
     "shared/rate-limit-metrics.ts"
   ],
   "verify": [
-    "https://mcp.myceli.ai/health",
     "https://mcp.pollinations.ai/health"
   ]
 }

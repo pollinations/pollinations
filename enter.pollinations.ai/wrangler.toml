@@ -149,11 +149,6 @@ enabled = true
 invocation_logs = false
 
 [[env.production.routes]]
-pattern = "enter.myceli.ai"
-zone_name = "myceli.ai"
-custom_domain = true
-
-[[env.production.routes]]
 pattern = "enter.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true
@@ -366,11 +361,6 @@ entrypoint = "MediaLibrary"
 [[env.dev.services]]
 binding = "COMPOSIO_MCP"
 service = "pollinations-composio-mcp"
-
-[[env.dev.routes]]
-pattern = "dev.enter.myceli.ai"
-zone_name = "myceli.ai"
-custom_domain = true
 
 [[env.dev.d1_databases]]
 binding = "DB"

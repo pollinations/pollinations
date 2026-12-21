@@ -132,11 +132,6 @@ head_sampling_rate = 1
 invocation_logs = false
 
 [[env.production.routes]]
-pattern = "media.myceli.ai"
-zone_name = "myceli.ai"
-custom_domain = true
-
-[[env.production.routes]]
 pattern = "media.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true

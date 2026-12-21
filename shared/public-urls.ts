@@ -30,26 +30,11 @@ export const PUBLIC_URL_PROFILES = {
             dev: "https://dev.gen.pollinations.ai",
         },
     },
-    myceli: {
-        root: "https://myceli.ai",
-        wildcard: "https://*.myceli.ai",
-        enter: {
-            production: "https://enter.myceli.ai",
-            dev: "https://dev.enter.myceli.ai",
-        },
-        gen: {
-            production: "https://gen.myceli.ai",
-            dev: "https://dev.gen.myceli.ai",
-        },
-    },
 } as const;
 
 export type PublicUrlProfile = keyof typeof PUBLIC_URL_PROFILES;
 
-// Under the proxy plan, the public surface is always *.pollinations.ai.
-// Myceli is the upstream — never reached directly by end users — so absolute
-// URLs baked into Stripe checkout, OAuth redirects, and email links must use
-// the Pollinations profile.
+// Absolute URLs baked into Stripe checkout, OAuth redirects and email links.
 export const ACTIVE_PUBLIC_URL_PROFILE =
     "pollinations" satisfies PublicUrlProfile;
 export const PUBLIC_URLS = PUBLIC_URL_PROFILES[ACTIVE_PUBLIC_URL_PROFILE];

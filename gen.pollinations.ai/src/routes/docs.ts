@@ -1449,10 +1449,6 @@ const CONNECT_INTEGRITY =
 export function createDocsRoutes(genApp: Hono<Env>): Hono<Env> {
     const docsPage: MiddlewareHandler<Env> = async (c, next) => {
         const publicUrl = getPublicUrl(c);
-        if (publicUrl.hostname === "gen.myceli.ai") {
-            publicUrl.hostname = "gen.pollinations.ai";
-            return c.redirect(publicUrl.href, 302);
-        }
         const found = docsPageFor(publicUrl.pathname);
         const page = found ?? getDocsPages().home;
         const status = found ? 200 : 404;

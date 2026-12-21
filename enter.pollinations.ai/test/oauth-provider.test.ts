@@ -454,25 +454,19 @@ for (const [app, clientId] of [
     ["economics", "pk_LBL0KnkHI6AZopCc"],
     ["observability", CLIENT_ID],
 ]) {
-    for (const domain of ["myceli.ai", "pollinations.ai"]) {
-        test(`accepts the registered ${app}.${domain} callback`, async ({
-            googleSessionToken: sessionToken,
-        }) => {
-            const redirectUri = `https://${app}.${domain}/auth/callback`;
-            const response = await authorize(
-                sessionToken,
-                redirectUri,
-                clientId,
-            );
-            const callback = await confirmDashboardAccount(
-                response,
-                `better-auth.session_token=${sessionToken}`,
-            );
-            expect(callback.origin + callback.pathname).toBe(redirectUri);
-            expect(callback.searchParams.get("code")).toBeTruthy();
-            expect(callback.searchParams.has("error")).toBe(false);
-        });
-    }
+    test(`accepts the registered ${app}.pollinations.ai callback`, async ({
+        googleSessionToken: sessionToken,
+    }) => {
+        const redirectUri = `https://${app}.pollinations.ai/auth/callback`;
+        const response = await authorize(sessionToken, redirectUri, clientId);
+        const callback = await confirmDashboardAccount(
+            response,
+            `better-auth.session_token=${sessionToken}`,
+        );
+        expect(callback.origin + callback.pathname).toBe(redirectUri);
+        expect(callback.searchParams.get("code")).toBeTruthy();
+        expect(callback.searchParams.has("error")).toBe(false);
+    });
 }
 
 test("accepts the registered docs and pitch callbacks", async ({

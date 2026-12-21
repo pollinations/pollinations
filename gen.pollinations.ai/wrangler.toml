@@ -175,11 +175,6 @@ binding = "IMAGES"
 crons = ["* * * * *", "*/5 * * * *"]
 
 [[env.production.routes]]
-pattern = "gen.myceli.ai"
-zone_name = "myceli.ai"
-custom_domain = true
-
-[[env.production.routes]]
 pattern = "gen.pollinations.ai"
 zone_name = "pollinations.ai"
 custom_domain = true

@@ -1889,6 +1889,7 @@ test("agent runs inherit their parent key's model list on MCP servers", async ()
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: parent.id,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId: "agent-listing-id",
             agentModelId: "community/alice/helper",
         });
         return SELF.fetch(`https://gen.pollinations.ai/mcp/${serverId}`, {

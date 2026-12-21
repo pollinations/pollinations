@@ -382,6 +382,16 @@ test("a model ID allows only that model, also after a rename keeps it as an alia
     );
 });
 
+test("a category key that also includes an MCP server ID still requests a category grant link", async () => {
+    const app = modelAccessApp(["text", "computer"]);
+    expect((await app.request("/text/openai")).status).toBe(200);
+    const denied = await app.request("/image/flux");
+    expect(denied.status).toBe(403);
+    expect(await denied.text()).toBe(
+        "Model 'flux' is not allowed for this API key, which is limited to text, computer. Allow it at https://enter.pollinations.ai/grant?id=test&category=image&ref=agent_grant",
+    );
+});
+
 test("requireModelAccess uses staging host for staging environment", async () => {
     const snapshot = {
         user: { id: "permission-test", tier: "seed" },

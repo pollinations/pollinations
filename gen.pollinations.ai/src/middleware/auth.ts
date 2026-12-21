@@ -15,7 +15,10 @@ import {
 } from "@shared/http/fix-link.ts";
 import { permissionRequired } from "@shared/http/permission-required-error.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
-import type { McpServerDefinition } from "@shared/registry/mcp.ts";
+import {
+    getMcpServerDefinition,
+    type McpServerDefinition,
+} from "@shared/registry/mcp.ts";
 import {
     isModelCategory,
     keyAllowsMcpServer,
@@ -133,8 +136,12 @@ function installAuth(
             )
         ) {
             // A key limited to specific models asks for this one model; a key
-            // limited to categories asks for the model's category.
-            const grant = models?.some((value) => !isModelCategory(value))
+            // limited to categories (ignoring MCP server IDs) asks for the
+            // model's category.
+            const grant = models?.some(
+                (value) =>
+                    !isModelCategory(value) && !getMcpServerDefinition(value),
+            )
                 ? { model: model.resolved }
                 : { category: model.definition.category };
             refuseModelAccess(c, models, grant, `Model '${model.requested}'`);

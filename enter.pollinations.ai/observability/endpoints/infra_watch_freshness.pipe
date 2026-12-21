@@ -24,5 +24,6 @@ SQL >
         (SELECT max(synced_at) FROM current_d1_session),
         (SELECT max(synced_at) FROM current_d1_account)
     ), now())
+    SETTINGS optimize_aggregation_in_order = 1
 
 TYPE endpoint

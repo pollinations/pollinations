@@ -376,9 +376,9 @@ export function CommunityEndpointDialog({
 
     // Pricing is only meaningful when the model is (or is being made) public —
     // keyed off the LIVE form value so flipping Visibility to Public in place
-    // reveals the test + pricing section immediately. Private models are free
-    // at runtime but retain their saved public pricing.
-    const isShared = form.visibility !== "private" && !isEndpointAgent;
+    // reveals the test + pricing section immediately. Private and unlisted
+    // models are free at runtime but retain their saved public pricing.
+    const isShared = form.visibility === "public" && !isEndpointAgent;
     const returnedFields = isShared
         ? returnedPriceFields(testState, form.modality, form.imagePricing)
         : [];
@@ -398,8 +398,7 @@ export function CommunityEndpointDialog({
     );
     const hasValidPerUserRpm = isValidPerUserRpm(form.perUserRpm);
     const cancelsPendingChange =
-        Boolean(endpoint?.pending) &&
-        (form.visibility === "private" || form.visibility === "unlisted");
+        Boolean(endpoint?.pending) && form.visibility !== "public";
     // First-time publishing of an external endpoint re-observes its billed
     // buckets, so it needs a successful test. A model already public or queued
     // for publication has server-validated pricing, so re-editing it does not
@@ -408,7 +407,6 @@ export function CommunityEndpointDialog({
     const isPublicOrPending =
         isEdit &&
         (endpoint?.visibility === "public" ||
-            endpoint?.visibility === "unlisted" ||
             endpoint?.pending?.visibility === "public");
     const needsTest = isShared && !isPublicOrPending;
     const testRequirementMet =

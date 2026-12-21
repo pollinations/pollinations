@@ -332,6 +332,16 @@ describe("community endpoint 3-hour price-change delay", () => {
             pending: null,
             promptTextPrice: 0.000002,
         });
+
+        // Publishing from unlisted waits like publishing from private.
+        await expect(
+            postModel(accountToken, `/${created.id as string}/update`, {
+                visibility: "public",
+            }),
+        ).resolves.toMatchObject({
+            visibility: "unlisted",
+            pending: { visibility: "public" },
+        });
     });
 
     test("only explicit private agent updates cancel queued publication", async ({

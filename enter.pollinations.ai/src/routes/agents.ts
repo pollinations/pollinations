@@ -447,7 +447,7 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🤖 Community Agents"],
             summary: "Create Agent",
             description:
-                "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository. Unlisted agents are callable by id without a catalog listing; public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
+                "Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code-agent identity comes from the repository. Unlisted agents are callable by anyone who knows the ID but are not listed. Public visibility requires community publisher access. Code agents export a default function accepting `{ request, pollinations, mcp }` and return an OpenAI Responses-compatible Response. API keys require `account:keys`.",
             responses: {
                 429: {
                     description:
@@ -620,11 +620,11 @@ export const agentsRoutes = new Hono<Env & AuthEnv>()
                 typeof schema.communityEndpoint.$inferInsert
             > = {
                 visibility: data.visibility,
-                ...((data.visibility === "private" ||
-                    data.visibility === "unlisted") && {
-                    pendingVisibility: null,
-                    pendingAt: null,
-                }),
+                ...(data.visibility &&
+                    data.visibility !== "public" && {
+                        pendingVisibility: null,
+                        pendingAt: null,
+                    }),
                 requiredSafetyFeatures: data.requiredSafetyFeatures,
                 updatedAt: new Date(),
             };

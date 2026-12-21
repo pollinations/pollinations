@@ -46,15 +46,14 @@ export type CommunityModelRewardInput = {
     basePrice?: number;
 };
 
+// Only public listings earn: the served one, or a public listing rescued by
+// its owner's own nonpublic fallback.
 export function selectCommunityModelReward(
     requestedCommunityEndpoint: CommunityEndpointRuntime | null | undefined,
     servedCommunityEndpoint: CommunityEndpointRuntime | null | undefined,
     servedPrice: number | undefined,
 ): CommunityModelRewardInput | null {
-    if (
-        servedCommunityEndpoint?.visibility === "public" ||
-        servedCommunityEndpoint?.visibility === "unlisted"
-    ) {
+    if (servedCommunityEndpoint?.visibility === "public") {
         return {
             userId: servedCommunityEndpoint.ownerUserId,
             rewardRate: COMMUNITY_MODEL_REWARD_RATE,
@@ -63,10 +62,8 @@ export function selectCommunityModelReward(
     }
 
     if (
-        (requestedCommunityEndpoint?.visibility === "public" ||
-            requestedCommunityEndpoint?.visibility === "unlisted") &&
-        servedCommunityEndpoint?.visibility === "private" &&
-        servedCommunityEndpoint.ownerUserId ===
+        requestedCommunityEndpoint?.visibility === "public" &&
+        servedCommunityEndpoint?.ownerUserId ===
             requestedCommunityEndpoint.ownerUserId
     ) {
         return {

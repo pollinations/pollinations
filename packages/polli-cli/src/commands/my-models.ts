@@ -97,7 +97,10 @@ interface EndpointAgentMyModel extends MyModelBase {
 }
 
 type MyModel =
-    ProxyMyModel | PromptAgentMyModel | CodeAgentMyModel | EndpointAgentMyModel;
+    | ProxyMyModel
+    | PromptAgentMyModel
+    | CodeAgentMyModel
+    | EndpointAgentMyModel;
 
 function addPriceOptions(command: Command): Command {
     for (const [flag, description] of PRICE_FLAGS) {

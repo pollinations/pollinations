@@ -634,8 +634,9 @@ export function normalizeCommunityEndpointInputModalities(
 
 // Access/visibility of a registered endpoint. Private is the default; choosing
 // public on create or update is allowlist-gated.
-//   private  → owner-only callable, shown only to the owner, no owner-set price
-//   unlisted → anyone callable by id, not listed in the catalog, priced
+//   private  → owner-only callable, listed only for the owner, no owner-set price
+//   unlisted → callable by anyone with the id, listed only for the owner, no
+//              owner-set price; ids are guessable, so this is not secrecy
 //   public   → anyone callable, listed in the model catalog, priced
 export const COMMUNITY_ENDPOINT_VISIBILITIES = [
     "private",
@@ -645,6 +646,18 @@ export const COMMUNITY_ENDPOINT_VISIBILITIES = [
 
 export type CommunityEndpointVisibility =
     (typeof COMMUNITY_ENDPOINT_VISIBILITIES)[number];
+
+// Who may call or name a listing by id: generation, GET /models/:id and key
+// model scopes. Catalog listing is narrower and stays public-or-owner.
+export function canAccessCommunityModel(
+    {
+        visibility,
+        ownerUserId,
+    }: { visibility: CommunityEndpointVisibility; ownerUserId: string },
+    userId?: string,
+): boolean {
+    return visibility !== "private" || ownerUserId === userId;
+}
 
 /* -------------------------------------------------------------------------
  * Listing storage

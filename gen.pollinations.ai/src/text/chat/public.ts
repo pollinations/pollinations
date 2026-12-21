@@ -92,7 +92,6 @@ export function hasReasoningText(
 
 export function publicChatStream(
     body: ReadableStream<Uint8Array<ArrayBuffer>>,
-    reportReasoning?: (forwarded: boolean) => void,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
     const encoder = new TextEncoder();
     const decoder = new TextDecoder();
@@ -138,15 +137,6 @@ export function publicChatStream(
                                 `${event.id !== undefined ? `id: ${event.id}\n` : ""}${event.event ? `event: ${event.event}\n` : ""}${lines}\n\n`,
                             ),
                         );
-                        if (
-                            reportReasoning &&
-                            choices?.some((choice) =>
-                                hasReasoningText(choice.delta),
-                            )
-                        ) {
-                            reportReasoning(true);
-                            reportReasoning = undefined;
-                        }
                     },
                 });
             },
@@ -156,10 +146,6 @@ export function publicChatStream(
             flush() {
                 parser.feed(`${decoder.decode()}\n\n`);
                 parser.reset({ consume: true });
-                reportReasoning?.(false);
-            },
-            cancel() {
-                reportReasoning?.(false);
             },
         }),
     );

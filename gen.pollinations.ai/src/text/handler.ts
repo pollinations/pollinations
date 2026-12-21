@@ -506,9 +506,6 @@ async function generateTextResponse(
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Tracking can read ahead of the client. Only the public stream
-            // knows whether it forwarded reasoning before closing or cancellation.
-            const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
                 (finishes, sawReasoning, usage) => {
@@ -532,10 +529,6 @@ async function generateTextResponse(
                     ) {
                         return undefined;
                     }
-                    // Only an empty length finish can be billed for forwarded
-                    // reasoning; with none, an unread client cannot change settlement.
-                    if (!sawReasoning || !endedOnLength)
-                        reasoning.resolve(false);
                     const error = emptyChatError(
                         requestData,
                         endedOnLength,
@@ -547,16 +540,11 @@ async function generateTextResponse(
                         c.var.track.emptyChatError = {
                             ...error,
                             diagnostic: emptyChatDiagnostic(finishes),
-                            endedOnLength,
-                            reasoningForwarded: reasoning.promise,
                         };
                     return error;
                 },
             ).tee();
-            completion.responseStream = publicChatStream(
-                clientBody,
-                reasoning.resolve,
-            );
+            completion.responseStream = publicChatStream(clientBody);
             const response = sendTextStreamResponse(completion, servedModelId);
             c.var.track?.overrideResponseTracking(
                 new Response(trackingBody, { headers: response.headers }),

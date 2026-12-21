@@ -100,28 +100,6 @@ describe("client gateway metadata", () => {
             }
         },
     );
-    it.each([false, true])(
-        "counts reasoning only if forwarded before cancellation (read=%s)",
-        async (read) => {
-            const source = new Response(
-                'data: {"choices":[{"delta":{"reasoning":"thinking"}}]}\n\n',
-            ).body;
-            if (!source) throw new Error("Test response has no body");
-            const [client, tracking] = source.tee();
-            const forwarded = Promise.withResolvers<boolean>();
-            const reader = publicChatStream(
-                client,
-                forwarded.resolve,
-            ).getReader();
-            expect(await new Response(tracking).text()).toContain("thinking");
-            if (read)
-                expect(
-                    new TextDecoder().decode((await reader.read()).value),
-                ).toContain("thinking");
-            await reader.cancel();
-            expect(await forwarded.promise).toBe(read);
-        },
-    );
     it("preserves retry instructions on sanitized Vercel streams", async () => {
         const body = new Response("retry: 1500\n\ndata: [DONE]\n\n").body;
         if (!body) throw new Error("Test response has no body");
@@ -672,7 +650,7 @@ it("returns tool-call signatures in Google's extra_content field from non-stream
 });
 
 it.each([null, "", " \n\t"])(
-    "rejects empty content %j before caching while retaining provider usage",
+    "rejects empty content %j before caching and bills the provider usage",
     async (content) => {
         const model = "cohere/command-a-plus";
         const wire = JSON.stringify({
@@ -707,16 +685,19 @@ it.each([null, "", " \n\t"])(
             expect(response.headers.get("x-cache")).not.toBe("HIT");
             expect(calls).toBe(1);
             expect(text).not.toContain("Reasoning alone is not an answer");
-            expect(balance.packBalance).toBe(100);
             const final = events.find((event) => event.isFinal);
             expect(final).toMatchObject({
                 errorMessage: "chat_empty_stop",
-                isBilledUsage: false,
-                totalPrice: 0,
+                isBilledUsage: true,
                 tokenCountPromptText: usage.prompt_tokens,
                 tokenCountCompletionText: usage.completion_tokens,
             });
             expect(final?.totalCost).toBeGreaterThan(0);
+            expect(final?.totalPrice).toBeGreaterThan(0);
+            expect(balance.packBalance).toBeCloseTo(
+                100 - (final?.totalPrice ?? 0),
+                8,
+            );
         }
     },
 );
@@ -764,13 +745,22 @@ it("reports each empty Gemini attempt without exposing provider finish text", as
     );
     expect(response.status, text).toBe(502);
     expect(JSON.parse(text).error.code).toBe("empty_response");
-    expect(balance.packBalance).toBe(100);
-    expect(
-        events.filter((event) => event.eventType === "generate.text"),
-    ).toMatchObject([
-        { isFinal: false, errorMessage: "chat_empty_unknown" },
-        { isFinal: true, errorMessage: "chat_empty_invalid_tool_call" },
+    const attempts = events.filter(
+        (event) => event.eventType === "generate.text",
+    );
+    expect(attempts).toMatchObject([
+        {
+            isFinal: false,
+            isBilledUsage: false,
+            errorMessage: "chat_empty_unknown",
+        },
+        {
+            isFinal: true,
+            isBilledUsage: true,
+            errorMessage: "chat_empty_invalid_tool_call",
+        },
     ]);
+    expect(balance.packBalance).toBeCloseTo(100 - attempts[1].totalPrice, 8);
     expect(JSON.stringify(events)).not.toContain("private provider text");
 });
 
@@ -1283,7 +1273,7 @@ it.each<{
         host: "myceli-prod-eastus.openai.azure.com",
     },
 ])(
-    "bills an empty length finish only for an explicit cap or forwarded reasoning on $name",
+    "bills an empty length finish from provider usage on $name",
     async ({
         model,
         host,
@@ -1391,27 +1381,20 @@ data: [DONE]
                 ...expected,
                 message: expect.stringContaining(expected.message),
             });
-            if (limit == null) {
-                expect(frames.at(-1)?.error.message).toContain(
-                    visible ? "This attempt is billed" : "This attempt is free",
-                );
-            }
             expect(text).not.toContain("[DONE]");
             const final = events.filter((event) => event.isFinal);
             expect(final).toHaveLength(1);
-            const billed = limit != null || visible;
             if (limit == null)
                 expect(final[0].errorMessage).toBe("chat_empty_length");
             expect(final[0]).toMatchObject({
-                isBilledUsage: billed,
+                isBilledUsage: true,
                 responseStatus: expected.status,
                 errorResponseCode: expected.code,
                 modelUsed: fallback ?? model,
                 tokenCountCompletionReasoning: receipt.completion_tokens,
             });
             expect(final[0].totalCost).toBeGreaterThan(0);
-            if (billed) expect(final[0].totalPrice).toBeGreaterThan(0);
-            else expect(final[0].totalPrice).toBe(0);
+            expect(final[0].totalPrice).toBeGreaterThan(0);
             if (visible) {
                 expect(final[0].totalPrice).toBeCloseTo(
                     calculatePrice(kimiStream.model, {
@@ -1511,17 +1494,17 @@ data: [DONE]
             code: "empty_response",
             message: expect.stringContaining("returned an empty response"),
         });
-        // Like a non-streaming empty answer, it is never billed.
+        // Like a non-streaming empty answer, it is billed from provider usage.
         const final = events.filter((event) => event.isFinal);
         expect(final).toHaveLength(1);
         expect(final[0]).toMatchObject({
-            isBilledUsage: false,
+            isBilledUsage: true,
             responseStatus: 502,
             errorResponseCode: "empty_response",
             errorMessage: diagnostic,
-            totalPrice: 0,
         });
-        expect(balance.packBalance).toBe(100);
+        expect(final[0].totalPrice).toBeGreaterThan(0);
+        expect(balance.packBalance).toBeCloseTo(100 - final[0].totalPrice, 8);
 
         // A stop sequence can truncate the answer to nothing on purpose.
         const stopped = await stream(`${prompt} stopped`, ["1"]);
@@ -1687,7 +1670,7 @@ it.each([
             isFinal: true,
             responseStatus: fallbackAnswer ? 200 : 502,
             fallbackUsed: true,
-            isBilledUsage: Boolean(fallbackAnswer),
+            isBilledUsage: true,
         });
         for (const attempt of attempts) {
             expect(attempt.totalCost).toBeGreaterThan(0);
@@ -1700,8 +1683,7 @@ it.each([
             }).totalCost,
             12,
         );
-        if (fallbackAnswer) expect(attempts[1].totalPrice).toBeGreaterThan(0);
-        else expect(attempts[1].totalPrice).toBe(0);
+        expect(attempts[1].totalPrice).toBeGreaterThan(0);
         expect(balance.packBalance).toBeCloseTo(
             100 - attempts[1].totalPrice,
             8,
@@ -2117,13 +2099,12 @@ it.each([
                 modelProviderUsed: "openai",
                 isFinal: true,
                 responseStatus: status,
-                isBilledUsage: Boolean(fallbackAnswer),
+                isBilledUsage: true,
             },
         ]);
         for (const attempt of attempts)
             expect(attempt.totalCost).toBeGreaterThan(0);
-        if (fallbackAnswer) expect(attempts[2].totalPrice).toBeGreaterThan(0);
-        else expect(attempts[2].totalPrice).toBe(0);
+        expect(attempts[2].totalPrice).toBeGreaterThan(0);
         const spend = await env.DB.prepare(
             "SELECT amount FROM quest_backup_spend WHERE day = date('now')",
         ).first<number>("amount");

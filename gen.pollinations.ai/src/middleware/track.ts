@@ -130,8 +130,6 @@ export type ModelUsage = {
 
 type EmptyChatStreamError = EmptyChatError & {
     diagnostic: UpstreamError["diagnostic"];
-    endedOnLength: boolean;
-    reasoningForwarded: Promise<boolean>;
 };
 
 type RequestTrackingData = {
@@ -992,15 +990,11 @@ export async function trackResponse(
         return notBilled();
     }
     if (!response.ok) {
-        // Absorb empty responses even when the provider charged for them.
-        // Other failures with billed usage retain their existing charge.
+        // Failures the provider charged for, such as an empty answer, are
+        // billed from the usage it reported.
         const billed = error instanceof UpstreamError ? error : undefined;
         const usage = billed?.billedUsage;
-        if (
-            !usage ||
-            billed?.errorCode === "empty_response" ||
-            isImplausibleProxyUsage(eventType, candidate, usage)
-        ) {
+        if (!usage || isImplausibleProxyUsage(eventType, candidate, usage)) {
             return notBilled({
                 modelUsed,
                 ...trackUnbilledTextUsage(
@@ -1210,11 +1204,9 @@ export async function trackResponse(
     return {
         responseStatus: emptyChat?.status ?? response.status,
         cacheHit,
-        isBilledUsage:
-            !emptyChat ||
-            emptyChat.errorCode === "output_token_limit_exceeded" ||
-            // Like a non-streaming empty answer, an empty stop is never billed.
-            (emptyChat.endedOnLength && (await emptyChat.reasoningForwarded)),
+        // Providers charge for empty answers, so they are billed like any
+        // other answer, from the usage the provider reported.
+        isBilledUsage: true,
         fallbackUsed,
         cost,
         price,

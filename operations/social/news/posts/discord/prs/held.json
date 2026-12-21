@@ -6,8 +6,43 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "23829": {
+      "merge_sha": "eb19a51955ab7d95c27cee221d7f6ec736c99b26",
+      "merged_at": "2026-12-21T23:14:30Z",
+      "required": []
+    },
+    "23859": {
+      "merge_sha": "7c14fc93ce655adcd0a119cdaa7ee7b6ca74800a",
+      "merged_at": "2026-12-21T23:10:31Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23894": {
+      "merge_sha": "623af25d5b8c398b6546196ed5e7e10012c5885f",
+      "merged_at": "2026-12-21T23:26:42Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23897": {
+      "merge_sha": "8081dba4e25ff9c77a4caf721216be74daabe8b1",
+      "merged_at": "2026-12-21T23:33:16Z",
+      "required": []
     }
   },
-  "production": "827ea49583b67c1caaaacf42706054a8280ffe43",
+  "production": "5af1b9cafc250e4aa5169753af271521fec582f6",
   "master": "affaf8b115ae3632f50bfdebfd8a41ed589d1f79"
 }

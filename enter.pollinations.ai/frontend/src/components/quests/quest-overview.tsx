@@ -1554,7 +1554,7 @@ function QuestOverviewContent({
                 title={state.anonymous ? "What you can earn" : "Progress"}
                 action={
                     state.checking && (
-                        <LoadingStatus>Checking quests…</LoadingStatus>
+                        <LoadingStatus>Checking for new rewards…</LoadingStatus>
                     )
                 }
             >

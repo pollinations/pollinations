@@ -1,5 +1,6 @@
 import {
     type CommunityEndpointRuntime,
+    canAccessCommunityModel,
     communityEndpointSupportedEndpoints,
 } from "@shared/community-endpoints.ts";
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
@@ -136,8 +137,28 @@ export type GenerationModelEntry = {
 
 export type GenerationModelRegistry = {
     resolve: (model: string) => GenerationModelEntry | null;
-    visibleEntries: (callerUserId?: string) => GenerationModelEntry[];
+    visibleEntries: (
+        callerUserId?: string,
+        appOwnerId?: string,
+    ) => GenerationModelEntry[];
 };
+
+export function isModelVisibleToCaller(
+    entry: GenerationModelEntry,
+    userId?: string,
+    appOwnerId?: string,
+): boolean {
+    return (
+        entry.visible ||
+        (entry.communityEndpoint !== undefined &&
+            isVisibleModelDefinition(entry.definition) &&
+            canAccessCommunityModel(
+                entry.communityEndpoint,
+                userId,
+                appOwnerId,
+            ))
+    );
+}
 
 type CachedRegistry = {
     dbBinding: CloudflareBindings["DB"] | undefined;
@@ -215,8 +236,8 @@ function communityEntryToGenerationEntry(
         info: { ...entry.info, supported_endpoints: supportedEndpoints },
         communityEndpoint: entry.communityEndpoint,
         agentConfig: entry.agentConfig,
-        // Public endpoints appear for everyone. Private endpoints are added
-        // back for their owner by visibleEntries().
+        // Public endpoints appear for everyone. Nonpublic endpoints are added
+        // back for authorized callers by visibleEntries().
         visible:
             isVisibleModelDefinition(entry.definition) &&
             entry.communityEndpoint.visibility === "public",
@@ -314,17 +335,10 @@ function buildRegistry(
 
     return {
         resolve: (model) => byIdOrAlias.get(model) ?? null,
-        visibleEntries: (callerUserId) =>
-            entries.filter((entry) => {
-                if (entry.visible) return true;
-                const endpoint = entry.communityEndpoint;
-                return (
-                    isVisibleModelDefinition(entry.definition) &&
-                    endpoint !== undefined &&
-                    endpoint.visibility === "private" &&
-                    endpoint.ownerUserId === callerUserId
-                );
-            }),
+        visibleEntries: (callerUserId, appOwnerId) =>
+            entries.filter((entry) =>
+                isModelVisibleToCaller(entry, callerUserId, appOwnerId),
+            ),
     };
 }
 

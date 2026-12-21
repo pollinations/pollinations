@@ -271,6 +271,54 @@ describe("community endpoint 3-hour price-change delay", () => {
         });
     });
 
+    test("app access is immediate and cancels pending publication", async ({
+        accountToken,
+    }) => {
+        const agentsUrl = "http://localhost:3000/api/account/agents";
+        const headers = {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${accountToken}`,
+        };
+        const created = await SELF.fetch(agentsUrl, {
+            method: "POST",
+            headers,
+            body: JSON.stringify({
+                name: "app-agent",
+                title: "App agent",
+                systemPrompt: "Answer briefly.",
+                baseModel: "openai",
+                visibility: "app",
+            }),
+        });
+        expect(created.status).toBe(200);
+        const { id, visibility } = await created.json<{
+            id: string;
+            visibility: string;
+        }>();
+        expect(visibility).toBe("app");
+        await approveCommunityModels();
+        const update = (visibility: string) =>
+            postModel(accountToken, `/${id}/update`, { visibility });
+        expect(await update("public")).toMatchObject({
+            visibility: "app",
+            pending: { visibility: "public" },
+        });
+        expect(await update("private")).toMatchObject({
+            visibility: "private",
+            pending: null,
+        });
+        await update("public");
+        const changed = await SELF.fetch(`${agentsUrl}/${id}`, {
+            method: "PATCH",
+            headers,
+            body: JSON.stringify({ visibility: "app" }),
+        });
+        expect(changed.status).toBe(200);
+        expect(
+            await postModel(accountToken, `/${id}/update`, {}),
+        ).toMatchObject({ visibility: "app", pending: null });
+    });
+
     test("visibility becomes public after the deadline", async ({
         accountToken,
     }) => {

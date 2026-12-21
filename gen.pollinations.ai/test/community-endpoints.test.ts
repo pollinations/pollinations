@@ -70,6 +70,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import { MAX_COMMUNITY_MEDIA_RESPONSE_BYTES } from "@shared/community-media.ts";
 import {
+    apikey as apiKeyTable,
     communityEndpoint as communityEndpointTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
@@ -4069,7 +4070,7 @@ fixtureTest.each([{ api: "chat_completions" }, { api: "responses" }] as const)(
 );
 
 fixtureTest(
-    "a private model is owner-only and a zero-priced public model is free for funded callers, even with no key budget left",
+    "a private model is owner-only, app adds its visitors and public allows all funded callers",
     async ({ apiKey }) => {
         const ownerGithubUsername = `owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `private-${crypto.randomUUID().slice(0, 8)}`;
@@ -4144,37 +4145,23 @@ fixtureTest(
         });
         vi.stubGlobal("fetch", fetchMock);
 
-        // A non-owner caller: the private model resolves to "invalid model",
-        // indistinguishable from an unknown name so it isn't discoverable.
-        const otherResponse = await fetchGen(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${apiKey}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: modelId,
-                    messages: [{ role: "user", content: "hello" }],
+        const callModel = async (callerKey: string, prompt = "free public") =>
+            fetchGen(
+                new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${callerKey}`,
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        model: modelId,
+                        messages: [{ role: "user", content: prompt }],
+                    }),
                 }),
-            }),
-        );
-        expect(otherResponse.status).toBe(400);
+            );
 
-        // The owner reaches their own private model.
-        const ownerResponse = await fetchGen(
-            new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${ownerApiKey}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    model: modelId,
-                    messages: [{ role: "user", content: "hello" }],
-                }),
-            }),
-        );
+        expect((await callModel(apiKey, "hello")).status).toBe(400);
+        const ownerResponse = await callModel(ownerApiKey, "hello");
         expect(ownerResponse.status).toBe(200);
         await expect(ownerResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
@@ -4201,6 +4188,80 @@ fixtureTest(
         await expect(catalogIncludesModel(apiKey)).resolves.toBe(false);
         await expect(catalogIncludesModel()).resolves.toBe(false);
 
+        const redirectUri = "https://app.example/callback";
+        const app = await createTestApiKey({
+            type: "publishable",
+            userId: ownerUserId,
+            metadata: { redirectUris: [redirectUri] },
+        });
+        const metadata = { requestedClientId: app.key, redirectUri };
+        const visitor = await createTestApiKey({
+            user: { tierBalance: 1 },
+            metadata,
+        });
+        expect((await callModel(visitor.key, "still private")).status).toBe(
+            400,
+        );
+
+        await db
+            .update(communityEndpointTable)
+            .set({ visibility: "app" })
+            .where(eq(communityEndpointTable.id, endpointId));
+        await resetGenerationModelRegistryCache(env);
+        const otherApp = await createTestApiKey({
+            type: "publishable",
+            metadata: { redirectUris: [redirectUri] },
+        });
+        const otherVisitor = await createTestApiKey({
+            userId: visitor.userId,
+            metadata: { ...metadata, requestedClientId: otherApp.key },
+        });
+        const lookup = (key: string) =>
+            fetchGen(
+                new Request(
+                    `https://gen.pollinations.ai/v1/models/${modelId}`,
+                    { headers: { Authorization: `Bearer ${key}` } },
+                ),
+            );
+        for (const key of [apiKey, otherVisitor.key]) {
+            expect(await catalogIncludesModel(key)).toBe(false);
+            expect((await lookup(key)).status).toBe(404);
+            expect((await callModel(key, "wrong app")).status).toBe(400);
+        }
+        expect(await catalogIncludesModel()).toBe(false);
+        expect(await catalogIncludesModel(ownerApiKey)).toBe(true);
+        expect(await catalogIncludesModel(visitor.key)).toBe(true);
+        expect((await lookup(visitor.key)).status).toBe(200);
+        const scoped = await createTestApiKey({
+            userId: visitor.userId,
+            metadata,
+            allowedModels: [modelId],
+        });
+        expect((await callModel(scoped.key, "app")).status).toBe(200);
+        expect(privateModelFlags().at(-1)).toBe(true);
+        expect(await getUserBalance(db, visitor.userId)).toMatchObject({
+            tierBalance: 1,
+        });
+        const denied = await createTestApiKey({
+            userId: visitor.userId,
+            metadata,
+            allowedModels: [],
+        });
+        expect(await catalogIncludesModel(denied.key)).toBe(false);
+        expect(await (await callModel(denied.key, "denied")).text()).toContain(
+            "agent_grant",
+        );
+        // Use a key outside Gen's ten-second successful-auth cache.
+        const unused = await createTestApiKey({
+            userId: visitor.userId,
+            metadata,
+        });
+        await db
+            .update(apiKeyTable)
+            .set({ enabled: false })
+            .where(eq(apiKeyTable.id, app.id));
+        expect((await callModel(unused.key, "disabled")).status).toBe(400);
+
         // Publishing the same zero-priced endpoint makes it globally callable.
         // It is never charged, but preflight still requires a positive balance
         // in some bucket, so an empty wallet is rejected before the call.
@@ -4209,28 +4270,10 @@ fixtureTest(
             .set({ visibility: "public" })
             .where(eq(communityEndpointTable.id, endpointId));
         await resetGenerationModelRegistryCache(env);
-        const callFreePublicModel = async (
-            callerKey: string,
-            prompt = "free public",
-        ) =>
-            fetchGen(
-                new Request("https://gen.pollinations.ai/v1/chat/completions", {
-                    method: "POST",
-                    headers: {
-                        Authorization: `Bearer ${callerKey}`,
-                        "Content-Type": "application/json",
-                    },
-                    body: JSON.stringify({
-                        model: modelId,
-                        messages: [{ role: "user", content: prompt }],
-                    }),
-                }),
-            );
         const { key: zeroBalanceCallerKey } = await createTestApiKey({
             user: { tierBalance: 0, packBalance: 0 },
         });
-        const zeroBalanceResponse =
-            await callFreePublicModel(zeroBalanceCallerKey);
+        const zeroBalanceResponse = await callModel(zeroBalanceCallerKey);
         expect(zeroBalanceResponse.status).toBe(
             TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402,
         );
@@ -4255,7 +4298,7 @@ fixtureTest(
             await createTestApiKey({
                 user: { tierBalance: 0.001, packBalance: 0 },
             });
-        const freePublicResponse = await callFreePublicModel(fundedCallerKey);
+        const freePublicResponse = await callModel(fundedCallerKey);
         expect(freePublicResponse.status).toBe(200);
         await expect(freePublicResponse.json()).resolves.toMatchObject({
             choices: [{ message: { content: "ok" } }],
@@ -4271,7 +4314,7 @@ fixtureTest(
             user: { tierBalance: 0, packBalance: 0.001 },
             pollenBudget: 0,
         });
-        const noBudgetResponse = await callFreePublicModel(
+        const noBudgetResponse = await callModel(
             noBudgetKey,
             "free public, no key budget",
         );
@@ -5040,19 +5083,26 @@ fixtureTest.each(
     },
 );
 
-fixtureTest.each(
-    ["responses", "chat/completions"].flatMap((route) =>
+fixtureTest.each([
+    {
+        route: "responses",
+        stream: false,
+        outcome: "valid",
+        visibility: "app" as const,
+    },
+    ...["responses", "chat/completions"].flatMap((route) =>
         [false, true].flatMap((stream) =>
             ["valid", "missing", "malformed", "failed"].map((outcome) => ({
                 route,
                 stream,
                 outcome,
+                visibility: "public" as const,
             })),
         ),
     ),
-)(
-    "handles tool calls and billing on managed $route stream=$stream with a $outcome model response",
-    async ({ route, stream, outcome }) => {
+])(
+    "handles tool calls and billing on $visibility managed $route stream=$stream with a $outcome model response",
+    async ({ route, stream, outcome, visibility }) => {
         const ownerGithubUsername = `agent-owner-${crypto.randomUUID().slice(0, 8)}`;
         const modelName = `managed-${crypto.randomUUID().slice(0, 8)}`;
         const agentId = crypto.randomUUID();
@@ -5065,7 +5115,7 @@ fixtureTest.each(
             id: agentId,
             ownerUserId,
             type: "prompt_agent",
-            visibility: "public",
+            visibility,
             name: modelName,
             baseUrl: PROMPT_AGENT_BASE_URL_PLACEHOLDER,
             upstreamModel: agentId,
@@ -5079,7 +5129,19 @@ fixtureTest.each(
         });
         await resetGenerationModelRegistryCache(env);
 
+        const redirectUri = "https://agent.example/callback";
+        const app =
+            visibility === "app"
+                ? await createTestApiKey({
+                      userId: ownerUserId,
+                      type: "publishable",
+                      metadata: { redirectUris: [redirectUri] },
+                  })
+                : null;
         const caller = await createTestApiKey({
+            metadata: app
+                ? { requestedClientId: app.key, redirectUri }
+                : undefined,
             name: "managed-responses-mcp-billing",
             user: { tierBalance: 0, packBalance: 100 },
         });
@@ -6773,6 +6835,34 @@ fixtureTest(
             promptTextPrice: 0,
             completionTextPrice: 0,
         });
+
+        const shared = await fetchEnterApi(
+            enterApi,
+            new Request(
+                `http://localhost:3000/api/community-endpoints/${registered.id}/update`,
+                {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        Authorization: await sessionAuthorization(ownerUserId),
+                    },
+                    body: JSON.stringify({
+                        visibility: "app",
+                        promptTextPrice: 0.00001,
+                    }),
+                },
+            ),
+        );
+        expect(await shared.json()).toMatchObject({
+            visibility: "app",
+            pending: null,
+            promptTextPrice: 0.00001,
+        });
+        expect(
+            (await loadedCommunityModels()).find(
+                (entry) => entry.communityEndpoint.id === registered.id,
+            )?.communityEndpoint,
+        ).toMatchObject({ visibility: "app", promptTextPrice: 0 });
 
         // Publishing is a separate, allowlist-gated action.
         const publishResponse = await fetchEnterApi(
@@ -10991,6 +11081,18 @@ it("skips a publisher's fallback unless the key may use that model", async () =>
     expect(both.fallbackEntries?.map(({ id }) => id)).toEqual([
         fallbackModelId,
     ]);
+    // The target belongs to another publisher. An existing fallback must stop
+    // working when that publisher restricts the model to their apps.
+    const target = both.fallbackEntries?.[0].communityEndpoint;
+    if (!target) throw new Error("Missing fallback");
+    await db
+        .update(communityEndpointTable)
+        .set({ visibility: "app" })
+        .where(eq(communityEndpointTable.id, target.id));
+    await resetGenerationModelRegistryCache(env);
+    expect(
+        (await resolve([primaryModelId, fallbackModelId])).fallbackEntries,
+    ).toBeUndefined();
 });
 
 fixtureTest(

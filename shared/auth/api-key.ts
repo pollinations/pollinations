@@ -49,6 +49,8 @@ export interface AuthenticatedApiKey {
     byopClientKeyId?: string | null;
     byopClientName?: string | null;
     byopClientUserId?: string | null;
+    /** App model access expires with the App Key, independently of attribution. */
+    activeAppOwnerId?: string;
     /** True when deduction will add BYOP markup. Set at auth so preflight matches. */
     byopMarkupApplies?: boolean;
     rawKey?: string;
@@ -522,6 +524,17 @@ function isUsable(key: {
     );
 }
 
+export function activeAppOwnerId(app: {
+    prefix: string | null;
+    enabled: boolean | null;
+    expiresAt: Date | null;
+    referenceId: string | null;
+}): string | undefined {
+    return app.prefix === PUBLISHABLE_KEY_PREFIX && isUsable(app)
+        ? (app.referenceId ?? undefined)
+        : undefined;
+}
+
 async function authenticateAgentRunToken(
     rawToken: string,
     opts: {
@@ -691,6 +704,12 @@ function toActiveAuthResult(
             byopClientKeyId: row.apiKey.byopClientKeyId ?? null,
             byopClientName: row.byopClientName ?? null,
             byopClientUserId: row.byopClientUserId ?? null,
+            activeAppOwnerId: activeAppOwnerId({
+                prefix: row.byopClientPrefix,
+                enabled: row.byopClientEnabled,
+                expiresAt: row.byopClientExpiresAt,
+                referenceId: row.byopClientUserId,
+            }),
             byopMarkupApplies: byopClientAllowsMarkup(
                 {
                     userId: row.byopClientUserId,

@@ -66,6 +66,7 @@ type CreateApiKeyAuthClient = {
 };
 
 type VerifiedClientAttribution = {
+    ownerId: string;
     clientId: string;
 };
 
@@ -155,6 +156,7 @@ async function validateClientRedirectBinding(
     if (!client) rejectInvalidClientId();
     const attribution = {
         clientId: client.key.id,
+        ownerId: client.key.referenceId,
     };
 
     if (typeof metadata.deviceUserCode === "string") {
@@ -165,8 +167,7 @@ async function validateClientRedirectBinding(
             ),
         });
         if (
-            !device ||
-            device.status !== "pending" ||
+            device?.status !== "pending" ||
             device.expiresAt < new Date() ||
             device.clientId !== requestedClientId
         ) {
@@ -245,6 +246,7 @@ export async function createApiKeyForUser({
                 dbBinding,
                 allowedModels,
                 userId,
+                attribution?.ownerId,
             );
         }
         if (safeAccountPerms?.length) permissions.account = safeAccountPerms;

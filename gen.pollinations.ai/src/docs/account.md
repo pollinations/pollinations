@@ -14,7 +14,7 @@ Self-service endpoints for the authenticated user. Endpoints require authenticat
 | `GET /account/usage/daily` | Daily aggregated usage for dashboards |
 | `GET /account/key/usage` | Usage history for the calling API key only |
 | `/account/agents` | Managed agent configuration |
-| `/account/my-models` | Private community model registration and allowlisted public publishing |
+| `/account/my-models` | Private, app and public community models |
 | `GET /account/key` | API key validity, expiry, and permissions |
 
 ### Rate limits
@@ -66,9 +66,15 @@ Daily aggregated usage suitable for dashboards. Requires `account:usage`.
 
 Returns the current API key's validity, expiry, and permissions.
 
+### Agent and model visibility
+
+Both `/account/agents` and `/account/my-models` default to `private` for owner-only access. Choose `app` to let users discover and call the listing with keys issued through any of your active App Keys. Neither setting requires publisher access. Anyone can authorize a public app, so keep confidential listings private. An App Key identifies the OAuth client and cannot authenticate a generation request.
+
+The caller’s key permissions and budget still apply, including for the agent’s base model and tools. App visibility adds no creator reward. Existing app earnings settings still apply.
+
 ### /account/agents
 
-Create and manage managed agents and their callable `community/owner/name` model listings. Private agents are available to any account with linked GitHub; public listing requires community publisher access. Managed agents are text-only and have no owner-set generation price. The caller pays for downstream model and tool calls, plus the safety fee for any safety checks. A new agent or a change becomes callable within a minute or two.
+Create and manage agents and their callable `community/owner/name` model listings. Accounts with linked GitHub can create private and app agents. Public listing requires community publisher access. Managed agents are text-only and have no owner-set generation price. The caller pays for downstream model and tool calls, plus the safety fee for any safety checks. A new agent or a change becomes callable within a minute or two.
 
 - **Prompt agent**: instructions, a base model, and optional MCP servers.
 - **Code agent**: a public GitHub repository with `agent.ts` at its root. Pollinations deploys the current default-branch revision; the repository name becomes the model ID and title. The bundled Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`) is importable; other dependencies are not installed. The callback receives `model(id)`, `mcp.tools(server)`, `respond(config)`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)`.
@@ -79,7 +85,7 @@ See [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) fo
 
 ### /account/my-models
 
-Community text, image, video, speech-to-text, and text-to-speech model management. Any authenticated account can list, create, update, delete, and call its private owner-only models. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
+Community text, image, video, speech-to-text, and text-to-speech model management. Private and app proxies have a $0 generation price. Callers pay for selected safety checks. Your upstream provider may charge you for every call. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
 
 Both `/account/my-models` and `/account/agents` accept `requiredSafetyFeatures` on create and update. Pass an array such as `["privacy", "secrets"]`, or `[]` to clear the listing’s checks. The model catalog exposes the effective checks in `required_safety`; their rates are listed under Safety.
 

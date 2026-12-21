@@ -138,7 +138,7 @@ export function effectiveEndpointRpm(
     if (!("perUserRpm" in endpoint)) return null;
     if (
         endpoint.type === "proxy" &&
-        (endpoint.visibility === "private" || isFreeCommunityEndpoint(endpoint))
+        (endpoint.visibility !== "public" || isFreeCommunityEndpoint(endpoint))
     ) {
         return freeModelRpm(endpoint.perUserRpm);
     }
@@ -218,6 +218,7 @@ export type ModelListingFormState = {
     title: string;
     description: string;
     // private → owner-only, shown only to the owner, no owner-set price;
+    // app → owner and keys issued through the owner’s apps,
     // public → globally listed + billed to callers.
     // Public is selectable only by allowlisted owners; defaults private.
     visibility: CommunityEndpointVisibility;
@@ -330,6 +331,7 @@ export const idleAction: ActionState = { status: "idle" };
 
 export const VISIBILITY_LABELS: Record<CommunityEndpointVisibility, string> = {
     private: "Private",
+    app: "My apps",
     public: "Public",
 };
 

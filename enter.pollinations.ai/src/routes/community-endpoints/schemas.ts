@@ -80,7 +80,7 @@ const FallbacksSchema = z
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
     .describe(
-        '"private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
+        '"private" is owner-only. "app" also allows keys issued through any of your apps. Both retain saved public prices and fallbacks. Proxy generation costs $0. Callers pay for agent usage and safety checks. "public" allows anyone to call the model and lists it in the catalog when reliability permits. Publishing requires an allowlisted account.',
     );
 const PaidOnlySchema = z
     .boolean()

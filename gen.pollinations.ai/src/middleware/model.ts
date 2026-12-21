@@ -1,5 +1,6 @@
 import {
     type CommunityEndpointRuntime,
+    canAccessCommunityModel,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
 import { DEFAULT_AUDIO_MODEL } from "@shared/registry/audio.ts";
@@ -124,6 +125,7 @@ function resolveModelEntry(
     eventType: EventType,
     callerUserId?: string,
     supportedEndpoint?: string,
+    appOwnerId?: string,
 ): GenerationModelEntry {
     const entry = registry.resolve(model);
     if (!entry) {
@@ -134,23 +136,13 @@ function resolveModelEntry(
         });
     }
 
-    // Provider routes are registry entries so fallback linking and billing can
-    // use them, but callers must select the public model they belong to.
-    if (entry.definition.fallbackOnly === true) {
-        throw new HTTPException(400, {
-            message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
-        });
-    }
-
-    // A private community endpoint or a reserved registry model is owner-only:
-    // to everyone else it doesn't exist. Reuse the same "invalid model" response as an unknown name so
-    // private models aren't discoverable by probing.
+    // Internal provider routes and inaccessible models look like unknown IDs.
     const community = entry.communityEndpoint;
-    const ownerUserId =
-        community?.visibility === "public"
-            ? undefined
-            : (community?.ownerUserId ?? entry.definition.ownerUserId);
-    if (ownerUserId !== undefined && ownerUserId !== callerUserId) {
+    const accessible = community
+        ? canAccessCommunityModel(community, callerUserId, appOwnerId)
+        : entry.definition.ownerUserId === undefined ||
+          entry.definition.ownerUserId === callerUserId;
+    if (entry.definition.fallbackOnly || !accessible) {
         throw new HTTPException(400, {
             message: `Invalid model or alias: "${model}". Must be a valid model name or alias.`,
         });
@@ -186,6 +178,7 @@ export async function resolveModelDefinition(
     callerUserId?: string,
     supportedEndpoint?: string,
     keyAllows: (entry: GenerationModelEntry) => boolean = () => true,
+    appOwnerId?: string,
 ): Promise<ModelVariables["model"]> {
     const registry = await getGenerationModelRegistry(env);
     const ids = requestedModelIds(model);
@@ -196,6 +189,7 @@ export async function resolveModelDefinition(
             eventType,
             callerUserId,
             supportedEndpoint,
+            appOwnerId,
         ),
     );
     const mismatched = entries.find(
@@ -349,6 +343,7 @@ export function resolveModel(
                     entry.definition,
                     options?.supportedEndpoint,
                 ),
+            c.var.auth?.apiKey?.activeAppOwnerId,
         );
         c.set("model", resolved);
         c.header(MODEL_REQUESTED_HEADER, resolved.resolved);

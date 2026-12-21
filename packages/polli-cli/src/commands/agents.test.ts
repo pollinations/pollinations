@@ -5,6 +5,12 @@ import { describe, expect, it } from "vitest";
 import { agentBody, agentsCommand } from "./agents.js";
 
 describe("agentBody", () => {
+    it("allows sharing an agent with the owner's apps", () => {
+        expect(agentBody(undefined, { visibility: "app" })).toEqual({
+            visibility: "app",
+        });
+    });
+
     it("sends only listing fields when update has no config", () => {
         expect(agentBody(undefined, { title: "Renamed" })).toEqual({
             title: "Renamed",

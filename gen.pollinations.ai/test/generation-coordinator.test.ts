@@ -73,7 +73,7 @@ afterEach(() => {
 
 describe("GenerationCoordinator", () => {
     it.each([false, true])(
-        "delivers uncached Gemini OCR to both joined callers (fallback=%s)",
+        "delivers an empty Gemini OCR answer to both joined callers (fallback=%s)",
         async (fallback) => {
             const model = "google/gemini-3.8-flash";
             const { key } = await createTestApiKey({
@@ -185,12 +185,13 @@ describe("GenerationCoordinator", () => {
             }
             for (const response of await Promise.all([first, second])) {
                 expect(response.status).toBe(200);
-                expect(response.headers.get("cache-control")).toContain(
+                // An empty answer is cached like any other answer.
+                expect(response.headers.get("cache-control")).not.toContain(
                     "no-store",
                 );
                 expect(await response.json()).toMatchObject({
                     choices: [
-                        { message: { content: "" }, finish_reason: "stop" },
+                        { message: { content: null }, finish_reason: "stop" },
                     ],
                 });
             }

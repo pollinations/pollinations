@@ -11,10 +11,6 @@
       "merge_sha": "e122476786c064382f5dc6e854d08eebfbc14ded",
       "merged_at": "2026-12-21T15:51:28Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics",
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
-        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
-        "deploy-applications.yml:Deploy operations/dashboards/observability",
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
@@ -25,8 +21,6 @@
       "merge_sha": "b3f929880bc21fc3487610c4922829c1eb14f423",
       "merged_at": "2026-12-21T15:50:49Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/observability",
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:Deploy apps/composio-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
         "deploy-cloudflare-production.yml:Deploy apps/exa-mcp",

@@ -14,6 +14,7 @@ import {
     priceToEventParams,
     usageToEventParams,
 } from "@shared/schemas/generation-event.ts";
+import { getRoutePath } from "@shared/util.ts";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
@@ -90,6 +91,8 @@ export async function finishSafetyScan(
             {
                 id: hold.id,
                 requestId: c.var.requestId,
+                requestPath:
+                    c.var.generationExecution?.originalPath ?? getRoutePath(c),
                 startTime: now,
                 endTime: now,
                 eventType: "safety.scan",

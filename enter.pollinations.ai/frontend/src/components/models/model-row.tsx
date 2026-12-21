@@ -309,7 +309,8 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                             <InlineLink
                                 href={model.brandUrl}
                                 tone="quiet"
-                                className="inline-flex min-w-0 items-center"
+                                // py-1 makes the row a 24px touch target.
+                                className="inline-flex min-w-0 items-center py-1"
                             >
                                 <span className="truncate">{publisher}</span>
                             </InlineLink>

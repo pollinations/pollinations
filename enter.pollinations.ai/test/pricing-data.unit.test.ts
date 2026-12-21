@@ -471,6 +471,24 @@ test("community models use their model type icon instead of a provider logo", ()
     );
 });
 
+test("model and agent publisher links keep a 24px touch target", () => {
+    const model: ComponentProps<typeof ModelRow>["model"] = {
+        name: "pollinations/agent",
+        type: "text",
+        community: true,
+        agent: true,
+        capabilities: [],
+        prices: [],
+        publisher: "Pollinations",
+        brandUrl: "https://pollinations.ai/",
+    };
+
+    const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+    expect(markup).toMatch(
+        /class="polli-link[^"]*py-1[^"]*"[^>]*href="https:\/\/pollinations\.ai\/"/,
+    );
+});
+
 test("Pollinations tools are shown only for agents with the MCP capability", () => {
     const agent: ComponentProps<typeof ModelRow>["model"] = {
         name: "owner/agent",

@@ -2,7 +2,7 @@
  * Search-param contract for /apps.
  *
  * Category is a single-select filter, platform a multi-select one and Pollinations
- * Pay a boolean. Ranking is a separate single-select choice: it changes order
+ * Pay a toggle. Ranking is a separate single-select choice: it changes order
  * without hiding apps.
  *
  * Same shape as enter's `model-search.ts` (PR #12458): `as const` whitelists,
@@ -35,7 +35,7 @@ export type AppSort = (typeof APP_SORTS)[number];
 export type AppSearch = {
     category?: AppCategory;
     platform?: string;
-    pollen?: boolean;
+    pollen?: true;
     sort?: AppSort;
     q?: string;
 };
@@ -70,12 +70,9 @@ function cleanValue<T extends string>(
 export function validateAppSearch(search: Record<string, unknown>): AppSearch {
     // The URL also controls the input; preserve whitespace while typing.
     const q = typeof search.q === "string" ? search.q : "";
+    // On or off: an old link with pollen=false shows every app.
     const pollen =
-        search.pollen === true || search.pollen === "true"
-            ? true
-            : search.pollen === false || search.pollen === "false"
-              ? false
-              : undefined;
+        search.pollen === true || search.pollen === "true" ? true : undefined;
     const sort = cleanValue(APP_SORTS, search.sort);
     return {
         category: cleanValue(APP_CATEGORIES, search.category),

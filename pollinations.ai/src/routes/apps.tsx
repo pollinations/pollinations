@@ -16,6 +16,7 @@ import {
     SortMenu,
     type SortOption,
     Surface,
+    Switch,
     TabButton,
     TrendUpIcon,
 } from "@pollinations/ui";
@@ -56,11 +57,6 @@ const APP_SORT_OPTIONS: Record<AppSort, SortOption> = {
     fresh: { label: "New", icon: ClockIcon },
     buzz: { label: "Popular", icon: TrendUpIcon },
 };
-
-const PAY_OPTIONS = [
-    { value: "true", label: "Yes" },
-    { value: "false", label: "No" },
-];
 
 /** Every ranking falls back to freshness, then name for a stable final order. */
 function compareApps(sort: AppSort) {
@@ -122,7 +118,7 @@ function matchesApp(app: DirectoryApp, search: AppSearch) {
         const wanted = platform.split(",");
         if (!platformsOf(app).some((own) => wanted.includes(own))) return false;
     }
-    if (pollen !== undefined && isPollen(app) !== pollen) return false;
+    if (pollen && !isPollen(app)) return false;
     return matchesSearch(q ?? "", [
         app.name,
         app.description,
@@ -300,7 +296,7 @@ function AppsPage() {
                             />
                         }
                         onClearFilters={
-                            platform || pollen !== undefined
+                            platform || pollen
                                 ? () =>
                                       updateSearch({
                                           platform: undefined,
@@ -339,18 +335,18 @@ function AppsPage() {
                                 })
                             }
                         />
-                        <FilterMenu
-                            label="Pollinations Pay"
-                            options={PAY_OPTIONS}
-                            value={pollen === undefined ? [] : [String(pollen)]}
-                            onChange={([value]) =>
-                                updateSearch({
-                                    pollen: value
-                                        ? value === "true"
-                                        : undefined,
-                                })
-                            }
-                        />
+                        {/* biome-ignore lint/a11y/noLabelWithoutControl: the switch inside is a button, which a label can name and press */}
+                        <label className="flex min-h-8 cursor-pointer items-center gap-2 px-1.5 text-sm text-theme-text-base">
+                            <Switch
+                                size="sm"
+                                ariaLabel="Only apps with Pollinations Pay"
+                                checked={Boolean(pollen)}
+                                onChange={(on) =>
+                                    updateSearch({ pollen: on || undefined })
+                                }
+                            />
+                            Pollinations Pay
+                        </label>
                     </FilterBar>
                 </div>
 

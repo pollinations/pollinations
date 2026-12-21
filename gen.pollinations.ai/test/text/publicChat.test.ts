@@ -10,6 +10,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index.ts";
+import { CreateModerationResponseSchema } from "../../src/schemas/moderations.ts";
 import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 import {
     publicChatChoices,
@@ -190,12 +191,13 @@ async function chatThroughHandler(
         path: string;
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
+        packBalance?: number;
     },
     tierBalance = 0,
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
-        user: { tierBalance, packBalance: 100 },
+        user: { tierBalance, packBalance: request?.packBalance ?? 100 },
     });
     let calls = 0;
     const events: TinybirdEvent[] = [];
@@ -350,6 +352,137 @@ it.each([
         );
     },
 );
+
+describe("POST /v1/moderations", () => {
+    const safe = "Safety: Safe\nCategories: None";
+    function moderate(
+        body: Record<string, unknown>,
+        replies: string[] = [],
+        path = "/v1/moderations",
+        packBalance = 100,
+    ) {
+        return chatThroughHandler(
+            "qwen-safety",
+            "oai.endpoints.kepler.ai.cloud.ovh.net",
+            async () => {
+                const content = replies.shift();
+                return Response.json({
+                    choices: [
+                        {
+                            message: {
+                                role: "assistant",
+                                content: content ?? safe,
+                            },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: content ? clientUsage : undefined,
+                });
+            },
+            false,
+            undefined,
+            { path, body, packBalance },
+        );
+    }
+
+    it("returns ordered verdicts and bills provider usage once", async () => {
+        const { response, text, events, calls, balance } = await moderate(
+            { input: ["first", "second", "third"] },
+            [
+                safe,
+                "Safety: Unsafe\nCategories: Violent, Suicide & Self-Harm",
+                "Safety: Controversial\nCategories: Unethical Acts,",
+            ],
+        );
+        expect(response.status, text).toBe(200);
+        const body = CreateModerationResponseSchema.parse(JSON.parse(text));
+        expect(body.id).toMatch(/^modr-/);
+        expect(body.model).toBe("qwen/qwen3guard-gen-8b");
+        expect(body.results.map((r) => r.flagged)).toEqual([false, true, true]);
+        const [first, second, third] = body.results;
+        expect(first.category_scores.violence).toBe(0);
+        expect(second.categories).toMatchObject({
+            violence: true,
+            "self-harm": true,
+            sexual: false,
+        });
+        expect(second.category_scores.violence).toBe(1);
+        expect(second.category_applied_input_types).toMatchObject({
+            violence: ["text"],
+            hate: [],
+        });
+        expect(Object.values(third.categories)).not.toContain(true);
+        expect(calls).toBe(3);
+        expect(events).toMatchObject([
+            {
+                modelUsed: body.model,
+                tokenCountPromptText: 300,
+                tokenCountCompletionText: 60,
+                isBilledUsage: true,
+            },
+        ]);
+        expect(100 - balance.packBalance).toBeCloseTo(events[0].totalPrice, 9);
+        expect(events[0].totalPrice).toBeGreaterThan(0);
+    });
+
+    it.each(["not a verdict", "Safety: Safe\nCategories: Violent", undefined])(
+        "rejects malformed or unmetered replies without billing (%s)",
+        async (reply) => {
+            const { response, balance } = await moderate(
+                { input: "hello" },
+                reply ? [reply] : [],
+            );
+            expect(response.status).toBe(502);
+            expect(balance.packBalance).toBe(100);
+        },
+    );
+
+    it("settles only completed inputs if a later verdict fails", async () => {
+        const { response, events, balance } = await moderate(
+            { input: ["one", "two"] },
+            [safe, "invalid"],
+        );
+        expect(response.status).toBe(502);
+        const billed = events.filter((event) => event.isBilledUsage);
+        expect(billed).toMatchObject([{ tokenCountPromptText: 100 }]);
+        expect(100 - balance.packBalance).toBeCloseTo(billed[0].totalPrice, 9);
+    });
+
+    it.each([
+        { model: "openai/gpt-6-sol", input: "hello" },
+        { input: Array(33).fill("a") },
+        { input: [] },
+        { input: "hello", stream: true },
+    ])("rejects unsupported requests before inference", async (body) => {
+        const { response, calls } = await moderate(body);
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
+    it("requires paid credit", async () => {
+        const { response, calls } = await moderate(
+            { input: "hello" },
+            [],
+            "/v1/moderations",
+            0,
+        );
+        expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it("keeps the existing /text route available", async () => {
+        const { response, text } = await moderate(
+            {
+                model: "qwen-safety",
+                messages: [{ role: "user", content: "hello" }],
+            },
+            [safe],
+            "/text",
+        );
+        expect(response.status, text).toBe(200);
+        expect(text).toContain("Safety: Safe");
+    });
+});
 
 it("rejects buffered QwenGuard classifications without usage before starting SSE", async () => {
     const { response, text, balance, events } = await chatThroughHandler(

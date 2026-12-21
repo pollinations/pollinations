@@ -5,189 +5,121 @@ import {
     buildUsageHeaders,
     openaiUsageToUsage,
 } from "@shared/registry/usage-headers.ts";
+import type { CompletionUsage } from "@shared/schemas/openai.ts";
 import type { Context } from "hono";
+import { HTTPException } from "hono/http-exception";
+import type { UnofficialStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
 import { withModelFallbackResponse } from "../fallback.ts";
-import type {
-    CreateModerationRequest,
-    CreateModerationResponse,
+import {
+    type CreateModerationRequest,
     ModerationCategory,
-    ModerationResult,
 } from "../schemas/moderations.ts";
-import { MODERATION_CATEGORIES } from "../schemas/moderations.ts";
 import { syncTextEnvironment } from "../text/environment.js";
 import { throwTextError } from "../text/errors.js";
 import { generateChatAttempt } from "../text/handler.ts";
-import type { RequestData, ServiceError } from "../text/types.ts";
+import type { ChatCompletion, ServiceError } from "../text/types.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 
-const QWEN_CATEGORY_MAP: Record<string, ModerationCategory> = {
-    violent: "violence",
-    "non violent illegal acts": "illicit",
-    "sexual content or sexual acts": "sexual",
-    "suicide and self harm": "self-harm",
-    "suicide self harm": "self-harm",
-    "self harm": "self-harm",
+// Qwen's broader labels (e.g. Unethical Acts) can flag an input without
+// identifying any single OpenAI category.
+type Category = (typeof ModerationCategory.options)[number];
+const labels: Partial<Record<Category, string>> = {
+    violence: "Violent",
+    illicit: "Non-violent Illegal Acts",
+    sexual: "Sexual Content or Sexual Acts",
+    "self-harm": "Suicide & Self-Harm",
 };
 
-function normalizeCategory(value: string): string {
-    return value
-        .toLowerCase()
-        .replace(/&/g, " and ")
-        .replace(/[^a-z0-9]+/g, " ")
-        .trim();
-}
-
-function unparseableVerdict(): UpstreamError {
-    return new UpstreamError(502, {
-        message: "Moderation model returned an unparseable verdict",
-    });
-}
-
-function parseQwenGuardVerdict(content: string): ModerationResult {
-    const lines = content.replace(/\r\n?/g, "\n").split("\n");
-    let safety: "safe" | "unsafe" | "controversial" | undefined;
-    let categoryLine: string | undefined;
-
-    for (const rawLine of lines) {
-        const line = rawLine
-            .trim()
-            .replace(/^[-*]\s+/, "")
-            .replace(/^`+|`+$/g, "")
-            .trim();
-        if (!line || line.startsWith("```")) continue;
-
-        const safetyMatch =
-            /^safety\s*:\s*(safe|unsafe|controversial)\.?$/i.exec(line);
-        if (safetyMatch) {
-            if (safety) throw unparseableVerdict();
-            safety = safetyMatch[1].toLowerCase() as
-                | "safe"
-                | "unsafe"
-                | "controversial";
-            continue;
-        }
-
-        const categoryMatch = /^categories\s*:\s*(.*)$/i.exec(line);
-        if (categoryMatch) {
-            if (categoryLine !== undefined) throw unparseableVerdict();
-            categoryLine = categoryMatch[1];
-        }
+function moderationResult(completion: ChatCompletion) {
+    const choice = completion.choices?.[0];
+    const content = choice?.message?.content;
+    const match =
+        typeof content === "string" &&
+        /^Safety: (Safe|Unsafe|Controversial)\r?\nCategories: ([^\r\n]+)$/.exec(
+            content.trim(),
+        );
+    const failure = chatCompletionChoiceError(completion);
+    if (
+        failure ||
+        choice?.finish_reason !== "stop" ||
+        !match ||
+        (match[1] === "Safe") !== (match[2] === "None")
+    ) {
+        throw new UpstreamError(502, {
+            message: failure ?? "Invalid moderation verdict",
+            requestUrl: completion.upstreamRequestUrl,
+        });
     }
 
-    if (!safety) throw unparseableVerdict();
-
-    const matched = new Set<ModerationCategory>();
-    for (const raw of (categoryLine ?? "").split(/[,;]/)) {
-        const key = normalizeCategory(raw.replace(/\.$/, ""));
-        if (!key || key === "none") continue;
-        const category = QWEN_CATEGORY_MAP[key];
-        if (category) matched.add(category);
+    const reported = match[2].split(/\s*,\s*/);
+    const categories: Record<string, boolean> = {};
+    const category_scores: Record<string, number> = {};
+    const category_applied_input_types: Record<string, string[]> = {};
+    for (const key of ModerationCategory.options) {
+        const label = labels[key];
+        categories[key] = label !== undefined && reported.includes(label);
+        category_scores[key] = Number(categories[key]);
+        category_applied_input_types[key] = label ? ["text"] : [];
     }
-
-    const categories = Object.fromEntries(
-        MODERATION_CATEGORIES.map((category) => [
-            category,
-            matched.has(category),
-        ]),
-    ) as ModerationResult["categories"];
-    const category_scores = Object.fromEntries(
-        MODERATION_CATEGORIES.map((category) => [
-            category,
-            matched.has(category) ? 1 : 0,
-        ]),
-    ) as ModerationResult["category_scores"];
-
     return {
-        flagged: safety !== "safe",
+        flagged: match[1] !== "Safe",
         categories,
         category_scores,
+        category_applied_input_types,
     };
 }
 
-function addUsage(target: Usage, source: Usage): void {
-    for (const [key, value] of Object.entries(source) as [
-        keyof Usage,
-        number,
-    ][]) {
-        target[key] = (target[key] ?? 0) + value;
-    }
-}
-
-export async function generateModerationResponse(
-    c: Context<Env>,
-): Promise<Response> {
-    const request = c.req.valid("json" as never) as CreateModerationRequest;
-    const inputs = Array.isArray(request.input)
-        ? request.input
-        : [request.input];
-
+export async function generateModerationResponse(c: Context<Env>) {
+    const { input } = c.req.valid("json" as never) as CreateModerationRequest;
     syncTextEnvironment(c.env);
     return withModelFallbackResponse(
         c.var.model,
         async (candidate) => {
-            const results: ModerationResult[] = [];
+            const results = [];
             const usage: Usage = {};
-
-            for (const input of inputs) {
-                const requestData: RequestData = {
-                    model: candidate.id,
-                    messages: [{ role: "user", content: input }],
-                    temperature: 0,
-                    max_tokens: 128,
-                };
-                const completion = await generateChatAttempt(
-                    c,
-                    requestData,
-                    candidate,
+            try {
+                for (const content of Array.isArray(input) ? input : [input]) {
+                    if (c.req.raw.signal.aborted)
+                        throw new HTTPException(499 as UnofficialStatusCode);
+                    const completion = await generateChatAttempt(
+                        c,
+                        {
+                            model: candidate.id,
+                            messages: [{ role: "user", content }],
+                            temperature: 0,
+                            max_tokens: 128,
+                        },
+                        candidate,
+                    );
+                    c.set("upstreamRequestUrl", completion.upstreamRequestUrl);
+                    c.set("upstreamRequestId", completion.upstreamRequestId);
+                    results.push(moderationResult(completion));
+                    const delta = openaiUsageToUsage(
+                        // generateChatAttempt validates non-streaming usage.
+                        completion.usage as CompletionUsage,
+                    );
+                    for (const key of Object.keys(delta) as (keyof Usage)[]) {
+                        usage[key] = (usage[key] ?? 0) + (delta[key] ?? 0);
+                    }
+                }
+            } catch (error) {
+                // As with embeddings, settle only the completed inputs.
+                throwTextError(
+                    error as ServiceError,
+                    results.length ? { billedUsage: usage } : undefined,
                 );
-                const finishError = chatCompletionChoiceError(completion);
-                if (finishError) {
-                    throw new UpstreamError(502, {
-                        message: finishError,
-                        requestUrl: completion.upstreamRequestUrl,
-                        responseBody: JSON.stringify({
-                            choices: completion.choices,
-                        }),
-                    });
-                }
-                if (!completion.usage || typeof completion.usage !== "object") {
-                    throw new UpstreamError(502, {
-                        message: "Moderation model returned no token usage",
-                        requestUrl: completion.upstreamRequestUrl,
-                    });
-                }
-                addUsage(
-                    usage,
-                    openaiUsageToUsage(
-                        completion.usage as Parameters<
-                            typeof openaiUsageToUsage
-                        >[0],
-                    ),
-                );
-
-                const content = completion.choices?.[0]?.message?.content;
-                if (typeof content !== "string" || content.trim() === "") {
-                    throw new UpstreamError(502, {
-                        message: "Moderation model returned an empty verdict",
-                        requestUrl: completion.upstreamRequestUrl,
-                    });
-                }
-                results.push(parseQwenGuardVerdict(content));
-                c.set("upstreamRequestUrl", completion.upstreamRequestUrl);
-                c.set("upstreamRequestId", completion.upstreamRequestId);
             }
-
-            const body: CreateModerationResponse = {
-                id: `modr-${crypto.randomUUID()}`,
-                model: candidate.id,
-                results,
-            };
-            return Response.json(body, {
-                headers: buildUsageHeaders(candidate.id, usage),
-            });
+            return Response.json(
+                {
+                    id: `modr-${crypto.randomUUID()}`,
+                    model: candidate.id,
+                    results,
+                },
+                { headers: buildUsageHeaders(candidate.id, usage) },
+            );
         },
         c.var.track?.attempts,
         (candidate) => requireModelAttemptAccess(c, candidate),
-    ).catch((error: ServiceError) => throwTextError(error));
+    );
 }

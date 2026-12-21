@@ -106,6 +106,8 @@ export function EditableCombobox({
     );
     const hasOptions = options.length > 0;
     const hasStartContent = Boolean(startContent);
+    const canClear =
+        search && value !== "" && !disabled && !inputProps.readOnly;
     const inputRef = useRef<HTMLInputElement>(null);
 
     // Zag renders the field with defaultValue. Keep its DOM value aligned when
@@ -163,7 +165,7 @@ export function EditableCombobox({
                         )}
                     />
                 </Combobox.Input>
-                {search && value && (
+                {canClear && (
                     <SearchClearButton
                         inputRef={inputRef}
                         onClear={() => onChange("")}
@@ -171,7 +173,7 @@ export function EditableCombobox({
                         className="polli:absolute polli:bottom-1.5 polli:right-1.5"
                     />
                 )}
-                {hasOptions && !hasStartContent && !(search && value) && (
+                {hasOptions && !hasStartContent && !canClear && (
                     <Combobox.Trigger
                         aria-label="Show options"
                         className="polli-control polli:absolute polli:right-0 polli:top-0 polli:flex polli:h-full polli:w-10 polli:cursor-pointer polli:items-center polli:justify-center polli:rounded-r-lg polli:text-theme-text-muted polli:hover:text-theme-text-strong"

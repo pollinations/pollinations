@@ -1,6 +1,9 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { EditableComboboxToken } from "./EditableCombobox.tsx";
+import {
+    EditableCombobox,
+    EditableComboboxToken,
+} from "./EditableCombobox.tsx";
 
 describe("EditableComboboxToken", () => {
     it("renders an accessible interactive filter token", () => {
@@ -21,3 +24,23 @@ describe("EditableComboboxToken", () => {
         expect(markup).toContain('data-highlighted=""');
     });
 });
+
+it.each([
+    ["editable", {}, true],
+    ["disabled", { disabled: true }, false],
+    ["read-only", { readOnly: true }, false],
+])(
+    "offers to clear a search only when it is editable: %s",
+    (_, props, clears) => {
+        const markup = renderToStaticMarkup(
+            <EditableCombobox
+                search
+                value="flux"
+                options={[]}
+                onChange={() => {}}
+                {...props}
+            />,
+        );
+        expect(markup.includes('aria-label="Clear search"')).toBe(clears);
+    },
+);

@@ -361,9 +361,15 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             nextSearch,
         );
 
-        const nextDraftFilter = nextSearch.endsWith(" ")
-            ? undefined
-            : getModelQueryDraftFilter(nextQuery, true, supportedFilterKeys);
+        // Clearing the text leaves an applied filter last; it is not being typed.
+        const nextDraftFilter =
+            nextSearch.endsWith(" ") || (!nextSearch && !draftFilter)
+                ? undefined
+                : getModelQueryDraftFilter(
+                      nextQuery,
+                      true,
+                      supportedFilterKeys,
+                  );
         setDraftFilter(nextDraftFilter);
         if (!nextDraftFilter) setEditingFilterToken(undefined);
         setSearch(nextDraftFilter ? nextQuery : commitSearch(nextQuery));

@@ -6,7 +6,7 @@
  */
 import { API_BASE_URL } from "../config";
 import { cachePublic } from "./cachePublic";
-import { useAsync } from "./useAsync";
+import { type UseAsyncOptions, useAsync } from "./useAsync";
 
 /** One row of the community app directory synced from app.json. */
 export type DirectoryApp = {
@@ -115,8 +115,8 @@ const loadDirectory = cachePublic(async () => {
     });
 });
 
-export function useAppDirectory() {
-    return useAsync<DirectoryApp[]>(loadDirectory, []);
+export function useAppDirectory(options?: UseAsyncOptions) {
+    return useAsync<DirectoryApp[]>(loadDirectory, [], options);
 }
 
 export type WeeklyAppUsage = {

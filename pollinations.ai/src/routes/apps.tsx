@@ -366,7 +366,8 @@ function AppsPage() {
     const sort = search.sort ?? "fresh";
     const SortIcon = SORT_ICONS[sort];
     const navigate = useNavigate({ from: Route.fullPath });
-    const { data: apps, loading, failed } = useAppDirectory();
+    const [attempt, setAttempt] = useState(0);
+    const { data: apps, loading, failed } = useAppDirectory({ key: attempt });
 
     const { data: spotlight, loading: spotlightLoading } = useWeeklyApps();
 
@@ -547,7 +548,7 @@ function AppsPage() {
                             >
                                 <StableLabel
                                     text={
-                                        loading
+                                        loading || failed
                                             ? ""
                                             : filtered.length === apps.length
                                               ? `${apps.length} apps`
@@ -586,6 +587,15 @@ function AppsPage() {
                 {failed ? (
                     <EmptyState>
                         The app directory couldn’t be loaded right now.
+                        <span className="mt-4 block">
+                            <Button
+                                intent="neutral"
+                                size="md"
+                                onClick={() => setAttempt((n) => n + 1)}
+                            >
+                                Try again
+                            </Button>
+                        </span>
                     </EmptyState>
                 ) : loading ? (
                     <LoadingStatus>Loading apps…</LoadingStatus>

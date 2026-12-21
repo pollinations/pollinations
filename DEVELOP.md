@@ -12,6 +12,15 @@ npm test --workspace pollinations-gen       # gen.pollinations.ai tests
 npm run typecheck --workspace pollinations-gen
 npm test --workspace pollinations-enter      # enter.pollinations.ai tests
 npm run typecheck --workspace pollinations-enter
+
+# These packages are not workspaces and have their own lockfiles
+npm ci --prefix packages/polli-cli
+npm test --prefix packages/polli-cli
+npm ci --prefix packages/mcp
+npm test --prefix packages/mcp
+npm ci --prefix pollinations.ai
+npm test --prefix pollinations.ai
+npm test --prefix apps/mama-barbara
 ```
 
 Before opening a PR, format and lint the files you changed with `npm run format:changed` (Biome).
@@ -46,10 +55,11 @@ npm run decrypt-vars --workspace pollinations-enter
 npm run decrypt-vars --workspace pollinations-gen
 ```
 
-The variables are kept encrypted in `**/secrets/*.json`. If you need to edit them, run `sops edit /secrets/file.json`. This will open an editor and when you save the file, write it to the encrypted file. `enter.pollinations.ai` uses `secrets/{dev,staging,prod}.vars.json` for app/runtime secrets. Economics provider access is documented in `.claude/skills/economics-provider-collection/`. Follow the repository secret-mutation approval rules before changing any credential. (hint: set the editor env variable: `export EDITOR=/path/to/your/editor` to open with your favorite editor)
+The variables are kept encrypted in `**/secrets/*.json`. If you need to edit them, run `sops edit <service>/secrets/<file>.json` from the repository root, for example `sops edit enter.pollinations.ai/secrets/dev.vars.json`. This will open an editor and when you save the file, write it to the encrypted file. `enter.pollinations.ai` uses `secrets/{dev,staging,prod}.vars.json` for app/runtime secrets. Economics provider access is documented in `.claude/skills/economics-provider-collection/`. Follow the repository secret-mutation approval rules before changing any credential. (hint: set the editor env variable: `export EDITOR=/path/to/your/editor` to open with your favorite editor)
 
 
 ###### Common SOPS commands:
+Run these from the service directory (for example `cd enter.pollinations.ai`) and replace `secrets/dev.vars.json` with the file you need.
 | Command | Description |
 | :--- | :--- |
 | `sops -d secrets/dev.vars.json` | View decrypted content |
@@ -76,13 +86,14 @@ npm run dev:gen
 The `npm run dev` command uses `concurrently` to run all services with colored output and automatic restart on failure.
 
 ##### Debugging
-For verbose logging and debugging across all services, you can use:
+There is no root `npm start` script; use `npm run dev` (or `npm run dev:enter` / `npm run dev:gen`). Logging is configured per service in its `.dev.vars` file (for example `enter.pollinations.ai/.dev.vars`):
 
 ```bash
-DEBUG=* npm start
+LOG_LEVEL=trace   # trace, debug, info, warning, error or fatal (default: debug)
+LOG_FORMAT=text   # text or json (default: text)
 ```
 
-This will enable comprehensive debug output to help troubleshoot issues during development.
+Restart the service after changing `.dev.vars`. Use `LOG_FORMAT=json` for machine-readable log lines.
 
 ---
 

@@ -226,7 +226,9 @@ const CLIENT_CLOSED_REQUEST = 499;
 export const track = (eventType: EventType) =>
     createMiddleware<TrackEnv>(async (c, next) => {
         const log = getLogger(["hono", "track"]);
-        const startTime = new Date();
+        const startTime = new Date(
+            c.var.generationExecution?.video?.startedAt ?? Date.now(),
+        );
         const db = drizzle(c.env.DB);
 
         // Get model from resolveModel middleware

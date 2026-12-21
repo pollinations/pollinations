@@ -3,6 +3,11 @@ import { handleError } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { Hono } from "hono";
 import type { Env } from "@/env.ts";
+import {
+    generateImageOrVideoResponse,
+    type HappyWanJob,
+    type HappyWanStep,
+} from "@/image/handler.ts";
 import { authFromSnapshot } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import type {
@@ -12,6 +17,10 @@ import type {
     UpdateProviderJob,
 } from "@/middleware/generation-deduplication.ts";
 import { logger } from "@/middleware/logger.ts";
+import { imageExecutionCache } from "@/middleware/media-cache.ts";
+import { resolveModel } from "@/middleware/model.ts";
+import { withSafetyHeaders } from "@/middleware/safety.ts";
+import { track } from "@/middleware/track.ts";
 import { generationExecutorRoutes } from "@/routes/generation-executor.ts";
 import { isTextResultHeader } from "@/utils/text-cache.ts";
 
@@ -63,7 +72,7 @@ async function captureError(
 }
 
 export type DetachedGeneration = {
-    result: GenerationOutcome;
+    result: GenerationOutcome | { status: "pending"; handle: HappyWanJob };
     settlement: Promise<void>;
 };
 
@@ -72,6 +81,7 @@ function generationExecutor(
     registerCacheWrite: (promise: Promise<void>) => void,
     refusal: RefusalDetails,
     updateProviderJob?: UpdateProviderJob,
+    video?: HappyWanStep,
 ): Hono<Env> {
     const executor = new Hono<Env>()
         .use("*", async (c, next) => {
@@ -92,6 +102,7 @@ function generationExecutor(
                 originalPath: job.request.originalPath,
                 originalModel: job.request.originalModel,
                 registerCacheWrite,
+                video,
             });
             await next();
         })
@@ -99,8 +110,32 @@ function generationExecutor(
         .use("*", async (c, next) => {
             c.var.balance.balanceCheckResult = job.balanceCheckResult;
             await next();
-        })
-        .route("/", generationExecutorRoutes);
+        });
+    const completion = video?.completion;
+    if (completion) {
+        // Resume at the output boundary. No admission, scan, frame preparation,
+        // new reservation or prediction creation on the terminal alarm.
+        const { model, prompt, safetyHeaders } = completion.job;
+        executor.get(
+            "*",
+            resolveModel("generate.image"),
+            async (c, next) => {
+                if (c.var.model.resolved !== model)
+                    throw new Error("Prediction model changed");
+                c.set("safetyHeaders", safetyHeaders);
+                await next();
+            },
+            track("generate.image"),
+            imageExecutionCache,
+            async (c) =>
+                withSafetyHeaders(
+                    c,
+                    await generateImageOrVideoResponse(c, prompt),
+                ),
+        );
+    } else {
+        executor.route("/", generationExecutorRoutes);
+    }
     executor.onError((error, c) => {
         // The response body keeps only the API wording; the caller's chat notice needs the other one.
         if (error instanceof PaymentRequiredError)
@@ -138,6 +173,7 @@ export async function executeGeneration(
     body: ReadableStream<Uint8Array> | undefined,
     env: CloudflareBindings,
     updateProviderJob?: UpdateProviderJob,
+    video?: HappyWanStep,
 ): Promise<DetachedGeneration> {
     let cacheWrite: Promise<void> | undefined;
     const refusal: RefusalDetails = {};
@@ -158,9 +194,15 @@ export async function executeGeneration(
                 },
                 refusal,
                 updateProviderJob,
+                video,
             ).fetch(request, env, executionCtx),
     );
     const settlement = settled();
+    if (video?.submitted)
+        return {
+            result: { status: "pending", handle: video.submitted },
+            settlement,
+        };
 
     try {
         const failed = !response.ok;
@@ -269,6 +311,8 @@ export const generationHandoffRoutes = new Hono<Env>().post(
                 stub.updateProviderJob(nonce, expectedId, providerJob),
         );
         c.executionCtx.waitUntil(settlement);
+        if (result.status === "pending")
+            throw new Error("Only alarms can submit predictions");
         return c.json(handoffOutcome(result));
     },
 );

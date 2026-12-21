@@ -6,6 +6,7 @@ import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { Env } from "@/env.ts";
+import type { ProviderJob } from "@/middleware/generation-deduplication.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
 import {
     type FallbackCandidate,
@@ -41,6 +42,11 @@ import {
 } from "./createAndReturnVideos.ts";
 import { getGpuTokens, syncImageEnv } from "./env.ts";
 import { setKleinVpcBinding } from "./models/fluxKleinModel.ts";
+import {
+    finishHappyWan,
+    type HappyWanPrediction,
+    submitHappyWan,
+} from "./models/happyWanVideoModel.ts";
 import {
     CommunityReferenceParamsSchema,
     type ImageParams,
@@ -318,21 +324,41 @@ async function generateImageResult(
     );
 }
 
+export type HappyWanJob = ProviderJob & {
+    prompt: string;
+    safetyHeaders?: Record<string, string>;
+    startedAt: number;
+    deadlineAt: number;
+};
+
+export type HappyWanStep = {
+    startedAt: number;
+    deadlineAt: number;
+    submitted?: HappyWanJob;
+    completion?: { job: HappyWanJob; prediction: HappyWanPrediction };
+};
+
 /** Tries the requested model and its fallbacks through one modality-neutral loop. */
 async function generateMediaWithFallback(
     c: ImageContext,
     prompt: string,
     safeParams: RuntimeImageParams,
     body: Record<string, unknown>,
-): Promise<{
-    result:
-        | ImageGenerationResult
-        | VideoGenerationResult
-        | StreamedVideoGenerationResult;
-    params: RuntimeImageParams;
-    servedIndex: number;
-}> {
+): Promise<
+    | {
+          result:
+              | ImageGenerationResult
+              | VideoGenerationResult
+              | StreamedVideoGenerationResult;
+          params: RuntimeImageParams;
+          servedIndex: number;
+      }
+    | { pending: true }
+> {
+    const step = c.var.generationExecution?.video;
+    const completion = step?.completion;
     const shouldFallback = (error: unknown, candidate: FallbackCandidate) => {
+        if (step && Date.now() >= step.deadlineAt) return false;
         if (
             candidate.definition?.provider === "azure" &&
             candidate.definition.publisher === "OpenAI"
@@ -348,7 +374,7 @@ async function generateMediaWithFallback(
         return isRetryableFallbackError(error);
     };
     const candidates = fallbackCandidates(c.var.model);
-    const resume = c.var.generationExecution?.providerJob;
+    const resume = completion?.job ?? c.var.generationExecution?.providerJob;
     const start = resume
         ? candidates.findIndex((candidate) => candidate.id === resume.model)
         : 0;
@@ -394,6 +420,30 @@ async function generateMediaWithFallback(
                 );
                 return { result: generated, params };
             }
+            if (step && attempt.id === c.var.model.resolved) {
+                if (completion) {
+                    const generated = await finishHappyWan(
+                        completion.prediction,
+                        params as ImageParams,
+                    );
+                    return { result: generated, params };
+                }
+                const id = await submitHappyWan(
+                    prompt,
+                    params as ImageParams,
+                    step.deadlineAt,
+                );
+                step.submitted = {
+                    id,
+                    prompt,
+                    model: attempt.id,
+                    hold: c.var.walletHold,
+                    safetyHeaders: c.var.safetyHeaders,
+                    startedAt: step.startedAt,
+                    deadlineAt: step.deadlineAt,
+                };
+                return { pending: true as const };
+            }
             const video = isVideoModel(params.model);
             const generated = await runProviderAttempt<
                 | ImageGenerationResult
@@ -421,6 +471,7 @@ async function generateMediaWithFallback(
         },
         shouldFallback,
     );
+    if (result.pending) return { pending: true };
     return {
         ...result,
         servedIndex: start + index,
@@ -497,12 +548,18 @@ export async function generateImageOrVideoResponse(
             : parsedParams;
 
     try {
-        const { result, params, servedIndex } = await generateMediaWithFallback(
+        const media = await generateMediaWithFallback(
             c,
             originalPrompt,
             safeParams,
             body,
         );
+        if ("pending" in media) {
+            // The terminal alarm owns this hold and the sole billing event.
+            c.var.track.detachedExecutionTracked = true;
+            return new Response(null, { status: 202 });
+        }
+        const { result, params, servedIndex } = media;
         if (result.trackingData.pricingInput) {
             c.var.track.setPricingInput(result.trackingData.pricingInput);
         }

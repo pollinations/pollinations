@@ -2,8 +2,8 @@ import { UpstreamError } from "@shared/error.ts";
 /**
  * Generic Replicate prediction client.
  *
- * Saves the prediction id before polling every 5s until the prediction reaches
- * a terminal status. Token from REPLICATE_API_TOKEN.
+ * Durable jobs submit asynchronously. Other callers wait up to 60s on
+ * submission, then poll in process.
  *
  * Replicate has no public token CRUD API — rotation is semi-automated via
  * tools/scripts/rotation/rotate-genai-replicate.sh.
@@ -18,8 +18,7 @@ const PREFER_WAIT_SECONDS = 60;
 const POLL_INTERVAL_MS = 5000;
 // One deadline controls both Replicate's Cancel-After header and local polling
 // so the upstream and Worker ceilings cannot drift apart.
-// Allow queue time in addition to Replicate's default 30-minute runtime.
-const DEFAULT_PREDICTION_DEADLINE_MINUTES = 60;
+export const REPLICATE_DEADLINE_MS = 60 * 60_000;
 const CANCEL_REQUEST_TIMEOUT_MS = 5000;
 
 export class ReplicateError extends Error {
@@ -65,7 +64,7 @@ export function toReplicateUpstreamError(
         : error;
 }
 
-interface ReplicatePrediction<TOutput> {
+export interface ReplicatePrediction<TOutput> {
     id: string;
     status:
         | "starting"
@@ -113,24 +112,21 @@ interface RunResult<TOutput> {
     imageOutputMegapixels?: number;
 }
 
-export async function runReplicatePrediction<TInput, TOutput>(
-    opts: RunOptions<TInput>,
-): Promise<RunResult<TOutput>> {
+function replicateToken() {
     const token = getImageEnv("REPLICATE_API_TOKEN");
-    if (!token) {
+    if (!token)
         throw new Error("REPLICATE_API_TOKEN environment variable is required");
-    }
+    return token;
+}
 
-    const { model, version, input, signal } = opts;
-    const job = providerJob.getStore();
-    const now = Date.now();
-    const deadlineAt =
-        (job?.admittedAt ?? now) + DEFAULT_PREDICTION_DEADLINE_MINUTES * 60_000;
-    const seconds = Math.floor((deadlineAt - now) / 1000);
-    // Replicate accepts Cancel-After values of at least five seconds.
-    if (!job?.id && seconds < 5)
+export async function submitReplicatePrediction<TOutput>(
+    { model, version, input, signal }: RunOptions<unknown>,
+    deadlineAt: number,
+    wait = false,
+) {
+    const seconds = Math.ceil((deadlineAt - Date.now()) / 1000);
+    if (seconds < 5)
         throw new ReplicateError("Prediction deadline exceeded", 504);
-
     // Two endpoints: POST /v1/models/{owner}/{name}/predictions for official
     // models (no version), POST /v1/predictions for pinned version in body.
     const url = version
@@ -139,56 +135,76 @@ export async function runReplicatePrediction<TInput, TOutput>(
     const body: Record<string, unknown> = { input };
     if (version) body.version = version;
 
+    return replicateFetch<ReplicatePrediction<TOutput>>(replicateToken(), {
+        method: "POST",
+        url,
+        body,
+        prefer: wait ? `wait=${PREFER_WAIT_SECONDS}` : undefined,
+        signal,
+        cancelAfter: seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`,
+    });
+}
+
+export function pollReplicateOnce<TOutput>(
+    id: string,
+    signal?: AbortSignal,
+    url?: string,
+) {
+    return replicateFetch<ReplicatePrediction<TOutput>>(replicateToken(), {
+        method: "GET",
+        url: url || `${API_BASE}/predictions/${encodeURIComponent(id)}`,
+        signal,
+    });
+}
+
+export function predictionPending(prediction: ReplicatePrediction<unknown>) {
+    return (
+        prediction.status === "starting" || prediction.status === "processing"
+    );
+}
+
+export async function runReplicatePrediction<TInput, TOutput>(
+    opts: RunOptions<TInput>,
+): Promise<RunResult<TOutput>> {
+    const job = providerJob.getStore();
+    const deadlineAt = (job?.admittedAt ?? Date.now()) + REPLICATE_DEADLINE_MS;
     let prediction: ReplicatePrediction<TOutput> = job?.id
         ? { id: job.id, status: "processing" }
-        : await replicateFetch<ReplicatePrediction<TOutput>>(token, {
-              method: "POST",
-              url,
-              body,
-              prefer: job ? undefined : `wait=${PREFER_WAIT_SECONDS}`,
-              signal,
-              cancelAfter:
-                  seconds % 60 === 0 ? `${seconds / 60}m` : `${seconds}s`,
-          });
-    if (
-        job &&
-        !job.id &&
-        (prediction.status === "starting" || prediction.status === "processing")
-    ) {
+        : await submitReplicatePrediction<TOutput>(opts, deadlineAt, !job);
+    if (job && !job.id && predictionPending(prediction)) {
         if (!prediction.id)
             throw new Error("Replicate returned no prediction id");
         await job.onSubmitted(prediction.id);
     }
-    const pollUrl =
-        prediction.urls?.get || `${API_BASE}/predictions/${prediction.id}`;
-    const cancelUrl =
-        prediction.urls?.cancel ||
-        `${API_BASE}/predictions/${prediction.id}/cancel`;
-
     let pollImmediately = Boolean(job?.id);
-    while (
-        prediction.status === "starting" ||
-        prediction.status === "processing"
-    ) {
+    const { id, urls } = prediction;
+    while (predictionPending(prediction)) {
         const remainingMs = deadlineAt - Date.now();
-        if (remainingMs <= 0) {
-            await cancelReplicatePrediction(token, cancelUrl);
+        if (!pollImmediately && remainingMs > 0)
+            await sleep(Math.min(POLL_INTERVAL_MS, remainingMs));
+        pollImmediately = false;
+        if (Date.now() >= deadlineAt) {
+            await cancelReplicatePrediction(
+                replicateToken(),
+                urls?.cancel || `${API_BASE}/predictions/${id}/cancel`,
+            );
             throw new ReplicateError(
-                `Replicate prediction ${prediction.id} timed out after ${DEFAULT_PREDICTION_DEADLINE_MINUTES}m (status=${prediction.status})`,
+                `Replicate prediction ${id} timed out after 60m (status=${prediction.status})`,
                 504,
             );
         }
-        if (!pollImmediately)
-            await sleep(Math.min(POLL_INTERVAL_MS, remainingMs));
-        pollImmediately = false;
-        if (Date.now() >= deadlineAt) continue;
-        prediction = await replicateFetch<ReplicatePrediction<TOutput>>(token, {
-            method: "GET",
-            url: pollUrl,
-            signal,
-        });
+        prediction = await pollReplicateOnce<TOutput>(
+            id,
+            opts.signal,
+            urls?.get,
+        );
     }
+    return replicateResult(prediction);
+}
 
+export function replicateResult<TOutput>(
+    prediction: ReplicatePrediction<TOutput>,
+): RunResult<TOutput> {
     if (
         prediction.status === "failed" ||
         prediction.status === "canceled" ||

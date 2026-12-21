@@ -1,6 +1,8 @@
 import {
     createExecutionContext,
+    evictDurableObject,
     listDurableObjectIds,
+    runDurableObjectAlarm,
     runInDurableObject,
     SELF,
     waitOnExecutionContext,
@@ -11,6 +13,7 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, onTestFinished, vi } from "vitest";
+import type { HappyWanJob } from "@/image/handler.ts";
 import type {
     GenerationJob,
     GenerationOutcome,
@@ -72,6 +75,187 @@ afterEach(() => {
 });
 
 describe("GenerationCoordinator", () => {
+    it.each([false, true])(
+        "resumes HappyWan after eviction and disconnect (deadline reached=%s)",
+        async (expired) => {
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            env.REPLICATE_API_TOKEN = "workers-test-only";
+            env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
+            onTestFinished(() => {
+                env.GENERATION_EXECUTION_ORIGIN = undefined;
+            });
+            const tinybird = createMockTinybird();
+            const calls: string[] = [];
+            const output = new Uint8Array([0, 0, 0, 24, 1, 2, 3, 4]);
+            const model = "alibaba/happywan-prime";
+            const id = "pred_long";
+            let polls = 0;
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const req = new Request(input, init);
+                    const url = new URL(req.url);
+                    if (url.host === "api.replicate.com") {
+                        calls.push(`${req.method} ${url.pathname}`);
+                        if (req.method === "POST") {
+                            expect(req.headers.get("prefer")).toBeNull();
+                            expect(req.headers.get("cancel-after")).toBe("60m");
+                            return Response.json(
+                                { id, status: "starting" },
+                                { status: 201 },
+                            );
+                        }
+                        polls++;
+                        if (polls === 1)
+                            return new Response(null, { status: 503 });
+                        if (polls === 2)
+                            return Response.json({ id, status: "processing" });
+                        return Response.json({
+                            id,
+                            status: "succeeded",
+                            output: "https://replicate.delivery/out.mp4",
+                            metrics: {
+                                billing: {
+                                    resolution_target: "720p",
+                                    video_output_duration_seconds: 8,
+                                },
+                            },
+                        });
+                    }
+                    if (url.host === "replicate.delivery") {
+                        calls.push("download");
+                        return new Response(output, {
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-length": String(output.length),
+                            },
+                        });
+                    }
+                    if (url.pathname === "/v0/pipes/public_model_stats.json")
+                        return Response.json({ data: [] });
+                    const handler = tinybird.handlerMap[url.host];
+                    if (handler) return handler(req);
+                    throw new Error(`Unexpected outbound host: ${url.host}`);
+                },
+            );
+            const before = await getUserBalance(drizzle(env.DB), userId);
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const url = `https://gen.pollinations.ai/video/long-${crypto.randomUUID()}?model=${model}&seed=42&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4&resolution=720p`;
+            const request = (signal?: AbortSignal) =>
+                new Request(url, {
+                    headers: { authorization: `Bearer ${key}` },
+                    signal,
+                });
+            const asyncRequest = request();
+            asyncRequest.headers.set("Prefer", "respond-async");
+            expect((await SELF.fetch(asyncRequest)).status).toBe(202);
+            const submit = `POST /v1/models/${model}/predictions`;
+            const poll = `GET /v1/predictions/${id}`;
+            await vi.waitFor(() => expect(calls).toEqual([submit]));
+            const [coordinatorId] = await newJobCoordinatorIds(existing);
+            const stub = env.GENERATION_COORDINATOR.get(coordinatorId);
+            const read = () =>
+                runInDurableObject(stub, async (_, state) => ({
+                    job: await state.storage.get<
+                        GenerationJob & { handle: HappyWanJob }
+                    >("job"),
+                    alarm: await state.storage.getAlarm(),
+                }));
+            await vi.waitFor(async () =>
+                expect((await read()).job?.handle?.id).toBe(id),
+            );
+            const { job, alarm } = await read();
+            if (!job || !alarm) throw new Error("Missing prediction alarm");
+            if (!job.handle.hold) throw new Error("Missing wallet hold");
+            expect(job.handle.deadlineAt - job.handle.startedAt).toBe(
+                60 * 60_000,
+            );
+            expect(alarm - job.handle.startedAt).toBeGreaterThanOrEqual(5000);
+            await evictDurableObject(stub);
+            const clock = vi
+                .spyOn(Date, "now")
+                .mockReturnValue(job.handle.startedAt + 16 * 60_000);
+            for (let i = 1; i <= 2; i++) {
+                expect(await runDurableObjectAlarm(stub)).toBe(true);
+                expect(polls).toBe(i);
+                const pending = await read();
+                expect(pending.job?.handle).toEqual(job.handle);
+                expect(pending.alarm).toBe(Date.now() + 15_000);
+                clock.mockReturnValue(Date.now() + 15_000);
+            }
+            expect(
+                tinybird.state.events.filter((e) => e.isBilledUsage),
+            ).toHaveLength(0);
+            const waiters = () =>
+                runInDurableObject(stub, (c) => Reflect.get(c, "waiters").size);
+            const abort = new AbortController();
+            const first = SELF.fetch(request(abort.signal)).catch(
+                (error: Error) => error,
+            );
+            await vi.waitFor(async () => expect(await waiters()).toBe(1));
+            abort.abort();
+            expect(await first).toMatchObject({ name: "AbortError" });
+            const ctx = createExecutionContext();
+            const joined = worker.fetch(request(), env, ctx);
+            await vi.waitFor(async () => expect(await waiters()).toBe(2));
+            // The Workers clock and local SQLite clock are independent.
+            const hold = job.handle.hold.id;
+            const aged = await env.DB.prepare(
+                "UPDATE wallet_hold SET created_at = unixepoch() - 1260 WHERE id = ?",
+            )
+                .bind(hold)
+                .run();
+            expect(aged.meta.changes).toBe(1);
+            clock.mockReturnValue(
+                expired
+                    ? job.handle.deadlineAt
+                    : job.handle.startedAt + 21 * 60_000,
+            );
+            expect(await runDurableObjectAlarm(stub)).toBe(true);
+            const response = await joined;
+            expect(
+                await env.DB.prepare("SELECT id FROM wallet_hold WHERE id = ?")
+                    .bind(hold)
+                    .first(),
+            ).toBeNull();
+            if (expired) {
+                expect(response.status).toBe(504);
+                expect(await response.text()).toContain("timed out");
+                await waitOnExecutionContext(ctx);
+                expect(calls).toEqual([submit, poll, poll]);
+                expect(
+                    tinybird.state.events.filter((e) => e.isBilledUsage),
+                ).toHaveLength(0);
+                expect((await stub.status(userId))?.status).toBe("failed");
+                return;
+            }
+            expect((await stub.status(userId))?.status).toBe("succeeded");
+            expect(response.status).toBe(200);
+            expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+                output,
+            );
+            await waitOnExecutionContext(ctx);
+            const cached = await SELF.fetch(request());
+            expect(cached.headers.get("x-cache")).toBe("HIT");
+            expect(new Uint8Array(await cached.arrayBuffer())).toEqual(output);
+            expect(await env.MEDIA.has(job.cache.key)).toBe(true);
+            expect(calls).toEqual([submit, poll, poll, poll, "download"]);
+            const billed = tinybird.state.events.filter((e) => e.isBilledUsage);
+            expect(billed).toHaveLength(1);
+            expect(billed[0].modelProviderUsed).toBe("replicate");
+            expect(billed[0].totalPrice).toBeCloseTo(8 * 0.14, 8);
+            const after = await getUserBalance(drizzle(env.DB), userId);
+            expect(before.packBalance - after.packBalance).toBeCloseTo(
+                billed[0].totalPrice,
+                8,
+            );
+            expect(after.tierBalance).toBe(before.tierBalance);
+        },
+    );
+
     it.each([false, true])(
         "delivers uncached Gemini OCR to both joined callers (fallback=%s)",
         async (fallback) => {
@@ -1338,7 +1522,7 @@ describe("GenerationCoordinator", () => {
     });
 
     it.each([false, true])(
-        "resumes an interrupted HappyWan edit once across disconnect, rejoin and R2 replay (origin=%s)",
+        "resumes an interrupted caller-list HappyWan edit once across disconnect, rejoin and R2 replay (origin=%s)",
         { timeout: 15_000 },
         async (origin) => {
             const { key, userId } = await createTestApiKey({
@@ -1412,7 +1596,7 @@ describe("GenerationCoordinator", () => {
                     throw new Error(`Unexpected host ${url.host}`);
                 },
             );
-            const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?model=alibaba/happywan-prime&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4&seed=42`;
+            const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?model=alibaba/happywan-prime,alibaba/happywan&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4&seed=42`;
             const request = (signal?: AbortSignal) =>
                 new Request(url, {
                     signal,

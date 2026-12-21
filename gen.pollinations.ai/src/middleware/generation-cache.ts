@@ -5,6 +5,7 @@ import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
+import type { HappyWanStep } from "@/image/handler.ts";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 import type { StoredInput } from "@/middleware/multipart-inputs.ts";
@@ -125,6 +126,7 @@ export type GenerationCacheVariables = {
         cacheKey: string;
         originalPath?: string;
         originalModel?: string;
+        video?: HappyWanStep;
         registerCacheWrite: (promise: Promise<void>) => void;
     };
 };
@@ -391,6 +393,7 @@ export function createGenerationExecutionCache(
 
         c.set("generationCache", { adapter, key: cacheKey });
         await next();
+        if (execution.video?.submitted) return;
 
         const cacheWrite = capture(c, adapter, cacheKey);
         if (!cacheWrite) {

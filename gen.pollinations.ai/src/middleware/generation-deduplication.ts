@@ -71,6 +71,7 @@ export type GenerationJob = {
     requestId: string;
     balanceCheckResult: BalanceCheckResult;
     safetyScanSettled?: boolean;
+    pollHappyWan?: boolean;
 };
 
 export type GenerationOutcome =
@@ -169,12 +170,20 @@ async function createJob(
     // executor authenticates from authSnapshot, not from this parameter.
     replayUrl.searchParams.delete("key");
 
+    const model = c.var.model;
+    const pollHappyWan =
+        !c.var.generationRequestUrl &&
+        replayMethod === "GET" &&
+        (model?.resolved === "alibaba/happywan" ||
+            model?.resolved === "alibaba/happywan-prime") &&
+        !model.requested.includes(",");
     const job: GenerationJob = {
+        ...(pollHappyWan && { pollHappyWan }),
         cache: { storage: adapter.storage, key },
         request: {
             url: replayUrl.href,
             method: replayMethod,
-            ...(c.var.generationRequestUrl && {
+            ...((c.var.generationRequestUrl || pollHappyWan) && {
                 originalPath: getRoutePath(c),
                 originalModel: c.var.model?.requested,
             }),

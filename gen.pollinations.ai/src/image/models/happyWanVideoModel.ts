@@ -9,7 +9,10 @@ import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { toDataUri } from "../utils/imageDownload.ts";
 import {
+    type ReplicatePrediction,
+    replicateResult,
     runReplicatePrediction,
+    submitReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
 import { videoBody } from "../utils/videoBody.ts";
@@ -60,11 +63,7 @@ function rejectExtendReferences(params: ImageParams) {
     }
 }
 
-export async function callHappyWanAPI(
-    prompt: string,
-    safeParams: ImageParams,
-    variant: HappyWanVariant,
-): Promise<StreamedVideoGenerationResult> {
+async function happyWanInput(prompt: string, safeParams: ImageParams) {
     const images = safeParams.image ?? [];
     const hasReference =
         (safeParams.reference_images?.length ?? 0) > 0 ||
@@ -88,7 +87,7 @@ export async function callHappyWanAPI(
     const followsSource = taskType === "edit" || taskType === "extend";
     const aspect = followsSource ? "adaptive" : happyWanAspect(safeParams);
 
-    const input = {
+    return {
         prompt,
         duration: taskType === "edit" ? -1 : requestedDuration,
         // 480p is the cheapest tier and the registry's base rate.
@@ -108,16 +107,62 @@ export async function callHappyWanAPI(
             ? { reference_audios: safeParams.reference_audios }
             : {}),
     };
+}
 
+export type HappyWanPrediction = ReplicatePrediction<string | string[]>;
+
+export async function submitHappyWan(
+    prompt: string,
+    params: ImageParams,
+    deadlineAt: number,
+) {
+    const input = await happyWanInput(prompt, params);
+    const prediction = await submitReplicatePrediction<string | string[]>(
+        {
+            model: params.model,
+            input,
+        },
+        deadlineAt,
+    ).catch(happyWanError);
+    if (!prediction.id) throw new Error("Missing Replicate prediction ID");
+    return prediction.id;
+}
+
+function happyWanError(error: unknown): never {
+    throw toReplicateUpstreamError(error, "HappyWan generation failed");
+}
+
+export async function callHappyWanAPI(
+    prompt: string,
+    safeParams: ImageParams,
+    variant: HappyWanVariant,
+): Promise<StreamedVideoGenerationResult> {
+    const input = await happyWanInput(prompt, safeParams);
     const result = await runReplicatePrediction<
         typeof input,
         string | string[]
     >({
         model: HAPPYWAN_MODELS[variant],
         input,
-    }).catch((err) => {
-        throw toReplicateUpstreamError(err, "HappyWan generation failed");
-    });
+    }).catch(happyWanError);
+    return happyWanVideo(result, safeParams);
+}
+
+export async function finishHappyWan(
+    prediction: HappyWanPrediction,
+    params: ImageParams,
+) {
+    try {
+        return happyWanVideo(replicateResult(prediction), params);
+    } catch (error) {
+        happyWanError(error);
+    }
+}
+
+function happyWanVideo(
+    result: ReturnType<typeof replicateResult<string | string[]>>,
+    safeParams: ImageParams,
+) {
     const resolution =
         result.videoBilling?.resolution_target ?? result.videoResolutionTarget;
     const billedSeconds =
@@ -144,7 +189,7 @@ export async function callHappyWanAPI(
             message: "Replicate returned no HappyWan video URL.",
         });
     }
-    return downloadHappyWan(output, requestedDuration, {
+    return downloadHappyWan(output, safeParams.duration ?? 5, {
         actualModel: safeParams.model,
         usage: { completionVideoSeconds: billedSeconds },
         pricingInput: { resolution },

@@ -1,4 +1,15 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+    type HappyWanJob,
+    type HappyWanStep,
+    syncImageEnvironment,
+} from "@/image/handler.ts";
+import type { HappyWanPrediction } from "@/image/models/happyWanVideoModel.ts";
+import {
+    pollReplicateOnce,
+    predictionPending,
+    REPLICATE_DEADLINE_MS,
+} from "@/image/utils/replicateClient.ts";
 import type {
     AsyncJobRecord,
     GenerationCacheIdentity,
@@ -24,6 +35,7 @@ const BODY_CHUNK_BYTES = 1_000_000;
 type PersistedJob = GenerationJob & {
     bodyChunks: number;
     started: boolean;
+    handle?: HappyWanJob;
 };
 
 /** Splits a streamed request body into storage-sized values. */
@@ -280,15 +292,27 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         });
 
         if (!stored) return;
-        const { bodyChunks, started, ...job } = stored;
+        const { bodyChunks, started, handle, ...job } = stored;
 
         let settlement: Promise<void> | undefined;
         try {
-            if (await cacheExists(this.env, job.cache)) {
+            let video: HappyWanStep | undefined;
+            if (handle) {
+                const prediction = await this.poll(handle);
+                if (!prediction) return;
+                // Claim finalization before any fallible output work, including
+                // a possible fal fallback. A reset now recovers only from R2.
+                if (!(await this.saveHandle(stored, undefined))) return;
+                video = {
+                    startedAt: handle.startedAt,
+                    deadlineAt: handle.deadlineAt,
+                    completion: { job: handle, prediction },
+                };
+            } else if (await cacheExists(this.env, job.cache)) {
                 await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
-            if (started && !job.providerJob) {
+            if (started && !job.providerJob && !handle) {
                 await this.finish(
                     unavailable("Detached generation was interrupted"),
                     bodyChunks,
@@ -303,7 +327,13 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             if (job.providerJob) await this.ctx.storage.setAlarm(endsAt);
             const body = await this.restoreBody(bodyChunks);
             const origin = this.env.GENERATION_EXECUTION_ORIGIN;
-            if (origin) {
+            if (job.pollHappyWan) {
+                const startedAt = job.admittedAt ?? Date.now();
+                video ??= {
+                    startedAt,
+                    deadlineAt: startedAt + REPLICATE_DEADLINE_MS,
+                };
+            } else if (origin) {
                 this.step.handoff = job;
                 await this.finish(
                     await this.executeAtOrigin(origin, nonce, body),
@@ -317,8 +347,15 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 this.env,
                 (expectedId, providerJob) =>
                     this.updateProviderJob(nonce, expectedId, providerJob),
+                video,
             );
             settlement = execution.settlement;
+            if (execution.result.status === "pending") {
+                const { handle } = execution.result;
+                if (await this.saveHandle(stored, handle))
+                    await this.schedulePoll(handle);
+                return;
+            }
             await this.finish(execution.result, bodyChunks);
         } catch {
             this.step = undefined;
@@ -326,7 +363,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             if (
                 pending?.providerJob &&
                 pending.admittedAt &&
-                Date.now() - pending.admittedAt < 60 * 60_000
+                Date.now() - pending.admittedAt < REPLICATE_DEADLINE_MS
             ) {
                 await this.ctx.storage.setAlarm(Date.now() + 2000);
                 return;
@@ -340,6 +377,53 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
             this.step = undefined;
             if (settlement) await settlement;
         }
+    }
+
+    // A cache-hit join can retire the job while the provider fetch is in flight.
+    private async saveHandle(
+        stored: PersistedJob,
+        handle: HappyWanJob | undefined,
+    ) {
+        const current = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+        if (current?.requestId !== stored.requestId) return false;
+        await this.ctx.storage.put(JOB_KEY, { ...current, handle });
+        return true;
+    }
+
+    private async schedulePoll(handle: HappyWanJob) {
+        const now = Date.now();
+        const delay = Math.min(
+            15_000,
+            5000 + Math.floor((now - handle.startedAt) / 60_000) * 5000,
+        );
+        await this.ctx.storage.setAlarm(
+            Math.min(now + delay, handle.deadlineAt),
+        );
+    }
+
+    private async poll(
+        handle: HappyWanJob,
+    ): Promise<HappyWanPrediction | undefined> {
+        if (Date.now() >= handle.deadlineAt) {
+            return {
+                id: handle.id,
+                status: "canceled",
+                error: "Replicate prediction timed out after 60m",
+            };
+        }
+        syncImageEnvironment(this.env);
+        try {
+            const prediction = await pollReplicateOnce<string | string[]>(
+                handle.id,
+                AbortSignal.timeout(30_000),
+            );
+            if (prediction.id === handle.id && !predictionPending(prediction))
+                return prediction;
+        } catch {
+            // A failed status read says nothing about the running prediction.
+            // Retrying a GET is safe, resubmitting the job is not.
+        }
+        await this.schedulePoll(handle);
     }
 
     /**

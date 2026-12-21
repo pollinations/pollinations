@@ -37,8 +37,6 @@ export type Env = {
         };
         REFUSAL_METRICS?: AnalyticsEngineDataset;
         REFUSAL_SERVICE?: string;
-        AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256?: string;
-        AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL?: string;
         ACCOUNT_RATE_LIMITER?: RateLimit;
         ACTION_RATE_LIMITER?: RateLimit;
         DEVICE_CODE_APP_RATE_LIMITER?: RateLimit;

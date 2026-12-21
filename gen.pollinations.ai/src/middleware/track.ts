@@ -1264,9 +1264,11 @@ function emptyAnswerNote(output: unknown): ErrorData | undefined {
     }[];
     const finishes = new Map<number, ChoiceFinish>();
     for (const event of events) {
-        for (const choice of event?.choices ?? []) {
-            if (hasChatOutput(choice.message ?? choice.delta)) return undefined;
-            if (choice.finish_reason == null) continue;
+        const choices = Array.isArray(event?.choices) ? event.choices : [];
+        for (const choice of choices) {
+            if (hasChatOutput(choice?.message ?? choice?.delta))
+                return undefined;
+            if (choice?.finish_reason == null) continue;
             const index = choice.index ?? 0;
             finishes.set(index, {
                 finish_reason: choice.finish_reason,

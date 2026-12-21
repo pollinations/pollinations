@@ -710,6 +710,41 @@ it("compares native and normalized empty finishes by diagnostic", () => {
     ).toBe("chat_empty_unknown");
 });
 
+it("falls back after a provider error finish on '/v1/responses'", async () => {
+    const model = "xiaomi/mimo-v2.6-pro";
+    const prompt = `Responses error finish ${crypto.randomUUID()}`;
+    const { response, text, calls } = await chatThroughHandler(
+        model,
+        ["api.novita.ai", "api.deepinfra.com"],
+        async (request) => {
+            const failed = new URL(request.url).hostname === "api.novita.ai";
+            return Response.json({
+                model,
+                choices: [
+                    {
+                        message: {
+                            role: "assistant",
+                            content: failed ? "" : "Recovered answer",
+                        },
+                        finish_reason: failed ? "error" : "stop",
+                    },
+                ],
+                usage,
+            });
+        },
+        false,
+        prompt,
+        {
+            path: "/v1/responses",
+            body: { model, stream: false, input: prompt },
+        },
+    );
+    expect(response.status, text).toBe(200);
+    expect(calls).toBe(2);
+    expect(JSON.parse(text).status).toBe("completed");
+    expect(text).toContain("Recovered answer");
+});
+
 it("returns an empty Gemini answer from the first route and notes its native finish", async () => {
     vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
     const model = "google/gemini-4-neon";

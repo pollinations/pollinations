@@ -204,7 +204,9 @@ function usageHeaders(
     return headers;
 }
 
-function publicChatCompletion(completion: ChatCompletion): ChatCompletion {
+export function publicChatCompletion(
+    completion: ChatCompletion,
+): ChatCompletion {
     // InferencePort also attaches its `payg_*` ledger to the top level of
     // non-streaming responses; the stream path strips it in public.ts.
     const publicCompletion = withoutPayg({

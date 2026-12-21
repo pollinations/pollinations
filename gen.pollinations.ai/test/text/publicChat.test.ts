@@ -741,6 +741,7 @@ data: [DONE]
         expect(response.status, text).toBe(stream ? 200 : 502);
         expect(events.find((event) => event.isFinal)).toMatchObject({
             isBilledUsage: false,
+            totalCost: 0,
             totalPrice: 0,
         });
         expect(balance.packBalance).toBe(100);

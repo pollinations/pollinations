@@ -1210,7 +1210,14 @@ export async function trackResponse(
         servedBy: candidate.definition ?? requestTracking.modelDefinition,
         quotedBy,
         output: modelUsage.output,
-        input: billingInput,
+        // A waived empty answer cost the provider's caller nothing.
+        input:
+            emptyChat?.billed === false
+                ? {
+                      ...billingInput,
+                      providerBilling: { units: 0, unitCost: 0 },
+                  }
+                : billingInput,
     });
     return {
         responseStatus: emptyChat?.status ?? response.status,

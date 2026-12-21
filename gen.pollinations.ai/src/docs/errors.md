@@ -60,11 +60,11 @@ Non-streaming Chat Completions and Chat-adapted Responses return `400 output_tok
 
 A provider can also reject the limit itself, for example a limit below its minimum. Gen does the same before sending on routes with a known minimum. Both return the same `400 output_token_limit_exceeded` without charge. Increase the limit before retrying.
 
-An exhausted output limit is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A `502 empty_response` is retryable. Providers charge for the tokens of an empty answer, so it is billed from provider-reported usage too. If a fallback answers, only that answer is billed.
+An exhausted output limit is billed from provider-reported usage, including input and reasoning tokens. It skips fallback. A `502 empty_response` is retryable. Providers charge for the tokens of an empty answer, so it is billed from provider-reported usage too. OpenRouter answers covered by its zero completion insurance are the exception and carry no charge. If a fallback answers, only that answer is billed.
 
 When every Chat Completions stream choice finishes without an answer, the error event carries `400 output_token_limit_exceeded` if they ended with `finish_reason: "length"` under a caller-supplied limit, and `502 empty_response` otherwise. The stream may already have HTTP status `200`. The error follows validated usage and replaces `[DONE]`.
 
-Both errors are billed from provider-reported usage, as in non-streaming responses. An answer cut to nothing by a caller's `stop` sequence is returned normally. Neither error is cached. A retry starts a new generation and can incur its own charge. Partial answers, tool calls, refusals and media retain their normal behavior.
+Both errors are billed from provider-reported usage, as in non-streaming responses. OpenRouter answers covered by its zero completion insurance are not billed. An answer cut to nothing by a caller's `stop` sequence is returned normally. Neither error is cached. A retry starts a new generation and can incur its own charge. Partial answers, tool calls, refusals and media retain their normal behavior.
 
 For non-streaming Gemini 3.8 Flash requests with an image in the last user message, an empty assistant completion with an explicit `stop` and valid usage is returned as an uncached `200` with empty text. This can occur when an image contains no text to transcribe. The request skips fallback. Retrying starts a new generation and bills its usage again.
 

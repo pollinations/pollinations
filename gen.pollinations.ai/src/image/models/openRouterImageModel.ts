@@ -14,6 +14,10 @@ import {
 } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
+    GROK_IMAGE_2_ASPECT_RATIOS,
+    resolveGrokImageAspectRatio,
+} from "../utils/grokImageAspectRatio.ts";
+import {
     base64ToBuffer,
     detectMimeType,
     downloadUserImage,
@@ -736,7 +740,10 @@ export async function callOpenRouterGrokImagineImage2API(
         },
     };
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio = resolveGrokImageAspectRatio(
+        safeParams,
+        GROK_IMAGE_2_ASPECT_RATIOS,
+    );
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (inputReferences.length > 0) {
         requestBody.input_references = inputReferences;

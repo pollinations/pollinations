@@ -23,21 +23,6 @@
       "publicKeyFingerprint": "SHA256:d/BPmXx84+motnisbrS3qzI1twWsCGJ7QLUoerMu2ss",
       "hostKeyFingerprint": "SHA256:RqwxyctpdlSwo8d8donROXW7149AcjUDYEX/lDWzcO4",
       "secretFile": "secrets/polli-prod.vars.json"
-    },
-    "lixsearch": {
-      "name": "lixsearch-prod",
-      "size": "Standard_D4as_v6",
-      "vcpus": 4,
-      "memoryGB": 16,
-      "osDiskGB": 256,
-      "storageSku": "StandardSSD_LRS",
-      "publicIp": "172.174.39.180",
-      "privateIp": "10.42.1.5",
-      "networkSecurityGroup": "nsg-lixsearch-prod",
-      "publicKey": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMZWYcdFsXF8kh1dWooIBwfUqO7DoljPfLgQ/RlXfIxN pollinations-lixsearch-prod-azure-2026",
-      "publicKeyFingerprint": "SHA256:pOtP1N/cZ8eNCFvrJpNgmW2rlwArtLhUcVFAmvodcDE",
-      "hostKeyFingerprint": "SHA256:2HkyEuXTIJxuAyiK3t/ij/D/dSsg+j2uO+TsVr3grAE",
-      "secretFile": "secrets/lixsearch-prod.vars.json"
     }
   }
 }

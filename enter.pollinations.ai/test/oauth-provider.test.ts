@@ -259,8 +259,13 @@ describe("Better Auth OAuth Provider", () => {
             const info = await SELF.fetch(`${BASE}/api/auth/oauth2/userinfo`, {
                 headers: { Authorization: `Bearer ${token.access_token}` },
             });
-            const { role } = (await info.json()) as { role?: string };
-            expect(role).not.toBe("admin");
+            // Sign-out clears the token's session, so it reads as a plain user.
+            // An expired session makes Better Auth reject the token itself.
+            if (reason === "expired") expect(info.status).toBe(401);
+            else {
+                expect(info.status).toBe(200);
+                expect(await info.json()).toMatchObject({ role: "user" });
+            }
         },
     );
 
@@ -322,9 +327,9 @@ test("both private image URLs redirect only raster candidates to Enter", async (
 
 test.for(["google", "github"] as const)(
     "a %s sign-in resumes the signed OAuth request",
-    async (provider, { sessionToken, mocks }) => {
+    async (provider, { mocks }) => {
         await mocks.enable(provider, "tinybird");
-        const authorization = await authorize(sessionToken);
+        const authorization = await authorize();
         const loginPage = new URL(
             authorization.headers.get("Location") || "",
             BASE,
@@ -374,8 +379,6 @@ test.for(["google", "github"] as const)(
         );
         expect(tampered.status).toBe(400);
 
-        const existing = `better-auth.session_token=${sessionToken}`;
-        context.headers.set("Cookie", existing);
         context.headers.set("Origin", BASE);
         const social = await SELF.fetch(`${BASE}/api/auth/sign-in/social`, {
             method: "POST",
@@ -392,7 +395,7 @@ test.for(["google", "github"] as const)(
         );
         const completed = await SELF.fetch(callback, {
             headers: {
-                Cookie: `${existing}; ${social.headers.get("Set-Cookie")}`,
+                Cookie: social.headers.get("Set-Cookie") || "",
                 Accept: "text/html",
             },
             redirect: "manual",

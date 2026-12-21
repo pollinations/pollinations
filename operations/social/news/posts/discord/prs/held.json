@@ -32,11 +32,6 @@
         "deploy-cloudflare-production.yml:Deploy apps/news-mcp"
       ]
     },
-    "23812": {
-      "merge_sha": "3d4f5df92c4296356a70f71fda95570460f69c9c",
-      "merged_at": "2026-12-21T15:14:13Z",
-      "required": []
-    },
     "23817": {
       "merge_sha": "6f1f9e7cd3443327720bec7c58dadac022f56f73",
       "merged_at": "2026-12-21T15:11:28Z",

@@ -33,6 +33,8 @@ export function useModelStats(): { stats: ModelStats; loading: boolean } {
             try {
                 const response = await fetch(
                     `${config.genBaseUrl}/models/stats`,
+                    // Lists wait for these optional stats, but not for long.
+                    { signal: AbortSignal.timeout(5000) },
                 );
                 if (!response.ok) {
                     throw new Error(`API error: ${response.status}`);

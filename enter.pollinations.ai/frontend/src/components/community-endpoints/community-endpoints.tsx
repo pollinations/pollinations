@@ -212,6 +212,13 @@ export function CommunityEndpoints({
         await onChange?.();
     }
 
+    // The listing goes at once and the dialog closes; the refresh runs behind.
+    function finishDelete(id: string): void {
+        setEndpoints((current) => current.filter((item) => item.id !== id));
+        void loadEndpoints();
+        void onChange?.();
+    }
+
     async function handleDeleteAgent(): Promise<void> {
         if (!deletingAgent) return;
         const target = deletingAgent;
@@ -222,8 +229,7 @@ export function CommunityEndpoints({
                 param: { id: target.id },
             });
             if (!response.ok) throw new Error(await readError(response));
-            await loadEndpoints();
-            await onChange?.();
+            finishDelete(target.id);
         } catch (thrown) {
             setError(resourceActionError("delete", "the agent", thrown));
         } finally {
@@ -296,8 +302,7 @@ export function CommunityEndpoints({
                 param: { id: target.id },
             });
             if (!response.ok) throw new Error(await readError(response));
-            await loadEndpoints();
-            await onChange?.();
+            finishDelete(target.id);
         } catch (thrown) {
             setError(
                 resourceActionError(
@@ -429,7 +434,8 @@ export function CommunityEndpoints({
     // Agents and models wait for their own requests inside the card, so the
     // tabs, and the Apps tab with its own data, stay usable meanwhile.
     const loading = isLoading || publishAccess === undefined;
-    const endpointsPending = loading || (!!error && !hasLoaded);
+    const endpointsPending =
+        loading || profileFailed || (!!error && !hasLoaded);
     // The open tab's listings and Create; Agents and Models differ only in
     // these and their two lines of text.
     const agentsTab = listingTab === "agents";

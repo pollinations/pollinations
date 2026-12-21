@@ -643,8 +643,8 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             ) : activeTab === "safety" ? (
                 <SafetyCheckList />
             ) : // Usage stats set the default order and the estimates: without
-            // them the list would show, then reshuffle.
-            catalogLoading || statsLoading ? (
+            // them the list would show, then reshuffle. An error needs neither.
+            catalogLoading || (statsLoading && !catalogError) ? (
                 <CardLoading className="h-40" count={5} />
             ) : catalogError ? (
                 <LoadError paths={["/models"]} onRetry={loadModelCatalog}>

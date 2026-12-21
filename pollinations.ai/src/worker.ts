@@ -160,7 +160,12 @@ export default {
         // same Vary field as the selected homepage representation's 200.
         if (page === "/" && response.status === 304) {
             const validated = new Response(null, response);
-            validated.headers.append("Vary", "Accept");
+            const vary = validated.headers.get("Vary");
+            const variesOnAccept = vary?.split(",").some((field) => {
+                const name = field.trim().toLowerCase();
+                return name === "accept" || name === "*";
+            });
+            if (!variesOnAccept) validated.headers.append("Vary", "Accept");
             return validated;
         }
         const isHtml = response.headers

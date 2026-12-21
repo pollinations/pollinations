@@ -31,11 +31,34 @@ const SOURCES = [
         key: "health",
         load: (weeks) => api.weekly("health", weeks),
     },
-    { label: "WAU", key: "wau", load: (weeks) => api.weekly("wau", weeks) },
     {
         label: "Usage stats",
         key: "usage",
         load: (weeks) => api.weekly("usage", weeks),
+    },
+    {
+        label: "WAU",
+        key: "wau",
+        load: async (weeks, { usage }) => {
+            // A failed week can leave a partial series. Keep WAU independent
+            // in that case, and never substitute approximate user counts.
+            if (
+                usage?.length !== weeks + 1 ||
+                usage.some(
+                    (row) =>
+                        row.wau == null ||
+                        row.wau_all == null ||
+                        row.paying_users == null,
+                )
+            ) {
+                return api.weekly("wau", weeks);
+            }
+            return usage.map((row) => ({
+                ...row,
+                served_users: row.wau,
+                active_users: row.wau_all,
+            }));
+        },
     },
     {
         label: "Traffic totals",
@@ -135,7 +158,9 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
             for (const source of SOURCES) {
                 if (cancelled) return;
                 setState((prev) => ({ ...prev, active: source.label }));
-                raw[source.key] = await source.load(weeks).catch(() => null);
+                raw[source.key] = await source
+                    .load(weeks, raw)
+                    .catch(() => null);
                 if (cancelled) return;
 
                 const missing = Object.entries(REQUIRED)

@@ -2,7 +2,7 @@ DESCRIPTION >
     Weekly usage statistics - tokens, requests, revenue breakdown by week.
     Includes per-user averages for depth metrics, and the community-model share
     of users and successful requests.
-    Optimized: single-pass query with uniq() instead of uniqExact() for ~10x speed.
+    Includes exact active and paying user counts for the KPI dashboard.
     Supports start_date param for single-week queries to avoid Tinybird timeouts.
 
 TOKEN tinybird_kpi_read READ
@@ -80,6 +80,11 @@ SQL >
         )) AS served_users,
         countIf(response_status != 402 AND event_type != 'safety.scan')
             AS served_requests,
+        -- The dashboard needs exact WAU counts. Keep the existing approximate
+        -- counts above for per-user averages and community percentages.
+        uniqExactIf(user_id, event_type != 'safety.scan') AS wau_all,
+        uniqExactIf(user_id, response_status != 402 AND event_type != 'safety.scan') AS wau,
+        uniqExactIf(user_id, total_price > 0) AS paying_users,
         countIf(event_type = 'generate.text' AND response_status != 402)
             AS served_text_requests,
         countIf(event_type = 'generate.image' AND response_status != 402)

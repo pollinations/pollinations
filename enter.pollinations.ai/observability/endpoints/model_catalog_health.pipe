@@ -28,5 +28,6 @@ SQL >
         arrayCount(row -> row.3 >= 200 AND row.3 < 300, recent) AS status_2xx,
         arrayCount(row -> row.3 >= 500, recent) AS errors_5xx
     FROM recent_requests
+    SETTINGS max_threads = 1
 
 TYPE endpoint

@@ -92,7 +92,6 @@ export async function hashGenerationCacheIdentity(
 export type GenerationCacheVariables = {
     /** Caller-scoped entries stay internal; shared HTTP caches must not replay them. */
     generationCachePrivate?: boolean;
-    generationCacheSkipWrite?: boolean;
     /** Detached media can hand the cache its only copy of a large provider stream. */
     generationMediaStream?: {
         body: ReadableStream<Uint8Array>;
@@ -297,10 +296,6 @@ function capture(
         return;
     }
 
-    if (c.var.generationCacheSkipWrite) {
-        c.res.headers.set("Cache-Control", "private, no-store");
-        return;
-    }
     c.get("log").getChild(adapter.label).debug("Caching response");
     const captured = adapter.capture(c, cacheKey, c.res);
     replaceCapturedResponse(c, captured.response);

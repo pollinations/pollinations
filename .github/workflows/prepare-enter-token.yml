@@ -1,0 +1,70 @@
+name: Maintenance / Prepare Enter token rotation
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+        with:
+          version: "3.13.3"
+      - name: Prepare and verify the two encrypted files
+        shell: python
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+        run: |
+          import hashlib
+          import json
+          import secrets
+          import subprocess
+          from pathlib import Path
+
+          def decrypt(path):
+              return json.loads(subprocess.check_output(["sops", "decrypt", path], stderr=subprocess.DEVNULL))
+
+          # Pin the complete inputs, including the reviewed recipients.
+          sources = {
+              "enter": "3dbc3739fcf27f627540017eace812871e13f16a9c66171550918010a4b517ff",
+              "gen": "5d19eddc46c1a264e3e2550d32cef4895e00341d4724c8dbea4ceed8393e63e3",
+          }
+          field = "PLN_ENTER_TOKEN"
+          token = secrets.token_urlsafe(32)
+          previous = set()
+          for service, digest in sources.items():
+              path = Path(f"{service}.pollinations.ai/secrets/prod.vars.json")
+              if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
+                  raise SystemExit(f"Unexpected {service} input")
+              before = json.loads(path.read_bytes())
+              expected = decrypt(path)
+              previous.add(expected[field])
+              expected[field] = token
+              subprocess.run(
+                  ["sops", "set", "--value-stdin", path, '["PLN_ENTER_TOKEN"]'],
+                  input=json.dumps(token).encode(), check=True, capture_output=True,
+              )
+              after = json.loads(path.read_bytes())
+              if decrypt(path) != expected or before["sops"]["age"] != after["sops"]["age"]:
+                  raise SystemExit(f"Unexpected {service} values or recipients")
+              if not after[field].startswith("ENC[") or token in path.read_text():
+                  raise SystemExit("Expected encrypted output")
+          if len(previous) != 1 or token in previous:
+              raise SystemExit("Unexpected token match")
+          print("Both encrypted copies match. Other values and recipients unchanged.")
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: encrypted-enter-token
+          path: |
+            enter.pollinations.ai/secrets/prod.vars.json
+            gen.pollinations.ai/secrets/prod.vars.json
+          if-no-files-found: error
+          retention-days: 1

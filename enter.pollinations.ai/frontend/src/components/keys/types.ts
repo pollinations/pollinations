@@ -27,7 +27,8 @@ export interface ApiKeyUpdateParams {
 }
 
 export interface ApiKeyManagerProps {
-    apiKeys: ApiKey[];
+    /** Undefined while loading. */
+    apiKeys: ApiKey[] | undefined;
     onCreate: (formData: CreateApiKey) => Promise<CreateApiKeyResponse>;
     onUpdate: (id: string, updates: ApiKeyUpdateParams) => Promise<void>;
     onDelete: (id: string) => Promise<void>;

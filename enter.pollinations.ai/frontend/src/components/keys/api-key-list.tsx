@@ -24,6 +24,7 @@ import type { FC } from "react";
 import { useState } from "react";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
+import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { ApiKeyDialog } from "./api-key-dialog.tsx";
 import { EditApiKeyDialog } from "./edit-api-key-dialog.tsx";
@@ -103,7 +104,7 @@ export const ApiKeyList: FC<
     }
 
     const now = Date.now();
-    const visibleKeys = apiKeys.filter(
+    const visibleKeys = (apiKeys ?? []).filter(
         (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > now,
     );
 
@@ -413,7 +414,8 @@ export const ApiKeyList: FC<
                             </p>
                         </Surface>
                     )}
-                    {!tabKeys.length && (
+                    {!apiKeys && <CardLoading className="h-31" count={3} />}
+                    {apiKeys && !tabKeys.length && (
                         <Surface className="p-6 text-center">
                             <div className="mb-2">{tabAction}</div>
                             <p className="text-sm text-theme-text-muted">

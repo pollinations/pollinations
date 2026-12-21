@@ -131,7 +131,7 @@ function AccountPage() {
                 {signOutError && <Alert intent="danger">{signOutError}</Alert>}
                 <Await
                     promise={profile}
-                    fallback={<CardLoading className="h-40" />}
+                    fallback={<CardLoading className="h-68" />}
                 >
                     {(details) =>
                         details ? (
@@ -236,8 +236,8 @@ function DeleteAccountDialog({ open, onOpenChange }: DeleteAccountDialogProps) {
             onConfirm={() => void handleDelete()}
             title="Delete Pollinations account?"
             confirmLabel={isDeleting ? "Deleting…" : "Delete account"}
-            confirmDisabled={confirmation !== DELETE_CONFIRMATION || isDeleting}
-            cancelDisabled={isDeleting}
+            confirmDisabled={confirmation !== DELETE_CONFIRMATION}
+            loading={isDeleting}
         >
             <Alert intent="danger">
                 <div className="divide-y divide-current/20">

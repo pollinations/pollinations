@@ -347,3 +347,78 @@ it("allows edits with unspecified image limits but respects explicit zero and te
     expect(zero.shortcuts).not.toContain("edit");
     expect(textOnly.shortcuts).not.toContain("edit");
 });
+
+it("derives additional filters only from explicitly declared metadata", () => {
+    const [image, video, speech, threeD, text, unknown] =
+        getModelPricesFromCatalog([
+            {
+                name: "studio/image",
+                category: "image",
+                input_modalities: ["image"],
+                max_reference_images: 3,
+                resolutions: ["2K"],
+            },
+            {
+                name: "studio/video",
+                category: "video",
+                video_tasks: ["edit", "extend"],
+                resolutions: ["1080p"],
+                video_capabilities: [
+                    "start_frame",
+                    "reference_images",
+                    "reference_audios",
+                ],
+            },
+            {
+                name: "studio/audio",
+                category: "audio",
+                supported_endpoints: [
+                    "/v1/audio/speech",
+                    "/v1/audio/speech/with-timestamps",
+                ],
+                voices: ["a", "b"],
+            },
+            {
+                name: "studio/3d",
+                category: "3d",
+                input_modalities: ["image"],
+                max_reference_images: 2,
+            },
+            {
+                name: "studio/text",
+                category: "text",
+                supported_parameters: [
+                    "structured_outputs",
+                    "parallel_tool_calls",
+                ],
+            },
+            {
+                name: "studio/4k",
+                category: "video",
+                description: "Edit and extend at 1080p",
+                input_modalities: ["image"],
+            },
+        ]);
+    expect(image.shortcuts).toEqual(
+        expect.arrayContaining(["multiple_images", "2k"]),
+    );
+    expect(video.shortcuts).toEqual(
+        expect.arrayContaining([
+            "reference_images",
+            "reference_audios",
+            "start_frame",
+            "1080p",
+            "video_edit",
+            "extend",
+        ]),
+    );
+    expect(video.shortcuts).not.toContain("end_frame");
+    expect(speech.shortcuts).toEqual(
+        expect.arrayContaining(["timestamps", "multiple_voices"]),
+    );
+    expect(threeD.shortcuts).toContain("multiple_images");
+    expect(text.shortcuts).toEqual(
+        expect.arrayContaining(["structured_output", "parallel_tool_calls"]),
+    );
+    expect(unknown.shortcuts).toEqual([]);
+});

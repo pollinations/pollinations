@@ -44,6 +44,7 @@ export type SortMenuProps<T extends string> = {
     onChange: (sort: T) => void;
     /** Reserve a fixed width for icon-only triggers. */
     compact?: boolean;
+    size?: "sm" | "md";
     children: ReactNode;
 };
 
@@ -53,6 +54,7 @@ export function SortMenu<T extends string>({
     value,
     onChange,
     compact,
+    size = "md",
     children,
 }: SortMenuProps<T>) {
     const selectedLabel = labels[value] ?? value.replaceAll("-", " ");
@@ -63,22 +65,25 @@ export function SortMenu<T extends string>({
             trigger={(open) => (
                 <Button
                     type="button"
-                    size="md"
+                    size={size}
                     intent="neutral"
                     aria-label={`${label} by ${selectedLabel}`}
                     title={`Sort: ${selectedLabel}`}
                     className={cn(
-                        "polli:min-h-10 polli:shrink-0",
+                        "polli:shrink-0",
+                        size === "sm" ? "polli:min-h-8" : "polli:min-h-10",
                         compact
-                            ? "polli:w-20 polli:gap-1 polli:px-2"
+                            ? "polli:gap-1 polli:px-2"
                             : "polli:gap-2 polli:px-3",
+                        compact &&
+                            (size === "sm" ? "polli:min-w-16" : "polli:w-20"),
                     )}
                 >
                     <span
                         aria-hidden="true"
                         className={cn(
                             "polli:inline-flex polli:items-center polli:justify-center polli:gap-1",
-                            compact && "polli:w-11",
+                            compact && size === "md" && "polli:w-11",
                         )}
                     >
                         {children}

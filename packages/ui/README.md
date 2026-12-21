@@ -212,6 +212,8 @@ Cancel and the alternative payment-method link on the line below.
   rows for compact forms.
   `EditableCombobox.startContent` renders content inside a wrapping input shell
   and replaces the standalone chevron trigger.
+  `EditableComboboxToken.onRemove` adds a separate remove button.
+  `compact` keeps the label accessible but visually hides it on small screens.
 - **Helpers** — `cn`, `useScrollLock`, `currentPeriod`,
   `getPeriodBucketKeys`, `periodBucketKeyToDate`.
 

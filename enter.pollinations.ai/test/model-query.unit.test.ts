@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+    catalogFilterSuggestions,
+    catalogScopeOptions,
     clearModelShortcuts,
+    commitCatalogScope,
     ensureModelQueryDefaults,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
@@ -9,13 +12,13 @@ import {
     getModelQueryVisibleSearch,
     MODEL_PAGE_QUERY_FILTER_KEYS,
     matchesModelQuery,
+    matchingModelCategories,
     modelFilterOptions,
     modelQueryAfterToggle,
-    modelShortcutOptions,
+    modelScopeOptions,
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
-    selectModelShortcut,
     suggestModelSearch,
 } from "../frontend/src/components/models/model-query.ts";
 import type { ModelPrice } from "../frontend/src/components/models/types.ts";
@@ -246,8 +249,10 @@ it("filters community models by the catalog's listing verdict and permits show a
     expect(matches(model(), "status:healthy")).toBe(false);
     expect(getModelQuerySuggestions("status:", [])).toEqual([
         "status:all ",
+        "status:degraded ",
+        "status:down ",
         "status:healthy ",
-        "status:reliable ",
+        "status:unknown ",
     ]);
 });
 
@@ -321,6 +326,9 @@ describe("model query filter tokens", () => {
         expect(getModelQueryDraftSuggestionValue("publisher:openai ")).toBe(
             "openai ",
         );
+        expect(
+            getModelQueryDraftSuggestionValue("status:unknown ", "un", "un"),
+        ).toBe("unknown ");
     });
 
     it("treats filters unsupported by the current tab as plain text", () => {
@@ -516,7 +524,308 @@ describe("matchesModelQuery", () => {
     });
 });
 
+describe("Models dashboard filter choices", () => {
+    const catalog = [
+        model({
+            name: "fox",
+            publisher: "Studio",
+            paidOnly: true,
+            health: { status: "healthy", requests: 20, success_rate: 100 },
+        }),
+        model({
+            name: "owl",
+            publisher: "Lab",
+            health: { status: "down", requests: 20, success_rate: 30 },
+        }),
+        model({ name: "alice/fox", community: true, free: true }),
+    ];
+    const suggest = (query: string, token: string) =>
+        getModelQuerySuggestions(
+            token,
+            catalog,
+            MODEL_PAGE_QUERY_FILTER_KEYS,
+            parseModelQuery(query),
+        );
+
+    it("narrows suggestions in either selection order and respects the search text", () => {
+        expect(suggest("source:official publisher:studio", "access:")).toEqual([
+            "access:paid ",
+        ]);
+        expect(suggest("source:official access:quest", "publisher:")).toEqual([
+            "publisher:lab ",
+        ]);
+        expect(suggest("source:official fox", "publisher:")).toEqual([
+            "publisher:studio ",
+        ]);
+        expect(suggest("source:official status:healthy", "id:")).toEqual([
+            "id:fox ",
+        ]);
+    });
+
+    it("checks a replacement against every other filter and keeps unavailable choices visible", () => {
+        const query = parseModelQuery(
+            "source:official status:healthy access:paid",
+        );
+        expect(catalogScopeOptions("source", catalog, query)).toEqual([
+            { value: "official", disabled: false },
+            { value: "community", disabled: true },
+        ]);
+        expect(suggest("source:official status:healthy", "status:d")).toEqual([
+            "status:down ",
+        ]);
+        expect(
+            suggest("source:official status:healthy access:paid", "status:d"),
+        ).toEqual([]);
+        expect(suggest("source:community", "status:")).toEqual([
+            "status:all ",
+            "status:unknown ",
+        ]);
+        expect(suggest("source:community", "status:no")).toEqual([
+            "status:unknown ",
+        ]);
+        expect(suggest("source:official", "status:no")).toEqual([]);
+        expect(
+            commitCatalogScope(
+                "source:official status:all fox source:community status:down",
+            ),
+        ).toBe("fox source:community status:down");
+    });
+
+    it("matches the card health states including models without measurements", () => {
+        const degraded = model({
+            health: { status: "degraded", requests: 20, success_rate: 90 },
+        });
+        expect(matches(degraded, "status:degraded")).toBe(true);
+        expect(matches(degraded, "status:healthy")).toBe(false);
+        expect(matches(catalog[1], "status:down")).toBe(true);
+        expect(matches(model(), "status:unknown")).toBe(true);
+        expect(
+            matches(
+                model({
+                    health: {
+                        status: "unknown",
+                        requests: 0,
+                        success_rate: null,
+                    },
+                }),
+                "status:unknown",
+            ),
+        ).toBe(true);
+    });
+});
+
 describe("clickable model filters", () => {
+    it("hides only Down and keeps models with no measurements", () => {
+        const catalog = [
+            model({
+                health: { status: "healthy", requests: 1, success_rate: 100 },
+            }),
+            model({
+                health: { status: "degraded", requests: 10, success_rate: 70 },
+            }),
+            model(),
+            model({
+                health: { status: "unknown", requests: 0, success_rate: null },
+            }),
+            model({ health: { status: "down", requests: 8, success_rate: 0 } }),
+        ];
+        const all = "source:official status:all";
+        const hidden = modelQueryAfterToggle(all, "status", "hide-down");
+        expect(catalog.map((candidate) => matches(candidate, hidden))).toEqual([
+            true,
+            true,
+            true,
+            true,
+            false,
+        ]);
+        expect(modelQueryAfterToggle(hidden, "status", "hide-down")).toBe(all);
+        expect(
+            catalogFilterSuggestions(catalog, hidden, {
+                key: "status",
+                value: "d",
+                index: 2,
+            }),
+        ).toEqual(["status:degraded "]);
+        expect(matches(catalog[1], `${hidden} status:healthy`)).toBe(false);
+    });
+
+    it("shows publishers from the active source and clears the old publisher on a switch", () => {
+        const catalog = [
+            model({ name: "fox", publisher: "Studio" }),
+            model({ name: "owl", publisher: "Lab" }),
+            model({
+                name: "community/alice/fox",
+                community: true,
+                publisher: "Studio",
+            }),
+        ];
+        const original = "fox publisher:studio source:official status:all";
+        const publishers = (query: string) =>
+            modelFilterOptions(catalog, query)
+                .find((group) => group.key === "publisher")
+                ?.options.map((option) => option.label);
+        expect(publishers(original)).toEqual(["Lab", "Studio"]);
+        expect(
+            modelScopeOptions(catalog, original)[0].options.find(
+                (o) => o.value === "community",
+            )?.disabled,
+        ).toBe(false);
+        expect(modelQueryAfterToggle(original, "source", "official")).toBe(
+            original,
+        );
+        const switched = modelQueryAfterToggle(original, "source", "community");
+        expect(switched).toBe("fox source:community status:all");
+        expect(publishers(switched)).toEqual(["alice"]);
+        expect(
+            modelQueryAfterToggle(
+                `${switched} publisher:alice`,
+                "source",
+                "official",
+            ),
+        ).toBe("fox source:official status:all");
+        expect(
+            commitCatalogScope(`${original} source:community publisher:alice`),
+        ).toBe("fox status:all source:community publisher:alice");
+        expect(
+            suggestModelSearch(
+                catalog,
+                "fox source:official publisher:lab",
+                "text",
+            ),
+        ).toEqual({
+            count: 1,
+            category: "text",
+            source: "community",
+            q: "fox source:community",
+        });
+    });
+
+    it("keeps distinct typed statuses until an explicit reset", () => {
+        expect(
+            commitCatalogScope(
+                "status:all status:healthy fox status:down status:down",
+            ),
+        ).toBe("status:healthy fox status:down");
+        expect(
+            commitCatalogScope("status:down status:all status:degraded"),
+        ).toBe("status:degraded");
+        expect(
+            commitCatalogScope("status:reliable status:healthy status:all"),
+        ).toBe("status:all");
+    });
+
+    it("leaves status unselected by default while keeping a source selected", () => {
+        const [source, status] = modelScopeOptions(
+            [model()],
+            ensureModelQueryDefaults(""),
+        );
+        expect(
+            source.options.filter((o) => o.active).map((o) => o.value),
+        ).toEqual(["official"]);
+        expect(status.options.map((o) => o.value)).toEqual([
+            "healthy",
+            "degraded",
+            "down",
+            "unknown",
+        ]);
+        expect(status.options.some((o) => o.active)).toBe(false);
+    });
+
+    it("matches any selected status while respecting source, text and other filters", () => {
+        const healthy = model({
+            name: "fox",
+            health: { status: "healthy", requests: 40, success_rate: 100 },
+        });
+        const degraded = model({
+            name: "fox",
+            health: { status: "degraded", requests: 40, success_rate: 90 },
+        });
+        const down = model({
+            name: "fox",
+            health: { status: "down", requests: 40, success_rate: 50 },
+        });
+        const unknown = model({
+            name: "fox",
+            health: { status: "unknown", requests: 0, success_rate: null },
+        });
+        const catalog = [healthy, degraded, down, unknown];
+        const base = "source:official status:all fox input:text";
+        const candidates = catalog.map((m) => ({
+            ...m,
+            inputModalities: ["text"],
+        }));
+        const first = modelQueryAfterToggle(base, "status", "healthy");
+        const both = modelQueryAfterToggle(first, "status", "unknown");
+        expect(
+            candidates
+                .filter((m) => matches(m, both))
+                .map((m) => m.health?.status),
+        ).toEqual(["healthy", "unknown"]);
+        expect(matches({ ...candidates[0], community: true }, both)).toBe(
+            false,
+        );
+        expect(matches({ ...candidates[0], name: "owl" }, both)).toBe(false);
+        expect(matches(healthy, both)).toBe(false);
+        expect(matches(model(), "status:unknown")).toBe(true);
+        const [, status] = modelScopeOptions(candidates, both);
+        expect(
+            status.options.filter((o) => o.active).map((o) => o.label),
+        ).toEqual(["Healthy", "No data"]);
+        expect(status.options.some((o) => o.disabled)).toBe(false);
+        const onlyUnknown = modelQueryAfterToggle(both, "status", "healthy");
+        expect(matches(candidates[0], onlyUnknown)).toBe(false);
+        expect(matches(candidates[3], onlyUnknown)).toBe(true);
+        expect(modelQueryAfterToggle(onlyUnknown, "status", "unknown")).toBe(
+            base,
+        );
+        expect(
+            catalogFilterSuggestions(candidates, both, {
+                key: "status",
+                value: "d",
+                index: 5,
+            }),
+        ).toEqual(["status:degraded ", "status:down "]);
+    });
+
+    it("checks each status against the other filters, even with one selected", () => {
+        const catalog = [
+            model({
+                health: { status: "degraded", requests: 20, success_rate: 90 },
+            }),
+            model({
+                health: { status: "down", requests: 20, success_rate: 30 },
+                community: true,
+            }),
+        ];
+        const [, status] = modelScopeOptions(
+            catalog,
+            "source:official status:degraded",
+        );
+        expect(
+            status.options.filter((o) => !o.disabled).map((o) => o.value),
+        ).toEqual(["degraded"]);
+        expect(matches(catalog[0], "status:degraded")).toBe(true);
+        expect(matches(catalog[1], "status:down")).toBe(true);
+    });
+
+    it("changes source and resets status without losing the text or other filters", () => {
+        const query =
+            "source:official status:all fox access:quest status:healthy";
+        const [source, status] = modelScopeOptions([], query);
+        expect(source.options.find((item) => item.active)?.value).toBe(
+            "official",
+        );
+        expect(
+            status.options
+                .filter((item) => item.active)
+                .map((item) => item.value),
+        ).toEqual(["healthy"]);
+        const switched = modelQueryAfterToggle(query, "source", "community");
+        expect(modelQueryAfterToggle(switched, "status", "all")).toBe(
+            "source:community status:all fox access:quest",
+        );
+    });
+
     it("replaces a single choice and toggles it off without losing search terms", () => {
         const query =
             "fox source:official access:free publisher:openai status:all";
@@ -554,56 +863,175 @@ describe("clickable model filters", () => {
             publisher: "Black Forest Labs",
             capabilities: ["web_search"],
         });
-        expect(
-            modelFilterOptions(
-                [candidate, candidate],
-                "access:paid capability:web_search",
-            ),
-        ).toEqual([
+        const [, features, access, publishers] = modelFilterOptions(
+            [candidate, candidate],
+            "access:paid capability:web_search",
+        );
+        expect(access.options).toEqual([
+            { value: "free", label: "Free", active: false, disabled: true },
+            { value: "paid", label: "Paid", active: true, disabled: false },
+            { value: "quest", label: "Quest", active: false, disabled: false },
+        ]);
+        expect(features.options).toEqual([
             {
-                key: "access",
-                options: [
-                    {
-                        value: "paid",
-                        active: true,
-                        disabled: false,
-                        label: "Paid",
-                    },
-                    {
-                        value: "quest",
-                        active: false,
-                        disabled: false,
-                        label: "Quest",
-                    },
-                ],
+                value: "web-search",
+                label: "Web search",
+                active: true,
+                disabled: false,
             },
+        ]);
+        expect(publishers.options).toEqual([
             {
-                key: "capability",
-                options: [
-                    {
-                        value: "web-search",
-                        active: true,
-                        disabled: false,
-                        label: "Web search",
-                    },
-                ],
-            },
-            {
-                key: "publisher",
-                options: [
-                    {
-                        value: "black-forest-labs",
-                        active: false,
-                        disabled: true,
-                        label: "Black Forest Labs",
-                    },
-                ],
+                value: "black-forest-labs",
+                label: "Black Forest Labs",
+                active: false,
+                disabled: true,
             },
         ]);
     });
 });
 
 describe("filter combinations", () => {
+    it("keeps unavailable features and inputs visible across sources", () => {
+        const catalog = [
+            model({
+                type: "image",
+                inputModalities: ["text", "image"],
+                shortcuts: ["edit", "4k", "720p", "1080p", "2k"],
+            }),
+            model({
+                type: "image",
+                inputModalities: ["text"],
+                community: true,
+            }),
+        ];
+        const [inputs, features] = modelFilterOptions(
+            catalog,
+            "source:community",
+        );
+        expect(
+            inputs.options.filter((o) => !o.disabled).map((o) => o.value),
+        ).toEqual(["text"]);
+        expect(inputs.options.find((o) => o.value === "image")?.disabled).toBe(
+            true,
+        );
+        expect(
+            features.options.filter((o) => o.disabled).map((o) => o.label),
+        ).toEqual(["720p", "1080p", "2K", "4K", "Edit"]);
+        expect(matchingModelCategories(catalog, "source:community")).toEqual(
+            new Set(["image", "all"]),
+        );
+    });
+
+    it("combines input requirements independently from outputs and category filters", () => {
+        const both = model({ type: "3d", inputModalities: ["text", "image"] });
+        const text = model({
+            type: "image",
+            inputModalities: ["text"],
+            outputModalities: ["image"],
+        });
+        const query = modelQueryAfterToggle("input:text", "input", "image");
+        expect(matches(both, query)).toBe(true);
+        expect(matches(text, query)).toBe(false);
+        expect(modelQueryAfterToggle(query, "input", "text")).toBe(
+            "input:image",
+        );
+        expect(getModelQuerySuggestions("input:i", [both, text])).toEqual([
+            "input:image ",
+        ]);
+        expect(
+            clearModelShortcuts(`${query} capability:extend capability:1080p`),
+        ).toBe(query);
+    });
+
+    it("only suggests filter values that keep a match in the current category", () => {
+        const catalog = [
+            model({ name: "fox", publisher: "Studio", paidOnly: true }),
+            model({
+                name: "owl",
+                publisher: "Other",
+                free: true,
+                community: true,
+            }),
+        ];
+        const choices = (key: "access" | "source" | "status" | "publisher") =>
+            catalogFilterSuggestions(
+                catalog,
+                "fox source:official status:all",
+                { key, value: "", index: 3 },
+            );
+        expect(choices("access")).toEqual(["access:paid "]);
+        expect(choices("source")).toEqual(["source:official "]);
+        expect(choices("status")).toEqual(["status:unknown "]);
+        expect(choices("publisher")).toEqual(["publisher:studio "]);
+    });
+
+    it("checks source and status switches against all the remaining filters", () => {
+        const catalog = [
+            model({ name: "studio/fox", shortcuts: ["fast"] }),
+            model({
+                name: "community/alice/fox",
+                community: true,
+                health: { status: "healthy", requests: 5, success_rate: 100 },
+            }),
+            model({
+                name: "community/alice/cat",
+                community: true,
+                shortcuts: ["fast"],
+            }),
+        ];
+        const [source, status] = modelScopeOptions(
+            catalog,
+            "fox source:official status:all capability:fast",
+        );
+        expect(
+            source.options.find((o) => o.value === "community")?.disabled,
+        ).toBe(true);
+        expect(
+            status.options.find((o) => o.value === "healthy")?.disabled,
+        ).toBe(true);
+        const [switchSource] = modelScopeOptions(
+            catalog,
+            "fox source:official status:all",
+        );
+        expect(
+            switchSource.options.find((o) => o.value === "community")?.disabled,
+        ).toBe(false);
+        const [, switchStatus] = modelScopeOptions(
+            catalog,
+            "fox source:community status:all",
+        );
+        expect(
+            switchStatus.options.find((o) => o.value === "healthy")?.disabled,
+        ).toBe(false);
+    });
+
+    it("keeps a valid way out of a conflicting saved filter", () => {
+        const [source, status] = modelScopeOptions(
+            [model({ shortcuts: ["fast"] })],
+            "source:community capability:fast",
+        );
+        expect(
+            source.options.find((o) => o.value === "official")?.disabled,
+        ).toBe(false);
+        expect(
+            status.options.find((o) => o.value === "healthy")?.disabled,
+        ).toBe(true);
+    });
+
+    it("checks category destinations after removing only category-specific features", () => {
+        const catalog = [
+            model({ type: "text", publisher: "Studio" }),
+            model({ type: "image", publisher: "Other", shortcuts: ["edit"] }),
+            model({ type: "video", publisher: "Studio", agent: true }),
+        ];
+        const next = matchingModelCategories(
+            catalog,
+            "source:official publisher:studio capability:edit",
+        );
+        expect(next).toEqual(new Set(["all", "text"]));
+        expect(matchingModelCategories(catalog, "missing")).toEqual(new Set());
+    });
     const models = [
         model({
             publisher: "Studio",
@@ -616,7 +1044,7 @@ describe("filter combinations", () => {
     ];
 
     it("checks Access and Publisher in both directions and allows switching either selection", () => {
-        const [access, , publishers] = modelFilterOptions(
+        const [, , access, publishers] = modelFilterOptions(
             models,
             "publisher:studio access:paid",
         );
@@ -629,7 +1057,7 @@ describe("filter combinations", () => {
         expect(
             publishers.options.find((o) => o.value === "both")?.disabled,
         ).toBe(false);
-        const [otherAccess, , otherPublishers] = modelFilterOptions(
+        const [, , otherAccess, otherPublishers] = modelFilterOptions(
             models,
             "publisher:both access:quest",
         );
@@ -680,46 +1108,42 @@ describe("category shortcuts", () => {
         }),
     ];
 
-    it("uses stable URL keys and replaces only the shortcut", () => {
-        const base = "fox publisher:studio capability:reasoning";
-        const query = selectModelShortcut(base, "audio_output");
-        expect(query).toBe(`${base} capability:audio-output`);
-        expect(
-            modelShortcutOptions(models, "video", query).filter(
-                (option) => option.active,
-            ),
-        ).toEqual([
-            {
-                value: "audio_output",
-                label: "With sound",
-                active: true,
-                disabled: false,
-            },
-        ]);
-        expect(selectModelShortcut(query, "fast")).toBe(
-            `${base} capability:fast`,
+    it("combines compatible features using stable URL keys and removes them individually", () => {
+        const base = "publisher:studio";
+        const query = modelQueryAfterToggle(base, "capability", "audio-output");
+        const combined = modelQueryAfterToggle(query, "capability", "fast");
+        expect(combined).toBe(
+            "publisher:studio capability:audio-output capability:fast",
         );
-        expect(selectModelShortcut(query, "all")).toBe(base);
-        const frames = selectModelShortcut("", "end_frame");
+        expect(matches(models[0], combined)).toBe(true);
+        expect(matches(models[1], combined)).toBe(false);
+        const [, features] = modelFilterOptions(models, combined);
+        expect(
+            features.options.filter((o) => o.active).map((o) => o.label),
+        ).toEqual(["With sound", "Fast"]);
+        expect(modelQueryAfterToggle(combined, "capability", "fast")).toBe(
+            query,
+        );
+        const frames = modelQueryAfterToggle("", "capability", "end-frame");
         expect(matches(models[0], frames)).toBe(false);
         expect(matches(models[1], frames)).toBe(true);
     });
 
-    it("clears every shortcut on a category change and on All, even on a different tab", () => {
+    it("keeps typed features visible until removed or the category changes", () => {
         const base =
             "source:community status:healthy fox access:paid publisher:studio capability:web-search";
         const query = `${base} capability:edit capability:4k`;
         expect(clearModelShortcuts(query)).toBe(base);
-        expect(selectModelShortcut(query, "all")).toBe(base);
+        const [, features] = modelFilterOptions(models, query);
         expect(
-            modelShortcutOptions(models, "video", query)
-                .filter((option) => option.active)
-                .map((option) => option.value),
-        ).toEqual(["4k", "edit"]);
+            features.options
+                .filter((o) => o.active && !o.disabled)
+                .map((o) => o.value),
+        ).toEqual(["4k", "edit", "web-search"]);
     });
 
     it("only offers matching access and publishers while keeping selected filters removable", () => {
-        const [access, capabilities, publishers] = modelFilterOptions(
+        const [, capabilities, access, publishers] = modelFilterOptions(
             models,
             "capability:audio_output",
         );
@@ -728,10 +1152,12 @@ describe("category shortcuts", () => {
                 .filter((option) => !option.disabled)
                 .map((option) => option.value),
         ).toEqual(["paid"]);
-        expect(capabilities.options).toEqual([]);
         expect(
-            modelShortcutOptions(models, "video", "publisher:other").find(
-                (option) => option.value === "audio_output",
+            capabilities.options.find((o) => o.value === "end-frame")?.disabled,
+        ).toBe(true);
+        expect(
+            modelFilterOptions(models, "publisher:other")[1].options.find(
+                (o) => o.value === "audio-output",
             )?.disabled,
         ).toBe(true);
         expect(
@@ -740,7 +1166,7 @@ describe("category shortcuts", () => {
                 .map((option) => option.label),
         ).toEqual(["Studio"]);
         expect(
-            modelFilterOptions(models, "capability:end-frame access:paid")[0]
+            modelFilterOptions(models, "capability:end-frame access:paid")[2]
                 .options,
         ).toContainEqual({
             value: "paid",
@@ -770,6 +1196,7 @@ describe("getModelQuerySuggestions", () => {
             "access:",
             "capability:",
             "id:",
+            "input:",
             "publisher:",
             "source:",
             "status:",
@@ -832,6 +1259,7 @@ describe("getModelQuerySuggestions", () => {
             "access:",
             "capability:",
             "id:",
+            "input:",
             "publisher:",
             "source:",
             "status:",

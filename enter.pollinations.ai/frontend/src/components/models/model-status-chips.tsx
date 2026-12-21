@@ -14,6 +14,7 @@ import {
 } from "@shared/registry/free-model-limits.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { FC } from "react";
+import { modelHealthLabels, modelHealthStatus } from "./model-info.ts";
 
 export type BalanceAccess = "quest" | "paid" | "free";
 
@@ -34,22 +35,10 @@ type BalanceAccessChipProps = {
 };
 
 const healthStyles = {
-    healthy: {
-        className: "text-intent-success-text",
-        label: "Healthy",
-    },
-    degraded: {
-        className: "text-intent-warning-text",
-        label: "Degraded",
-    },
-    down: {
-        className: "text-intent-danger-text",
-        label: "Down",
-    },
-    unknown: {
-        className: "text-theme-text-muted",
-        label: "No data",
-    },
+    healthy: "text-intent-success-text",
+    degraded: "text-intent-warning-text",
+    down: "text-intent-danger-text",
+    unknown: "text-theme-text-muted",
 } as const;
 
 export function ModelHealthIcon({
@@ -98,7 +87,8 @@ export function ModelHealthIndicator({
      * for it. */
     showLabel?: boolean;
 }) {
-    const { className, label } = healthStyles[health.status];
+    const status = modelHealthStatus(health);
+    const className = healthStyles[status];
     const sample = communityProxy
         ? `last ${health.requests} eligible requests · up to 7 days`
         : "last 24 hours";
@@ -109,10 +99,7 @@ export function ModelHealthIndicator({
                 ? "last 7 days"
                 : "last 24 hours"
             : `${healthNumber.format(health.success_rate)}% success · ${sample}`;
-    const shownLabel =
-        health.status === "unknown" || health.success_rate == null
-            ? "No data"
-            : label;
+    const shownLabel = modelHealthLabels[status];
     const detail = showLabel ? facts : `${shownLabel} · ${facts}`;
 
     return (
@@ -130,7 +117,7 @@ export function ModelHealthIndicator({
                     className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${className}`}
                 >
                     <ModelHealthIcon
-                        status={health.status}
+                        status={status}
                         className="h-4 w-4 shrink-0"
                     />
                     {shownLabel}
@@ -140,7 +127,7 @@ export function ModelHealthIndicator({
                     aria-hidden="true"
                     className={`inline-flex h-5 w-5 items-center justify-center ${className}`}
                 >
-                    <ModelHealthIcon status={health.status} />
+                    <ModelHealthIcon status={status} />
                 </span>
             )}
         </Tooltip>

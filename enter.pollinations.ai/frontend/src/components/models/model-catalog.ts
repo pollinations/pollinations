@@ -280,6 +280,54 @@ function modelPriceFromPricing(model: ApiModelInfo): ModelPrice | null {
     return price;
 }
 
+// Additional catalog filters use explicit metadata, never model names or descriptions.
+function catalogFeatures(model: ApiModelInfo, category: ModelCategory) {
+    const features: string[] = [];
+    if (
+        (category === "image" || category === "3d") &&
+        model.input_modalities?.includes("image") &&
+        (model.max_reference_images ?? 0) > 1
+    )
+        features.push("multiple_images");
+    if (category === "image" || category === "video") {
+        for (const size of model.resolutions ?? []) {
+            const resolution = size.toLowerCase();
+            if (["720p", "1080p", "2k"].includes(resolution))
+                features.push(resolution);
+        }
+    }
+    if (category === "video") {
+        for (const key of [
+            "start_frame",
+            "reference_images",
+            "reference_audios",
+        ] as const) {
+            if (model.video_capabilities?.includes(key)) features.push(key);
+        }
+        if (model.video_tasks?.includes("edit")) features.push("video_edit");
+        if (model.video_tasks?.includes("extend")) features.push("extend");
+    }
+    if (category === "audio") {
+        if (
+            model.supported_endpoints?.includes(
+                "/v1/audio/speech/with-timestamps",
+            )
+        )
+            features.push("timestamps");
+        if ((model.voices?.length ?? 0) > 1) features.push("multiple_voices");
+    }
+    if (category === "text") {
+        if (
+            model.supports_structured_output ??
+            model.supported_parameters?.includes("structured_outputs")
+        )
+            features.push("structured_output");
+        if (model.supported_parameters?.includes("parallel_tool_calls"))
+            features.push("parallel_tool_calls");
+    }
+    return features;
+}
+
 function modelPriceFromCatalog(model: ApiModelInfo): ModelPrice | null {
     const basePrice = modelPriceFromPricing(model);
     if (!basePrice) return null;
@@ -295,9 +343,12 @@ function modelPriceFromCatalog(model: ApiModelInfo): ModelPrice | null {
         videoCapabilities: model.video_capabilities ?? [],
     };
     if (!model.agent)
-        basePrice.shortcuts = modelFiltersForCategory(basePrice.type).filter(
-            (filter) => matchesModelFilter(metadata, filter),
-        );
+        basePrice.shortcuts = [
+            ...modelFiltersForCategory(basePrice.type).filter((filter) =>
+                matchesModelFilter(metadata, filter),
+            ),
+            ...catalogFeatures(model, basePrice.type),
+        ];
 
     const priceVariants = model.pricing_variants?.flatMap((variant) => {
         const variantPrice = modelPriceFromPricing({

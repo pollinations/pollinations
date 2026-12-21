@@ -1,33 +1,37 @@
 import {
-    Button,
     CheckIcon,
-    ChevronIcon,
     Dropdown,
     DropdownItem,
     EditableComboboxToken,
-    ScrollArea,
     SearchIcon,
+    Surface,
     TabButton,
 } from "@pollinations/ui";
-import { ModelFilterTabs } from "@pollinations/ui/gen";
-import { modelFilterLabels } from "@shared/model-filters.ts";
-import { type FC, useRef, useState } from "react";
+import { modelFilterOption } from "@shared/model-filters.ts";
+import type { FC, Ref } from "react";
+import { modelHealthLabels } from "./model-info.ts";
 import type {
     ModelQueryDraftFilter,
     ModelQueryFilter,
     ModelQueryFilterToken,
 } from "./model-query.ts";
 import {
-    getModelQueryDraftSuggestionValue,
-    getModelQuerySuggestions,
-    modelFilterOptions,
+    MODEL_SCOPE_VALUES,
+    matchingModelCategories,
+    modelFeatureLabel,
+    type modelFilterOptions,
     modelQueryAfterToggle,
-    modelShortcutOptions,
-    selectModelShortcut,
+    modelScopeOptions,
 } from "./model-query.ts";
+import {
+    CATALOG_CATEGORIES,
+    type ModelCategory,
+    sectionLabels,
+} from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
 
 export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
+    input: "Input",
     access: "Access",
     source: "Source",
     status: "Status",
@@ -38,138 +42,171 @@ export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
     capability: "Capability",
 };
 
+export const HIDE_UNAVAILABLE = "Hide unavailable";
+
 function formatFilterValue(filter: ModelQueryFilter) {
     if (filter.key === "id" || filter.key === "publisher") return filter.value;
-    if (filter.key === "capability") {
-        const key = filter.value.replaceAll("-", "_");
-        if (Object.hasOwn(modelFilterLabels, key))
-            return modelFilterLabels[key];
-    }
+    if (filter.key === "capability") return modelFeatureLabel(filter.value);
+    if (
+        filter.key === "status" &&
+        filter.value !== "all" &&
+        filter.value !== "reliable"
+    )
+        return filter.value === "hide-down"
+            ? HIDE_UNAVAILABLE
+            : modelHealthLabels[filter.value];
     return filter.value.replaceAll("-", " ");
 }
 
-export function ModelFilterMenu({
+export function ModelFilters({
     category,
+    onCategory,
+    expanded,
+    groups,
+    moreRef,
+    categoryModels,
     models,
     query,
     onChange,
 }: {
-    category: string;
+    category: ModelCategory;
+    onCategory: (category: ModelCategory) => void;
+    expanded: boolean;
+    groups: ReturnType<typeof modelFilterOptions>;
+    moreRef: Ref<HTMLDivElement>;
+    categoryModels: ModelPrice[];
     models: ModelPrice[];
     query: string;
     onChange: (query: string) => void;
 }) {
-    const [open, setOpen] = useState(false);
-    const scroll = useRef<HTMLDivElement>(null);
-    const shortcuts = open ? modelShortcutOptions(models, category, query) : [];
-    const groups = open ? modelFilterOptions(models, query) : [];
-    return (
-        <Dropdown
-            open={open}
-            onOpenChange={setOpen}
-            align="end"
-            className="catalog-filter-menu w-[min(28rem,calc(100vw-1rem))] rounded-card! p-1"
-            trigger={() => (
-                <Button
-                    type="button"
-                    intent="surface"
-                    className="h-10 shrink-0 gap-1 text-sm max-sm:w-20 max-sm:px-2"
-                >
-                    Filters <ChevronIcon expanded={open} className="size-3" />
-                </Button>
-            )}
-        >
-            {open && (
-                <ScrollArea
-                    ref={scroll}
-                    className="max-h-[min(26rem,55dvh,var(--available-height))] overscroll-y-contain"
-                >
-                    <ModelFilterTabs
-                        ariaLabel={`Filter ${category} models`}
-                        filters={shortcuts}
-                        onFilter={(value) => {
-                            onChange(selectModelShortcut(query, value));
-                            scroll.current?.scrollTo(0, 0);
-                        }}
-                    />
-                    <div className="space-y-3 px-2 py-2">
-                        {shortcuts.length < 2 &&
-                            groups.every(({ options }) => !options.length) && (
-                                <p className="text-sm text-theme-text-muted">
-                                    No filters available for this category.
-                                </p>
-                            )}
-                        {groups.map(({ key, options }) => {
-                            if (!options.length) return null;
-                            const toggle = (value: string) =>
-                                onChange(
-                                    modelQueryAfterToggle(query, key, value),
-                                );
-                            return (
-                                <fieldset
-                                    key={key}
-                                    className="flex min-w-0 flex-wrap gap-1"
-                                >
-                                    <legend className="mb-2 text-xs font-semibold text-theme-text-muted">
-                                        {MODEL_FILTER_LABELS[key]}
-                                    </legend>
-                                    {options.map(
-                                        ({
+    const available = matchingModelCategories(models, query);
+    const [source] = modelScopeOptions(categoryModels, query);
+    const categories = {
+        key: "category" as const,
+        options: CATALOG_CATEGORIES.map((value) => ({
+            value,
+            label: sectionLabels[value],
+            active: category === value,
+            disabled: category !== value && !available.has(value),
+        })),
+    };
+    function renderGroup({
+        key,
+        options,
+    }:
+        | typeof categories
+        | ReturnType<typeof modelScopeOptions>[number]
+        | ReturnType<typeof modelFilterOptions>[number]) {
+        if (!options.length) return null;
+        const label =
+            key === "category"
+                ? "Category"
+                : key === "capability"
+                  ? "Features"
+                  : MODEL_FILTER_LABELS[key];
+        return (
+            <fieldset
+                key={key}
+                aria-label={label}
+                data-filter={key}
+                className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-start sm:gap-2"
+            >
+                <span className="text-xs font-semibold text-theme-text-muted sm:w-16 sm:shrink-0 sm:leading-7">
+                    {label}
+                </span>
+                <div className="flex min-w-0 flex-wrap gap-1">
+                    {options.map(({ value, label, active, disabled }) => (
+                        <TabButton
+                            key={value}
+                            data-value={value}
+                            active={active}
+                            disabled={disabled}
+                            size="xs"
+                            title={
+                                key === "capability"
+                                    ? modelFilterOption(value).title
+                                    : undefined
+                            }
+                            className="min-h-7 max-w-full [overflow-wrap:anywhere]"
+                            onClick={() => {
+                                if (key === "category")
+                                    onCategory(
+                                        active
+                                            ? "all"
+                                            : (value as ModelCategory),
+                                    );
+                                else
+                                    onChange(
+                                        modelQueryAfterToggle(
+                                            query,
+                                            key,
                                             value,
-                                            label,
-                                            active,
-                                            disabled,
-                                        }) => (
-                                            <TabButton
-                                                key={value}
-                                                active={active}
-                                                disabled={disabled}
-                                                size="sm"
-                                                className="min-h-9 max-w-full [overflow-wrap:anywhere] max-sm:px-2 max-sm:text-xs"
-                                                onClick={() => toggle(value)}
-                                            >
-                                                {label}
-                                            </TabButton>
                                         ),
-                                    )}
-                                </fieldset>
-                            );
-                        })}
+                                    );
+                            }}
+                        >
+                            {label}
+                        </TabButton>
+                    ))}
+                </div>
+            </fieldset>
+        );
+    }
+
+    return (
+        <div className="flex flex-col gap-2">
+            {renderGroup(source)}
+            {renderGroup(categories)}
+            {expanded && (
+                <Surface>
+                    <div ref={moreRef} className="flex flex-col gap-2">
+                        {groups.map(renderGroup)}
                     </div>
-                </ScrollArea>
+                </Surface>
             )}
-        </Dropdown>
+        </div>
     );
 }
 
 type ModelFilterTokensProps = {
+    scopeOptions?: (
+        key: "source" | "status",
+    ) => { value: string; disabled: boolean }[];
     tokens: ModelQueryFilterToken[];
     draft?: ModelQueryDraftFilter;
     pendingRemovalIndex?: number;
     onEdit: (token: ModelQueryFilterToken) => void;
-    onChange: (token: ModelQueryFilterToken, value: string) => void;
+    onChange?: (token: ModelQueryFilterToken, value: string) => void;
+    onRemove?: (token: ModelQueryFilterToken) => void;
 };
 
 export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
     tokens,
+    scopeOptions = (key) =>
+        MODEL_SCOPE_VALUES[key].map((value) => ({
+            value,
+            disabled: false,
+        })),
     draft,
     pendingRemovalIndex,
     onEdit,
     onChange,
+    onRemove,
 }) => {
     return (
         <>
             <SearchIcon
                 aria-hidden="true"
-                className="pointer-events-none ml-1 mr-0.5 h-4 w-4 shrink-0 text-theme-text-muted"
+                className="pointer-events-none sm:ml-1 sm:mr-0.5 h-4 w-4 shrink-0 text-theme-text-muted"
             />
             {tokens.map((token) => {
-                const label = MODEL_FILTER_LABELS[token.filter.key];
+                const { key, value: current } = token.filter;
+                const label =
+                    onRemove && token.filter.key === "capability"
+                        ? "Feature"
+                        : MODEL_FILTER_LABELS[token.filter.key];
                 const value = formatFilterValue(token.filter);
-                if (
-                    token.filter.key === "source" ||
-                    token.filter.key === "status"
-                ) {
+                if (onChange && (key === "source" || key === "status")) {
                     return (
                         <Dropdown
                             key={`${token.index}:${token.filter.key}`}
@@ -178,7 +215,11 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                                 <EditableComboboxToken
                                     label={label}
                                     value={value}
-                                    className="catalog-filter-trigger capitalize"
+                                    className={
+                                        current === "unknown"
+                                            ? "catalog-filter-trigger"
+                                            : "catalog-filter-trigger capitalize"
+                                    }
                                     highlighted={
                                         pendingRemovalIndex === token.index
                                     }
@@ -187,35 +228,33 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                             )}
                         >
                             {(close) =>
-                                getModelQuerySuggestions(
-                                    `${token.filter.key}:`,
-                                    [],
-                                ).map((option) => {
-                                    const nextValue =
-                                        getModelQueryDraftSuggestionValue(
-                                            option,
-                                        ).trim();
-                                    return (
-                                        <DropdownItem
-                                            key={nextValue}
-                                            type="button"
-                                            aria-pressed={
-                                                token.filter.value === nextValue
-                                            }
-                                            onClick={() => {
-                                                onChange(token, nextValue);
-                                                close();
-                                            }}
-                                            className="catalog-filter-option capitalize"
-                                        >
-                                            {nextValue}
-                                            <CheckIcon
-                                                aria-hidden="true"
-                                                className={`ml-auto h-3.5 w-3.5 shrink-0 ${token.filter.value === nextValue ? "" : "invisible"}`}
-                                            />
-                                        </DropdownItem>
-                                    );
-                                })
+                                scopeOptions(key).map(
+                                    ({ value: nextValue, disabled }) => {
+                                        const selected = current === nextValue;
+                                        return (
+                                            <DropdownItem
+                                                key={nextValue}
+                                                type="button"
+                                                disabled={disabled && !selected}
+                                                aria-pressed={selected}
+                                                onClick={() => {
+                                                    onChange(token, nextValue);
+                                                    close();
+                                                }}
+                                                className={`catalog-filter-option disabled:cursor-not-allowed! disabled:opacity-50 ${nextValue === "unknown" ? "" : "capitalize"}`}
+                                            >
+                                                {key === "status" &&
+                                                nextValue === "unknown"
+                                                    ? modelHealthLabels.unknown
+                                                    : nextValue}
+                                                <CheckIcon
+                                                    aria-hidden="true"
+                                                    className={`ml-auto h-3.5 w-3.5 shrink-0 ${selected ? "" : "invisible"}`}
+                                                />
+                                            </DropdownItem>
+                                        );
+                                    },
+                                )
                             }
                         </Dropdown>
                     );
@@ -226,8 +265,18 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                         label={label}
                         value={value}
                         highlighted={pendingRemovalIndex === token.index}
+                        compact={!!onRemove && token.filter.key !== "input"}
+                        className={
+                            onRemove &&
+                            token.filter.key !== "id" &&
+                            token.filter.key !== "status" &&
+                            token.filter.key !== "capability"
+                                ? "capitalize"
+                                : undefined
+                        }
                         aria-label={`Change ${label} filter: ${value}`}
                         onClick={() => onEdit(token)}
+                        onRemove={onRemove ? () => onRemove(token) : undefined}
                     />
                 );
             })}

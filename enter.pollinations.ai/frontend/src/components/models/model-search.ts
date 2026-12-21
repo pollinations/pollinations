@@ -1,19 +1,38 @@
-export const MODEL_CATEGORIES = [
-    "all",
+export const CATALOG_CATEGORIES = [
+    "text",
+    "decision",
     "image",
     "video",
     "3d",
     "audio",
     "realtime",
-    "text",
-    "decision",
     "embedding",
+] as const;
+
+export const MODEL_CATEGORIES = [
+    "all",
+    ...CATALOG_CATEGORIES,
     "agent",
     "mcp",
     "sandbox",
 ] as const;
 
 export type ModelCategory = (typeof MODEL_CATEGORIES)[number];
+
+export const sectionLabels: Record<ModelCategory, string> = {
+    all: "All",
+    image: "Image",
+    video: "Video",
+    "3d": "3D",
+    audio: "Audio",
+    realtime: "Realtime",
+    text: "Text",
+    decision: "Decision",
+    embedding: "Embedding",
+    agent: "Agents",
+    mcp: "MCPs",
+    sandbox: "Sandboxes",
+};
 
 export const MODEL_SORTS = [
     "popular",

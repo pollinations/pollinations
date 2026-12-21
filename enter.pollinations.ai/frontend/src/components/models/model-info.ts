@@ -1,4 +1,16 @@
+import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { ModelCapability, ModelPrice } from "./types.ts";
+
+export const modelHealthLabels = {
+    healthy: "Healthy",
+    degraded: "Degraded",
+    down: "Down",
+    unknown: "No data",
+} satisfies Record<ModelHealth["status"], string>;
+
+export function modelHealthStatus(health?: ModelHealth) {
+    return health?.success_rate == null ? "unknown" : health.status;
+}
 
 export const getFixedResolution = (
     model: Pick<ModelPrice, "pricingDimensions">,

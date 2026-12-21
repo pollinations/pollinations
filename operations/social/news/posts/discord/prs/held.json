@@ -6,21 +6,6 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
-    },
-    "23802": {
-      "merge_sha": "1b1848c0634ae4916e8d1a1b575ddf86f72b359c",
-      "merged_at": "2026-12-21T09:51:33Z",
-      "required": []
-    },
-    "23807": {
-      "merge_sha": "e75a1d7f768bac1218df086ddf5a1180eb8c4c89",
-      "merged_at": "2026-12-21T09:51:33Z",
-      "required": []
-    },
-    "23808": {
-      "merge_sha": "aa12f72dc37d553832a054c9ac73fffcfdb54097",
-      "merged_at": "2026-12-21T10:09:59Z",
-      "required": []
     }
   },
   "production": "e78fdf20f8f3cba4b01a34bff751bd5f96704419",

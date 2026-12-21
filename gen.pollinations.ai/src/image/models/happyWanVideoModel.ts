@@ -22,7 +22,6 @@ const HAPPYWAN_MODELS = {
 type HappyWanVariant = keyof typeof HAPPYWAN_MODELS;
 
 const HAPPYWAN_RATIOS = ["21:9", "16:9", "4:3", "1:1", "3:4", "9:16"] as const;
-const PREDICTION_DEADLINE_MINUTES = 15;
 
 /** Requested aspect ratio if Replicate supports it, else the closest match. */
 function happyWanAspect(safeParams: ImageParams): string | undefined {
@@ -116,7 +115,6 @@ export async function callHappyWanAPI(
     >({
         model: HAPPYWAN_MODELS[variant],
         input,
-        predictionDeadlineMinutes: PREDICTION_DEADLINE_MINUTES,
     }).catch((err) => {
         throw toReplicateUpstreamError(err, "HappyWan generation failed");
     });

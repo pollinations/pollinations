@@ -37,8 +37,6 @@ export async function callGrokReplicateVideoAPI(
         const result = await runReplicatePrediction<typeof input, string>({
             model: "xai/grok-imagine-video",
             input,
-            // Replicate's documented platform prediction limit.
-            predictionDeadlineMinutes: 30,
         });
         const seconds = result.videoOutputDurationSeconds;
         if (

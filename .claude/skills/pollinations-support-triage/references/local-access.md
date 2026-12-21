@@ -25,15 +25,27 @@ Follow `AGENTS.md` for access, secret and production-operation boundaries.
   or search unrelated personal accounts. Address history does not widen the
   requested date range to all time.
 
+## Reply tracker
+
+`hello@` and `billing@` are Google Groups delivered to each operator's mailbox,
+so a colleague's reply is not in your copy of the thread. The Apps Script
+"Pollinations • Hello & Billing replies" runs every minute in Elliot's and
+Thomas's Gmail and labels alias threads `Pollinations/Needs reply`,
+`Answered by Elliot`, `Answered by Thomas` or `No action needed`. It reads
+headers only and shares hashed message IDs between the two accounts. A reply
+counts only when it is sent in the thread from the alias; a reply from a
+personal address leaves the thread in Needs reply.
+
 ## Reply identity
 
 - On first use or after changing accounts, check the active operator's Gmail
-  profile and verified send-as addresses. Each operator needs their own mail
-  access. Check Hello and Billing independently.
-- Reply from the original recipient unless the operator explicitly chooses a
-  different verified sender. Use `hello@pollinations.ai` for Hello and
-  `billing@pollinations.ai` for Billing. For forwarded mail check the original
-  recipient in the customer's headers, not the forwarding address.
+  profile and that `hello@` and `billing@` are verified send-as addresses
+  (display name Pollinations). Each operator needs their own mail access.
+- Reply in the original thread from the alias the customer wrote to:
+  `hello@pollinations.ai` for Hello, `billing@pollinations.ai` for Billing.
+  For forwarded mail check the original recipient in the customer's headers,
+  not the forwarding address. If the alias isn't verified, don't send; report
+  the missing send-as setup.
 - Keep direct replies in the original mailbox. For Elliot, mail to
   `elliot@pollinations.ai` stays on that account and mail to
   `elliot@myceli.ai` stays on Myceli. For every operator, verify their own

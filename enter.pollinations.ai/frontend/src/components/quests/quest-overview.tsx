@@ -48,11 +48,7 @@ import type {
     QuestStandingsResponse,
 } from "../../backend-types.ts";
 import { isOutageStatus, useOutage, useOutageRetry } from "../../lib/outage.ts";
-import {
-    CardLoading,
-    LoadError,
-    SectionContent,
-} from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { QuestStandings } from "./quest-standings.tsx";
 import { RedeemCode } from "./redeem-code.tsx";
 
@@ -1558,43 +1554,53 @@ function QuestOverviewContent({
                     )
                 }
             >
-                <SectionContent
-                    loading={state.loading}
-                    className="h-22 sm:h-28"
-                >
-                    {state.error && (
-                        <LoadError
-                            onRetry={refreshRewards}
-                            paths={[
-                                "/api/quests/catalog",
-                                "/account/quests/rewards",
-                            ]}
-                        >
-                            {state.error}
-                        </LoadError>
-                    )}
-                    {progressUnavailable && <OutageNotice retrying />}
-                    {showSummary && !state.anonymous && (
-                        <QuestProgress
-                            cards={Object.values(sections)
-                                .flat()
-                                .filter(
-                                    (card) =>
-                                        !card.comingSoon && !card.previousClaim,
-                                )}
-                        />
-                    )}
-                    {/* The preview counts available quests and their possible rewards. */}
-                    {showSummary && state.anonymous && (
-                        <QuestPreview
-                            quests={previewTotals.count}
-                            pollen={previewTotals.pollen}
-                        />
-                    )}
-                </SectionContent>
+                {state.loading ? (
+                    <CardLoading className="h-79 sm:h-53" />
+                ) : (
+                    <>
+                        {state.error && (
+                            <LoadError
+                                onRetry={refreshRewards}
+                                paths={[
+                                    "/api/quests/catalog",
+                                    "/account/quests/rewards",
+                                ]}
+                            >
+                                {state.error}
+                            </LoadError>
+                        )}
+                        {progressUnavailable && <OutageNotice retrying />}
+                        {showSummary && !state.anonymous && (
+                            <QuestProgress
+                                cards={Object.values(sections)
+                                    .flat()
+                                    .filter(
+                                        (card) =>
+                                            !card.comingSoon &&
+                                            !card.previousClaim,
+                                    )}
+                            />
+                        )}
+                        {/* The preview counts available quests and their possible rewards. */}
+                        {showSummary && state.anonymous && (
+                            <QuestPreview
+                                quests={previewTotals.count}
+                                pollen={previewTotals.pollen}
+                            />
+                        )}
+                    </>
+                )}
             </Section>
 
             {/* The quests themselves: one tab per kind of quest. */}
+            {state.loading && (
+                <Section title="Quests">
+                    <CardLoading
+                        className="h-33 sm:h-22"
+                        count={SECTION_PAGE_SIZE}
+                    />
+                </Section>
+            )}
             {!state.loading && activeTab && (
                 <Section title="Quests">
                     <div className="flex flex-wrap gap-1.5">
@@ -1690,7 +1696,7 @@ function QuestOverviewContent({
                             openQuests={openQuests}
                         />
                     ) : state.loading ? (
-                        <CardLoading className="h-49.5 sm:h-50.5" />
+                        <CardLoading className="h-62" />
                     ) : (
                         <OutageNotice retrying />
                     )}

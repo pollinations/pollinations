@@ -166,7 +166,7 @@ function GrantPage() {
     }, [userId, id, grant, agent, sig]);
 
     const displayName = (modelId: string) => {
-        const listing = catalog.find(
+        const listing = catalog?.find(
             (item) => getCatalogModelId(item) === modelId,
         );
         return listing ? getCatalogDisplayName(listing, modelId) : modelId;

@@ -541,7 +541,7 @@ function MediaList({
                                             {loadError}
                                         </LoadError>
                                     ) : needPage ? (
-                                        <CardLoading />
+                                        <CardLoading className="h-120" />
                                     ) : paused ? (
                                         "No matches in the files searched so far."
                                     ) : query || type ? (
@@ -594,8 +594,7 @@ function MediaList({
                                   ? "Deleting…"
                                   : "Delete upload",
                           })}
-                    confirmDisabled={deleting}
-                    cancelDisabled={deleting}
+                    loading={deleting}
                     onCancel={() => setDeleteTarget(null)}
                     onConfirm={confirmDelete}
                 >
@@ -614,7 +613,6 @@ function MediaList({
             {(rows.length > 0 || paused) && showMore && !failure && (
                 <div data-theme="neutral" className="flex justify-center">
                     <Button
-                        disabled={needPage}
                         loading={needPage}
                         onClick={() => {
                             setFetched(0);

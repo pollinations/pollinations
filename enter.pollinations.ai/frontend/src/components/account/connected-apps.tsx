@@ -13,7 +13,7 @@ import {
 } from "@pollinations/ui";
 import { useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { AccountCard, accountActionClass } from "./account-card.tsx";
 
 const summaries = new Map([
@@ -300,44 +300,38 @@ export function ConnectedApps() {
                 </LoadError>
             )}
 
-            <SectionContent
-                loading={
-                    connectionsLoading ||
-                    (searching && displayedConnections.length === 0)
-                }
-            >
+            {connectionsLoading ||
+            (searching && displayedConnections.length === 0) ? (
+                <CardLoading className="h-22 sm:h-19" count={6} />
+            ) : (
                 <div className="flex flex-col gap-3" aria-live="polite">
-                    {!connectionsLoading &&
-                        displayedConnections.map((connection) => {
-                            const toolkit = toolkits.find(
-                                ({ slug }) => slug === connection.toolkit,
-                            );
-                            const name =
-                                connection.name ||
-                                toolkit?.name ||
-                                readableSlug(connection.toolkit);
-                            return (
-                                <AppCard
-                                    key={connection.id}
-                                    slug={connection.toolkit}
-                                    name={name}
-                                    logo={
-                                        connection.logo || toolkit?.logo || null
-                                    }
-                                    alias={connection.alias}
-                                    description={
-                                        connection.description ||
-                                        toolkit?.description ||
-                                        `Use ${name} with Pollinations agents.`
-                                    }
-                                    pending={pendingId === connection.id}
-                                    onAction={() => void disconnect(connection)}
-                                    connected
-                                />
-                            );
-                        })}
+                    {displayedConnections.map((connection) => {
+                        const toolkit = toolkits.find(
+                            ({ slug }) => slug === connection.toolkit,
+                        );
+                        const name =
+                            connection.name ||
+                            toolkit?.name ||
+                            readableSlug(connection.toolkit);
+                        return (
+                            <AppCard
+                                key={connection.id}
+                                slug={connection.toolkit}
+                                name={name}
+                                logo={connection.logo || toolkit?.logo || null}
+                                alias={connection.alias}
+                                description={
+                                    connection.description ||
+                                    toolkit?.description ||
+                                    `Use ${name} with Pollinations agents.`
+                                }
+                                pending={pendingId === connection.id}
+                                onAction={() => void disconnect(connection)}
+                                connected
+                            />
+                        );
+                    })}
                     {!searching &&
-                        !connectionsLoading &&
                         !connectionsError &&
                         !toolkitsError &&
                         displayedToolkits.map((toolkit) => (
@@ -351,8 +345,7 @@ export function ConnectedApps() {
                                 onAction={() => void connect(toolkit.slug)}
                             />
                         ))}
-                    {!connectionsLoading &&
-                        !searching &&
+                    {!searching &&
                         !connectionsError &&
                         !toolkitsError &&
                         displayedConnections.length === 0 &&
@@ -370,7 +363,7 @@ export function ConnectedApps() {
                             </Text>
                         ))}
                 </div>
-            </SectionContent>
+            )}
 
             <footer className="space-y-2 px-1">
                 <Text

@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
-      - name: Remove ten Enter bindings and verify the retained secrets
+      - name: Remove two temporary top-up bindings and verify the retained secrets
         shell: python
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
@@ -53,12 +53,9 @@ jobs:
               return {item["name"] for item in api("/secrets")}
 
           keep = set(json.loads((enter / "secrets/prod.vars.json").read_text())) - {"sops"}
-          remove = {
-              "SSH_RUNPOD_KLEIN", "SSH_RUNPOD_FLUX_ZIMAGE", "SSH_LAMBDA_SANA_LTX2_ACESTEP",
-              "PLN_GPU_TOKEN", "ELEVENLABS_API_KEY", "OVHCLOUD_API_KEY", "DASHSCOPE_API_KEY",
-              "CF_WORKER_DEPLOY_API_TOKEN", "CF_WORKER_DEPLOY_ACCOUNT_ID", "MUSIC_SERVICE_URL",
-          }
-          if len(keep) != 17 or len(remove) != 10 or keep & remove or names() != keep | remove:
+          remove = {"AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256", "AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL"}
+          if (len(keep) != 17 or "PLN_ENTER_TOKEN" not in keep or keep & remove
+                  or names() != keep | remove):
               raise SystemExit("Unexpected Enter secret inventory. No changes made.")
 
           api("/secrets-bulk", {"secrets": dict.fromkeys(remove)})

@@ -116,7 +116,6 @@ import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type Stripe from "stripe";
 import { expect, vi } from "vitest";
-import type { Env } from "../../src/env.ts";
 import worker from "../../src/index.ts";
 import { creditAutoTopUpInvoice } from "../../src/utils/stripe-billing/index.ts";
 import { STRIPE_NEW_CARD_GATE_METADATA } from "../../src/utils/stripe-card-gate.ts";
@@ -2643,10 +2642,10 @@ test("POST /api/stripe/auto-top-up/trigger credits stale paid pending invoices",
     expect(attempt?.completedAt).toBeTypeOf("number");
 });
 
-test("the previous token only authorizes production top-ups before the cutoff", async () => {
+test("automatic top-ups reject the previous token even with stale bindings", async () => {
     const previous = "previous-top-up-test-token".repeat(2);
     const current = "current-top-up-test-token".repeat(2);
-    const overlap = {
+    const bindings = {
         ...env,
         ENVIRONMENT: "production" as const,
         PLN_ENTER_TOKEN: current,
@@ -2657,53 +2656,21 @@ test("the previous token only authorizes production top-ups before the cutoff", 
             Date.now() + 60_000,
         ).toISOString(),
     };
-    const trigger = "/stripe/auto-top-up/trigger";
-    const post = (
-        token: string,
-        overrides: Partial<Env["Bindings"]> = {},
-        path = trigger,
-    ) =>
+    const post = (token: string) =>
         worker.fetch(
-            new Request(`http://localhost:3000/api${path}`, {
+            new Request(`${base}/auto-top-up/trigger`, {
                 method: "POST",
                 headers: { Authorization: `Bearer ${token}` },
                 body: "{}",
             }),
-            { ...overlap, ...overrides },
+            bindings,
             createExecutionContext(),
         );
 
-    // Missing userId reaches validation only after authentication, without billing.
-    for (const token of [current, previous]) {
-        const response = await post(token);
-        expect(response.status).toBe(400);
-        expect(await response.json()).toEqual({ error: "Missing userId" });
-    }
-    const expired = {
-        AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL: new Date(Date.now()).toISOString(),
-    };
-    expect((await post(current, expired)).status).toBe(400);
-    expect((await post(`${previous}x`)).status).toBe(401);
-    const denied: Partial<Env["Bindings"]>[] = [
-        expired,
-        { ENVIRONMENT: "dev" },
-        { PLN_ENTER_TOKEN: "" },
-        { PLN_ENTER_TOKEN: "weak" },
-        { AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256: undefined },
-        { AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256: previous },
-        { AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL: undefined },
-        { AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL: "invalid" },
-        { AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL: "2099-01-01" },
-    ];
-    for (const overrides of denied) {
-        expect((await post(previous, overrides)).status).toBe(401);
-    }
-    for (const path of [
-        "/admin/code-agents/redeploy",
-        "/admin/trigger-d1-sync",
-    ]) {
-        expect((await post(previous, {}, path)).status).toBe(401);
-    }
+    expect((await post(previous)).status).toBe(401);
+    const response = await post(current);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Missing userId" });
 });
 
 test("POST /api/stripe/auto-top-up/trigger rejects environment mismatch", async () => {

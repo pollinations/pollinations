@@ -12,7 +12,7 @@ const CLOSE_AFTER_MS = 30 * 86_400_000;
 const TEAM = new Set(["OWNER", "MEMBER", "COLLABORATOR"]);
 // GitHub lists some of the team as Contributor; same as TEAM_IDS in
 // apps/agents/weaver/organizer.py.
-const TEAM_IDS = new Set([5099901, 36901823, 74301576, 158852059, 34513273]);
+const TEAM_IDS = new Set([5099901, 36901823, 34513273]);
 const PUBLISHER_ACCESS = /^\[Community(?: Model)? Publisher Access\]/i;
 const WAIT_NOTE =
     "Thanks for this! To give everyone the same attention, we review one open issue or PR per person at a time, oldest first. This one waits until your earlier one is merged or closed; then it gets the REVIEW label within a day, so there's nothing you need to do. [How it works](https://github.com/pollinations/pollinations/blob/main/CONTRIBUTING.md#one-open-item-at-a-time)";

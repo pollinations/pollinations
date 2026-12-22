@@ -28,6 +28,11 @@ The identity token is encrypted inside the HttpOnly session cookie.
 
 North star: weekly active paying customers.
 
+Weekly queries use the local edge cache first. One day after a week ends,
+locations can also share its results through `KPI_FINISHED_WEEKS` for seven
+days. Bump `TINYBIRD_CACHE_VERSION` when a query or traffic classification
+change invalidates saved results.
+
 ## Run
 
 ```bash
@@ -55,6 +60,8 @@ The deploy step takes `TINYBIRD_KPI_READ_TOKEN` from GitHub's `production`
 environment. It checks the production reader's fingerprint and reads
 `kpi_registrations` before uploading only `TINYBIRD_READ_TOKEN` with the Worker.
 KPI deployment does not use SOPS.
+On the first deployment, Wrangler needs permission to provision the
+`KPI_FINISHED_WEEKS` KV namespace. Local development uses local KV.
 Provision the app's session signing secret separately with approval. The deploy
 preserves the live value. Deploy Enter's KPI OAuth client registration first.
 Use `workflow_dispatch` with `operations/dashboards/kpi` to force a deploy.

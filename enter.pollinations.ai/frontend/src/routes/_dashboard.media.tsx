@@ -233,7 +233,6 @@ export function MediaResults() {
                             maxLength={100}
                         />
                     }
-                    onClearFilters={type ? () => setType("") : undefined}
                 >
                     <FilterMenu
                         label="Type"

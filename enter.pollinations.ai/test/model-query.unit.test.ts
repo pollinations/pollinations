@@ -123,14 +123,11 @@ describe("empty model searches", () => {
         model({ name: "bot", agent: true }),
     ];
 
-    it("tries the same source first, then keeps the category when switching", () => {
+    it("offers the other source, keeping the category when it has matches", () => {
+        // This source has it in another category, and those are one click away.
         expect(
-            suggestModelSearch(models, "source:official fox", "image"),
-        ).toEqual({
-            count: 1,
-            category: "all",
-            q: "source:official fox",
-        });
+            suggestModelSearch(models, "source:official fox", "video"),
+        ).toBeUndefined();
         expect(
             suggestModelSearch(models, "source:official paint", "image"),
         ).toEqual({

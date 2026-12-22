@@ -206,7 +206,7 @@ describe("shared control accessibility", () => {
                 value: ["tools"],
                 onChange,
                 ...props,
-            }).props.children(close).props;
+            }).props.children[0].props.children(close).props;
 
         const single = list({});
         expect(
@@ -233,6 +233,23 @@ describe("shared control accessibility", () => {
         expect(close).not.toHaveBeenCalled();
 
         expect(list({ required: true }).choices).toHaveLength(2);
+    });
+
+    it("lets each chosen filter be removed, unless one is required", () => {
+        const html = (props: Partial<FilterMenuProps>) =>
+            renderToStaticMarkup(
+                <FilterMenu
+                    label="Status"
+                    options={[{ value: "down", label: "Down" }]}
+                    value={["down"]}
+                    onChange={vi.fn()}
+                    {...props}
+                />,
+            );
+        const remove = 'aria-label="Remove Status filter"';
+        expect(html({})).toContain(remove);
+        expect(html({ value: [] })).not.toContain(remove);
+        expect(html({ required: true })).not.toContain(remove);
     });
 
     it("names dropdown dialogs from their own triggers", () => {

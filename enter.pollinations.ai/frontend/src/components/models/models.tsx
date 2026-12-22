@@ -248,12 +248,17 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [activeSort, activeTab, matchingSections],
     );
     const noMatches = Boolean(query) && sectionModels[activeTab].length === 0;
+    // Source picks the catalog, so clearing keeps it.
+    const withoutFilters = applied.filters.filter(
+        ({ key }) => key === "source",
+    );
+    const hasFilters = withoutFilters.length < applied.filters.length;
     const suggestion = useMemo(
         () =>
-            kind === "models" && noMatches
+            kind === "models" && noMatches && !hasFilters
                 ? suggestModelSearch(allModels, query, activeTab)
                 : undefined,
-        [kind, noMatches, allModels, query, activeTab],
+        [kind, noMatches, hasFilters, allModels, query, activeTab],
     );
     const searchLabel = SEARCH_LABELS[activeTab];
     const searchTarget =
@@ -288,11 +293,6 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     );
 
     const setText = (text: string) => setSearch({ ...search, text });
-    // Source picks the catalog, so clearing keeps it.
-    const withoutFilters = applied.filters.filter(
-        ({ key }) => key === "source",
-    );
-    const hasFilters = withoutFilters.length < applied.filters.length;
 
     useEffect(() => {
         if (urlSearch === lastPushedSearchRef.current) return;
@@ -395,15 +395,6 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                             />
                         )
                     }
-                    onClearFilters={
-                        hasFilters
-                            ? () =>
-                                  setSearch({
-                                      ...applied,
-                                      filters: withoutFilters,
-                                  })
-                            : undefined
-                    }
                 >
                     {filterMenus.length > 0 &&
                         filterMenus.map(({ key, options }) => (
@@ -473,8 +464,9 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                 : "Clear filters"
                             : undefined
                     }
+                    // One way out: the other source when it has matches.
                     onClear={
-                        hasFilters || applied.text
+                        !suggestion && (hasFilters || applied.text)
                             ? () =>
                                   setSearch({
                                       filters: withoutFilters,

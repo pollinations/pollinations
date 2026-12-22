@@ -295,15 +295,6 @@ function AppsPage() {
                                 }
                             />
                         }
-                        onClearFilters={
-                            platform || pollen
-                                ? () =>
-                                      updateSearch({
-                                          platform: undefined,
-                                          pollen: undefined,
-                                      })
-                                : undefined
-                        }
                         // One live region, mounted from the start, so the first
                         // count is announced.
                         status={
@@ -364,7 +355,9 @@ function AppsPage() {
                     <NoMatches
                         things="apps"
                         query={q ?? ""}
-                        clearLabel="Clear search and filters"
+                        clearLabel={
+                            q ? "Clear search and filters" : "Clear filters"
+                        }
                         onClear={() => {
                             setShown(PAGE);
                             updateSearch({

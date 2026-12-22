@@ -603,22 +603,20 @@ export function suggestModelSearch(
             : query,
         MODEL_PAGE_QUERY_FILTER_KEYS,
     );
-    let sameSource = 0;
+    let sameSource = false;
     let otherSource = 0;
     let sameCategory = 0;
     for (const model of models) {
         if (model.agent || !matchesModelQuery(model, remaining)) continue;
         if (!source || Boolean(model.community) === (source === "community")) {
-            sameSource++;
+            sameSource = true;
         } else {
             otherSource++;
             if (model.type === category) sameCategory++;
         }
     }
 
-    if (sameSource && category !== "all")
-        return { count: sameSource, category: "all" as const, q: query };
-    if (!otherSource || !sourceToken) return;
+    if (!sourceToken || !otherSource || (sameSource && !sameCategory)) return;
 
     const target = source === "official" ? "community" : "official";
     const q = replaceModelQueryFilterToken(

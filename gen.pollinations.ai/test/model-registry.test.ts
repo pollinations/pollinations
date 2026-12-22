@@ -504,6 +504,11 @@ describe("getGenerationModelRegistry", () => {
         expect(
             registry.resolve("qwen-safety")?.info.supported_endpoints,
         ).toContain("/v1/moderations");
+        // Safety models are billed, cached and tracked as text.
+        for (const entry of [guardrails, registry.resolve("qwen-safety")]) {
+            expect(entry?.info.category).toBe("safety");
+            expect(entry?.eventType).toBe("generate.text");
+        }
     });
 
     it("advertises Responses on every text model that serves Chat", async () => {

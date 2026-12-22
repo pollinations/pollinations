@@ -2,11 +2,16 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.65] - 2026-12-22
+## [5.1.0-alpha.65] - 2026-12-23
 
 ### Fixed
 
-- `video()` and `videoUrl()` send `taskType` and `quality`, so reference videos can be edited or extended (by @patbing).
+- `video()` and `videoUrl()` send `taskType` and `quality`, so reference videos can be edited or extended (#23969 by @patbing).
+
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Added
+- `safety` model category for the models served at `/v1/moderations`.
 
 ## [5.1.0-alpha.61] - 2026-12-19
 

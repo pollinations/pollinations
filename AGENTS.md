@@ -295,7 +295,7 @@ Be concise. PRs/comments/issues: bullets, <200 words, no fluff.
 
 ## GitHub Project Manager (Weaver)
 
-Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, `POLLI`, the community quest label, `VOTING`, `REVIEW` (each outside contributor's one item under review, set by `repo-park-extra-items.yml`), the reward category labels `reward-helpful`, `reward-solid`, `reward-substantial`, `reward-major`, which set the reward of a PR, an issue or a quest) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
+Weaver (`apps/agents/weaver/`) sets the Dev project Area and Priority on every new issue and PR, with four Models areas (Add, Repair, Update, Retire), and assigns each new PR to its author, following `apps/agents/weaver/system-prompt.md`. That file is the one definition of areas and priorities; read it before classifying work by hand. Labels are only for workflows (`APP-*`, `BEE-CENSUS`, `HONEY-CENSUS`, the community quest label, `VOTING`, `REVIEW` (each outside contributor's one item under review, set by `repo-park-extra-items.yml`), the reward category labels `reward-helpful`, `reward-solid`, `reward-substantial`, `reward-major`, which set the reward of a PR, an issue or a quest) and goals (`REVENUE`); don't repurpose them or create new labels ad hoc.
 
 ## Contributor Attribution
 

@@ -170,11 +170,13 @@ async function chatThroughHandler(
         body: Record<string, unknown>;
         expectSettlementBeforeRead?: boolean;
         packBalance?: number;
+        allowedModels?: string[];
     },
     tierBalance = 0,
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
+        allowedModels: request?.allowedModels,
         user: { tierBalance, packBalance: request?.packBalance ?? 100 },
     });
     let calls = 0;
@@ -338,6 +340,7 @@ describe("POST /v1/moderations", () => {
         replies: string[] = [],
         path = "/v1/moderations",
         packBalance = 100,
+        allowedModels?: string[],
     ) {
         return chatThroughHandler(
             "qwen-safety",
@@ -359,7 +362,7 @@ describe("POST /v1/moderations", () => {
             },
             false,
             undefined,
-            { path, body, packBalance },
+            { path, body, packBalance, allowedModels },
         );
     }
 
@@ -656,6 +659,66 @@ describe("POST /v1/moderations", () => {
             0,
         );
         expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it.each(["text", "safety"])(
+        "lets a key limited to %s call both safety models",
+        async (category) => {
+            const chat = await moderate(
+                {
+                    model: "qwen-safety",
+                    messages: [{ role: "user", content: "hello" }],
+                },
+                [safe],
+                "/v1/chat/completions",
+                100,
+                [category],
+            );
+            expect(chat.response.status, chat.text).toBe(200);
+            expect(JSON.parse(chat.text).choices[0].message.content).toBe(safe);
+            expect(chat.events).toMatchObject([{ eventType: "generate.text" }]);
+            vi.restoreAllMocks();
+
+            const qwen = await moderate({ input: "hello" }, [safe], path, 100, [
+                category,
+            ]);
+            expect(qwen.response.status, qwen.text).toBe(200);
+            vi.restoreAllMocks();
+
+            const guardrails = await chatThroughHandler(
+                model,
+                bedrock,
+                async () => Response.json(clean),
+                false,
+                undefined,
+                {
+                    path,
+                    body: { model, input: "hello" },
+                    allowedModels: [category],
+                },
+            );
+            expect(guardrails.response.status, guardrails.text).toBe(200);
+            expect(guardrails.events).toMatchObject([
+                { eventType: "generate.text", isBilledUsage: true },
+            ]);
+        },
+        30000,
+    );
+
+    it("refuses a safety key a normal text model", async () => {
+        const { text, calls } = await moderate(
+            {
+                model: "openai",
+                messages: [{ role: "user", content: "hello" }],
+            },
+            [],
+            "/v1/chat/completions",
+            100,
+            ["safety"],
+        );
+        // Chat clients get the refusal as a reply with the grant link.
+        expect(text).toContain("&category=text&");
         expect(calls).toBe(0);
     });
 

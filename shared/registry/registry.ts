@@ -33,6 +33,7 @@ export const MODEL_CATEGORIES = [
     "embedding",
     "realtime",
     "decision",
+    "safety",
 ] as const;
 
 export type Category = (typeof MODEL_CATEGORIES)[number];

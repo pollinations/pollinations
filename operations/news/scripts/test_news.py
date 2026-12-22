@@ -434,7 +434,7 @@ class NotesAndIndexTest(unittest.TestCase):
 
 
 EMPTY_CATALOG = {"text": [], "image": [], "video": [], "audio": [], "embeddings": [], "3d": [], "realtime": [],
-                 "decision": []}
+                 "decision": [], "safety": []}
 
 # One reply carrying every field any post reads.
 REPLY = {
@@ -1097,14 +1097,16 @@ class PostsTest(unittest.TestCase):
         with patch("posts.fetch_all_snapshots", return_value=copy.deepcopy(recorded)):
             self.assertEqual(list(self.new("catalog", today)[2]), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
 
-    def test_the_catalog_keeps_3d_realtime_and_decision_models(self):
+    def test_the_catalog_keeps_3d_realtime_decision_and_safety_models(self):
         models = [{"name": "a", "category": "3d"}, {"name": "b", "category": "realtime"},
-                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"}]
+                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"},
+                  {"name": "e", "category": "safety"}]
         with patch("common.requests.get", return_value=SimpleNamespace(json=lambda: models,
                                                                        raise_for_status=lambda: None)):
             snapshot = fetch_all_snapshots()
-        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"]),
-                         ([models[0]], [models[1]], [models[2]], [models[3]]))
+        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"],
+                          snapshot["safety"]),
+                         ([models[0]], [models[1]], [models[2]], [models[3]], [models[4]]))
 
     def test_catalog_records_a_new_category_even_without_model_changes(self):
         today = str(datetime.now(UTC).date())

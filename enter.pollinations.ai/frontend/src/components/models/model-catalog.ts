@@ -184,10 +184,6 @@ const GUARDRAILS_PRICES = SAFETY_GROUPS.map(({ title, features }) => ({
     unit: "1,000 characters",
 }));
 
-/** Judges text at /v1/moderations: listed under Safety, not Text. */
-export const isModerationModel = (model: ModelPrice) =>
-    model.supportedEndpoints?.includes("/v1/moderations") ?? false;
-
 function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
     const name = getCatalogModelId(model);
     if (!name) return null;

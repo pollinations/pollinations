@@ -1410,6 +1410,7 @@ export const MODEL_CATEGORIES = [
     "3d",
     "embedding",
     "realtime",
+    "safety",
 ] as const;
 
 /** Model category */

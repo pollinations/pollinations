@@ -89,10 +89,11 @@ const healthNumber = new Intl.NumberFormat("en", {
 /** A dot rather than a tag, so it is not mistaken for the balance chip. */
 export function ModelHealthStatus({
     health,
-    communityProxy,
+    community,
 }: {
     health: ModelHealth;
-    communityProxy: boolean;
+    /** Community models and agents share one health window. */
+    community: boolean;
 }) {
     const rate = health.success_rate;
     // Measured, but too few requests for the API to judge.
@@ -101,14 +102,14 @@ export function ModelHealthStatus({
         healthStates[
             lowSample ? "lowSample" : rate == null ? "unknown" : health.status
         ];
-    const period = communityProxy ? "last 7 days" : "last 24 hours";
-    const count = `${health.requests} ${communityProxy ? "eligible " : ""}${health.requests === 1 ? "request" : "requests"}`;
+    const period = community ? "last 7 days" : "last 24 hours";
+    const count = `${health.requests} ${community ? "eligible " : ""}${health.requests === 1 ? "request" : "requests"}`;
     let sample = period;
-    if (communityProxy) sample = `last ${count} · up to 7 days`;
+    if (community) sample = `last ${count} · up to 7 days`;
     else if (lowSample) sample = `${count} · ${period}`;
     // The text already names the state; the tooltip adds only the rest.
     const facts =
-        rate == null
+        rate == null || health.requests === 0
             ? period
             : `${healthNumber.format(rate)}% success · ${sample}`;
 

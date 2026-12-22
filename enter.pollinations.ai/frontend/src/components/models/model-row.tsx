@@ -339,9 +339,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                         {model.health && (
                             <ModelHealthStatus
                                 health={model.health}
-                                communityProxy={Boolean(
-                                    model.community && !model.agent,
-                                )}
+                                community={Boolean(model.community)}
                             />
                         )}
                     </div>

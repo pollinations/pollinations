@@ -66,11 +66,11 @@ test("health indicators show the current reliability sample", () => {
     const indicator = (
         status: "healthy" | "degraded" | "down" | "unknown",
         requests: number,
-        communityProxy = true,
+        community = true,
     ) =>
         renderToStaticMarkup(
             createElement(ModelHealthStatus, {
-                communityProxy,
+                community,
                 health: {
                     status,
                     requests,
@@ -109,6 +109,30 @@ test("health indicators show the current reliability sample", () => {
     );
     expect(indicator("unknown", 4, false)).toContain(
         'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
+    );
+});
+
+test("community agents show the community health window", () => {
+    const label = (health: { requests: number; success_rate: number }) =>
+        renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: {
+                    name: "community/example/agent",
+                    type: "text",
+                    community: true,
+                    agent: true,
+                    capabilities: [],
+                    prices: [],
+                    health: { status: "down", listed: true, ...health },
+                },
+            }),
+        );
+    expect(label({ requests: 50, success_rate: 70 })).toContain(
+        'aria-label="Down · 70% success · last 50 eligible requests · up to 7 days"',
+    );
+    // Its base model is gone, so nothing was measured.
+    expect(label({ requests: 0, success_rate: 0 })).toContain(
+        'aria-label="Down · last 7 days"',
     );
 });
 

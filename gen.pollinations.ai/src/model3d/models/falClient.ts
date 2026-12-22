@@ -11,6 +11,11 @@
  * verify against each model's /api docs page if output extraction fails).
  */
 
+import {
+    extractUpstreamMessage,
+    MAX_UPSTREAM_ERROR_BODY_BYTES,
+} from "@shared/error.ts";
+import { readResponseText } from "@shared/response-bytes.ts";
 import { sleep } from "../../image/util.ts";
 import { providerJob } from "../../image/utils/providerJob.ts";
 import { getModel3dEnv } from "../env.ts";
@@ -76,9 +81,12 @@ export async function runFalJobResponse(
 ): Promise<Response> {
     const job = providerJob.getStore();
     const started = Date.now();
-    // Counted from admission, so a resumed job keeps its original deadline.
-    const deadline =
-        (job?.admittedAt ?? started) + (opts.timeoutMs ?? MAX_WAIT_MS);
+    // The hour counts from admission, so a resumed job keeps it; a caller's
+    // own shorter limit counts from this attempt.
+    const deadline = Math.min(
+        (job?.admittedAt ?? started) + MAX_WAIT_MS,
+        started + (opts.timeoutMs ?? MAX_WAIT_MS),
+    );
     // A rejoin after a generation step's cutoff polls the saved job instead
     // of paying for a second one.
     let queued = job?.id ? (JSON.parse(job.id) as FalQueueJob) : undefined;
@@ -98,21 +106,36 @@ export async function runFalJobResponse(
         await job?.onSubmitted(JSON.stringify(queued));
     }
 
-    // Fal still runs and bills a job we stop polling, so status reads retry
-    // until the deadline and the job is never submitted again. Fal reports a
-    // failed job as COMPLETED; its result read then returns the error, which
-    // is why that read retries only twice. Fast image jobs finish in seconds.
+    // Fal still runs and bills a job we stop polling, so a failed or
+    // unreadable status read only skips that poll, until the deadline. Fal
+    // reports a failed job as COMPLETED; its result read then returns the
+    // error, which is why that read retries only twice. Fast image jobs
+    // finish in seconds.
     while (true) {
-        await sleep(Date.now() - started < 10_000 ? 1000 : 5000);
-        const polled = await falFetch(
-            apiKey,
-            deadline,
-            { method: "GET", url: queued.status_url },
-            Number.POSITIVE_INFINITY,
+        await sleep(
+            Math.min(
+                Date.now() - started < 10_000 ? 1000 : 5000,
+                Math.max(0, deadline - Date.now()),
+            ),
         );
-        const { status, error } = (await polled
-            .json()
-            .catch(() => ({}))) as FalQueueStatusResponse;
+        const polled = await falFetch(apiKey, deadline, {
+            method: "GET",
+            url: queued.status_url,
+        })
+            .then(
+                (response) =>
+                    response.json() as Promise<FalQueueStatusResponse>,
+            )
+            .catch((error: unknown) => {
+                if (
+                    error instanceof FalError &&
+                    !isTransient(error.status ?? 502)
+                )
+                    throw error;
+                return undefined;
+            });
+        if (!polled?.status) continue;
+        const { status, error } = polled;
         if (status === "COMPLETED") {
             return falFetch(
                 apiKey,
@@ -173,12 +196,10 @@ async function falFetch(
             signal: AbortSignal.timeout(remaining),
         }).catch((error: unknown) => error as Error);
         if (response instanceof Response && response.ok) return response;
-        // Only reads retry: a network error, rate limit or server error.
         const transient =
-            !(response instanceof Response) ||
-            response.status === 429 ||
-            response.status >= 500;
+            !(response instanceof Response) || isTransient(response.status);
         if (transient && attempt < retries) {
+            if (response instanceof Response) await response.body?.cancel();
             await sleep(1000);
             continue;
         }
@@ -188,12 +209,21 @@ async function falFetch(
                 Date.now() >= deadline ? 504 : 502,
             );
         }
-        // The raw body stays parseable for the content-policy checks.
-        const text = await response.text().catch(() => "");
+        const text = await readResponseText(
+            response,
+            MAX_UPSTREAM_ERROR_BODY_BYTES,
+            () => new Error("fal.ai error body is too large"),
+        ).catch(() => "");
         throw new FalError(
-            text || `fal.ai ${args.method} failed (HTTP ${response.status})`,
+            (text && extractUpstreamMessage(text)) ||
+                `fal.ai ${args.method} failed (HTTP ${response.status})`,
             response.status,
             text,
         );
     }
+}
+
+// A rate limit or server error; 504 means our own deadline passed.
+function isTransient(status: number): boolean {
+    return status === 429 || (status >= 500 && status !== 504);
 }

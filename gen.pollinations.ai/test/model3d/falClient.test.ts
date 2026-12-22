@@ -196,12 +196,13 @@ describe("runFalJob", () => {
         expect(saved).toHaveLength(1);
     });
 
-    it("retries failed status reads and fails a FAILED job", async () => {
+    it("keeps polling through failed or unreadable status reads", async () => {
         vi.useFakeTimers();
         const statuses = [
             () => Promise.reject(new TypeError("Network connection lost.")),
             () => new Response("slow down", { status: 429 }),
             () => new Response("bad gateway", { status: 502 }),
+            () => new Response("not json"),
             () => Response.json({ status: "FAILED", error: "model crashed" }),
         ];
         const fetchSpy = vi
@@ -221,9 +222,9 @@ describe("runFalJob", () => {
             status: 502,
             message: "model crashed",
         });
-        await vi.advanceTimersByTimeAsync(4000);
+        await vi.advanceTimersByTimeAsync(5000);
         await failed;
-        expect(fetchSpy).toHaveBeenCalledTimes(5);
+        expect(fetchSpy).toHaveBeenCalledTimes(6);
     });
 
     it("times out at the caller's deadline with 504", async () => {

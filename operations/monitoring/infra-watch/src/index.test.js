@@ -1180,7 +1180,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         INSERT INTO user (id, name, email, created_at, updated_at)
         SELECT 'sweep-'||x, 'sweep', x||'@sweep-a.test', ${SINCE}, 1 FROM n`).run();
     await env.DB.prepare(
-        `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 1}, 1)`,
+        `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 61}, 1)`,
     ).run();
     const queries = [];
     let budgetReads = 0;
@@ -1210,7 +1210,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     const pending = await stored(stub, "quest-sweeps");
     expect(Object.keys(pending)).toHaveLength(2);
     expect(pending["sweep-a.test"].followup).toBe(false);
-    expect(pending["sweep-a.test"].since).toBe(SINCE);
+    expect(pending["sweep-a.test"].since).toBe(SINCE - 60);
     expect(pending["sweep-a.test"].dueAt).toBeGreaterThanOrEqual(
         before + 120_000,
     );
@@ -1440,8 +1440,9 @@ it("cancels released-domain sweeps without overwriting account decisions", async
     world.signups = [
         { domain: "released.test", accounts: 31, since: 1_793_404_800 },
     ];
+    // The burst's first account, created a second before its sign-up event.
     await env.DB.prepare(
-        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404800, 1)",
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404799, 1)",
     ).run();
     await stub.check();
     await env.SETUP_HOLDS.put("release:released.test", "unapproved");

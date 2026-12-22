@@ -2482,6 +2482,54 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 0,
     },
+    "sourceful/riverflow-v2.7-pro": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Sourceful",
+        category: "image",
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // OpenRouter list prices plus its 5.5% fee (2026-12-22). They are
+        // starting prices: a job is billed from its reported cost.
+        cost: { completionImageTokens: 0.13 * 1.055 },
+        ...defineCostVariants(
+            {
+                "2k": { completionImageTokens: 0.15 * 1.055 },
+                "4k": { completionImageTokens: 0.17 * 1.055 },
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1K", "2k": "2K", "4k": "4K" },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        aspectRatios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"],
+        title: "Riverflow 2.7 Pro",
+        description:
+            "Plan, check and refine an image or an edit at 1K to 4K, using up to ten reference pictures. Complex jobs can cost more than the listed price.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+        supportsTransparency: true,
+    },
     "recraft/recraft-v4.1-vector": {
         aliases: [
             "recraft-vector",

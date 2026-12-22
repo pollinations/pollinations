@@ -1,7 +1,9 @@
 import {
+    keyAllowsEntry,
     readModelSelection,
     writeModelSelection,
 } from "@frontend/components/keys/model-selection.ts";
+import { categoryModelsLabel } from "@frontend/components/models/model-categories.ts";
 import {
     DEFAULT_CONSENT_BUDGET,
     DEFAULT_CONSENT_EXPIRY_DAYS,
@@ -240,6 +242,29 @@ describe("model category selection", () => {
         withoutText.categories.delete("text");
         withoutText.categories.delete("safety");
         expect(writeModelSelection(withoutText)).not.toBeNull();
+    });
+});
+
+describe("grant requests", () => {
+    it("treats safety as allowed by text, but not text by safety", () => {
+        const guard = "qwen/qwen3guard-gen-8b";
+        expect(keyAllowsEntry(["text"], "safety")).toBe(true);
+        expect(keyAllowsEntry(["text"], guard, "safety")).toBe(true);
+        expect(keyAllowsEntry(["safety"], "text")).toBe(false);
+        expect(keyAllowsEntry(["safety"], "openai", "text")).toBe(false);
+        expect(keyAllowsEntry(["image"], "safety")).toBe(false);
+        expect(keyAllowsEntry(["image"], guard, "safety")).toBe(false);
+        expect(keyAllowsEntry(["image", guard], guard)).toBe(true);
+        expect(keyAllowsEntry([], "text")).toBe(false);
+        expect(keyAllowsEntry(null, "text")).toBe(true);
+    });
+
+    it("says that text includes the safety models", () => {
+        expect(categoryModelsLabel("text")).toBe(
+            "Text models, including Safety models",
+        );
+        expect(categoryModelsLabel("safety")).toBe("Safety models");
+        expect(categoryModelsLabel("image")).toBe("Image models");
     });
 });
 

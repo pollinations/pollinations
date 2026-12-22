@@ -36,6 +36,22 @@ export function allowedCategories(
         : categories;
 }
 
+/**
+ * Whether a key's model permissions already allow a category or model ID.
+ * `category` is the requested model's own category, when known.
+ */
+export function keyAllowsEntry(
+    models: string[] | null | undefined,
+    entry: string,
+    category?: string,
+): boolean {
+    if (!models) return true;
+    const allowed = allowedCategories(new Set(models));
+    return (
+        allowed.has(entry) || (category !== undefined && allowed.has(category))
+    );
+}
+
 /** Every category allowed means every model, so it is stored as null. */
 export function writeModelSelection({
     categories,

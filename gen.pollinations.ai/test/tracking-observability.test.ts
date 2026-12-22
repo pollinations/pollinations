@@ -211,6 +211,7 @@ function createTrackedResponseApp(
     result: Response | Error,
     model: ModelName = "openai/gpt-5.4-nano",
     streamProtocol?: StreamProtocol,
+    communityEndpoint?: CommunityEndpointRuntime,
 ) {
     const app = new Hono<Env>();
 
@@ -229,6 +230,7 @@ function createTrackedResponseApp(
             requested: model,
             resolved: model,
             definition: getRegistryModelDefinition(model),
+            communityEndpoint,
         });
         await next();
     });
@@ -1208,77 +1210,92 @@ describe("tracking observability", () => {
         },
     );
 
-    it("tracks infrastructure exceptions through the shared error handler", async () => {
-        const tinybirdRequests: Request[] = [];
-        vi.spyOn(globalThis, "fetch").mockImplementation(
-            async (input, init) => {
-                tinybirdRequests.push(new Request(input, init));
-                return new Response("ok");
-            },
-        );
-        const ctx = createExecutionContext();
-        const response = await createTrackedResponseApp(
-            "generate.text",
-            new HTTPException(503, {
-                message: "Generation coordination is unavailable",
-            }),
-        ).fetch(
-            new Request("https://gen.pollinations.ai/upstream", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body: JSON.stringify({
-                    model: "openai/gpt-5.4-nano",
-                    messages: [{ role: "user", content: "test" }],
+    it.each([
+        ["an official", undefined, "overloaded"],
+        ["a community", createCommunityEndpoint("owner"), undefined],
+    ])(
+        "tracks %s model's infrastructure exception through the shared error handler",
+        async (_, communityEndpoint, errorSource) => {
+            const tinybirdRequests: Request[] = [];
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    tinybirdRequests.push(new Request(input, init));
+                    return new Response("ok");
+                },
+            );
+            const ctx = createExecutionContext();
+            const response = await createTrackedResponseApp(
+                "generate.text",
+                new HTTPException(503, {
+                    message: "Generation coordination is unavailable",
+                    cause: Object.assign(new Error("private-marker"), {
+                        overloaded: true,
+                    }),
                 }),
-            }),
-            {
-                DB: env.DB,
-                ENVIRONMENT: "test",
-                LOG_LEVEL: "debug",
-                LOG_FORMAT: "text",
-                BETTER_AUTH_SECRET: "test_secret",
-                TINYBIRD_INGEST_URL:
-                    "https://tinybird.test/v0/events?name=generation_event_v2",
-                TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
-            } as CloudflareBindings,
-            ctx,
-        );
+                undefined,
+                undefined,
+                communityEndpoint,
+            ).fetch(
+                new Request("https://gen.pollinations.ai/upstream", {
+                    method: "POST",
+                    headers: { "content-type": "application/json" },
+                    body: JSON.stringify({
+                        model: "openai/gpt-5.4-nano",
+                        messages: [{ role: "user", content: "test" }],
+                    }),
+                }),
+                {
+                    DB: env.DB,
+                    ENVIRONMENT: "test",
+                    LOG_LEVEL: "debug",
+                    LOG_FORMAT: "text",
+                    BETTER_AUTH_SECRET: "test_secret",
+                    TINYBIRD_INGEST_URL:
+                        "https://tinybird.test/v0/events?name=generation_event_v2",
+                    TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
+                } as CloudflareBindings,
+                ctx,
+            );
 
-        expect(response.status).toBe(503);
-        await expect(response.json()).resolves.toMatchObject({
-            success: false,
-            status: 503,
-            error: {
-                code: "SERVICE_UNAVAILABLE",
+            expect(response.status).toBe(503);
+            await expect(response.json()).resolves.toMatchObject({
+                success: false,
+                status: 503,
+                error: {
+                    code: "SERVICE_UNAVAILABLE",
+                    message: "Generation coordination is unavailable",
+                },
+            });
+            await waitOnExecutionContext(ctx);
+
+            const events = await Promise.all(
+                tinybirdRequests.map(async (request) => ({
+                    name: new URL(request.url).searchParams.get("name"),
+                    body: (await request.json()) as Record<string, unknown>,
+                })),
+            );
+            expect(events).toHaveLength(2);
+            expect(JSON.stringify(events)).not.toContain("private-marker");
+            const generationEvent = events.find(
+                ({ name }) => name === "generation_event_v2",
+            )?.body;
+            expect(generationEvent?.errorSource).toBe(errorSource);
+            expect(generationEvent).toMatchObject({
+                responseStatus: 503,
+                isBilledUsage: false,
+                errorResponseCode: "SERVICE_UNAVAILABLE",
+                errorMessage: "Generation coordination is unavailable",
+            });
+            expect(
+                events.find(({ name }) => name === "error_event")?.body,
+            ).toMatchObject({
+                kind: "server_error",
+                status: 503,
+                error_code: "SERVICE_UNAVAILABLE",
                 message: "Generation coordination is unavailable",
-            },
-        });
-        await waitOnExecutionContext(ctx);
-
-        const events = await Promise.all(
-            tinybirdRequests.map(async (request) => ({
-                name: new URL(request.url).searchParams.get("name"),
-                body: (await request.json()) as Record<string, unknown>,
-            })),
-        );
-        expect(events).toHaveLength(2);
-        expect(
-            events.find(({ name }) => name === "generation_event_v2")?.body,
-        ).toMatchObject({
-            responseStatus: 503,
-            isBilledUsage: false,
-            errorResponseCode: "SERVICE_UNAVAILABLE",
-            errorMessage: "Generation coordination is unavailable",
-        });
-        expect(
-            events.find(({ name }) => name === "error_event")?.body,
-        ).toMatchObject({
-            kind: "server_error",
-            status: 503,
-            error_code: "SERVICE_UNAVAILABLE",
-            message: "Generation coordination is unavailable",
-        });
-    });
+            });
+        },
+    );
 
     it("tracks usage after a malformed SSE event", async () => {
         const tinybirdRequests: Request[] = [];

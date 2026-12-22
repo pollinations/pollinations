@@ -19,6 +19,7 @@ import { accountClient, forgetSessionToken } from "../api.ts";
 import { authClient, type User } from "../auth.ts";
 import type { ListedApp } from "../backend-types.ts";
 import { DashboardSignInBanner } from "../components/auth/dashboard-sign-in-banner.tsx";
+import { LastUsed } from "../components/auth/last-used.tsx";
 import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { DASHBOARD_AUTH_FAILED_MESSAGE } from "../components/layout/dashboard-session-failure.ts";
 import { DashboardShell } from "../components/layout/dashboard-shell.tsx";
@@ -38,7 +39,9 @@ import {
     fetchAccountBalance,
 } from "../hooks/use-account-balance.ts";
 import { useSocialSignIn } from "../hooks/use-social-sign-in.ts";
+import { rememberSignIn } from "../lib/last-sign-in.ts";
 import { isOutageStatus, useOutage, useOutageRetry } from "../lib/outage.ts";
+import { sessionIdentity } from "../lib/session-identity.ts";
 
 const DASHBOARD_DATA_STALE_TIME = 30_000;
 const PUBLIC_PATHS: ReadonlySet<string> = new Set([
@@ -49,7 +52,13 @@ let dashboardSessionPromise: ReturnType<typeof authClient.getSession> | null =
     null;
 let dashboardSessionExpiresAt = 0;
 // `sessionUnavailable`: Pollinations is down, so who is signed in is unknown.
-type DashboardSession = { user: User | null; sessionUnavailable?: boolean };
+type DashboardSession = {
+    user: User | null;
+    signInProvider?: string | null;
+    signInName?: string;
+    signInImage?: string | null;
+    sessionUnavailable?: boolean;
+};
 // The last session the server confirmed. A refresh that fails to complete is
 // not a sign-out (an expired session resolves with no user), so reuse this
 // instead of replacing the dashboard, and an open new-key secret, with an
@@ -93,7 +102,10 @@ export const Route = createFileRoute("/_dashboard")({
         if (user?.id !== lastDashboardSession?.user?.id) {
             forgetSessionToken();
         }
-        lastDashboardSession = { user };
+        if (result.data) rememberSignIn(result.data);
+        lastDashboardSession = result.data
+            ? { user, ...sessionIdentity(result.data) }
+            : { user: null };
         return lastDashboardSession;
     },
     loader: ({ context }) => {
@@ -118,6 +130,9 @@ export const Route = createFileRoute("/_dashboard")({
         };
         return {
             user,
+            signInProvider: context.signInProvider,
+            signInName: context.signInName,
+            signInImage: context.signInImage,
             sessionUnavailable: context.sessionUnavailable ?? false,
             githubUsername: sessionUser?.githubUsername ?? "",
             balance,
@@ -169,8 +184,8 @@ function DashboardLayout() {
                     ? DASHBOARD_NAV_ITEMS
                     : SIGNED_OUT_NAV_ITEMS
             }
-            accountName={user?.name || data.githubUsername}
-            githubAvatarUrl={data.user?.image || ""}
+            accountName={data.signInName}
+            avatarUrl={data.signInImage ?? undefined}
             accountArea={
                 // Who is signed in is unknown during an outage: nothing here,
                 // the banner at the top of the page explains.
@@ -259,38 +274,43 @@ export function SignedOutAccountArea({
 }: {
     callbackURL?: string;
 } = {}) {
-    const { signingInWith, error, signIn } = useSocialSignIn(callbackURL);
+    const { signingInWith, error, signIn, lastUsed } =
+        useSocialSignIn(callbackURL);
 
     return (
         <div className="flex flex-col gap-2">
-            <Button
-                as="button"
-                intent="brand"
-                data-theme="accent"
-                onClick={() => void signIn("github")}
-                disabled={signingInWith !== null}
-                loading={signingInWith === "github"}
-                className="w-full justify-center gap-2 text-center"
-            >
-                <GitHubIcon className="h-4 w-4 shrink-0" />
-                {signingInWith === "github"
-                    ? "Signing in..."
-                    : "Sign in with GitHub"}
-            </Button>
-            <Button
-                as="button"
-                intent="brand"
-                data-theme="accent"
-                onClick={() => void signIn("google")}
-                disabled={signingInWith !== null}
-                loading={signingInWith === "google"}
-                className="w-full justify-center gap-2 text-center"
-            >
-                <GoogleIcon className="h-4 w-4 shrink-0" />
-                {signingInWith === "google"
-                    ? "Signing in..."
-                    : "Sign in with Google"}
-            </Button>
+            <LastUsed shown={lastUsed === "github"}>
+                <Button
+                    as="button"
+                    intent="brand"
+                    data-theme="accent"
+                    onClick={() => void signIn("github")}
+                    disabled={signingInWith !== null}
+                    loading={signingInWith === "github"}
+                    className="w-full justify-center gap-2 text-center"
+                >
+                    <GitHubIcon className="h-4 w-4 shrink-0" />
+                    {signingInWith === "github"
+                        ? "Signing in..."
+                        : "Sign in with GitHub"}
+                </Button>
+            </LastUsed>
+            <LastUsed shown={lastUsed === "google"}>
+                <Button
+                    as="button"
+                    intent="brand"
+                    data-theme="accent"
+                    onClick={() => void signIn("google")}
+                    disabled={signingInWith !== null}
+                    loading={signingInWith === "google"}
+                    className="w-full justify-center gap-2 text-center"
+                >
+                    <GoogleIcon className="h-4 w-4 shrink-0" />
+                    {signingInWith === "google"
+                        ? "Signing in..."
+                        : "Sign in with Google"}
+                </Button>
+            </LastUsed>
             <p className="px-1 text-center text-micro font-normal leading-[1.35] text-theme-text-muted">
                 By continuing, you agree to the{" "}
                 <InlineLink

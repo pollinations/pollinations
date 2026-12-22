@@ -67,9 +67,11 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { audioUploadCost, stemInputSeconds } from "../audio/stem-separation.ts";
 import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
+    isRetryableFallbackError,
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
@@ -217,12 +219,23 @@ async function withAudioFallback(
     c: AudioContext,
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     model = c.var.model,
+    beforeHold?: (candidate: FallbackCandidate) => Promise<void>,
 ): Promise<Response> {
     return withModelFallbackResponse(
         model,
         attempt,
         c.var.track?.attempts,
-        (candidate) => requireModelAttemptAccess(c, candidate),
+        (candidate) =>
+            requireModelAttemptAccess(
+                c,
+                candidate,
+                beforeHold && (() => beforeHold(candidate)),
+            ),
+        // Only the attempt that ends the request is billed, so an attempt the
+        // provider already charged for (a paid music reference upload) ends it.
+        (error) =>
+            !(error instanceof UpstreamError && error.billedUsage) &&
+            isRetryableFallbackError(error),
     );
 }
 type AudioRefChunk = {
@@ -1701,6 +1714,36 @@ function createConditionedCompositionPlan(opts: {
     };
 }
 
+// ElevenLabs composition plans nest a handful of levels.
+const MAX_MUSIC_JSON_DEPTH = 32;
+
+function isNestedTooDeeply(value: unknown, depth = 0): boolean {
+    return (
+        depth > MAX_MUSIC_JSON_DEPTH ||
+        (typeof value === "object" &&
+            value !== null &&
+            Object.values(value).some((child) =>
+                isNestedTooDeeply(child, depth + 1),
+            ))
+    );
+}
+
+// The upload's rejection body is undocumented; ElevenLabs' other music
+// copyright rejections are 4xx JSON naming it under `detail`.
+function isCopyrightRejection({
+    upstreamStatus = 0,
+    responseBody,
+}: UpstreamError) {
+    if (upstreamStatus < 400 || upstreamStatus >= 500) return false;
+    try {
+        return /copyright/i.test(
+            JSON.stringify(JSON.parse(responseBody ?? "").detail) ?? "",
+        );
+    } catch {
+        return false;
+    }
+}
+
 async function uploadMusicReference(opts: {
     file: File;
     modelId: (typeof ELEVENLABS_MUSIC_MODEL_IDS)[ElevenLabsMusicModelName];
@@ -1732,7 +1775,23 @@ async function uploadMusicReference(opts: {
         headers: { "xi-api-key": opts.apiKey },
         body: formData,
     });
-    const response = await ensureUpstreamOk(rawResponse, uploadUrl);
+    const response = await ensureUpstreamOk(rawResponse, uploadUrl).catch(
+        async (error: UpstreamError) => {
+            if (!isCopyrightRejection(error)) throw error;
+            // ElevenLabs keeps half the upload price for a copyright rejection,
+            // which reports no duration. An unreadable file bills nothing.
+            const seconds = await stemInputSeconds(opts.file).catch(() => 0);
+            throw UpstreamError.fromProvider(error.upstreamStatus ?? 400, {
+                message: error.message,
+                requestUrl: error.requestUrl,
+                responseBody: error.responseBody,
+                upstreamHeaders: error.upstreamHeaders,
+                billedUsage: seconds
+                    ? createAudioSecondsUsage(seconds / 2)
+                    : undefined,
+            });
+        },
+    );
     return (await response.json()) as {
         song_id?: string;
         composition_plan?: { chunks?: { duration_ms?: unknown }[] };
@@ -1793,19 +1852,31 @@ export async function generateMusic(
     let conditioningRef = opts.conditioningRef;
 
     if (referenceAudio) {
+        // The compose body embeds these caller fields after the paid upload,
+        // and a value nested deep enough overflows JSON.stringify there, so a
+        // fixed depth limit, far below that, rejects it before the upload.
+        if (isNestedTooDeeply([compositionPlan, conditioningRef])) {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message:
+                    "composition_plan or conditioning_ref is nested too deeply",
+            });
+        }
         const upload = await uploadMusicReference({
             file: referenceAudio,
             modelId,
             apiKey,
             log,
         });
+        // The upload is paid once ElevenLabs answers: read its seconds first,
+        // so a response without a song_id still bills them.
+        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         uploadedSongId = upload.song_id;
         if (!uploadedSongId) {
             throw new UpstreamError(502 as ContentfulStatusCode, {
                 message: "ElevenLabs music upload response missing song_id",
+                billedUsage: createAudioSecondsUsage(uploadedReferenceDuration),
             });
         }
-        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         if (conditioningRef === undefined) {
             conditioningRef = {
                 song_id: uploadedSongId,
@@ -1872,7 +1943,15 @@ export async function generateMusic(
         },
         body: JSON.stringify(elevenLabsBody),
     });
-    const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
+    // The reference upload is already paid, so a failed compose still bills
+    // the reference seconds ElevenLabs reported.
+    const response = await ensureUpstreamOk(
+        rawResponse,
+        elevenLabsUrl,
+        uploadedReferenceDuration === undefined
+            ? undefined
+            : createAudioSecondsUsage(uploadedReferenceDuration),
+    );
 
     const contentType = response.headers.get("content-type") || "audio/mpeg";
 
@@ -3824,13 +3903,10 @@ async function dispatchAudioGeneration(
                 }),
             );
         case "zyphra/zonos3-mini":
-        case "zyphra/zonos3-mini:vast":
             return withSafetyHeaders(
                 c,
                 await generateZonosSpeech(
-                    model === "zyphra/zonos3-mini"
-                        ? c.env.ZONOS3_CONTAINER
-                        : c.env.ZONOS3_VPC,
+                    c.env.ZONOS3_CONTAINER,
                     text,
                     voice,
                     responseFormat,
@@ -3987,7 +4063,7 @@ async function generateAudioFromSpeechRequest(
               }
             : requestedModel;
 
-    const attempt = async (candidate: FallbackCandidate) => {
+    const prepareAttempt = async (candidate: FallbackCandidate) => {
         // Declared provider routes retain their public model's options; caller
         // alternatives use their own model's defaults and validation.
         const model = candidate.definition?.fallbackOnly
@@ -4043,57 +4119,72 @@ async function generateAudioFromSpeechRequest(
                     text: safeTexts[index],
                 }));
             })();
-            return withSafetyHeaders(
-                c,
-                await generateElevenLabsDialogue({
-                    inputs: await safeDialogueInputs,
-                    responseFormat,
-                    seed,
-                    apiKey: c.env.ELEVENLABS_API_KEY,
-                    log,
-                }),
-            );
+            const inputs = await safeDialogueInputs;
+            return async () =>
+                withSafetyHeaders(
+                    c,
+                    await generateElevenLabsDialogue({
+                        inputs,
+                        responseFormat,
+                        seed,
+                        apiKey: c.env.ELEVENLABS_API_KEY,
+                        log,
+                    }),
+                );
         }
 
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
-        if (reference_audio) {
-            referenceAudio ??= fetchReferenceAudio(reference_audio);
-        }
-        return dispatchAudioGeneration(c, candidate.id, {
-            text,
-            voice,
-            responseFormat,
-            communityEndpoint: candidate.communityEndpoint,
-            seed,
-            duration,
-            steps,
-            negativePrompt: negative_prompt,
-            instrumental,
-            storeForInpainting: store_for_inpainting,
-            conditioningRef: conditioning_ref,
-            compositionPlan: composition_plan,
-            referenceAudio: await referenceAudio,
-            referenceVideo: reference_video,
-            strength,
-            instructions,
-            speed,
-            loop,
-            promptInfluence: prompt_influence,
-            apiKey: c.env.ELEVENLABS_API_KEY,
-            dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
-            deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
-            xaiApiKey: c.env.XAI_API_KEY,
-            openRouterApiKey: c.env.OPENROUTER_API_KEY,
-            falKey: c.env.FAL_KEY,
-            stabilityApiKey: c.env.STABILITY_API_KEY,
-            log,
-        });
+        return async () => {
+            if (reference_audio) {
+                referenceAudio ??= fetchReferenceAudio(reference_audio);
+            }
+            return dispatchAudioGeneration(c, candidate.id, {
+                text,
+                voice,
+                responseFormat,
+                communityEndpoint: candidate.communityEndpoint,
+                seed,
+                duration,
+                steps,
+                negativePrompt: negative_prompt,
+                instrumental,
+                storeForInpainting: store_for_inpainting,
+                conditioningRef: conditioning_ref,
+                compositionPlan: composition_plan,
+                referenceAudio: await referenceAudio,
+                referenceVideo: reference_video,
+                strength,
+                instructions,
+                speed,
+                loop,
+                promptInfluence: prompt_influence,
+                apiKey: c.env.ELEVENLABS_API_KEY,
+                dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
+                deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
+                xaiApiKey: c.env.XAI_API_KEY,
+                openRouterApiKey: c.env.OPENROUTER_API_KEY,
+                falKey: c.env.FAL_KEY,
+                stabilityApiKey: c.env.STABILITY_API_KEY,
+                log,
+            });
+        };
     };
     c.set("attemptCost", ({ definition }) =>
         audioAttemptCost(definition, request),
     );
-    return withAudioFallback(c, attempt, eligibleModel);
+    // Speech learns which text to scan from the candidate (dialogue has
+    // separate turns). Settle any scan fee before reserving generation funds:
+    // an unsized generation may set aside the account's entire balance.
+    let prepared!: () => Promise<Response>;
+    return withAudioFallback(
+        c,
+        () => prepared(),
+        eligibleModel,
+        async (candidate) => {
+            prepared = await prepareAttempt(candidate);
+        },
+    );
 }
 
 export const speechAudioCache = every(
@@ -4639,7 +4730,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleVoiceChanger,
     )
@@ -4694,7 +4785,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleVoiceIsolator,
     )
@@ -5111,7 +5202,7 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         textCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
         handleTranscription,
     );

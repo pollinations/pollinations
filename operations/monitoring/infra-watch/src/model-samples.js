@@ -6,6 +6,7 @@ import { pipe } from "./investigate.js";
 import { modelCondition, NO_PROVIDER, worseSample } from "./rules.js";
 
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 const SAMPLE_MS = 5 * MINUTE;
 // Keep more blocks than fit in one Discord embed. After prolonged downtime,
 // resume at the latest windows and mark the omitted history.
@@ -163,14 +164,22 @@ export async function measureModel(incident, model, now, tinybird) {
         if (timeline.at(-1)?.at === at) timeline.pop();
         const sample = { from, at, state: "Data unavailable", requests: null };
         try {
-            const { overallAffected, ...counts } = await readModelSample(
-                model,
-                from,
-                at,
-                incidentFrom,
-                tinybird,
-            );
-            incident.affectedAccounts = overallAffected;
+            // Idle models can stay open for weeks. Recount the full incident
+            // on activity and once an hour from opening for late arrivals.
+            const read = (since) =>
+                readModelSample(model, from, at, since, tinybird);
+            const age = at - opened;
+            const recent =
+                age > HOUR &&
+                age % HOUR !== 0 &&
+                incident.affectedAccounts != null
+                    ? await read(from)
+                    : null;
+            const idle = recent && quiet(recent);
+            const { overallAffected, ...counts } = idle
+                ? recent
+                : await read(incidentFrom);
+            if (!idle) incident.affectedAccounts = overallAffected;
             incident.nextSampleAt = at + SAMPLE_MS;
             Object.assign(sample, counts);
             incident.info = {

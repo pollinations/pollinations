@@ -1,6 +1,7 @@
 DESCRIPTION >
     Successful final requests through verified official Pollinations app keys.
     Explicit IDs exclude unrelated apps and internal dashboard login clients.
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 NODE official_app_counts
 SQL >
@@ -38,6 +39,7 @@ SQL >
     FROM generation_events_classified
     WHERE traffic_group = 'regular' AND environment = 'production'
         AND is_final AND response_status >= 200 AND response_status < 300
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND model_provider_used != 'community'
         AND start_time >= toDate({{Date(start_date, '2026-08-03')}})
         AND start_time < toDate({{Date(start_date, '2026-08-03')}}) + INTERVAL 7 DAY

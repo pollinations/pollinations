@@ -1,9 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -14,18 +15,7 @@ const WAN_3_IMAGE_ENDPOINT_ID = "alibaba/wan-3.0-prime/image-to-video";
 const WAN_3_R2V_ENDPOINT_ID = "alibaba/wan-3.0-prime/reference-to-video";
 const WAN_3_FAL_ROUTE = IMAGE_SERVICES["alibaba/wan-3.0:fal"];
 const WAN_3_DEFAULT_DURATION_SECONDS = 5;
-const WAN_3_POLL_INTERVAL_MS = 2_000;
 const WAN_3_ASPECT_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16"] as const;
-
-interface FalQueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface FalQueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
 
 interface FalWan3Result {
     duration?: number;
@@ -53,7 +43,13 @@ export async function callWan3FalAPI(
             message: "Wan 3.0 is not configured",
         });
 
-    const duration = safeParams.duration ?? WAN_3_DEFAULT_DURATION_SECONDS;
+    // null (smart duration) lets an edit keep its source length and an
+    // extension pick its own; fal reports what it made.
+    const duration =
+        safeParams.duration ??
+        (safeParams.reference_videos?.length
+            ? null
+            : WAN_3_DEFAULT_DURATION_SECONDS);
 
     const images = safeParams.image ?? [];
     const hasFrames = images.length > 0;
@@ -70,7 +66,6 @@ export async function callWan3FalAPI(
     }
 
     const resolution = safeParams.resolution ?? "480p";
-    const authorization = { Authorization: `Key ${apiKey}` };
 
     const endpointId = hasReference
         ? WAN_3_R2V_ENDPOINT_ID
@@ -117,51 +112,11 @@ export async function callWan3FalAPI(
 
     // Fetched before the paid submission, so a pricing failure costs nothing.
     const unitCost = await falUnitPrice(endpointId, apiKey);
-    const submissionResponse = await fetchUpstream(
-        `https://queue.fal.run/${endpointId}`,
-        {
-            method: "POST",
-            headers: { ...authorization, "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            errorLabel: "Wan 3.0 submission failed",
-        },
-    );
-    const submission = await readJson<FalQueueSubmission>(
-        submissionResponse,
-        "Wan 3.0 returned an invalid submission",
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Wan 3.0 returned an invalid submission",
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchUpstream(submission.status_url, {
-            headers: authorization,
-            errorLabel: "Wan 3.0 status check failed",
-        });
-        const status = await readJson<FalQueueStatus>(
-            statusResponse,
-            "Wan 3.0 returned an invalid status",
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || "Wan 3.0 generation failed",
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: "Wan 3.0 returned an invalid status",
-            });
-        }
-        await sleep(WAN_3_POLL_INTERVAL_MS);
-    }
-
-    const resultResponse = await fetchUpstream(submission.response_url, {
-        headers: authorization,
-        errorLabel: "Wan 3.0 result fetch failed",
+    const resultResponse = await runFalJobResponse(
+        { endpoint: endpointId, input: body },
+        apiKey,
+    ).catch((error) => {
+        throw toUpstreamError(error, "Wan 3.0 generation failed");
     });
     const units = falBillableUnits(resultResponse);
     const result = await readJson<FalWan3Result>(

@@ -1,0 +1,14 @@
+DESCRIPTION >
+    Latest 50 community requests per model, event type and day. Eight days
+    cover the seven-day catalog window including its partial first day.
+
+SCHEMA >
+    `day` DateTime,
+    `model` LowCardinality(String),
+    `event_type` LowCardinality(String),
+    `samples` AggregateFunction(groupArraySorted(50), String)
+
+ENGINE AggregatingMergeTree
+ENGINE_PARTITION_KEY toYYYYMMDD(day)
+ENGINE_SORTING_KEY model, event_type, day
+ENGINE_TTL day + toIntervalDay(8)

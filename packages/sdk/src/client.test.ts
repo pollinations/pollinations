@@ -2404,6 +2404,47 @@ describe("usage CSV export", () => {
             "https://example.test/account/usage/daily?format=csv",
         );
     });
+
+    it("returns current-key usage CSV as text", async () => {
+        fetchMock.mockResolvedValueOnce(csvResponse());
+        const text: string = await newClient().accountKeyUsage({
+            format: "csv",
+        });
+        expect(text).toBe(csv);
+        expect(fetchMock.mock.calls[0]?.[0]).toBe(
+            "https://example.test/account/key/usage?format=csv",
+        );
+    });
+
+    it("returns earnings CSV as text", async () => {
+        fetchMock.mockResolvedValueOnce(csvResponse());
+        const text: string = await newClient().accountEarnings({
+            format: "csv",
+        });
+        expect(text).toBe(csv);
+        expect(fetchMock.mock.calls[0]?.[0]).toBe(
+            "https://example.test/account/earnings?format=csv",
+        );
+    });
+
+    it("keeps JSON as the default for current-key usage and earnings", async () => {
+        fetchMock
+            .mockResolvedValueOnce(makeResponse({ usage: [], count: 0 }))
+            .mockResolvedValueOnce(makeResponse({ daily: [], perEntity: [] }));
+
+        const client = newClient();
+        const usage = await client.accountKeyUsage({ days: 7 });
+        const earnings = await client.accountEarnings({ days: 7 });
+
+        expect(usage).toEqual({ usage: [], count: 0 });
+        expect(earnings).toEqual({ daily: [], perEntity: [] });
+        expect(String(fetchMock.mock.calls[0]?.[0])).toBe(
+            "https://example.test/account/key/usage?days=7",
+        );
+        expect(String(fetchMock.mock.calls[1]?.[0])).toBe(
+            "https://example.test/account/earnings?days=7",
+        );
+    });
 });
 
 describe("3D, model status and timestamped speech", () => {

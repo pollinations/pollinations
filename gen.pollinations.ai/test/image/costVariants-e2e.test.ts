@@ -423,7 +423,7 @@ test("Pro Replace bills the 4K boundary clip once from the provider receipt", as
     expect(mocks.replicate.state.calls).toHaveLength(1);
     expect(mocks.replicate.state.calls[0]).toMatchObject({
         model,
-        cancelAfter: "285s",
+        cancelAfter: "60m",
         input: {
             video,
             images: [expect.stringMatching(/^data:image\/png;base64,/)],
@@ -565,7 +565,7 @@ test("Lipsync bills reported seconds once and preserves quest credit", async ({
     expect(mocks.replicate.state.calls).toEqual([
         {
             model: LIPSYNC_MODEL,
-            cancelAfter: "285s",
+            cancelAfter: "60m",
             input: {
                 video: LIPSYNC_VIDEO,
                 audio: LIPSYNC_AUDIO,
@@ -648,7 +648,7 @@ test("Upscale Turbo bills the returned 4K tier when 720p is requested", async ({
     expect(mocks.replicate.state.calls).toEqual([
         {
             model: UPSCALE_MODEL,
-            cancelAfter: "285s",
+            cancelAfter: "60m",
             input: {
                 video: LIPSYNC_VIDEO,
                 target: "720p",

@@ -32,6 +32,8 @@ export type PricingInput = {
     stemVariation?: "two_stems_v1" | "six_stems_v1";
     /** Provider confirmed this response used an explicit prompt-cache entry. */
     hasExplicitCacheHit?: boolean;
+    /** Completed moderation inputs only. Cost includes all reported policies. */
+    guardrail?: { contentUnits: number; cost: number };
     /** Trusted provider receipt, carried from the generation response. */
     providerBilling?: { units: number; unitCost: number };
 };

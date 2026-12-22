@@ -292,6 +292,14 @@ test("OpenAI-compatible model listings expose required safety checks from primar
             ?.fallbackEntries?.map((fallback) => fallback.info.required_safety),
     ).toEqual([["secrets"]]);
 
+    const catalog = await fetchWorker("/models?reliability=all");
+    expect(await catalog.json()).toContainEqual(
+        expect.objectContaining({
+            name: id,
+            required_safety: ["privacy", "secrets"],
+        }),
+    );
+
     const listResponse = await fetchWorker("/v1/models?reliability=all");
     expect(listResponse.status).toBe(200);
     const list = (await listResponse.json()) as {
@@ -305,10 +313,10 @@ test("OpenAI-compatible model listings expose required safety checks from primar
         `/v1/models/${encodeURIComponent(id)}`,
     );
     expect(detailResponse.status).toBe(200);
-    const detail = (await detailResponse.json()) as {
-        required_safety?: string[];
-    };
+    // Check prices live in the Safety catalog, not on each model.
+    const detail = (await detailResponse.json()) as ModelInfo;
     expect(detail.required_safety).toEqual(["privacy", "secrets"]);
+    expect(detail.pricing_adjustments).toBeUndefined();
 });
 
 test("community reliability is discovery-only and legacy hide metadata no longer filters public models", async () => {
@@ -623,6 +631,7 @@ test("free=true lists only models that cannot cost credits", async () => {
             proxy("zero", {}),
             proxy("restricted", {}, true),
             proxy("priced", { promptTextPrice: 0.2 }),
+            { ...proxy("scanned", {}), requiredSafetyFeatures: ["privacy"] },
             {
                 id: agentId,
                 ownerUserId,
@@ -653,9 +662,15 @@ test("free=true lists only models that cannot cost credits", async () => {
 
     const free = await list("true");
     expect(ours(free)).toEqual([id("zero")]);
-    // The agent's own price is zero, but its generations bill the caller.
+    // The agent's own price is zero, but its generations bill the caller, and
+    // required prompt checks add a scan fee.
     const rest = await list("false");
-    expect(ours(rest)).toEqual([id("agent"), id("priced"), id("restricted")]);
+    expect(ours(rest)).toEqual([
+        id("agent"),
+        id("priced"),
+        id("restricted"),
+        id("scanned"),
+    ]);
     expect(rest.find((model) => model.name === id("restricted"))).toMatchObject(
         {
             paid_only: true,
@@ -857,9 +872,12 @@ test("native catalogs separate video guidance limits from keyframes", async () =
         });
         for (const name of ["alibaba/happywan", "alibaba/happywan-prime"]) {
             expect(
-                models.find((m) => m.name === name)?.frame_conflicts,
+                models.find((m) => m.name === name),
                 name,
-            ).toBe("all");
+            ).toMatchObject({
+                frame_conflicts: "all",
+                video_tasks: ["auto", "reference", "edit", "extend"],
+            });
         }
         const framesOnly = models.find((m) => m.name === "google/veo-3.1-fast");
         expect(framesOnly, path).toBeDefined();
@@ -868,6 +886,7 @@ test("native catalogs separate video guidance limits from keyframes", async () =
             expect.arrayContaining(["start_frame", "end_frame"]),
         );
         expect(framesOnly).not.toHaveProperty("max_reference_images");
+        expect(framesOnly).not.toHaveProperty("video_tasks");
     }
 });
 

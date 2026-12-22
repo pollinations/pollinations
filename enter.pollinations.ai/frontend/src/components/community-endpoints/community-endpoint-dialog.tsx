@@ -45,6 +45,7 @@ import { SafetyFeatureSelector } from "./safety-feature-selector.tsx";
 import {
     type ActionState,
     type CommunityEndpointTestResponse,
+    canCheckPrompts,
     type EditableEndpoint,
     type EndpointFormState,
     type EndpointPayload,
@@ -480,7 +481,7 @@ export function CommunityEndpointDialog({
             icon={<BeakerIcon />}
             type="submit"
             intent="commit"
-            className="disabled:opacity-50"
+            loading={isSubmitting}
             disabled={!canSubmit}
         >
             {isSubmitting
@@ -797,12 +798,14 @@ export function CommunityEndpointDialog({
                                                         size="sm"
                                                         intent="info"
                                                         className="shrink-0 text-sm"
+                                                        loading={
+                                                            modelListState.status ===
+                                                            "loading"
+                                                        }
                                                         disabled={
                                                             !hasToken ||
                                                             form.url.trim() ===
-                                                                "" ||
-                                                            modelListState.status ===
-                                                                "loading"
+                                                                ""
                                                         }
                                                         onClick={() =>
                                                             void handleFetchModels()
@@ -880,10 +883,9 @@ export function CommunityEndpointDialog({
                                         type="button"
                                         intent="info"
                                         onClick={() => void handleTest()}
+                                        loading={testState.status === "loading"}
                                         disabled={
-                                            !hasToken ||
-                                            form.url.trim() === "" ||
-                                            testState.status === "loading"
+                                            !hasToken || form.url.trim() === ""
                                         }
                                     >
                                         {testState.status === "loading"
@@ -925,7 +927,7 @@ export function CommunityEndpointDialog({
                                     label="Accepted balance"
                                     help={
                                         form.paidOnly
-                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. No credit is deducted and shared limits still apply."
+                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. Generation deducts no credit, but safety fees and shared limits still apply."
                                             : "Callers can use their Quest or paid balance. At zero price, either balance must be positive."
                                     }
                                 >
@@ -989,9 +991,10 @@ export function CommunityEndpointDialog({
                             </ModelFormRow>
                         </div>
                     </AuthInfoCard>
-                    {!isEndpointAgent && (
+                    {!isEndpointAgent && canCheckPrompts(form.modality) && (
                         <AuthInfoCard>
                             <SafetyFeatureSelector
+                                hasFallbacks={form.fallbacks.length > 0}
                                 value={form.requiredSafetyFeatures}
                                 disabled={isSubmitting}
                                 onChange={(requiredSafetyFeatures) =>

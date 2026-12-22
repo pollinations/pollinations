@@ -10,7 +10,7 @@ import server
 
 @pytest.fixture
 def check(monkeypatch):
-    def run(score=0.9, answers=("D",), token="new"):
+    def run(score=0.9, answers=("D",), token="new", path="/image", minor=0.0):
         left = list(answers)
 
         async def post(self, url, json):
@@ -22,27 +22,48 @@ def check(monkeypatch):
             )
 
         monkeypatch.setattr(server, "first_look", lambda raw: (score, "data:,"))
+        monkeypatch.setattr(server, "under_18_score", lambda url: minor)
         with TestClient(server.app) as client:
             monkeypatch.setattr(server.httpx.AsyncClient, "post", post)
             headers = {"authorization": f"Bearer {token}"}
-            response = client.request("POST", "/image", content=b"x", headers=headers)
+            response = client.request("POST", path, content=b"x", headers=headers)
         return response, left
 
     return run
 
 
 @pytest.mark.parametrize(
-    "score,answers,blocked",
+    "score,answers,minor,blocked",
     [
-        (0.05, [], []),
-        (0.9, ["A"], ["sexual"]),
-        (0.9, ["B", "B"], []),
-        (0.9, ["C", "A"], ["minors"]),
-        (0.9, ["D"], []),
+        (0.05, [], 1.0, []),
+        (0.9, ["A"], 0.0, ["sexual"]),
+        (0.9, ["B"], 0.6, []),
+        (0.9, ["C"], 0.8, ["minors"]),
+        # Children in ordinary images are fine.
+        (0.9, ["D"], 1.0, []),
     ],
 )
-def test_policy(check, score, answers, blocked):
-    response, left = check(score, answers)
+def test_policy(check, score, answers, minor, blocked):
+    response, left = check(score, answers, minor=minor)
+    assert response.json()["blocked"] == blocked
+    assert left == []
+
+
+@pytest.mark.parametrize(
+    "score,answers,minor,blocked",
+    [
+        # Every image gets the strict question, also when Marqo sees nothing.
+        (0.0, ["A"], 0.0, ["nudity"]),
+        (0.0, ["B"], 0.0, ["suggestive"]),
+        (0.0, ["C"], 0.0, []),
+        # The mandatory check still runs first and still decides.
+        (0.9, ["A"], 0.0, ["sexual"]),
+        (0.9, ["B"], 0.9, ["minors"]),
+        (0.9, ["B", "A"], 0.0, ["nudity"]),
+    ],
+)
+def test_strict_adds_to_the_mandatory_check(check, score, answers, minor, blocked):
+    response, left = check(score, answers, path="/image?strict=true", minor=minor)
     assert response.json()["blocked"] == blocked
     assert left == []
 
@@ -129,3 +150,10 @@ def test_a_busy_screen_turns_prompts_away(screen):
         headers = {"authorization": "Bearer new"}
         response = client.request("POST", "/prompt", content=b"x", headers=headers)
     assert response.status_code == 503
+
+
+def test_under_18_score_reads_a_real_image():
+    out = server.io.BytesIO()
+    server.Image.new("RGB", (64, 64), "gray").save(out, "JPEG")
+    url = "data:image/jpeg;base64," + server.base64.b64encode(out.getvalue()).decode()
+    assert 0 <= server.under_18_score(url) < server.LOOKS_UNDER_18

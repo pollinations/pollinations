@@ -1,4 +1,4 @@
-import { BotIcon, FileIcon, UsageIcon, WarningIcon } from "@pollinations/ui";
+import { BotIcon, FileIcon, TokensIcon, WarningIcon } from "@pollinations/ui";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import type { FC, ReactNode } from "react";
 import { formatSafetyMax } from "../../lib/safety-options.ts";
@@ -15,7 +15,7 @@ const Legend: FC<{
 
 /** Shared by every tab whose cards show "Requests /$1". */
 export const RequestsLegend: FC = () => (
-    <Legend Icon={UsageIcon}>
+    <Legend Icon={TokensIcon}>
         <strong>Requests /$1:</strong> how many typical requests $1 buys, based
         on the last 7 days. A dash means not enough data yet.
     </Legend>

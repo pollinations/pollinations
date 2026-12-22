@@ -163,10 +163,15 @@ async function fake(input, init = {}) {
             ? Response.json({ data: world.legacy })
             : new Response("unavailable", { status: 503 });
     }
-    if (url.pathname.endsWith("/infra_watch_freshness.json"))
-        return world.freshness
-            ? Response.json({ data: world.freshness })
+    if (url.pathname.endsWith("/infra_watch_freshness.json")) {
+        const seconds = url.searchParams.get("d1_seconds");
+        world.freshnessReads.push(seconds);
+        const rows =
+            seconds && "recent" in world ? world.recent : world.freshness;
+        return rows
+            ? Response.json({ data: rows })
             : new Response("unavailable", { status: 503 });
+    }
     if (url.pathname.endsWith("/infra_watch_errors.json"))
         return Response.json({ data: [] });
     if (url.pathname.endsWith("/infra_watch_sign_in.json"))
@@ -300,6 +305,7 @@ beforeEach(async () => {
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
         freshness: [],
+        freshnessReads: [],
         aiGate: null,
         aiDelay: 0,
         modelSample: [sample(25, 2), routeSample(40)],
@@ -2737,6 +2743,48 @@ it("a stale feed opens after 3 checks with a ping, survives a failed read, and c
         undefined,
     );
     expect(edits(messageId).at(-1).text).toContain("Fresh update received");
+});
+
+it("checks D1 every minute and confirms stale copies against the full history", async () => {
+    const stub = watch();
+    world.rows = OK;
+    const copy = (age_seconds) => ({ source: "d1_copy", age_seconds });
+    const key = "stale:d1_copy";
+    world.recent = [copy(21600)];
+    await stub.check();
+    expect(world.freshnessReads).toEqual(["21600"]);
+
+    // One incomplete table makes the short query return an epoch-sized age.
+    world.recent = [copy(1700000000)];
+    world.freshness = [copy(21601)];
+    await checks(stub, 2);
+    expect((await stored(stub, "state")).open?.[key]).toBeUndefined();
+    await stub.check();
+    await settle(stub);
+    expect(world.freshnessReads.slice(1)).toEqual([
+        "21600",
+        null,
+        "21600",
+        null,
+        "21600",
+        null,
+    ]);
+    expect((await stored(stub, "state")).open[key].info.ageSeconds).toBe(21601);
+
+    // A failed full read is neither a recovery nor a reason to lose other alerts.
+    world.freshness = null;
+    world.recent.push({ source: "product_event", age_seconds: 1200 });
+    await checks(stub, 3);
+    const open = (await stored(stub, "state")).open;
+    expect(open[key].info.ageSeconds).toBe(21601);
+    expect(open["stale:product_event"]).toBeDefined();
+
+    // The full read can also confirm recovery if the short read failed.
+    world.recent = null;
+    world.freshness = [copy(60)];
+    await stub.check();
+    expect((await stored(stub, "state")).open[key]).toBeUndefined();
+    expect(world.freshnessReads.slice(-2)).toEqual(["21600", null]);
 });
 
 it("a gen cron whose heartbeat is too old opens a stale card; one that never beat is skipped", async () => {

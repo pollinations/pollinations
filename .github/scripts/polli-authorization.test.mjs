@@ -3,243 +3,92 @@ import test from "node:test";
 
 import { authorizePolli } from "./polli-authorization.mjs";
 
-const writeIds = [5099901, 36901823];
+const founderIds = [5099901, 36901823];
 const prOnlyIds = [34513273, 204561696, 182555207, 189873015, 228371309];
+const comment = { body: "!askpolli explain this" };
+const issue = { number: 1 };
+const pull_request = { number: 1 };
+const issueEvents = [
+    ["issue_comment", { issue, comment }],
+    [
+        "issues",
+        {
+            action: "opened",
+            issue: { ...issue, title: "!askpolli", body: null },
+        },
+    ],
+    [
+        "issues",
+        {
+            action: "assigned",
+            issue: { ...issue, title: "Question", body: comment.body },
+        },
+    ],
+];
+const prEvents = [
+    ["issue_comment", { issue: { ...issue, pull_request: {} }, comment }],
+    ["pull_request_review_comment", { pull_request, comment }],
+    ["pull_request_review", { pull_request, review: comment }],
+];
 
-function invoke({
-    id = writeIds[0],
-    login = "maintainer",
-    eventName = "issue_comment",
-    event,
-    mode = "write",
-    actor = login,
-    triggeringActor = actor,
-}) {
+function invoke(id, eventName, event, overrides = {}) {
     return authorizePolli({
         eventName,
-        event: event ?? {
-            sender: { id, login },
-            issue: { number: 1 },
-            comment: { body: "!polli" },
-        },
-        actor,
-        triggeringActor,
-        mode,
+        event: { sender: { id, login: "maintainer" }, ...event },
+        actor: "maintainer",
+        triggeringActor: "maintainer",
+        ...overrides,
     });
 }
 
-test("write authorizes both founders on each supported event", () => {
-    const events = [
-        [
-            "issue_comment",
-            { issue: { number: 1 }, comment: { body: "!polli" } },
-        ],
-        [
-            "pull_request_review_comment",
-            { pull_request: { number: 1 }, comment: { body: "!polli" } },
-        ],
-        [
-            "pull_request_review",
-            { pull_request: { number: 1 }, review: { body: "!polli" } },
-        ],
-        [
-            "issues",
-            {
-                action: "opened",
-                issue: { number: 1, title: "!polli", body: null },
-            },
-        ],
-    ];
-    for (const id of writeIds) {
-        for (const [eventName, event] of events) {
-            assert.equal(
-                invoke({
-                    id,
-                    eventName,
-                    event: { ...event, sender: { id, login: "maintainer" } },
-                }),
-                true,
-            );
+test("both founders can ask on issues and pull requests", () => {
+    for (const id of founderIds) {
+        for (const [name, event] of [...issueEvents, ...prEvents]) {
+            assert.equal(invoke(id, name, event), true);
         }
     }
 });
 
-test("read authorizes both founders on issues and PRs", () => {
-    for (const id of writeIds) {
-        assert.equal(
-            invoke({
-                id,
-                mode: "read",
-                event: {
-                    sender: { id, login: "maintainer" },
-                    issue: { number: 1 },
-                    comment: { body: "!askpolli" },
-                },
-            }),
-            true,
-        );
-    }
-});
-
-test("former maintainers cannot invoke either command on a PR", () => {
-    for (const id of [158852059, 74301576]) {
-        for (const mode of ["read", "write"]) {
-            const event = {
-                sender: { id, login: "maintainer" },
-                issue: { number: 1, pull_request: {} },
-                comment: { body: mode === "read" ? "!askpolli" : "!polli" },
-            };
-            assert.equal(invoke({ id, mode, event }), false);
-        }
-    }
-});
-
-test("read PR-only IDs authorize PR events and deny issue events", () => {
+test("PR-only users can ask on all PR events but never on issues", () => {
     for (const id of prOnlyIds) {
+        for (const [name, event] of prEvents) {
+            assert.equal(invoke(id, name, event), true);
+        }
+        for (const [name, event] of issueEvents) {
+            assert.equal(invoke(id, name, event), false);
+        }
+    }
+});
+
+test("former operators and unknown users cannot ask on any event", () => {
+    for (const id of [158852059, 74301576, 999]) {
+        for (const [name, event] of [...issueEvents, ...prEvents]) {
+            assert.equal(invoke(id, name, event), false);
+        }
+    }
+});
+
+test("rejects the retired write command and partial matches", () => {
+    for (const body of ["!polli", "!askpolli,", "x!askpolli"]) {
         assert.equal(
-            invoke({
-                id,
-                mode: "read",
-                event: {
-                    sender: { id, login: "maintainer" },
-                    issue: { number: 1, pull_request: {} },
-                    comment: { body: "!askpolli" },
-                },
-            }),
-            true,
-        );
-        assert.equal(
-            invoke({
-                id,
-                mode: "read",
-                event: {
-                    sender: { id, login: "maintainer" },
-                    issue: { number: 1 },
-                    comment: { body: "!askpolli" },
-                },
+            invoke(founderIds[0], "issue_comment", {
+                issue,
+                comment: { body },
             }),
             false,
         );
     }
 });
 
-test("PR-only IDs cannot write on any PR event", () => {
-    const events = [
-        [
-            "issue_comment",
-            {
-                issue: { number: 1, pull_request: {} },
-                comment: { body: "!polli" },
-            },
-        ],
-        [
-            "pull_request_review_comment",
-            { pull_request: { number: 1 }, comment: { body: "!polli" } },
-        ],
-        [
-            "pull_request_review",
-            { pull_request: { number: 1 }, review: { body: "!polli" } },
-        ],
-    ];
-    for (const id of prOnlyIds) {
-        for (const [eventName, event] of events) {
-            assert.equal(
-                invoke({
-                    id,
-                    eventName,
-                    event: { ...event, sender: { id, login: "maintainer" } },
-                }),
-                false,
-            );
-        }
-    }
-});
-
-test("PR-only IDs cannot read issue opened or assigned events", () => {
-    for (const id of prOnlyIds) {
-        for (const action of ["opened", "assigned"]) {
-            assert.equal(
-                invoke({
-                    id,
-                    mode: "read",
-                    eventName: "issues",
-                    event: {
-                        sender: { id, login: "maintainer" },
-                        action,
-                        issue: { number: 1, title: "!askpolli", body: null },
-                    },
-                }),
-                false,
-            );
-        }
-    }
-});
-
-test("rejects malformed identities and cross-mode commands", () => {
+test("rejects malformed identities, reruns by another actor and invalid targets", () => {
+    const [name, event] = issueEvents[0];
+    const id = founderIds[0];
+    assert.equal(invoke(id, name, event, { actor: "other" }), false);
+    assert.equal(invoke(id, name, event, { triggeringActor: "other" }), false);
+    assert.equal(invoke(String(id), name, event), false);
     assert.equal(
-        invoke({
-            event: {
-                sender: { id: writeIds[0], login: "maintainer" },
-                issue: { number: 1 },
-                comment: { body: "!polli," },
-            },
-        }),
+        invoke(id, name, { ...event, sender: { login: "maintainer" } }),
         false,
     );
-    assert.equal(
-        invoke({
-            event: {
-                sender: { id: writeIds[0], login: "maintainer" },
-                issue: { number: 1 },
-                comment: { body: "x!polli" },
-            },
-        }),
-        false,
-    );
-    assert.equal(invoke({ actor: "other" }), false);
-    assert.equal(invoke({ triggeringActor: "other" }), false);
-    assert.equal(invoke({ id: "5099901" }), false);
-    assert.equal(invoke({ id: 999 }), false);
-    assert.equal(
-        invoke({
-            event: {
-                sender: { login: "maintainer" },
-                issue: { number: 1 },
-                comment: { body: "!polli" },
-            },
-        }),
-        false,
-    );
-    assert.equal(
-        invoke({
-            mode: "write",
-            event: {
-                sender: { id: writeIds[0], login: "maintainer" },
-                issue: { number: 1 },
-                comment: { body: "!askpolli" },
-            },
-        }),
-        false,
-    );
-    assert.equal(
-        invoke({
-            mode: "read",
-            event: {
-                sender: { id: writeIds[0], login: "maintainer" },
-                issue: { number: 1 },
-                comment: { body: "!polli" },
-            },
-        }),
-        false,
-    );
-    assert.equal(
-        invoke({
-            event: {
-                sender: { id: writeIds[0], login: "maintainer" },
-                issue: {},
-                comment: { body: "!polli" },
-            },
-        }),
-        false,
-    );
+    assert.equal(invoke(id, name, { ...event, issue: {} }), false);
 });

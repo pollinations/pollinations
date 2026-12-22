@@ -115,7 +115,10 @@ import {
     getGenerationModelRegistry,
     getRetiredModelMessage,
 } from "../model-registry.ts";
-import { generateModerationResponse } from "../moderations/handler.ts";
+import {
+    generateModerationResponse,
+    moderationRequestCost,
+} from "../moderations/handler.ts";
 import {
     CreateModerationRequestSchema,
     CreateModerationResponseSchema,
@@ -1030,8 +1033,9 @@ export const proxyRoutes = new Hono<Env>()
             tags: ["Safety"],
             summary: "Create Moderation",
             description: [
-                "Classify a string or up to 32 strings in order. Text only. Each completed input is billed at the model's token rates, even if a later input fails.",
-                "The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1).",
+                "Classify a string or up to 32 strings in order. Text only. Paid credit is required. Each completed input is billed even if a later input fails.",
+                "The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1) and bills by token.",
+                "`guardrails` checks up to 50,000 characters per input and bills each input in units of up to 1,000 characters. It maps hate, insults (harassment), sexual content, violence and misconduct (illicit) when assessed. Confidence scores are 0, 0.33, 0.66 or 1. Only detected or blocked categories set `flagged`. Prompt attacks are excluded.",
                 "Other categories have empty applied input types and zero scores. An input may be flagged without a matching category.",
             ].join("\n\n"),
             responses: {
@@ -1062,7 +1066,7 @@ export const proxyRoutes = new Hono<Env>()
             supportedEndpoint: "/v1/moderations",
         }),
         track("generate.text"),
-        every(textRequestCost, generationAccess),
+        every(moderationRequestCost, generationAccess),
         generateModerationResponse,
     )
     .post(

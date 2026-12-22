@@ -15,6 +15,7 @@ import {
     NavItem,
     RocketIcon,
     ScrollArea,
+    Skeleton,
     TerminalIcon,
     useScrollLock,
     WalletIcon,
@@ -66,6 +67,8 @@ type DashboardShellProps = PropsWithChildren<{
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     signInBanner?: ReactNode;
+    /** Who is signed in isn't known yet: holds the account button's place. */
+    sessionLoading?: boolean;
 }>;
 
 type FooterLink = {
@@ -87,6 +90,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     accountCard,
     rowStatus,
     signInBanner,
+    sessionLoading,
     children,
 }) => {
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
@@ -173,6 +177,7 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
+            sessionLoading={sessionLoading}
             onNavigate={closeDrawer}
         />
     );
@@ -291,6 +296,7 @@ type DashboardRailProps = {
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     accountArea?: ReactNode;
+    sessionLoading?: boolean;
     onNavigate: () => void;
 };
 
@@ -302,6 +308,7 @@ const DashboardRail: FC<DashboardRailProps> = ({
     accountCard,
     rowStatus,
     accountArea,
+    sessionLoading,
     onNavigate,
 }) => {
     const rows = (group: DashboardNavGroup) =>
@@ -342,6 +349,7 @@ const DashboardRail: FC<DashboardRailProps> = ({
                         onNavigate={onNavigate}
                     />
                 )}
+                {sessionLoading && <Skeleton className="h-12 rounded-full" />}
                 {accountArea}
             </div>
             <ScrollArea
@@ -356,7 +364,9 @@ const DashboardRail: FC<DashboardRailProps> = ({
             >
                 {/* Signed out, a thin line sets the sign-in buttons apart from
                 the pages, as the one above the footer does. */}
-                {!accountName && <hr className={cn("mb-2", NAV_LINE_CLASS)} />}
+                {!accountName && !sessionLoading && (
+                    <hr className={cn("mb-2", NAV_LINE_CLASS)} />
+                )}
                 {yours.length > 0 && (
                     <>
                         <nav

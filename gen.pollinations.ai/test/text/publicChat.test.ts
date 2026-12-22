@@ -363,6 +363,211 @@ describe("POST /v1/moderations", () => {
         );
     }
 
+    const bedrock = "bedrock-runtime.us-east-1.amazonaws.com";
+    const path = "/v1/moderations";
+    const model = "guardrails";
+    const low = {
+        type: "HATE",
+        action: "NONE",
+        confidence: "LOW",
+        detected: false,
+    };
+    const clean = {
+        action: "NONE",
+        usage: { contentPolicyUnits: 1 },
+        assessments: [
+            {
+                contentPolicy: {
+                    filters: [
+                        low,
+                        { type: "SEXUAL", action: "NONE", confidence: "NONE" },
+                    ],
+                },
+            },
+        ],
+    };
+
+    // As in safety.test.ts, allow for a cold Bedrock SDK and request signing.
+    it("grades Guardrails categories and settles content units per input", {
+        timeout: 30000,
+    }, async () => {
+        const filters = [
+            {
+                type: "HATE",
+                action: "NONE",
+                confidence: "MEDIUM",
+                detected: true,
+            },
+            { type: "INSULTS", action: "BLOCKED", confidence: "HIGH" },
+            { type: "VIOLENCE", action: "NONE", confidence: "LOW" },
+            { type: "MISCONDUCT", action: "BLOCKED", confidence: "HIGH" },
+            { type: "SEXUAL", action: "BLOCKED", confidence: "HIGH" },
+        ];
+        const { response, text, events, calls, balance } =
+            await chatThroughHandler(
+                model,
+                bedrock,
+                async (request) => {
+                    const body = await request.json<{
+                        outputScope: string;
+                        content: { text: { text: string } }[];
+                    }>();
+                    expect(body.outputScope).toBe("FULL");
+                    expect(body.content).toHaveLength(1);
+                    if (body.content[0].text.text === "first")
+                        return Response.json(clean);
+                    return Response.json({
+                        action: "GUARDRAIL_INTERVENED",
+                        usage: {
+                            contentPolicyUnits: 2,
+                            sensitiveInformationPolicyUnits: 2,
+                        },
+                        assessments: [
+                            { contentPolicy: { filters } },
+                            ...clean.assessments,
+                        ],
+                    });
+                },
+                false,
+                undefined,
+                { path, body: { model, input: ["first", "a".repeat(2001)] } },
+            );
+        expect(response.status, text).toBe(200);
+        const body = CreateModerationResponseSchema.parse(JSON.parse(text));
+        expect(body.model).toBe("amazon/bedrock-guardrails");
+        const [first, second] = body.results;
+        expect(first.flagged).toBe(false);
+        expect(first.category_scores.hate).toBe(0.33);
+        expect(second.flagged).toBe(true);
+        expect(second.categories).toMatchObject({
+            hate: true,
+            harassment: true,
+            illicit: true,
+            sexual: true,
+            violence: false,
+        });
+        expect(second.category_scores).toMatchObject({
+            hate: 0.66,
+            harassment: 1,
+            violence: 0.33,
+            "self-harm": 0,
+        });
+        expect(second.category_applied_input_types).toMatchObject({
+            hate: ["text"],
+            "self-harm": [],
+        });
+        expect(calls).toBe(2);
+        expect(events).toMatchObject([
+            {
+                modelUsed: body.model,
+                isBilledUsage: true,
+                adjustmentUnits: { "safety.content.v1": 3 },
+                totalPrice: 0.00045,
+                totalCost: expect.closeTo(0.00065, 9),
+            },
+        ]);
+        expect(100 - balance.packBalance).toBeCloseTo(0.00045, 9);
+    });
+
+    it.each(["invalid assessment", "provider failure"])(
+        "settles completed Guardrails inputs without retrying the batch after %s",
+        { timeout: 30000 },
+        async (failure) => {
+            const { response, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    bedrock,
+                    async (request) => {
+                        if ((await request.text()).includes("first"))
+                            return Response.json(clean);
+                        if (failure === "provider failure")
+                            return Response.json(
+                                { message: "denied" },
+                                { status: 403 },
+                            );
+                        return Response.json({ ...clean, assessments: [] });
+                    },
+                    false,
+                    undefined,
+                    {
+                        path,
+                        body: {
+                            model: "guardrails,qwen-safety",
+                            input: ["first", "second"],
+                        },
+                    },
+                );
+            expect(response.status).toBe(502);
+            expect(calls).toBe(2);
+            expect(events.filter((event) => event.isBilledUsage)).toMatchObject(
+                [
+                    {
+                        modelUsed: "amazon/bedrock-guardrails",
+                        totalPrice: 0.00015,
+                    },
+                ],
+            );
+            expect(100 - balance.packBalance).toBeCloseTo(0.00015, 9);
+        },
+    );
+
+    it("rejects unmetered Guardrails results without charging", {
+        timeout: 30000,
+    }, async () => {
+        const { response, balance } = await chatThroughHandler(
+            model,
+            bedrock,
+            async () => Response.json({ ...clean, usage: {} }),
+            false,
+            undefined,
+            { path, body: { model, input: "test" } },
+        );
+        expect(response.status).toBe(502);
+        expect(balance.packBalance).toBe(100);
+    });
+
+    it("rejects oversized Guardrails inputs before starting a batch", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+            undefined,
+            { path, body: { model, input: ["one", "a".repeat(50_001)] } },
+        );
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
+    it("requires paid credit for every Guardrails input", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+            undefined,
+            {
+                path,
+                body: { model, input: ["one", "two"] },
+                packBalance: 0.00015,
+            },
+            10,
+        );
+        expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it("rejects Guardrails on chat", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+        );
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
     it("returns ordered verdicts and bills provider usage once", async () => {
         const { response, text, events, calls, balance } = await moderate(
             { input: ["first", "second", "third"] },
@@ -415,16 +620,22 @@ describe("POST /v1/moderations", () => {
         },
     );
 
-    it("settles only completed inputs if a later verdict fails", async () => {
-        const { response, events, balance } = await moderate(
-            { input: ["one", "two"] },
-            [safe, "invalid"],
-        );
-        expect(response.status).toBe(502);
-        const billed = events.filter((event) => event.isBilledUsage);
-        expect(billed).toMatchObject([{ tokenCountPromptText: 100 }]);
-        expect(100 - balance.packBalance).toBeCloseTo(billed[0].totalPrice, 9);
-    });
+    it.each(["qwen-safety", "qwen-safety,guardrails"])(
+        "settles only completed inputs if a later verdict fails on %s",
+        async (model) => {
+            const { response, events, balance } = await moderate(
+                { model, input: ["one", "two"] },
+                [safe, "invalid"],
+            );
+            expect(response.status).toBe(502);
+            const billed = events.filter((event) => event.isBilledUsage);
+            expect(billed).toMatchObject([{ tokenCountPromptText: 100 }]);
+            expect(100 - balance.packBalance).toBeCloseTo(
+                billed[0].totalPrice,
+                9,
+            );
+        },
+    );
 
     it.each([
         { model: "openai/gpt-6-sol", input: "hello" },

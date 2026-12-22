@@ -21,6 +21,7 @@ import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
+import { GUARDRAILS_DEFINITION, GUARDRAILS_MODEL } from "./safety-pricing";
 import { TEXT_SERVICES, type TextModelName } from "./text";
 
 export const MODEL_CATEGORIES = [
@@ -108,6 +109,7 @@ export type CostVariantMetadata = {
 export type ModelName =
     | ImageModelName
     | TextModelName
+    | typeof GUARDRAILS_MODEL
     | AudioModelName
     | EmbeddingServiceId
     | RealtimeModelName
@@ -655,6 +657,7 @@ export function calculateUsageBilling({
 
 const MODEL_REGISTRY = {
     ...TEXT_SERVICES,
+    [GUARDRAILS_MODEL]: GUARDRAILS_DEFINITION,
     ...IMAGE_SERVICES,
     ...AUDIO_SERVICES,
     ...EMBEDDING_SERVICES,
@@ -692,8 +695,11 @@ export function getModels(): ModelName[] {
 /**
  * Get text model names
  */
-function getTextModels(): TextModelName[] {
-    return Object.keys(TEXT_SERVICES) as TextModelName[];
+function getTextModels(): (TextModelName | typeof GUARDRAILS_MODEL)[] {
+    return [
+        ...(Object.keys(TEXT_SERVICES) as TextModelName[]),
+        GUARDRAILS_MODEL,
+    ];
 }
 
 /**

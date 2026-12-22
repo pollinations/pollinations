@@ -64,7 +64,6 @@ jobs:
             event,
             actor: process.env.ACTOR,
             triggeringActor: process.env.TRIGGERING_ACTOR,
-            mode: "read",
           });
           process.stdout.write(`authorized=${authorized}\n`);
           NODE

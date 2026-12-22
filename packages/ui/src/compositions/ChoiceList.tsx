@@ -13,9 +13,7 @@ function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     }
 
     const items = Array.from(
-        event.currentTarget.querySelectorAll<HTMLElement>(
-            '[role^="menuitem"]:not(:disabled)',
-        ),
+        event.currentTarget.querySelectorAll<HTMLElement>('[role^="menuitem"]'),
     );
     if (items.length === 0) return;
 
@@ -67,9 +65,13 @@ export function ChoiceList({
                     type="button"
                     role={multiple ? "menuitemcheckbox" : "menuitemradio"}
                     aria-checked={checked}
-                    disabled={disabled}
-                    onClick={() => onPick(value)}
-                    className="polli:min-h-8 polli:shrink-0 polli:rounded-md polli:px-2.5 polli:py-1.5 polli:font-normal polli:disabled:cursor-not-allowed polli:disabled:opacity-50"
+                    // Not `disabled`: unticking a choice can grey it out, and
+                    // the keyboard must not lose its place in the open menu.
+                    aria-disabled={disabled || undefined}
+                    onClick={() => {
+                        if (!disabled) onPick(value);
+                    }}
+                    className="polli:min-h-8 polli:shrink-0 polli:rounded-md polli:px-2.5 polli:py-1.5 polli:font-normal polli:aria-disabled:cursor-not-allowed polli:aria-disabled:opacity-50 polli:aria-disabled:hover:bg-transparent polli:aria-disabled:hover:text-theme-text-base"
                 >
                     {Icon ? (
                         <Icon className="polli:size-4 polli:shrink-0" />
@@ -77,7 +79,9 @@ export function ChoiceList({
                         // Keeps the names lined up beside the others' icons.
                         hasIcons && <span className="polli:size-4" />
                     )}
-                    {label}
+                    <span className="polli:min-w-0 polli:[overflow-wrap:anywhere]">
+                        {label}
+                    </span>
                     <CheckIcon
                         aria-hidden="true"
                         className={`polli:ml-auto polli:size-3.5 polli:shrink-0 ${checked ? "" : "polli:invisible"}`}

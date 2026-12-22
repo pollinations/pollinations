@@ -34,13 +34,14 @@ import {
     type ApiModelInfo,
     fetchModelCatalog,
     getModelPricesFromCatalog,
-    isModerationModel,
 } from "./model-catalog.ts";
 import {
+    applyTypedFilters,
     CATALOG_FILTER_KEYS,
     type CatalogFilterKey,
     catalogFilterOptions,
     getExplicitModelQuerySource,
+    getModelSection,
     joinCatalogQuery,
     MODEL_PAGE_QUERY_FILTER_KEYS,
     type ModelQueryFilterKey,
@@ -159,9 +160,7 @@ function categorizeModels(
             categorized.agent.push(model);
         } else {
             categorized.all.push(model);
-            categorized[isModerationModel(model) ? "safety" : model.type].push(
-                model,
-            );
+            categorized[getModelSection(model)].push(model);
         }
     }
     return categorized;
@@ -196,7 +195,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     );
     // A filter typed as text applies right away and moves to its menu on blur.
     const applied = useMemo(
-        () => splitCatalogQuery(joinCatalogQuery(search), filterKeys),
+        () => applyTypedFilters(search, filterKeys),
         [search, filterKeys],
     );
     const query = joinCatalogQuery(applied);
@@ -224,7 +223,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             filterKeys
                 .filter(
                     (key) =>
-                        activeTabModels.length === 0 ||
+                        allModels.length === 0 ||
                         parsedQuery.filters.some(
                             (filter) => filter.key === key,
                         ) ||
@@ -243,7 +242,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         parsedQuery,
                     ),
                 })),
-        [filterKeys, activeTabModels, parsedQuery],
+        [filterKeys, allModels, activeTabModels, parsedQuery],
     );
 
     const loadModelCatalog = useCallback(

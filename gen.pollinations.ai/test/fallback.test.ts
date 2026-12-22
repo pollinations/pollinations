@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { communityEndpointPrices } from "@shared/community-endpoints.ts";
-import { UpstreamError } from "@shared/error.ts";
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
@@ -1017,9 +1017,7 @@ describe("withModelFallback", () => {
         ).catch((error) => error);
 
         expect(failure).toBeInstanceOf(UpstreamError);
-        // Vercel broke first, so OpenRouter's 400 is not the caller's mistake.
-        expect(failure).toMatchObject({ status: 502, upstreamStatus: 400 });
-        expect(refusal.status).toBe(400);
+        expect(failure).toMatchObject({ status: 400, upstreamStatus: 400 });
         expect(failure.message).toBe(
             "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit. First attempt (bytedance/seedance-2.5-flash via vercel) failed with 502: Vercel Seedance generation failed: expected the aspect ratio to be between 0.39 and 2.50, but received image with aspect ratio: 2.64",
         );
@@ -1029,32 +1027,70 @@ describe("withModelFallback", () => {
         );
     });
 
+    const providerError = (error: object) => JSON.stringify({ error });
     it.each([
-        {
-            reason: "a coded caller error",
-            error: new UpstreamError(400, {
-                upstreamStatus: 400,
-                errorCode: "context_length_exceeded",
+        ["an empty body", "", 502],
+        [
+            "OpenRouter's generic message",
+            providerError({ message: "Provider returned error", code: 400 }),
+            502,
+        ],
+        [
+            "a value below the minimum",
+            providerError({
+                message: "Invalid 'temperature': integer below minimum value.",
             }),
-        },
-        {
-            reason: "media the provider could not read",
-            error: UpstreamError.fromProvider(400, {
-                message: "cannot identify image file",
+            400,
+        ],
+        [
+            "a limit above the maximum",
+            providerError({
+                message:
+                    "max_tokens must be at least 1 and at most 4096, got 8192",
             }),
-        },
+            400,
+        ],
+        [
+            "an unreadable image nested in OpenRouter metadata",
+            providerError({
+                message: "Provider returned error",
+                metadata: { raw: "cannot identify image file" },
+            }),
+            400,
+        ],
+        ["a body without a known message field", '{"detail":"bad size"}', 400],
     ])(
-        "keeps an internal route's 400 for $reason after the primary broke",
-        async ({ error }) => {
-            const failure = await withModelFallback(
-                [candidate("primary"), aws],
-                async (c) => {
-                    throw c.id === "primary" ? blocked : error;
-                },
-            ).catch((thrown) => thrown);
-            expect(failure.status).toBe(400);
+        "answers an internal route's 400 with %s after the primary broke",
+        async (_reason, body, status) => {
+            // Both client shapes: media handlers, then the text client.
+            const upstream = await ensureUpstreamOk(
+                new Response(body, { status: 400 }),
+                "https://provider.example/generate",
+            ).catch((error) => error);
+            const text = Object.assign(new Error("400 Bad Request"), {
+                status: 400,
+                upstreamStatus: 400,
+                responseBody: body,
+            });
+            for (const error of [upstream, text]) {
+                const failure = await withModelFallback(
+                    [candidate("primary"), aws],
+                    async (c) => {
+                        throw c.id === "primary" ? blocked : error;
+                    },
+                ).catch((thrown) => thrown);
+                expect(failure).toMatchObject({ status, upstreamStatus: 400 });
+                expect(error.status).toBe(400);
+            }
         },
     );
+
+    it("keeps an unexplained 400 when the primary itself rejected the request", async () => {
+        const failure = await withModelFallback([aws], async () => {
+            throw UpstreamError.fromProvider(400, { responseBody: "" });
+        }).catch((thrown) => thrown);
+        expect(failure.status).toBe(400);
+    });
 
     it("does not reveal a first failure that was not an HTTP error", async () => {
         const failure = await withModelFallback(

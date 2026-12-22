@@ -6,7 +6,11 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
-import { typedContentRefusal } from "@shared/error.ts";
+import {
+    extractUpstreamMessage,
+    getDefaultErrorMessage,
+    typedContentRefusal,
+} from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -16,7 +20,6 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
-import { INVALID_INPUT } from "./text/errors.ts";
 import { UserImageError } from "./userImage.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
@@ -286,15 +289,28 @@ function isRouteRejection(error: unknown): boolean {
     );
 }
 
-/** A route's 400 that names nothing the caller could fix. */
+const NO_REASON = /^(?:400)?\s*(?:bad request|provider returned error)?\.?$/i;
+
+/**
+ * A route's 400 that gives no reason at all. Anything else, including provider
+ * detail nested under OpenRouter's generic message, may name a caller mistake.
+ */
 function isUnexplainedRouteRejection(error: unknown): boolean {
-    return (
-        isRouteRejection(error) &&
-        !(error as { errorCode?: string }).errorCode &&
-        !upstreamFailureText(error as UpstreamFailure).some(
-            (text) => text !== undefined && INVALID_INPUT.test(text),
-        )
-    );
+    if (!isRouteRejection(error)) return false;
+    const { errorCode, message, responseBody } = error as UpstreamFailure & {
+        errorCode?: string;
+        message: string;
+    };
+    if (errorCode) return false;
+    const body = typeof responseBody === "string" ? responseBody.trim() : "";
+    const reason = (body ? extractUpstreamMessage(body) : message).trim();
+    if (reason !== getDefaultErrorMessage(400) && !NO_REASON.test(reason))
+        return false;
+    try {
+        return !JSON.parse(body).error?.metadata?.raw;
+    } catch {
+        return true;
+    }
 }
 
 /**

@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "🎮",
+    "name": "Gamelon Quest – Star Monsters",
+    "url": "https://gamelon-quest.gamelon.workers.dev",
+    "description": "A 2D platformer in Telegram: run, jump, free and tame star monsters, then build your own levels. Players sign in with Pollinations to draw monster art in the workshop.",
+    "language": "fr",
+    "category": "games",
+    "platform": "telegram",
+    "githubUsername": "patrick23725",
+    "githubUserId": "192714514",
+    "repositoryUrl": null,
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-22",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23962",
+    "approvedDate": "2026-12-22",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/f669f885-f288-49f6-9126-2bfd8494ccfb"
+  },
+  {
     "emoji": "🖼️",
     "name": "Pollinations Image Studio for Blender",
     "url": null,

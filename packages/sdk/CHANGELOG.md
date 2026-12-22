@@ -2,6 +2,11 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Added
+- `safety` model category for the models served at `/v1/moderations`.
+
 ## [5.1.0-alpha.61] - 2026-12-19
 
 ### Fixed

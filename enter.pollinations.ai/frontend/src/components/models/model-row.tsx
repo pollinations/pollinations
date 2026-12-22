@@ -39,7 +39,7 @@ import {
 } from "./model-info.ts";
 import {
     BalanceAccessChip,
-    ModelHealthIndicator,
+    ModelHealthStatus,
     ModelRateValue,
     ModelStatusChips,
     PerUserRateLimit,
@@ -336,14 +336,10 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                                 </Link>
                             </Tooltip>
                         ) : null}
-                        {/* Live, beside the tags: the bars and the state. */}
                         {model.health && (
-                            <ModelHealthIndicator
+                            <ModelHealthStatus
                                 health={model.health}
-                                communityProxy={Boolean(
-                                    model.community && !model.agent,
-                                )}
-                                showLabel
+                                community={Boolean(model.community)}
                             />
                         )}
                     </div>

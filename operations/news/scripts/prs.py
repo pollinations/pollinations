@@ -152,7 +152,7 @@ WHEN = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*(UTC|Z|[+-]\d{2}
 # Only the team's model registry PRs announce retirements. GitHub lists some of the team as
 # Contributor; same as TEAM_IDS in apps/agents/weaver/organizer.py.
 TEAM = {"OWNER", "MEMBER", "COLLABORATOR"}
-TEAM_IDS = {5099901, 36901823, 74301576, 158852059, 34513273}
+TEAM_IDS = {5099901, 36901823, 34513273}
 REGISTRY = "shared/registry/"
 
 

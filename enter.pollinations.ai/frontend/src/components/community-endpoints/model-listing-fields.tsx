@@ -79,7 +79,7 @@ export function ModelListingFields({
             ? "Only you can use it. Your calls pay for its model, tools and any selected safety checks."
             : canPublish
               ? "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. Your public prices and fallbacks are saved. It appears in /models only with your key."
-              : "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. It appears in /models only with your key. Public publishing requires approval.";
+              : "Only you can use it. Generation costs $0, but safety fees still apply; your upstream provider may still charge you. It appears in /models only with your key. Only public models need publisher approval; unlisted models work without it.";
     const visibilityOptions = (
         <ButtonGroup aria-label="Model visibility">
             {COMMUNITY_ENDPOINT_VISIBILITIES.map((visibility) => (

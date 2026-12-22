@@ -11,6 +11,7 @@ import {
     GitHubIcon,
     GlobeIcon,
     IconButton,
+    LinkIcon,
     LockIcon,
     PencilIcon,
     Surface,
@@ -90,6 +91,8 @@ export function CommunityEndpointCard({
                         <Chip intent={isPublic ? "news" : "neutral"} size="sm">
                             {isPublic ? (
                                 <GlobeIcon className="h-3 w-3" />
+                            ) : endpoint.visibility === "unlisted" ? (
+                                <LinkIcon className="h-3 w-3" />
                             ) : (
                                 <LockIcon className="h-3 w-3" />
                             )}

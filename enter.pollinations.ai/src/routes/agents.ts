@@ -344,7 +344,7 @@ async function requireAgentWriteAccess(
     if (visibility === "public" && !isCommunityEndpointOwnerAllowed(owner)) {
         throw new HTTPException(403, {
             message:
-                "Community model publishing requires approval. Agents can stay private for your own use.",
+                "Only public agents need publisher approval. Unlisted agents work without it: anyone who knows the ID can call them.",
         });
     }
     const existing = await db.query.communityEndpoint.findFirst({

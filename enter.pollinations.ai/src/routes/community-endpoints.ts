@@ -124,8 +124,8 @@ function normalizeInputProviderUrl(value: string): string {
     }
 }
 
-// Anyone may register private endpoints for their own use and probe their own
-// upstream. Publishing requires an allowlisted account.
+// Anyone may register private or unlisted endpoints and probe their own
+// upstream. Going public requires an allowlisted account.
 async function requireCommunityEndpointPublishAccess(
     db: Db,
     userId: string,
@@ -138,7 +138,7 @@ async function requireCommunityEndpointPublishAccess(
     if (!isCommunityEndpointOwnerAllowed(user)) {
         throw new HTTPException(403, {
             message:
-                "Community model publishing requires approval. Models can stay private for your own use.",
+                "Only public models need publisher approval. Unlisted models work without it: anyone who knows the ID can call them.",
         });
     }
 }

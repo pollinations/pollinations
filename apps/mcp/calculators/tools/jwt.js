@@ -86,7 +86,9 @@ export const jwtTools = [
                 if (!BASE64URL.test(signature))
                     throw new Error("Signature must be unpadded base64url");
                 if (signature.length % 4 === 1)
-                    throw new Error("Signature has an invalid base64url length");
+                    throw new Error(
+                        "Signature has an invalid base64url length",
+                    );
             }
 
             let asOf;
@@ -116,10 +118,7 @@ export const jwtTools = [
                 timing.notBefore = isoFromSeconds(payload.nbf);
                 timing.notYetValid = nowMilliseconds < payload.nbf * 1000;
             }
-            if (
-                typeof payload.iat === "number" &&
-                Number.isFinite(payload.iat)
-            )
+            if (typeof payload.iat === "number" && Number.isFinite(payload.iat))
                 timing.issuedAt = isoFromSeconds(payload.iat);
 
             return {

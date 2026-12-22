@@ -121,6 +121,8 @@ export const textExecutionCache =
 // never matched again.
 export const perRequestTextCache = createGenerationCache({
     ...textCacheAdapter,
-    getKey: async (c) =>
-        `${await textCacheAdapter.getKey(c)}:${c.get("requestId")}`,
+    getKey: async (c) => {
+        c.set("generationCachePrivate", true);
+        return `${await textCacheAdapter.getKey(c)}:${c.get("requestId")}`;
+    },
 });

@@ -119,6 +119,7 @@ describe("POST /alpha/ocr", () => {
             },
             include_image_base64: false,
         });
+        expect(response.headers.get("cache-control")).toBe("private, no-store");
         expect(response.headers.get("x-model-used")).toBe(
             "mistralai/mistral-ocr-4.1",
         );
@@ -178,6 +179,48 @@ describe("POST /alpha/ocr", () => {
         expect(response.status).toBe(400);
         expect(upstream).not.toHaveBeenCalled();
         expect(await getUserBalance(db, caller.userId)).toEqual(before);
+    });
+
+    it.each([
+        [
+            "a hosted image_url",
+            {
+                document: {
+                    type: "image_url",
+                    image_url: "https://169.254.169.254/a.png",
+                },
+            },
+        ],
+        [
+            "an empty page list",
+            {
+                document: {
+                    type: "document_url",
+                    document_url: "https://example.com/invoice.pdf",
+                },
+                pages: [],
+            },
+        ],
+    ])("rejects %s", async (_label, body) => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 10 },
+        });
+        const upstream = vi.fn(async () => Response.json(OCR_RESPONSE));
+        vi.stubGlobal("fetch", upstream);
+
+        const response = await fetchGen(
+            new Request("https://gen.pollinations.ai/alpha/ocr", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${caller.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify(body),
+            }),
+        );
+
+        expect(response.status).toBe(400);
+        expect(upstream).not.toHaveBeenCalled();
     });
 
     it("forwards a base64 PDF data URL to the provider", async () => {
@@ -281,7 +324,7 @@ describe("POST /alpha/ocr", () => {
         );
     });
 
-    it("rejects a Quest Pollen key because the Mistral route is paid-only", async () => {
+    it("rejects a key with only quest credit because the Mistral route is paid-only", async () => {
         const caller = await createTestApiKey({
             user: { tierBalance: 10, packBalance: 0 },
         });

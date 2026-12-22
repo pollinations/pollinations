@@ -78,6 +78,7 @@ const MODEL_TYPES = [
     { key: "text", title: "Text" },
     { key: "decision", title: "Decision" },
     { key: "embedding", title: "Embedding" },
+    { key: "ocr", title: "OCR" },
 ];
 
 const MODEL_SCOPES = [

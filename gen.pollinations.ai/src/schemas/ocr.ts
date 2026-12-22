@@ -44,11 +44,16 @@ const OcrDocumentUrlSchema = z
 const OcrImageUrlSchema = z
     .object({
         type: z.enum(["image_url"]),
-        image_url: z.string().meta({
-            description:
-                "Base64 data URL of the image to process (e.g. `data:image/png;base64,...`).",
-            example: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg...",
-        }),
+        image_url: z
+            .string()
+            .regex(/^data:image\/[a-z0-9.+-]+;base64,./i, {
+                message: "image_url must be a base64 image data URL",
+            })
+            .meta({
+                description:
+                    "Base64 data URL of the image to process (e.g. `data:image/png;base64,...`). Pass a hosted image as `document_url`.",
+                example: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUg...",
+            }),
     })
     .meta({ description: "Document passed as an inline base64 image." });
 
@@ -74,6 +79,7 @@ export const CreateOcrRequestSchema = z
         }),
         pages: z
             .array(z.number().int().min(0))
+            .min(1)
             .optional()
             .meta({
                 description:
@@ -97,19 +103,19 @@ const OcrImageObjectSchema = z.object({
     top_left_y: z.number(),
     bottom_right_x: z.number(),
     bottom_right_y: z.number(),
-    image_base64: z.string().optional(),
+    image_base64: z.string().nullish(),
 });
 
 const OcrPageObjectSchema = z.object({
     index: z.number().int(),
     markdown: z.string(),
     images: z.array(OcrImageObjectSchema),
-    dimensions: OcrDimensionsSchema.optional(),
+    dimensions: OcrDimensionsSchema.nullish(),
 });
 
 const OcrUsageInfoSchema = z.object({
     pages_processed: z.number().int(),
-    doc_size_bytes: z.number().int().optional(),
+    doc_size_bytes: z.number().int().nullish(),
 });
 
 export const CreateOcrResponseSchema = z

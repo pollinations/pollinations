@@ -56,16 +56,21 @@ it("keeps catalog health for filtering and status display", () => {
     expect(models.map((model) => model.health)).toEqual(health);
 });
 
-it("buckets registry categories without a dashboard section by output modality", () => {
+it("lists OCR in its own category with a price per page", () => {
     const [model] = getModelPricesFromCatalog([
         {
             name: "mistralai/mistral-ocr-4.1",
             category: "ocr",
             output_modalities: ["text"],
+            pricing: { currency: "pollen", promptImageTokens: "0.004" },
+            pricing_units: { promptImageTokens: { unit: "page" } },
         },
     ]);
 
-    expect(model.type).toBe("text");
+    expect(model.type).toBe("ocr");
+    expect(model.prices).toEqual([
+        { direction: "input", kind: "image", price: "0.004", unit: "page" },
+    ]);
 });
 
 it("keeps search aliases but never transfers historical statistics to a new ID", () => {

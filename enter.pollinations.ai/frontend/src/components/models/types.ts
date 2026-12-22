@@ -13,7 +13,8 @@ export type ModelCategory =
     | "3d"
     | "embedding"
     | "realtime"
-    | "decision";
+    | "decision"
+    | "ocr";
 
 export type ModelCapability =
     | "tool_calling"
@@ -42,7 +43,8 @@ export type PriceUnit =
     | "megapixel"
     | "character"
     | "byte"
-    | "image";
+    | "image"
+    | "page";
 
 export type ModelPriceLine = {
     direction: PriceDirection;

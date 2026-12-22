@@ -8,13 +8,13 @@ export const DEFAULT_OCR_MODEL: OcrServiceId = "mistralai/mistral-ocr-4.1";
 // listings stay out until their upstreams and response shapes are verified.
 export const OCR_SERVICES = {
     "mistralai/mistral-ocr-4.1": {
-        aliases: ["ocr", "mistral-ocr"],
+        aliases: [],
         provider: "mistral",
         publisher: "Mistral",
         category: "ocr",
         addedDate: new Date("2026-08-13").getTime(),
         alpha: true,
-        // Mistral direct upstream: Quest Pollen does not cover it.
+        // Mistral direct upstream: quest credit does not cover it.
         paidOnly: true,
         priceMultiplier: 1,
         supportedEndpoints: ["/alpha/ocr"],
@@ -24,6 +24,7 @@ export const OCR_SERVICES = {
         cost: {
             promptImageTokens: 0.004,
         },
+        priceUnits: { promptImageTokens: { unit: "page" } },
         title: "Mistral OCR 4.1",
         description:
             "High-accuracy document understanding. Returns structured markdown with layout and bounding boxes for embedded images.",

@@ -8,6 +8,7 @@ export const MODEL_CATEGORIES = [
     "text",
     "decision",
     "embedding",
+    "ocr",
     "agent",
     "mcp",
     "sandbox",

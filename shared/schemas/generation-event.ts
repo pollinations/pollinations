@@ -16,10 +16,7 @@ export type EventType =
     | "generate.ocr";
 
 export type TinybirdEventType =
-    | EventType
-    | "mcp.call"
-    | "sandbox.lease"
-    | "safety.scan";
+    EventType | "mcp.call" | "sandbox.lease" | "safety.scan";
 
 // Plain TypeScript type for Tinybird events (no D1 table - events sent directly to Tinybird)
 export type TinybirdEvent = {

@@ -6,6 +6,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
 import { withModelFallbackResponse } from "../fallback.ts";
 import type { CreateOcrRequest, CreateOcrResponse } from "../schemas/ocr.ts";
+import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 
 // Mistral's wire contract for the one shipped OCR listing. The host/key come
 // from env so the binding — not the code — changes if the key rotates.
@@ -49,7 +50,7 @@ export async function generateOcr(
 
     const data = (await upstreamRes.json()) as CreateOcrResponse;
     const pagesProcessed = data.usage_info?.pages_processed;
-    if (!Number.isInteger(pagesProcessed)) {
+    if (!Number.isInteger(pagesProcessed) || pagesProcessed < 0) {
         throw new UpstreamError(502, {
             message: `OCR upstream for "${responseModel}" returned no usage_info.pages_processed`,
             requestUrl: new URL(MISTRAL_OCR_URL),
@@ -88,5 +89,6 @@ export async function generateOcrResponse(c: Context<Env>): Promise<Response> {
                 candidate.id,
             ),
         c.var.track?.attempts,
+        (candidate) => requireModelAttemptAccess(c, candidate),
     );
 }

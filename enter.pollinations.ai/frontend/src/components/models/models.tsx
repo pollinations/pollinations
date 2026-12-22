@@ -82,6 +82,7 @@ const MODEL_SECTION_ORDER: SectionType[] = [
     "audio",
     "realtime",
     "embedding",
+    "ocr",
     "safety",
 ];
 
@@ -113,6 +114,7 @@ const SEARCH_LABELS: Record<SectionType, string> = {
     text: "text",
     decision: "decision",
     embedding: "embedding",
+    ocr: "OCR",
     agent: "agent",
     mcp: "MCP server",
     sandbox: "sandbox template",
@@ -132,6 +134,7 @@ function categorizeModels(
         text: [],
         decision: [],
         embedding: [],
+        ocr: [],
         agent: [],
         mcp: [],
         sandbox: [],
@@ -696,6 +699,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         textModels={sectionModels.text}
                         decisionModels={sectionModels.decision}
                         embeddingModels={sectionModels.embedding}
+                        ocrModels={sectionModels.ocr}
                         agentModels={sectionModels.agent}
                         safetyModels={sectionModels.safety}
                         activeTab={activeTab}

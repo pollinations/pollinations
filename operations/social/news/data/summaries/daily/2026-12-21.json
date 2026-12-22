@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-21",
+  "period_start": "2026-12-21",
+  "period_end": "2026-12-21",
+  "title": "Text moderation gains an API and a second model",
+  "summary": "Text moderation gets its own endpoint and a second model, Claude Opus 5.6 and Decider V1.3 join the catalog, and Enter search gets easier to use.\n\nA community contribution added the OpenAI-compatible `/v1/moderations` endpoint with `qwen-safety` as its default model. Team work added `amazon/bedrock-guardrails` as an option and made caller-selected or required prompt safety checks separate, capped charges. The model catalog now shows required checks and their prices.\n\nCommunity contributors added Claude Opus 5.6 and replaced the Decider V1.2 listing with V1.3. Image fixes let GPT Image, MAI, and Qwen routes use configured fallbacks when a provider returns an empty response. Z-Image now keeps adjusted dimensions within its pixel cap. Long Replicate image and video predictions can resume polling instead of failing at the former 15-minute limit. The text-model documentation was also regenerated.\n\nDashboard and Apps directory searches now match query words in any order, regardless of case. Search fields can be cleared without losing focus, and sort menus use consistent labels. Pages also gained steadier loading states, with headings and tabs available while data arrives.",
+  "pr_count": 26,
+  "prs": [
+    {
+      "number": 21855,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23205,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23206,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23207,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23308,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23322,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23573,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23636,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23730,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23812,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23817,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23820,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23831,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23832,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23834,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23835,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23840,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23845,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23848,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23859,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23860,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23864,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23872,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23881,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23894,
+      "date": "2026-12-21"
+    },
+    {
+      "number": 23895,
+      "date": "2026-12-21"
+    }
+  ],
+  "generated_at": "2026-12-22T06:07:05.239189+00:00",
+  "daily": [
+    {
+      "emoji": "🎯",
+      "title": "Text moderation API",
+      "text": "Check one text input or an ordered array of up to 32 with `POST /v1/moderations`. It returns OpenAI-shaped results, uses `qwen-safety` by default, and requires paid credit. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        23308
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Guardrails for moderation",
+      "text": "Choose `amazon/bedrock-guardrails` on `/v1/moderations` to assess text for hate, harassment, sexual, violence, and illicit categories. It accepts up to 50,000 characters per input and requires paid credit. [View the model](https://enter.pollinations.ai/models?q=amazon/bedrock-guardrails).",
+      "prs": [
+        23859
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Claude Opus 5.6",
+      "text": "Use `anthropic/claude-opus-5.6` for text, tools, and up to 20 reference images. It lists a 1,000,000-token context window and requires paid credit. [View the model](https://enter.pollinations.ai/models?q=anthropic/claude-opus-5.6).",
+      "prs": [
+        23872
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🤖",
+      "title": "Decider moves to V1.3",
+      "text": "Perplexity's Decider V1.3 replaces V1.2 for decision requests. Existing `perplexity/pplx-decider-v1.2` and `perplexity/pplx-decider-v1.1-27b` IDs resolve to V1.3; it remains paid-only. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23573
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Search in any order",
+      "text": "Search keys, models, connected apps, MCP servers, and the Apps directory with words in any order. Matching ignores case, and clearing a model search keeps your applied filters.",
+      "prs": [
+        23895
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": [
+    {
+      "pr_number": 23860,
+      "url": "https://github.com/pollinations/pollinations/pull/23860",
+      "merged_at": "2026-12-21T18:31:55Z",
+      "api_changes": [
+        {
+          "id": "pr-23860:POST /v1/moderations",
+          "endpoint": "POST /v1/moderations",
+          "summary": "Create Moderation",
+          "action": "ADD",
+          "breaking": false,
+          "changes": []
+        }
+      ]
+    }
+  ]
+}

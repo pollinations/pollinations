@@ -868,7 +868,11 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             const { idleTimeout, autoResume, publish, ...body } =
                 await readJson<NewSandbox>(c);
             const publishes = publish === true;
-            if (publishes) requireAccountPermission(c, "publish");
+            if (publishes) {
+                requireAccountPermission(c, "publish");
+                // Creating the box's login takes `keys`: refuse before charging.
+                requireAccountPermission(c, "keys");
+            }
             if (body.iam || body.volumeMounts?.length) {
                 throw new HTTPException(400, {
                     message: "iam and volumeMounts are not supported.",

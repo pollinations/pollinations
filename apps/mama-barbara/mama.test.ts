@@ -202,7 +202,11 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
         get: async () => ({ 42: owner }),
         put: async () => {},
     } as never);
-    let signIn = { expiresAt: null, pollenBudget: 5 as number | null };
+    let signIn = {
+        expiresAt: null,
+        pollenBudget: 5 as number | null,
+        permissions: { account: ["machines", "keys"] },
+    };
     const sent: string[] = [];
     const calls: string[] = [];
     t.mock.method(
@@ -263,7 +267,7 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
 
     // A day of rent plus $1 for her is the least that starts her box.
     for (const pollenBudget of [0, 1.5, 2.9]) {
-        signIn = { expiresAt: null, pollenBudget };
+        signIn = { ...signIn, pollenBudget };
         await newBot();
         assert.match(
             sent.at(-1) ?? "",
@@ -277,17 +281,23 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
 
     // The $10 the sign-in page starts with sets her up with what's left
     // after a day of rent.
-    signIn = { expiresAt: null, pollenBudget: 10 };
+    signIn = { ...signIn, pollenBudget: 10 };
     await newBot();
+    const created = () =>
+        calls.find((call) => call.startsWith("POST /alpha/e2b/sandboxes"));
+    assert.match(created() ?? "", /"publish":false/);
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":8}'));
     calls.length = 0;
 
-    // Signed in without a budget: her box is made and its key gets hers.
-    signIn = { expiresAt: null, pollenBudget: null };
+    // Signed in without a budget and with `publish`: her box is made, its key
+    // gets hers and may publish.
+    signIn = {
+        expiresAt: null,
+        pollenBudget: null,
+        permissions: { account: ["machines", "keys", "publish"] },
+    };
     await newBot();
-    assert.ok(
-        calls.some((call) => call.startsWith("POST /alpha/e2b/sandboxes")),
-    );
+    assert.match(created() ?? "", /"publish":true/);
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
 });
 

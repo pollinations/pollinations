@@ -416,7 +416,7 @@ async function setUp(owner: TgUser, bot: TgUser) {
         // BUDGET of what's left after a day of rent; budgetWarning tells the
         // owner when the rent runs low.
         const template = user.size ?? DEFAULT_SIZE;
-        const [{ pollenBudget }, pricing] = await Promise.all([
+        const [{ pollenBudget, permissions }, pricing] = await Promise.all([
             gen<SignIn>(user.key, "/account/key"),
             gen<Pricing>(user.key, "/alpha/e2b/pricing"),
         ]);
@@ -453,8 +453,9 @@ async function setUp(owner: TgUser, bot: TgUser) {
                 templateID: template,
                 timeout: KEEP_SECONDS,
                 autoPause: true,
-                // Barbara deploys sites with the box's login.
-                publish: true,
+                // Barbara deploys sites with the box's login, if the owner
+                // allowed that at sign-in.
+                publish: permissions.account?.includes("publish"),
                 metadata: { name: `barbara-${bot.username}` },
             },
         });
@@ -1220,7 +1221,11 @@ async function handle(update: Update) {
 // the sign-in page stops all their Barbaras. Mama warns 2 days before the
 // expiry, and when the budget is down to a day of their running boxes' rent.
 type Warning = "expiry" | "budget";
-type SignIn = { expiresAt: string | null; pollenBudget: number | null };
+type SignIn = {
+    expiresAt: string | null;
+    pollenBudget: number | null;
+    permissions: { account: string[] | null };
+};
 
 const DAY_MS = 86_400_000;
 

@@ -1461,11 +1461,16 @@ test("a sandbox's login gets publish only when the create asks and the caller ha
         "publish",
     ]);
 
-    const other = await createTestApiKey({
-        accountPermissions: ["machines", "keys"],
-        user: { tierBalance: 10 },
-    });
-    expect((await createSandbox(other.key, body)).status).toBe(403);
+    // Without `keys` the box couldn't get a login, so it isn't created.
+    for (const missing of ["publish", "keys"]) {
+        const other = await createTestApiKey({
+            accountPermissions: ["machines", "publish", "keys"].filter(
+                (permission) => permission !== missing,
+            ),
+            user: { tierBalance: 10 },
+        });
+        expect((await createSandbox(other.key, body)).status).toBe(403);
+    }
     expect(e2b.sandboxes).toHaveLength(1);
 });
 

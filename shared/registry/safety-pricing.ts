@@ -137,7 +137,7 @@ export const GUARDRAILS_DEFINITION: ModelDefinition = {
     },
     title: "Bedrock Guardrails",
     description:
-        "Classify text by safety category with graded confidence scores.",
+        "Checks prompts before a model runs. Can also score harmful text, with paid balance only.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     supportsStreaming: false,

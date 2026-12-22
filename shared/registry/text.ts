@@ -5199,7 +5199,7 @@ const TEXT_BASE_SERVICES = {
         },
         title: "Qwen3Guard 8B",
         description:
-            "Check text for unsafe content to help moderate conversations.",
+            "Flags unsafe text in chat or at /v1/moderations. Nothing is blocked.",
         inputModalities: ["text"],
         outputModalities: ["text"],
         contextLength: 32768,

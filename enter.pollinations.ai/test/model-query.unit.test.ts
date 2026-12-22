@@ -638,6 +638,35 @@ describe("Models dashboard filter choices", () => {
         ]);
     });
 
+    it("greys out features that do not go with the chosen ones", () => {
+        const models = [
+            model({ capabilities: ["reasoning", "tool_calling"] }),
+            model({ capabilities: ["web_search"] }),
+            model({
+                name: "alice/fox",
+                community: true,
+                capabilities: ["code_execution"],
+            }),
+        ];
+        const features = (query: string, from = models) =>
+            catalogFilterOptions(
+                "capability",
+                from,
+                parseModelQuery(query),
+            ).map(({ label, disabled }) => (disabled ? `(${label})` : label));
+        expect(features("source:official capability:reasoning")).toEqual([
+            "Reasoning",
+            "Tool calling",
+            "(Web search)",
+        ]);
+        expect(features("source:community")).toEqual(["Code execution"]);
+        // Still removable in a category that has no features at all.
+        expect(features("capability:reasoning", [model()])).toEqual([
+            "Reasoning",
+        ]);
+        expect(features("", [])).toEqual([]);
+    });
+
     it("matches the card health states including models without measurements", () => {
         const degraded = model({
             health: { status: "degraded", requests: 20, success_rate: 90 },

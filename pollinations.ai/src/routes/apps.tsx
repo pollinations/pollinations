@@ -8,7 +8,6 @@ import {
     FilterBar,
     FilterMenu,
     LoadingStatus,
-    matchesSearch,
     NoMatches,
     PlusIcon,
     SearchInput,
@@ -26,9 +25,7 @@ import {
     appIdentity,
     compareAppUsage,
     type DirectoryApp,
-    isPollen,
     newestFirst,
-    platformsOf,
     useAppDirectory,
     useWeeklyApps,
 } from "../data/publicStats";
@@ -39,11 +36,11 @@ import { BottomScene } from "../ui/site/BottomScene";
 import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
-    type AppPlatform,
     type AppSearch,
     type AppSort,
     CATEGORY_LABELS,
-    PLATFORM_LABELS,
+    matchesApp,
+    platformOptions,
     validateAppSearch,
 } from "./-app-search";
 
@@ -110,22 +107,6 @@ function FilterAxis<T extends string>({
     );
 }
 
-/** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
-function matchesApp(app: DirectoryApp, search: AppSearch) {
-    const { q, category, platform, pollen } = search;
-    if (category && category !== app.category?.toLowerCase()) return false;
-    if (platform) {
-        const wanted = platform.split(",");
-        if (!platformsOf(app).some((own) => wanted.includes(own))) return false;
-    }
-    if (pollen && !isPollen(app)) return false;
-    return matchesSearch(q ?? "", [
-        app.name,
-        app.description,
-        app.github_username,
-    ]);
-}
-
 function AppsPage() {
     const search = Route.useSearch();
     const { q, category, platform, pollen } = search;
@@ -144,33 +125,10 @@ function AppsPage() {
                 .sort(compareApps(sort)),
         [apps, category, platform, pollen, q, sort],
     );
-    // Choices that would leave nothing with the other filters are disabled.
-    const platformOptions = useMemo(() => {
-        const available = new Set(
-            apps
-                .filter((app) => matchesApp(app, { q, category, pollen }))
-                .flatMap(platformsOf),
-        );
-        const selected = platform?.split(",") ?? [];
-        // The apps decide what is offered, the most common platform first.
-        const counts = new Map<string, number>();
-        const listed = apps.length
-            ? apps.flatMap(platformsOf)
-            : Object.keys(PLATFORM_LABELS); // Until the apps load.
-        for (const value of listed)
-            counts.set(value, (counts.get(value) ?? 0) + 1);
-        for (const value of selected)
-            if (!counts.has(value)) counts.set(value, 0);
-        return [...counts]
-            .sort(([, a], [, b]) => b - a)
-            .map(([value]) => ({
-                value,
-                label:
-                    PLATFORM_LABELS[value as AppPlatform] ??
-                    value.charAt(0).toUpperCase() + value.slice(1),
-                disabled: !available.has(value) && !selected.includes(value),
-            }));
-    }, [apps, category, platform, pollen, q]);
+    const platforms = useMemo(
+        () => platformOptions(apps, { q, category, platform, pollen }),
+        [apps, category, platform, pollen, q],
+    );
 
     // replace: true — filter changes refine one view, not a history of
     // keystrokes. resetScroll: false — the filters sit halfway down, and
@@ -331,7 +289,7 @@ function AppsPage() {
                         <FilterMenu
                             label="Platform"
                             multiple
-                            options={platformOptions}
+                            options={platforms}
                             value={platform?.split(",") ?? []}
                             onChange={(values) =>
                                 updateSearch({

@@ -484,9 +484,7 @@ export function catalogFilterOptions(
         .map(({ value }) => value);
     // A set order for some; the models still decide what is in the list.
     const order = CATALOG_FILTER_CHOICES[key];
-    const listed = order?.filter(
-        (value) => models.length === 0 || labels.has(value),
-    );
+    const listed = order?.filter((value) => labels.has(value));
     const options = [
         ...new Set([...(listed ?? labels.keys()), ...selected]),
     ].map((value) => ({

@@ -79,7 +79,6 @@ type Fixtures = {
     mocks: ReturnType<typeof createFetchMock<Mocks>>;
     auth: ReturnType<typeof createAuthClientInstance>;
     sessionToken: string;
-    googleSessionToken: string;
     /** Dashboard session token for the account API, minted from the session cookie */
     accountToken: string;
     apiKey: string;
@@ -251,12 +250,6 @@ export const test = base.extend<Fixtures>({
         const sessionToken = await signInWithGithub();
         mocks.clear();
         await use(sessionToken);
-    },
-    googleSessionToken: async ({ mocks }, use) => {
-        await mocks.enable("google", "tinybird");
-        const token = await signInWithProvider("google");
-        mocks.clear();
-        await use(token);
     },
     // Signed directly: session-token.test.ts covers minting over HTTP.
     accountToken: async ({ sessionToken: _sessionToken }, use) => {

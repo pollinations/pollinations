@@ -29,20 +29,29 @@ afterEach(() => vi.restoreAllMocks());
 describe("Vercel Seedance 2.6", () => {
     it.each([
         {
+            model: "bytedance/seedance-2.6-flash",
+            resolution: "1080p",
+            size: "1920x1080",
+            variant: "1080p",
+            rate: 3.36,
+        },
+        {
+            model: "bytedance/seedance-2.6",
             resolution: undefined,
             size: "1280x720",
             variant: undefined,
             rate: 11.7,
         },
         {
+            model: "bytedance/seedance-2.6",
             resolution: "1080p",
             size: "1920x1080",
             variant: "1080p",
             rate: 12.8,
         },
     ] as const)(
-        "requests $size and bills $rate per million tokens",
-        async ({ resolution, size, rate }) => {
+        "$model requests $size and bills $rate per million tokens",
+        async ({ model, resolution, size, rate }) => {
             syncImageEnv({ AI_GATEWAY_API_KEY: "test" } as CloudflareBindings, [
                 "AI_GATEWAY_API_KEY",
             ]);
@@ -72,7 +81,6 @@ describe("Vercel Seedance 2.6", () => {
                     });
                 },
             );
-            const model = "bytedance/seedance-2.6";
             const result = await callVercelSeedanceAPI("a boat", {
                 ...params,
                 model,

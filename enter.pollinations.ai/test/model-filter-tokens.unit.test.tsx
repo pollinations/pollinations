@@ -8,7 +8,14 @@ import {
 } from "../frontend/src/components/models/model-query.ts";
 
 describe("catalog filter dropdowns", () => {
-    const statuses = ["all", "healthy", "degraded", "down", "No data"];
+    const statuses = [
+        "all",
+        "healthy",
+        "degraded",
+        "down",
+        "Low sample",
+        "No data",
+    ];
     it.each([
         [
             "source:community status:all llama",

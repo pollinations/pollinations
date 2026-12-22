@@ -7,7 +7,9 @@ import type { ModelPrice } from "./types.ts";
 
 export type ModelAccess = "paid" | "quest" | "free";
 export type ModelSource = "official" | "community";
-export type ModelStatus = "all" | "reliable" | ModelHealth["status"];
+/** What a card shows: "unknown" means nothing was measured at all. */
+export type HealthState = ModelHealth["status"] | "low-sample";
+export type ModelStatus = "all" | "reliable" | HealthState;
 
 export type ModelQueryFilter =
     | { key: "access"; value: ModelAccess }
@@ -43,6 +45,7 @@ const STATUS_VALUES: readonly ModelStatus[] = [
     "healthy",
     "degraded",
     "down",
+    "low-sample",
     "unknown",
 ];
 export const MODEL_SCOPE_VALUES = {
@@ -375,8 +378,10 @@ function getModelPublisher(model: ModelPrice): string | null {
     return getPublisherName(model)?.toLowerCase().replace(/\s+/g, "-") ?? null;
 }
 
-function getHealthStatus(model: ModelPrice) {
-    return model.health?.success_rate == null ? "unknown" : model.health.status;
+export function getHealthState(health?: ModelHealth): HealthState {
+    if (health?.success_rate == null) return "unknown";
+    // Measured, but too few requests for the API to judge.
+    return health.status === "unknown" ? "low-sample" : health.status;
 }
 
 function getCatalogFilterValues(
@@ -387,7 +392,7 @@ function getCatalogFilterValues(
         case "source":
             return [{ value: model.community ? "community" : "official" }];
         case "status":
-            return [{ value: getHealthStatus(model) }];
+            return [{ value: getHealthState(model.health) }];
         case "access":
             return [{ value: getModelAccess(model) }];
         case "publisher": {
@@ -529,7 +534,7 @@ function matchesFilter(model: ModelPrice, filter: ModelQueryFilter): boolean {
                 return model.community
                     ? model.health?.listed !== false
                     : model.health?.status === "healthy";
-            return getHealthStatus(model) === filter.value;
+            return getHealthState(model.health) === filter.value;
         case "success": {
             // Match the API: the cutoff applies to community models and
             // agents; official models stay visible.

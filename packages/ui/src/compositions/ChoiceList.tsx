@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from "react";
+import type { ComponentType, KeyboardEvent } from "react";
 import { DropdownItem } from "../primitives/DropdownItem.tsx";
 import { CheckIcon } from "../primitives/icons/index.tsx";
 
@@ -36,6 +36,7 @@ function handleKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 export type Choice = {
     value: string;
     label: string;
+    icon?: ComponentType<{ className?: string }>;
     disabled?: boolean;
     checked: boolean;
 };
@@ -52,6 +53,7 @@ export function ChoiceList({
     multiple?: boolean;
     onPick: (value: string) => void;
 }) {
+    const hasIcons = choices.some(({ icon }) => icon);
     return (
         <div
             role="menu"
@@ -59,7 +61,7 @@ export function ChoiceList({
             onKeyDown={handleKeyDown}
             className="polli:flex polli:max-h-72 polli:flex-col polli:overflow-y-auto"
         >
-            {choices.map(({ value, label, disabled, checked }) => (
+            {choices.map(({ value, label, icon: Icon, disabled, checked }) => (
                 <DropdownItem
                     key={value}
                     type="button"
@@ -69,6 +71,12 @@ export function ChoiceList({
                     onClick={() => onPick(value)}
                     className="polli:min-h-8 polli:shrink-0 polli:rounded-md polli:px-2.5 polli:py-1.5 polli:font-normal polli:disabled:cursor-not-allowed polli:disabled:opacity-50"
                 >
+                    {Icon ? (
+                        <Icon className="polli:size-4 polli:shrink-0" />
+                    ) : (
+                        // Keeps the names lined up beside the others' icons.
+                        hasIcons && <span className="polli:size-4" />
+                    )}
                     {label}
                     <CheckIcon
                         aria-hidden="true"

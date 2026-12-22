@@ -227,6 +227,7 @@ describe("shared control accessibility", () => {
         onChange.mockClear();
         close.mockClear();
         const multiple = list({ multiple: true });
+        expect(multiple.choices).toHaveLength(2);
         multiple.onPick("search");
         multiple.onPick("tools");
         expect(onChange.mock.calls).toEqual([[["tools", "search"]], [[]]]);
@@ -250,6 +251,27 @@ describe("shared control accessibility", () => {
         expect(html({})).toContain(remove);
         expect(html({ value: [] })).not.toContain(remove);
         expect(html({ required: true })).not.toContain(remove);
+    });
+
+    it("shows the chosen filter's icon on the button", () => {
+        const icons = (value: string[]) =>
+            renderToStaticMarkup(
+                <FilterMenu
+                    label="Status"
+                    options={[
+                        {
+                            value: "down",
+                            label: "Down",
+                            icon: () => <i data-icon="down" />,
+                        },
+                    ]}
+                    value={value}
+                    onChange={vi.fn()}
+                />,
+            ).split('data-icon="down"').length - 1;
+        // The menu's own list always has one.
+        expect(icons([])).toBe(1);
+        expect(icons(["down"])).toBe(2);
     });
 
     it("names dropdown dialogs from their own triggers", () => {

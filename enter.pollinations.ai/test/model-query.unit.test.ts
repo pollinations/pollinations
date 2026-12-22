@@ -269,6 +269,7 @@ it("filters community models by the catalog's listing verdict and permits show a
         "status:degraded ",
         "status:down ",
         "status:healthy ",
+        "status:low-sample ",
         "status:unknown ",
     ]);
 });
@@ -585,6 +586,7 @@ describe("Models dashboard filter choices", () => {
             "Healthy",
             "(Degraded)",
             "(Down)",
+            "(Low sample)",
             "(No data)",
         ]);
         expect(options("access", "source:official")).toEqual([
@@ -620,6 +622,11 @@ describe("Models dashboard filter choices", () => {
                 "status:unknown",
             ),
         ).toBe(true);
+        const lowSample = model({
+            health: { status: "unknown", requests: 4, success_rate: 75 },
+        });
+        expect(matches(lowSample, "status:low-sample")).toBe(true);
+        expect(matches(lowSample, "status:unknown")).toBe(false);
     });
 });
 

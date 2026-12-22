@@ -24,8 +24,12 @@ export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
     capability: "Capability",
 };
 
+const hasOwnCase = (value: string) =>
+    value === "unknown" || value === "low-sample";
+
 function formatFilterValue(key: ModelQueryFilter["key"], value: string) {
     if (key === "status" && value === "unknown") return NO_DATA_LABEL;
+    if (key === "status" && value === "low-sample") return "Low sample";
     return key === "id" || key === "publisher"
         ? value
         : value.replaceAll("-", " ");
@@ -66,7 +70,7 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                                     label={label}
                                     value={value}
                                     className={
-                                        current === "unknown"
+                                        hasOwnCase(current)
                                             ? undefined
                                             : "capitalize"
                                     }
@@ -89,7 +93,7 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                                                 onChange(token, nextValue);
                                                 close();
                                             }}
-                                            className={`catalog-filter-option ${nextValue === "unknown" ? "" : "capitalize"}`}
+                                            className={`catalog-filter-option ${hasOwnCase(nextValue) ? "" : "capitalize"}`}
                                         >
                                             {formatFilterValue(key, nextValue)}
                                             <CheckIcon

@@ -16,6 +16,7 @@ import {
     TabButton,
     TokensIcon,
 } from "@pollinations/ui";
+import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
     type FC,
@@ -52,7 +53,7 @@ import {
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
 import { ModelSortMenu } from "./model-sort-menu.tsx";
-import { ModelHealthIcon } from "./model-status-chips.tsx";
+import { HealthDot, ModelHealthIcon } from "./model-status-chips.tsx";
 import {
     type SectionType,
     sectionLabels,
@@ -93,6 +94,29 @@ const FILTER_LABELS: Record<CatalogFilterKey, string> = {
     access: "Balance",
     publisher: "Publisher",
     capability: "Features",
+};
+
+type FilterIcon = FC<{ className?: string }>;
+
+/** The same marks as on the cards: dots for health, icons for the balance. */
+const FILTER_ICONS: Partial<
+    Record<CatalogFilterKey, Record<string, FilterIcon>>
+> = {
+    status: Object.fromEntries(
+        (["healthy", "degraded", "down", "low-sample", "unknown"] as const).map(
+            (state): [string, FilterIcon] => [
+                state,
+                (props) => <HealthDot state={state} {...props} />,
+            ],
+        ),
+    ),
+    access: {
+        quest: (props) => <WalletKindIcon kind="tier" {...props} />,
+        paid: (props) => <WalletKindIcon kind="paid" {...props} />,
+        free: ({ className }) => (
+            <SparklesIcon className={`text-intent-free-text ${className}`} />
+        ),
+    },
 };
 
 const SEARCH_LABELS: Record<SectionType, string> = {
@@ -401,7 +425,10 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                             <FilterMenu
                                 key={key}
                                 label={FILTER_LABELS[key]}
-                                options={options}
+                                options={options.map((option) => ({
+                                    ...option,
+                                    icon: FILTER_ICONS[key]?.[option.value],
+                                }))}
                                 value={applied.filters
                                     .filter((filter) => filter.key === key)
                                     .map(({ value }) => value)}

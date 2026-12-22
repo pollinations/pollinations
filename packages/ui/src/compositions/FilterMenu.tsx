@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { cn } from "../lib/cn.ts";
 import { Button } from "../primitives/Button.tsx";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
@@ -8,6 +9,7 @@ import { ChoiceList } from "./ChoiceList.tsx";
 export type FilterOption = {
     value: string;
     label: string;
+    icon?: ComponentType<{ className?: string }>;
     /** Nothing would match it with the other filters in place. */
     disabled?: boolean;
 };
@@ -18,7 +20,7 @@ export type FilterMenuProps = {
     /** The chosen values; empty means the filter is off. */
     value: readonly string[];
     onChange: (value: string[]) => void;
-    /** Several values can be on together. */
+    /** Several values can be on together; none ticked means all, so no "All". */
     multiple?: boolean;
     /** One value is always chosen, so there is no "All". */
     required?: boolean;
@@ -38,11 +40,13 @@ export function FilterMenu({
     multiple,
     required,
 }: FilterMenuProps) {
+    const only =
+        value.length === 1
+            ? options.find((option) => option.value === value[0])
+            : undefined;
     const chosen =
-        value.length > 1
-            ? String(value.length)
-            : (options.find((option) => option.value === value[0])?.label ??
-              value[0]);
+        value.length > 1 ? String(value.length) : (only?.label ?? value[0]);
+    const Icon = only?.icon;
     const removable = Boolean(chosen) && !required;
     return (
         <span className="polli:relative polli:inline-flex">
@@ -64,8 +68,11 @@ export function FilterMenu({
                         )}
                     >
                         {chosen ? (
-                            <span className="polli:font-normal">
-                                {label}:{" "}
+                            <span className="polli:inline-flex polli:items-center polli:gap-1 polli:font-normal">
+                                {label}:
+                                {Icon && (
+                                    <Icon className="polli:size-3.5 polli:shrink-0" />
+                                )}
                                 <span className="polli:font-semibold polli:text-theme-text-strong">
                                     {chosen}
                                 </span>
@@ -82,7 +89,9 @@ export function FilterMenu({
                         label={label}
                         multiple={multiple}
                         choices={[
-                            ...(required ? [] : [{ value: ALL, label: "All" }]),
+                            ...(required || multiple
+                                ? []
+                                : [{ value: ALL, label: "All" }]),
                             ...options,
                         ].map((option) => ({
                             ...option,
@@ -99,7 +108,7 @@ export function FilterMenu({
                                     value.filter((item) => item !== picked),
                                 );
                             else onChange([...value, picked]);
-                            if (!multiple || picked === ALL) close();
+                            if (!multiple) close();
                         }}
                     />
                 )}

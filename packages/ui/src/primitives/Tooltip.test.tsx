@@ -1,8 +1,78 @@
+import type { ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { getTooltipPosition, Tooltip } from "./Tooltip.tsx";
 
+// The test renderer has no DOM to portal into; render the popup in place.
+vi.mock("react-dom", () => ({ createPortal: (node: ReactNode) => node }));
+
 describe("Tooltip", () => {
+    let renderer: ReactTestRenderer | undefined;
+
+    afterEach(async () => {
+        await act(async () => renderer?.unmount());
+        renderer = undefined;
+        vi.unstubAllGlobals();
+    });
+
+    it.each([
+        { content: "Details", dialogClosesAfter: [0, 1] },
+        // Nothing is on screen to close, so the dialog gets the first press.
+        { content: null, dialogClosesAfter: [1, 2] },
+    ])(
+        "closes an open tooltip ($content) before the dialog on Escape",
+        async ({ content, dialogClosesAfter }) => {
+            // Only capture listeners on window run before the dialog's own
+            // capture listener on document.
+            const windowCapture = new EventTarget();
+            const stubListener =
+                (method: "addEventListener" | "removeEventListener") =>
+                (
+                    type: string,
+                    listener: EventListener,
+                    options?: boolean | AddEventListenerOptions,
+                ) => {
+                    if (options === true || Object(options).capture)
+                        windowCapture[method](type, listener);
+                };
+            vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+            vi.stubGlobal("window", {
+                addEventListener: stubListener("addEventListener"),
+                removeEventListener: stubListener("removeEventListener"),
+            });
+            vi.stubGlobal(
+                "document",
+                Object.assign(new EventTarget(), { body: {} }),
+            );
+            const closeDialog = vi.fn();
+            document.addEventListener("keydown", closeDialog, true);
+            const pressEscape = () =>
+                act(async () => {
+                    const press = () =>
+                        Object.assign(new Event("keydown"), { key: "Escape" });
+                    const event = press();
+                    windowCapture.dispatchEvent(event);
+                    if (!event.cancelBubble) document.dispatchEvent(press());
+                });
+
+            await act(async () => {
+                renderer = create(<Tooltip content={content}>Label</Tooltip>);
+            });
+            const trigger = () => renderer?.root.findByType("button").props;
+            await act(async () => trigger()?.onMouseEnter());
+            expect(Boolean(trigger()?.["aria-describedby"])).toBe(
+                content !== null,
+            );
+
+            for (const closes of dialogClosesAfter) {
+                await pressEscape();
+                expect(trigger()?.["aria-describedby"]).toBeUndefined();
+                expect(closeDialog).toHaveBeenCalledTimes(closes);
+            }
+        },
+    );
+
     it("centres the measured popup and only shifts it at viewport edges", () => {
         const viewport = { width: 800, height: 600 };
         const popup = { width: 80, height: 24 };

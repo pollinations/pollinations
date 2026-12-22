@@ -116,6 +116,21 @@ describe("callAzureMaiImage", () => {
         },
     );
 
+    it("rejects a null response body as a typed 502", async () => {
+        mockImageProviderFetch().mockResolvedValue(Response.json(null));
+
+        await expect(
+            callAzureMaiImage(
+                "a red bicycle",
+                { ...baseParams, model: "microsoft/mai-image-2.6-flash" },
+                USER_INFO,
+            ),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+    });
+
     it("accepts the 2.6 maximum size", async () => {
         const fetchSpy = mockImageProviderFetch().mockResolvedValue(
             successResponse({

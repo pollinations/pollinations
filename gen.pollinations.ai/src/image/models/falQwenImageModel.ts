@@ -115,7 +115,7 @@ export async function callFalQwenImageAPI(
         body: JSON.stringify(requestBody),
         errorLabel: `${config.label} ${isEdit ? "edit" : "generation"} failed`,
     });
-    const data = (await response.json()) as {
+    const data = ((await response.json()) ?? {}) as {
         images?: Array<{ url?: string }>;
     };
     const imageUrl = data.images?.[0]?.url;

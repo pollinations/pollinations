@@ -2,6 +2,22 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.61] - 2026-12-19
+
+### Fixed
+
+- `consumeOAuthCallback()` leaves a page's own `?code=` or `?error=` in the
+  URL when no login is pending and no `state` came back, instead of stripping
+  it and reporting an invalid state (#23468 by @patbing).
+
+## [5.1.0-alpha.60] - 2026-12-17
+
+### Fixed
+
+- `accountKeyUsage()` and `accountEarnings()` accept `format: "csv"`,
+  forward it, and return the CSV export as text; `getKeyUsage()` follows
+  suit (#23211 by @SvirepyiBambr).
+
 ## [5.1.0-alpha.59] - 2026-12-16
 
 ### Fixed

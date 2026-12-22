@@ -146,22 +146,12 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     ).toMatchObject({ aliases: [] });
 });
 
-// The Legacy Text API is switched off: even its owner's key is refused.
-test("the switched-off Classic text model refuses its owner", async () => {
-    const { ownerUserId } = getRegistryModelDefinition(
-        "openai/gpt-6-luna:classic",
-    );
-    await expect(
-        resolveModelDefinition(
-            "openai/gpt-6-luna:classic",
-            "generate.text",
-            env,
-            ownerUserId,
-        ),
-    ).rejects.toThrow("Invalid model or alias");
-});
-
 test.for([
+    [
+        "nvidia/nemotron-3.5-lightning:classic",
+        "nvidia/nemotron-3.5-lightning:classic",
+        "text",
+    ],
     // The Classic image API asks for DreamShaper by this alias
     ["lykon/dreamshaper-8-lcm", "sana", "image"],
 ] as const)(
@@ -541,11 +531,7 @@ test("filters paid-only text models by paid balance", async ({
         data: { id: string }[];
     };
     // Approved quest credit exceptions outside Azure and Fireworks.
-    const questExceptions = [
-        "qwen/qwen3guard-gen-8b",
-        "respan/span-01-lite",
-        "vllm-sr/d3",
-    ];
+    const questExceptions = ["respan/span-01-lite"];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
         return (

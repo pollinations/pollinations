@@ -1,4 +1,4 @@
-import { Heading, InlineLink, SearchInput, Surface } from "@pollinations/ui";
+import { Heading, NoMatches, SearchInput, Surface } from "@pollinations/ui";
 import { Markdown } from "@pollinations/ui/markdown";
 import { useNavigate, useRouterState } from "@tanstack/react-router";
 import { memo, useEffect, useRef, useState } from "react";
@@ -103,16 +103,6 @@ export function Help() {
                     onChange={updateQuery}
                 />
             </div>
-            {query && (
-                <InlineLink
-                    as="button"
-                    type="button"
-                    size="sm"
-                    onClick={() => updateQuery("")}
-                >
-                    Clear
-                </InlineLink>
-            )}
         </div>
     );
     const matches = results && (
@@ -123,17 +113,11 @@ export function Help() {
             {results.length ? (
                 results.map(questionRow)
             ) : (
-                <p>
-                    Try a shorter search or{" "}
-                    <InlineLink
-                        as="button"
-                        type="button"
-                        onClick={() => updateQuery("")}
-                    >
-                        browse all topics
-                    </InlineLink>
-                    .
-                </p>
+                <NoMatches
+                    things="answers"
+                    query={query}
+                    onClear={() => updateQuery("")}
+                />
             )}
         </Surface>
     );

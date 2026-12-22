@@ -183,7 +183,7 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
                         id: "Q42",
                         label: "Douglas Adams",
                         description: "writer",
-                        concepturi: "https://www.wikidata.org/wiki/Q42",
+                        concepturi: "http://www.wikidata.org/entity/Q42",
                     },
                 ],
             });
@@ -236,6 +236,10 @@ test("Wikidata filters metadata and claims at source and preserves time calendar
     let result = await call(c, "search_entities", { query: "Douglas Adams" });
     assert.notEqual(result.isError, true, JSON.stringify(result));
     assert.equal(value(result).results[0].id, "Q42");
+    assert.equal(
+        value(result).results[0].url,
+        "https://www.wikidata.org/wiki/Q42",
+    );
     result = await call(c, "get_entity", {
         id: "Q42",
         language: "de",
@@ -1235,6 +1239,48 @@ test("CrossRef search and work lookup formats DOIs, authors and citation metrics
     assert.equal(workVal.work.doi, "10.1038/nature12373");
     assert.equal(workVal.work.container, "Genes & Development");
     assert.equal(workVal.work.published, "2020-01-02");
+});
+
+test("CrossRef resolves encoded DOI links and preserves literal percent signs in bare DOIs", async (t) => {
+    const legacy = "10.1000/(SICI)<135>;2-T#table";
+    const literalPercent = "10.1000/price%25";
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input) => {
+        const url = new URL(input);
+        requests.push(url.href);
+        assert.equal(url.hostname, "api.crossref.org");
+        assert.equal(url.searchParams.get("mailto"), "hello@pollinations.ai");
+        const doi = decodeURIComponent(url.pathname.slice("/works/".length));
+        if (doi !== legacy && doi !== literalPercent)
+            return new Response("Not found", { status: 404 });
+        return Response.json({
+            message: { DOI: doi, title: ["Example work"] },
+        });
+    });
+
+    const c = await client(t);
+    const lookups = [
+        [legacy, legacy],
+        [
+            "https://doi.org/10.1000/(SICI)%3C135%3E%3B2-T%23table?source=example#citation",
+            legacy,
+        ],
+        [literalPercent, literalPercent],
+        ["http://dx.doi.org/10.1000/price%2525", literalPercent],
+    ];
+    for (const [doi, expected] of lookups) {
+        const result = await call(c, "crossref_work", { doi });
+        assert.notEqual(result.isError, true, JSON.stringify(result));
+        assert.equal(value(result).work.doi, expected);
+    }
+    assert.equal(requests[0], requests[1]);
+    assert.equal(requests[2], requests[3]);
+    const malformed = await call(c, "crossref_work", {
+        doi: "https://doi.org/10.1000/%ZZ",
+    });
+    assert.equal(malformed.isError, true);
+    assert.match(malformed.content[0].text, /invalid percent encoding/);
+    assert.equal(requests.length, 4);
 });
 
 test("CrossRef abstracts are cut on character boundaries", async (t) => {

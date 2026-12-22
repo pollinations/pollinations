@@ -63,6 +63,7 @@ jobs:
       media: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'media') || steps.filter.outputs.media == 'true' }}
       infra_watch: ${{ github.event_name == 'workflow_dispatch' && (inputs.service == 'all' || inputs.service == 'infra-watch') || steps.filter.outputs.infra_watch == 'true' }}
       zonos: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos == 'true' }}
+      zonos_image: ${{ inputs.service == 'zonos' || steps.filter.outputs.zonos_image == 'true' }}
       mcp_apps: ${{ steps.mcp-apps.outputs.apps || '[]' }}
     steps:
       - name: Checkout code
@@ -96,6 +97,9 @@ jobs:
               - '.github/scripts/production-d1-schema.py'
             zonos:
               - 'operations/infrastructure/gpu/zonos/**'
+            # Probe-only fixes test the image without publishing it.
+            zonos_image:
+              - 'operations/infrastructure/gpu/zonos/{Dockerfile,weights.sha256,start.sh,decode-reference.sh,speech.mjs,worker.js,wrangler.jsonc}'
             gen:
               - 'gen.pollinations.ai/**'
               # Bundled into Gen's code-agent outbound Worker.
@@ -135,7 +139,7 @@ jobs:
               - 'shared/gpu-registry.ts'
               - '.github/workflows/deploy-cloudflare-production.yml'
 
-      - name: Detect changed MCP applications
+      - name: Detect changed MCP applications and flag R2 lifecycle changes
         id: mcp-apps
         if: github.event_name == 'push'
         env:
@@ -147,6 +151,9 @@ jobs:
           # hold the PR for both. Match dorny/paths-filter and the deploy-post
           # target scan.
           git diff --no-renames --name-only "$BEFORE_SHA" "$CURRENT_SHA" > changed.txt
+          if grep -Eq '^(gen|media)\.pollinations\.ai/r2-lifecycle\.json$' changed.txt; then
+            echo "::warning::Review and apply the changed R2 lifecycle rules separately. Worker deploys leave bucket settings unchanged."
+          fi
           APPS=$(node operations/infrastructure/deployment/discover.cjs --scope=apps --changed=changed.txt)
           MCP_APPS=$(node -e 'const apps = JSON.parse(process.argv[1]); process.stdout.write(JSON.stringify(apps.filter(({ name }) => name.endsWith("-mcp"))))' "$APPS")
           echo "MCP applications: $MCP_APPS"
@@ -158,7 +165,9 @@ jobs:
       !cancelled() &&
       github.ref == 'refs/heads/production' &&
       needs.changes.outputs.infra_watch == 'true' &&
-      (needs.schema.result == 'skipped' ||
+      ((needs.changes.outputs.enter == 'false' &&
+        needs.changes.outputs.gen == 'false' &&
+        needs.changes.outputs.media == 'false') ||
        (needs.schema.result == 'success' &&
         (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')))
     runs-on: ubuntu-latest
@@ -202,12 +211,12 @@ jobs:
       # Preserve the existing deployed secrets; this job changes code only.
       - name: Deploy infra-watch
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npx wrangler deploy
 
       - name: Verify production GPU registry binding
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           version_id="$(npx wrangler deployments list --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
@@ -215,10 +224,8 @@ jobs:
           npx wrangler versions view "$version_id" --json \
             | jq -e '.resources.bindings | any(.name == "GEN_KV" and .namespace_id == "a621f17ad3e34000971cffa616675c5b")'
 
-  # Gen's suite runs BEFORE the migration, not inside deploy-gen after it. Two
-  # reasons. It keeps a red gen test from letting a schema change reach
-  # production. It also shortens the time the old Gen serves the migrated
-  # schema while the new Workers roll out.
+  # Test changed services in parallel before migrating so a failed suite
+  # leaves the schema intact and old Workers spend less time on a new schema.
   test-gen:
     needs: changes
     if: needs.changes.outputs.gen == 'true'
@@ -242,15 +249,32 @@ jobs:
       - name: Typecheck
         run: npm run typecheck --workspace pollinations-gen
 
-  # Enter, Gen and Media share one schema. Check the GitHub receipt without
-  # asking for D1 access, even when Gen tests were skipped.
+  test-media:
+    needs: changes
+    if: needs.changes.outputs.media == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          check-latest: true
+      - run: npm ci
+      - run: npm test
+        working-directory: ./media.pollinations.ai
+
+  # Enter, Gen and Media share one schema. A skipped suite is safe only
+  # when its service isn't part of this deployment.
   schema:
-    needs: [changes, test-gen]
+    needs: [changes, test-gen, test-media]
     if: >-
       !cancelled() &&
       github.ref == 'refs/heads/production' &&
       needs.changes.result == 'success' &&
-      needs.test-gen.result != 'failure' &&
+      (needs.changes.outputs.gen == 'false' || needs.test-gen.result == 'success') &&
+      (needs.changes.outputs.media == 'false' || needs.test-media.result == 'success') &&
       (needs.changes.outputs.enter == 'true' ||
        needs.changes.outputs.gen == 'true' ||
        needs.changes.outputs.media == 'true')
@@ -277,7 +301,7 @@ jobs:
         id: schema
         env:
           GH_TOKEN: ${{ github.token }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: python3 .github/scripts/production-d1-schema.py
 
   # Only an unproven schema needs the protected D1 environment. Recheck after
@@ -337,7 +361,7 @@ jobs:
       - name: Run database migrations
         if: steps.schema.outputs.migrate == 'true'
         env:
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_D1_MIGRATIONS }}
         run: npm run migrate:production --workspace pollinations-enter
 
@@ -374,7 +398,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
     steps:
       - *require-current-migration
 
@@ -392,7 +416,7 @@ jobs:
 
       - name: Build and deploy to Cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npm run deploy:production --workspace pollinations-enter
 
       - name: Setup SOPS
@@ -404,8 +428,8 @@ jobs:
       # it is merged.
       - name: Push enter secrets
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: npm run push-secrets:production --workspace pollinations-enter
 
   # Refresh the code agents after Gen's rollout (or its skip), so the call
@@ -425,13 +449,32 @@ jobs:
       # version propagate so the redeploy bundles the new runtime.
       - name: Redeploy code agents
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
         run: |
           token=$(sops -d --extract '["PLN_ENTER_TOKEN"]' enter.pollinations.ai/secrets/prod.vars.json)
           echo "::add-mask::$token"
           sleep 30
           curl -fsS -X POST https://enter.pollinations.ai/api/admin/code-agents/redeploy \
             -H "Authorization: Bearer $token"
+
+      # Empty JSON must reach the missing-user check, before any billing work.
+      - name: Verify Gen can authorize automatic top-ups
+        if: needs.deploy-gen.result == 'success'
+        env:
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+        run: |
+          set -euo pipefail
+          token=$(sops -d --extract '["PLN_ENTER_TOKEN"]' gen.pollinations.ai/secrets/prod.vars.json)
+          echo "::add-mask::$token"
+          # The previous token may still be accepted during a rotation.
+          test "$token" = "$(sops -d --extract '["PLN_ENTER_TOKEN"]' enter.pollinations.ai/secrets/prod.vars.json)"
+          body=$(mktemp)
+          trap 'rm -f "$body"' EXIT
+          status=$(printf 'Authorization: Bearer %s\n' "$token" | curl -q -sS --max-time 15 \
+            --header @- --json '{}' --output "$body" --write-out '%{http_code}' \
+            https://enter.pollinations.ai/api/stripe/auto-top-up/trigger)
+          test "$status" = 400
+          jq -e '.error == "Missing userId"' "$body" >/dev/null
 
   deploy-zonos:
     needs: changes
@@ -449,10 +492,17 @@ jobs:
       - run: npm ci
       - name: Build ZONOS without deployment credentials
         run: docker build --provenance=false -t "pollinations-zonos:$GITHUB_SHA" operations/infrastructure/gpu/zonos
-      - name: Publish and verify private ZONOS speech before Gen
+      - name: Verify ZONOS speech in the isolated image
+        timeout-minutes: 5
+        run: |
+          container=$(docker run --detach --rm --network none "pollinations-zonos:$GITHUB_SHA")
+          trap 'docker rm -f "$container" >/dev/null' EXIT
+          docker exec -i "$container" node --input-type=module < operations/infrastructure/gpu/zonos/check.mjs
+      - name: Publish private ZONOS
+        if: needs.changes.outputs.zonos_image == 'true'
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: bash operations/infrastructure/gpu/zonos/deploy.sh
 
   deploy-gen:
@@ -473,7 +523,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: production
     env:
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
     steps:
       - *require-current-migration
 
@@ -505,13 +555,13 @@ jobs:
       # the few seconds between deploy and push, which self-heals.
       - name: Deploy to Cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: npm run deploy:production --workspace pollinations-gen
 
       - name: Push generation secrets
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: npm run push-secrets:production --workspace pollinations-gen
 
       # A Gen deploy can leave Enter answering Cloudflare 1105 (Worker never
@@ -523,7 +573,7 @@ jobs:
       # Gen deploys stop warning here.
       - name: Reload Enter after Gen's deploy
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           # The unplug follows the deploy by about a second. The probe only
@@ -540,13 +590,13 @@ jobs:
 
       - name: Verify production GPU and ZONOS service bindings
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_GEN_DEPLOY_TOKEN }}
         run: |
           set -euo pipefail
           version_id="$(./node_modules/.bin/wrangler deployments list --config gen.pollinations.ai/wrangler.toml --env production --json | jq -r 'max_by(.created_on).versions[] | select(.percentage == 100) | .version_id')"
           test -n "$version_id"
           ./node_modules/.bin/wrangler versions view "$version_id" --config gen.pollinations.ai/wrangler.toml --env production --json \
-            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC") and any(.name == "ZONOS3_VPC") and any(.name == "ZONOS3_CONTAINER" and .service == "pollinations-zonos")'
+            | jq -e '.resources.bindings | any(.name == "KLEIN_VPC") and all(.name != "ZONOS3_VPC") and any(.name == "ZONOS3_CONTAINER" and .service == "pollinations-zonos")'
 
       - name: Verify Enter answers after Gen's deploy
         run: |
@@ -559,16 +609,14 @@ jobs:
           done
           exit 1
 
-      - name: Apply R2 lifecycle rules
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_GEN }}
-        run: npm run apply-lifecycle:production --workspace pollinations-gen
-
   deploy-media:
-    needs: [changes, schema, migrate]
+    # Media requires signInApp from Enter's key check. For this change,
+    # roll back Gen first, then Media, then Enter to avoid 503s on valid keys.
+    needs: [changes, schema, migrate, deploy-enter]
     if: >-
       !cancelled() &&
       needs.changes.outputs.media == 'true' &&
+      (needs.changes.outputs.enter == 'false' || needs.deploy-enter.result == 'success') &&
       needs.schema.result == 'success' &&
       (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')
     runs-on: ubuntu-latest
@@ -588,21 +636,10 @@ jobs:
       - name: Install workspace dependencies
         run: npm ci
 
-      - name: Test
-        run: npm test
-        working-directory: ./media.pollinations.ai
-
-      - name: Apply R2 lifecycle rules
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
-        run: npm run apply-lifecycle:production
-        working-directory: ./media.pollinations.ai
-
       - name: Deploy to Cloudflare
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: npm run deploy:production
         working-directory: ./media.pollinations.ai
 
@@ -614,23 +651,27 @@ jobs:
       # goes through the Secret Mutation Safety gate before it is merged.
       - name: Push media secrets
         env:
-          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY }}
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
         run: npm run push-secrets:production
         working-directory: ./media.pollinations.ai
 
-  # A Worker must exist before Gen or Enter can deploy a service binding to it.
-  # Deploy changed private MCP applications first. The automatic Applications
-  # workflow excludes MCP Workers so it cannot race this dependency chain.
+  # Deploy MCP → Enter → Media → Gen. Enter and Media call each other, and
+  # MCP calls Media. Add new fields or methods before callers require them,
+  # and keep old interfaces until all callers have switched.
+  # The Applications workflow excludes MCP Workers to avoid racing this chain.
   deploy-mcp-apps:
-    needs: [changes, deploy-media]
+    needs: [changes, schema, migrate]
     if: >-
-      always() &&
+      !cancelled() && !failure() &&
       needs.changes.result == 'success' &&
       needs.changes.outputs.mcp_apps != '[]' &&
-      (needs.deploy-media.result == 'success' ||
-       needs.deploy-media.result == 'skipped')
+      ((needs.changes.outputs.enter == 'false' &&
+        needs.changes.outputs.gen == 'false' &&
+        needs.changes.outputs.media == 'false') ||
+       (needs.schema.result == 'success' &&
+        (needs.schema.outputs.applied_id != '' || needs.migrate.result == 'success')))
     runs-on: ubuntu-latest
     environment: production
     strategy:
@@ -665,8 +706,8 @@ jobs:
 
       - name: Deploy ${{ matrix.app.deploymentId }}
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
-          SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
+          SOPS_AGE_KEY: ${{ matrix.app.sops == 'default' && secrets.SOPS_AGE_KEY_APPS || '' }}
           APP_PATH: ${{ matrix.app.path }}
         run: operations/infrastructure/deployment/deploy.sh "$APP_PATH" deploy

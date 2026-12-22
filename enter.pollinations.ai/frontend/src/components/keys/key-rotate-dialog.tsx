@@ -54,8 +54,7 @@ export const RotateKeyDialog: FC<{
                 description="You get a new value for this key. Its name, model access, budget, permissions and expiry stay the same. The current value stops working, so update every app and script that uses it."
                 confirmLabel={pending ? "Rotating…" : "Rotate"}
                 confirmIcon={<RefreshIcon />}
-                confirmDisabled={pending}
-                cancelDisabled={pending}
+                loading={pending}
                 onConfirm={rotate}
                 onCancel={close}
             >

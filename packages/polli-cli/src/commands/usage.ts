@@ -243,6 +243,18 @@ export const usageCommand = new Command("usage")
             throw new ExitSignal(1);
         }
 
+        // The same holds for --limit: the daily endpoint has no limit param.
+        if (
+            opts.daily &&
+            opts.csv &&
+            command.getOptionValueSource("limit") === "cli"
+        ) {
+            printError(
+                "--limit can't trim the raw --daily --csv export (the endpoint has no limit param)",
+            );
+            throw new ExitSignal(1);
+        }
+
         // Default: show balance (unless --history or --daily)
         if (!opts.history && !opts.daily) {
             try {

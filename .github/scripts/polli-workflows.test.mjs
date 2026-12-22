@@ -36,6 +36,22 @@ test("write assistant starts on trusted code before handling the target PR", () 
     assert.match(full, /uses: anthropics\/claude-code-action@v1/);
 });
 
+test("agent jobs keep the Pollen key in the setup step and request no OIDC token", async () => {
+    const autoFix = await readFile(
+        new URL("../workflows/repo-auto-fix-polli-issues.yml", import.meta.url),
+        "utf8",
+    );
+    for (const workflow of [full, autoFix]) {
+        assert.doesNotMatch(workflow, /id-token:/);
+        const keySteps = workflow
+            .split(/^ {6}- /m)
+            .filter((step) => /POLLINATIONS_TOKEN: \$\{\{/.test(step));
+        assert.equal(keySteps.length, 1);
+        assert.match(keySteps[0], /^name: Setup$/m);
+    }
+    assert.doesNotMatch(autoFix, /github\.event\.issue\.title/);
+});
+
 test("the first job whitelists callers before allocating a runner", () => {
     const gate = full.split(/ {4}if: \|\r?\n/)[1].split("    runs-on:")[0];
     assert.match(

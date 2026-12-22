@@ -29,11 +29,6 @@
         "deploy-applications.yml:Deploy operations/dashboards/kpi",
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
-    },
-    "24001": {
-      "merge_sha": "c4b4d3ccacd0cc4878dd1aa0941805179f5a8c94",
-      "merged_at": "2026-12-22T15:16:10Z",
-      "required": []
     }
   },
   "production": "c472217b58d5fa3b3755a90723e4af2bc21a7a67",

@@ -20,6 +20,7 @@ import {
     ImageIcon,
     InlineLink,
     LinkIcon,
+    NoMatches,
     SearchIcon,
     Section,
     Surface,
@@ -253,7 +254,6 @@ export function MediaResults() {
                                         <EditableComboboxToken
                                             label="Type"
                                             value={typeLabel}
-                                            className="catalog-filter-trigger"
                                             aria-label={`Change Type filter: ${typeLabel}`}
                                         />
                                     )}
@@ -298,6 +298,11 @@ export function MediaResults() {
                 source={source}
                 type={type}
                 query={query}
+                onClear={() => {
+                    setSearch("");
+                    setQuery("");
+                    setType("");
+                }}
             />
         </>
     );
@@ -307,10 +312,12 @@ function MediaList({
     source,
     type,
     query,
+    onClear,
 }: {
     source: Source;
     type: TypeFilter;
     query: string;
+    onClear: () => void;
 }) {
     const columns = columnsFor(source);
     const [catalog, setCatalog] = useState<MediaLibraryPage | null>(null);
@@ -534,11 +541,16 @@ function MediaList({
                                             {loadError}
                                         </LoadError>
                                     ) : needPage ? (
-                                        <CardLoading />
+                                        <CardLoading className="h-120" />
                                     ) : paused ? (
                                         "No matches in the files searched so far."
                                     ) : query || type ? (
-                                        "No files match your filters."
+                                        <NoMatches
+                                            things="files"
+                                            query={query}
+                                            clearLabel="Clear search and filters"
+                                            onClear={onClear}
+                                        />
                                     ) : source === "uploaded" ? (
                                         "No uploads yet."
                                     ) : (
@@ -582,8 +594,7 @@ function MediaList({
                                   ? "Deleting…"
                                   : "Delete upload",
                           })}
-                    confirmDisabled={deleting}
-                    cancelDisabled={deleting}
+                    loading={deleting}
                     onCancel={() => setDeleteTarget(null)}
                     onConfirm={confirmDelete}
                 >
@@ -602,7 +613,6 @@ function MediaList({
             {(rows.length > 0 || paused) && showMore && !failure && (
                 <div data-theme="neutral" className="flex justify-center">
                     <Button
-                        disabled={needPage}
                         loading={needPage}
                         onClick={() => {
                             setFetched(0);

@@ -491,6 +491,21 @@ describe("getGenerationModelRegistry", () => {
         }
     });
 
+    it("lists Guardrails only for moderation alongside Qwen", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const guardrails = registry.resolve("guardrails");
+        expect(guardrails?.visible).toBe(true);
+        expect(guardrails?.info.supported_endpoints).toEqual([
+            "/v1/moderations",
+        ]);
+        expect(guardrails?.info.pricing_adjustments).toMatchObject([
+            { name: "safety.content.v1", price: "0.00015" },
+        ]);
+        expect(
+            registry.resolve("qwen-safety")?.info.supported_endpoints,
+        ).toContain("/v1/moderations");
+    });
+
     it("advertises Responses on every text model that serves Chat", async () => {
         const registry = await getGenerationModelRegistry(env);
         const text = registry

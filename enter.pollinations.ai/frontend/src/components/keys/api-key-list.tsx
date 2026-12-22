@@ -9,6 +9,7 @@ import {
     InlineLink,
     KeyChip,
     KeyIcon,
+    NoMatches,
     PencilIcon,
     RefreshIcon,
     Section,
@@ -24,6 +25,7 @@ import type { FC } from "react";
 import { useState } from "react";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
+import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { ApiKeyDialog } from "./api-key-dialog.tsx";
 import { EditApiKeyDialog } from "./edit-api-key-dialog.tsx";
@@ -72,6 +74,8 @@ export const ApiKeyList: FC<
     const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
+    // Hidden at once: the list still holds them until its refresh lands.
+    const [deletedIds, setDeletedIds] = useState<string[]>([]);
     const [rotatingKey, setRotatingKey] = useState<ApiKey | null>(null);
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState<KeySort>("created");
@@ -88,6 +92,7 @@ export const ApiKeyList: FC<
         setDeleteError(null);
         try {
             await onDelete(deletingKey.id);
+            setDeletedIds((ids) => [...ids, deletingKey.id]);
             setDeletingKey(null);
         } catch (error) {
             setDeleteError(
@@ -103,8 +108,10 @@ export const ApiKeyList: FC<
     }
 
     const now = Date.now();
-    const visibleKeys = apiKeys.filter(
-        (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > now,
+    const visibleKeys = (apiKeys ?? []).filter(
+        (k) =>
+            !deletedIds.includes(k.id) &&
+            (!k.expiresAt || new Date(k.expiresAt).getTime() > now),
     );
 
     function renderKeyCard(apiKey: ApiKey) {
@@ -407,13 +414,14 @@ export const ApiKeyList: FC<
                 )}
                 <div className="flex flex-col gap-3">
                     {tabKeys.length > 0 && !shownKeys.length && (
-                        <Surface className="p-6 text-center">
-                            <p className="text-sm text-theme-text-muted">
-                                No keys match “{query.trim()}”.
-                            </p>
-                        </Surface>
+                        <NoMatches
+                            things="keys"
+                            query={query}
+                            onClear={() => setQuery("")}
+                        />
                     )}
-                    {!tabKeys.length && (
+                    {!apiKeys && <CardLoading className="h-31" count={3} />}
+                    {apiKeys && !tabKeys.length && (
                         <Surface className="p-6 text-center">
                             <div className="mb-2">{tabAction}</div>
                             <p className="text-sm text-theme-text-muted">

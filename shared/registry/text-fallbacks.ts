@@ -1235,9 +1235,17 @@ export const TEXT_FALLBACKS = {
             addedDate: new Date("2026-10-15").getTime(),
         },
     },
-    "anthropic/claude-sonnet-5.6": {
-        // Anthropic lists no Bedrock id for Sonnet 5.6 yet (2026-12-21); the id
+    "anthropic/claude-opus-5.6": {
+        // Anthropic lists no Bedrock id for Opus 5.6 yet (2026-12-21); the id
         // follows the 5.5 pattern and is unverified.
+        "anthropic/claude-opus-5.6:aws": {
+            priceMultiplier: 1,
+            provider: "aws",
+            paidOnly: true,
+            addedDate: new Date("2026-12-21").getTime(),
+        },
+    },
+    "anthropic/claude-sonnet-5.6": {
         "anthropic/claude-sonnet-5.6:aws": {
             priceMultiplier: 1,
             provider: "aws",

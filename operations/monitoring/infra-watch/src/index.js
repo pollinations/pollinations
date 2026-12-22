@@ -74,6 +74,7 @@ import {
     pings,
     questBackupAlert,
     recordSignInProbes,
+    STALE_JOBS,
     STRANDED_HOLD_SECONDS,
     signInFailing,
     signInProbeError,
@@ -862,13 +863,12 @@ export class Watch extends DurableObject {
     }
 
     // A Tinybird pipe's rows, read every check; null when the read failed.
-    async tinybird(name) {
+    async tinybird(name, params = {}) {
         try {
-            return await pipe(
-                name,
-                {},
-                { tinybirdToken: this.env.TINYBIRD_TOKEN, fetchImpl: fetch },
-            );
+            return await pipe(name, params, {
+                tinybirdToken: this.env.TINYBIRD_TOKEN,
+                fetchImpl: fetch,
+            });
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
@@ -1117,19 +1117,24 @@ export class Watch extends DurableObject {
     // heartbeat is skipped.
     async freshness(now) {
         try {
-            const [feeds, ...beats] = await Promise.all([
-                pipe(
-                    "infra_watch_freshness",
-                    {},
-                    {
-                        tinybirdToken: this.env.TINYBIRD_TOKEN,
-                        fetchImpl: fetch,
-                    },
-                ),
+            const name = "infra_watch_freshness";
+            const limit = STALE_JOBS.d1_copy.maxSeconds;
+            const [recent, ...beats] = await Promise.all([
+                this.tinybird(name, { d1_seconds: limit }),
                 ...GEN_HEARTBEATS.map((job) =>
                     this.env.GEN_KV.get(`heartbeat:${job}`),
                 ),
             ]);
+            // A short scan can prove freshness, but only the full scan can
+            // tell us how stale the copy is. Never alert on the probe alone.
+            const copy = recent?.find((row) => row.source === "d1_copy");
+            let feeds = recent;
+            if (!copy || copy.age_seconds > limit) {
+                feeds =
+                    (await this.tinybird(name)) ??
+                    recent?.filter((row) => row.source !== "d1_copy");
+            }
+            if (!feeds) return null;
             return [
                 ...feeds,
                 ...GEN_HEARTBEATS.flatMap((job, i) =>

@@ -78,6 +78,7 @@ async function prepareVideoRequest(params, context) {
         reference_videos,
         reference_audios,
         task_type,
+        quality,
         seed,
         safe,
     } = params;
@@ -105,6 +106,7 @@ async function prepareVideoRequest(params, context) {
             reference_videos,
             reference_audios,
             task_type,
+            quality,
             seed,
             safe,
         },
@@ -263,6 +265,12 @@ const videoParamsSchema = {
         .optional()
         .describe(
             "How to use the reference media: auto (default), reference, edit or extend. Gen rejects a value the model does not accept",
+        ),
+    quality: z
+        .enum(["low", "medium", "high", "hd", "auto"])
+        .optional()
+        .describe(
+            "Output quality where the model offers a choice. prunaai/p-video-edit renders a cheaper draft unless this is high or hd",
         ),
     seed: z.number().int().optional().describe("Random seed"),
     safe: z

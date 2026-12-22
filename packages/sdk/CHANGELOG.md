@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.65] - 2026-12-22
+
+### Fixed
+
+- `video()` and `videoUrl()` send `taskType` and `quality`, so reference videos can be edited or extended (by @patbing).
+
 ## [5.1.0-alpha.61] - 2026-12-19
 
 ### Fixed

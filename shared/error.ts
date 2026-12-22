@@ -212,7 +212,7 @@ export async function ensureUpstreamOk(
     });
 }
 
-function extractUpstreamMessage(body: string): string {
+export function extractUpstreamMessage(body: string): string {
     try {
         const parsed = JSON.parse(body);
         const extracted =

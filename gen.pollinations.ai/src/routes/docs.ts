@@ -10,6 +10,7 @@ import {
     REALTIME_MODEL_NAMES,
 } from "@shared/registry/realtime.ts";
 import {
+    getRegistryModelDefinition,
     getVisibleAudioModels,
     getVisibleImageModels,
     getVisibleTextModels,
@@ -305,7 +306,12 @@ const videoModelDisplayNames = getVideoModelIds()
     .filter((id) => visibleImageIds.has(id))
     .join(", ");
 
-const textModelDisplayNames = getVisibleTextModels().join(", ");
+const textModelDisplayNames = getVisibleTextModels()
+    .filter((id) => {
+        const endpoints = getRegistryModelDefinition(id).supportedEndpoints;
+        return !endpoints || endpoints.includes("/v1/chat/completions");
+    })
+    .join(", ");
 const audioModelDisplayNames = getVisibleAudioModels().join(", ");
 const embeddingModelDisplayNames = Object.keys(EMBEDDING_SERVICES).join(", ");
 const realtimeModelDisplayNames = REALTIME_MODEL_NAMES.join(", ");

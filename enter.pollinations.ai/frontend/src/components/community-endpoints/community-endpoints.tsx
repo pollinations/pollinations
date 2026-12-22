@@ -30,11 +30,7 @@ import {
 import { accountClient } from "../../api.ts";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
-import {
-    LoadError,
-    PageLoading,
-    SectionContent,
-} from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import type { ApiModelInfo } from "../models/model-catalog.ts";
 import { Footnotes } from "../pollen/pollen-balance.tsx";
 import { AgentDeleteConfirmation } from "./agent-delete-confirmation.tsx";
@@ -60,7 +56,8 @@ type CommunityEndpointsProps = {
     // Allowlisted owners can make models public (set prices, list in /models).
     // Everyone else can only create and edit private, owner-only models.
     // null: the publisher profile didn't load.
-    canPublish: boolean | null;
+    /** Undefined while the profile loads, null when it failed. */
+    canPublish: boolean | null | undefined;
     onProfileRetry: () => unknown;
     // Public community models offered as fallback targets in the dialog.
     fallbackOptions: FallbackModelOption[];
@@ -111,10 +108,6 @@ const LISTING_TABS = [
     { value: "apps", label: "Apps" },
 ] as const;
 
-export const DeploymentsPlaceholder = () => (
-    <PageLoading titles={["My listings"]} />
-);
-
 export function CommunityEndpoints({
     onChange,
     canPublish: publishAccess,
@@ -157,6 +150,7 @@ export function CommunityEndpoints({
     const [deletingAgent, setDeletingAgent] = useState<ManagedAgent | null>(
         null,
     );
+    const [isDeleting, setIsDeleting] = useState(false);
 
     const loadEndpoints = useCallback(async (): Promise<void> => {
         setError(null);
@@ -218,20 +212,29 @@ export function CommunityEndpoints({
         await onChange?.();
     }
 
+    // Removed here, not reloaded: a reload would reset unsaved publisher edits,
+    // and a slow one could bring a deleted listing back.
+    function finishDelete(id: string): void {
+        setEndpoints((current) => current.filter((item) => item.id !== id));
+        void onChange?.();
+    }
+
     async function handleDeleteAgent(): Promise<void> {
         if (!deletingAgent) return;
         const target = deletingAgent;
-        setDeletingAgent(null);
+        setIsDeleting(true);
         setError(null);
         try {
             const response = await accountClient.agents[":id"].$delete({
                 param: { id: target.id },
             });
             if (!response.ok) throw new Error(await readError(response));
-            await loadEndpoints();
-            await onChange?.();
+            finishDelete(target.id);
         } catch (thrown) {
             setError(resourceActionError("delete", "the agent", thrown));
+        } finally {
+            setIsDeleting(false);
+            setDeletingAgent(null);
         }
     }
 
@@ -292,15 +295,14 @@ export function CommunityEndpoints({
     async function handleDelete(): Promise<void> {
         if (!deleting) return;
         const target = deleting;
-        setDeleting(null);
+        setIsDeleting(true);
         setError(null);
         try {
             const response = await accountClient["my-models"][":id"].$delete({
                 param: { id: target.id },
             });
             if (!response.ok) throw new Error(await readError(response));
-            await loadEndpoints();
-            await onChange?.();
+            finishDelete(target.id);
         } catch (thrown) {
             setError(
                 resourceActionError(
@@ -309,6 +311,9 @@ export function CommunityEndpoints({
                     thrown,
                 ),
             );
+        } finally {
+            setIsDeleting(false);
+            setDeleting(null);
         }
     }
 
@@ -428,7 +433,9 @@ export function CommunityEndpoints({
 
     // Agents and models wait for their own requests inside the card, so the
     // tabs, and the Apps tab with its own data, stay usable meanwhile.
-    const endpointsPending = isLoading || (!!error && !hasLoaded);
+    const loading = isLoading || publishAccess === undefined;
+    const endpointsPending =
+        loading || profileFailed || (!!error && !hasLoaded);
     // The open tab's listings and Create; Agents and Models differ only in
     // these and their two lines of text.
     const agentsTab = listingTab === "agents";
@@ -494,18 +501,18 @@ export function CommunityEndpoints({
                     >
                         Couldn’t load publisher details.
                     </LoadError>
+                ) : loading ? (
+                    <CardLoading className="h-40" />
                 ) : endpointsPending ? (
-                    <SectionContent loading={isLoading}>
-                        <LoadError
-                            onRetry={() => {
-                                setIsLoading(true);
-                                void loadEndpoints();
-                            }}
-                            paths={["/account/my-models", "/account/agents"]}
-                        >
-                            {error ?? ""}
-                        </LoadError>
-                    </SectionContent>
+                    <LoadError
+                        onRetry={() => {
+                            setIsLoading(true);
+                            void loadEndpoints();
+                        }}
+                        paths={["/account/my-models", "/account/agents"]}
+                    >
+                        {error ?? ""}
+                    </LoadError>
                 ) : (
                     <>
                         <div className="flex flex-col gap-3">
@@ -656,6 +663,7 @@ export function CommunityEndpoints({
 
             <CommunityEndpointDeleteConfirmation
                 endpoint={deleting}
+                loading={isDeleting}
                 onConfirm={() => void handleDelete()}
                 onCancel={() => setDeleting(null)}
             />
@@ -671,6 +679,7 @@ export function CommunityEndpoints({
 
             <AgentDeleteConfirmation
                 agent={deletingAgent}
+                loading={isDeleting}
                 onConfirm={() => void handleDeleteAgent()}
                 onCancel={() => setDeletingAgent(null)}
             />

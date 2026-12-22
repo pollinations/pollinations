@@ -115,6 +115,7 @@ function MenuUtilities({
                         rel="noopener noreferrer"
                         variant="ghost"
                         size="md"
+                        className="min-h-11 min-w-11"
                         aria-label={label}
                         onClick={close}
                     >
@@ -213,7 +214,10 @@ export function SiteHeader() {
                         >
                             <BrandMark className="size-8" />
                         </Link>
-                        <nav className="hidden gap-1.5 min-[880px]:flex">
+                        <nav
+                            aria-label="Primary"
+                            className="hidden gap-1.5 min-[880px]:flex"
+                        >
                             {NAV.map((item) => (
                                 <TabButton
                                     key={item.to}
@@ -297,6 +301,7 @@ export function SiteHeader() {
                                 </Link>
                                 <nav
                                     id="mobile-site-menu"
+                                    aria-label="Mobile navigation"
                                     className="flex min-h-0 flex-1 flex-col gap-3 overflow-x-hidden overflow-y-auto"
                                 >
                                     <div
@@ -357,7 +362,7 @@ export function SiteHeader() {
                                                     onClick={() =>
                                                         setMobileMenuOpen(false)
                                                     }
-                                                    className="w-full px-3"
+                                                    className="h-11 w-full px-3"
                                                 >
                                                     {label}
                                                 </ExternalLinkButton>
@@ -404,7 +409,7 @@ export function SiteHeader() {
                                                                 false,
                                                             )
                                                         }
-                                                        className="transition-colors hover:text-theme-text-strong"
+                                                        className="inline-flex min-h-11 items-center px-1 transition-colors hover:text-theme-text-strong"
                                                     >
                                                         {item.label}
                                                     </Link>

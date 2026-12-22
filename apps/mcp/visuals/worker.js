@@ -304,16 +304,16 @@ function buildServer(env, deps, reportUsage) {
             description: `Render a Vega-Lite v6 chart as a PNG and return its hosted link. Any Vega-Lite mark works: bar, line, area, point, arc (pie and donut), rect (heatmap), boxplot, layered and faceted charts. Put the rows in data.values; data.url cannot load. A dark theme applies unless spec.config overrides it. ${BILLING}`,
             inputSchema: z.object({
                 spec: z
-                    .looseObject({
-                        data: z
-                            .looseObject({
-                                url: z
-                                    .never({
-                                        error: "data.url cannot load: the renderer has no network access. Put the rows in data.values.",
-                                    })
-                                    .optional(),
-                            })
-                            .optional(),
+                    .looseObject({ data: z.looseObject({}).optional() })
+                    .superRefine((spec, ctx) => {
+                        const path = findDataUrl(spec);
+                        if (path) {
+                            ctx.addIssue({
+                                code: "custom",
+                                message: DATA_URL_ERROR,
+                                path,
+                            });
+                        }
                     })
                     .describe(
                         'Vega-Lite spec, e.g. {"title":"Requests","data":{"values":[{"model":"flux","n":120}]},"mark":"bar","encoding":{"x":{"field":"model","type":"nominal"},"y":{"field":"n","type":"quantitative"}}}.',
@@ -386,6 +386,25 @@ function buildServer(env, deps, reportUsage) {
             render(env, deps, reportUsage, "renderTable", [], drawTable, input),
     );
     return server;
+}
+
+const DATA_URL_ERROR =
+    "data.url cannot load: the renderer has no network access. Put the rows in data.values.";
+
+const SPEC_ARRAY_KEYS = ["layer", "concat", "hconcat", "vconcat"];
+
+// Path to the first data.url in a spec, its layers, concats or facet/repeat spec.
+function findDataUrl(spec, path = []) {
+    if (!spec || typeof spec !== "object") return null;
+    if (spec.data?.url !== undefined) return [...path, "data", "url"];
+    for (const key of SPEC_ARRAY_KEYS) {
+        if (!Array.isArray(spec[key])) continue;
+        for (const [index, child] of spec[key].entries()) {
+            const found = findDataUrl(child, [...path, key, index]);
+            if (found) return found;
+        }
+    }
+    return findDataUrl(spec.spec, [...path, "spec"]);
 }
 
 /**

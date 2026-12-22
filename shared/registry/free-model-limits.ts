@@ -9,5 +9,5 @@ export function freeModelRpm(modelLimit?: number | null): number {
 
 export function freeModelAccess(paidOnly: boolean): string {
     const balance = paidOnly ? "paid" : "Quest or paid";
-    return `No charge per request. A positive ${balance} balance is required. ${FREE_MODEL_LIMITS}`;
+    return `No charge per request, except for safety checks you turn on with safe. A positive ${balance} balance is required. ${FREE_MODEL_LIMITS}`;
 }

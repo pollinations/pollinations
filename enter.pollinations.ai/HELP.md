@@ -136,7 +136,7 @@ In [Models](/models), filter by what you want to make, then compare price and sp
 
 - **Sprout** — accepts Quest or Paid credit.
 - **Card** — requires Paid credit.
-- **Free** — the model charges nothing for generation.
+- **Free** — the model charges nothing for generation. Safety checks you turn on still cost extra.
 
 ### Which tools can I use to build my app? {#is-it-an-app-builder-or-a-coding-tool #is-pollinations-a-coding-tool-or-app-builder #sites #sdk-cli-and-mcp-server #coding-harnesses}
 <!-- search: developer tools, command line, cli, mcp, coding harnesses, sites, hosting, domain, app builder -->
@@ -155,14 +155,14 @@ Build locally or run your project on Pollinations.
 
 Quests add **Quest credit**. Top-ups add **Paid credit**. See both in [Credits](/pollen).
 
-For most models, Quest credit pays first if it covers the estimate. Otherwise, Paid credit covers the whole request. A request can’t split the cost between balances.
+For most models, Quest credit pays first if it covers the amount set aside when the request starts. Otherwise, Paid credit covers the whole charge. One charge can’t be split between balances. Safety checks and generation are separate charges, so each can come from a different balance.
 
 ### How much does a request cost? {#how-much-does-a-generation-cost #what-is-pollen}
 <!-- search: prices, pricing, price, rates, cost, fees, safety fee, image cost, video cost -->
 
 Check [Models](/models) for rates per token, image or second. Connected apps may add a developer fee.
 
-If you or the model provider enable prompt safety checks, see [safety check pricing](https://gen.pollinations.ai/docs/tag/safety).
+Safety checks cost extra, on top of the model price, from $0.10 per million characters checked. You pay whether you turn them on with `safe` or the model requires them, even when a check blocks the prompt. See the **Safety** tab in [Models](/models?category=safety) and the [safety docs](https://gen.pollinations.ai/docs/tag/safety).
 
 ### Where can I see what I spent? {#where-can-i-see-what-i-spent}
 <!-- search: charges, spending, usage, billing history, unexpected charge, transactions -->
@@ -330,9 +330,9 @@ Check its status in [My listings](/my-models), fix the endpoint and test a reque
 <!-- search: developer earnings, markup, commission, revenue, fee, profit -->
 
 - **App** — Enable earnings on your App Key. A $1 model request costs the user $1.25 and earns you $0.25.
-- **Model** — Earn 75% of eligible spending by others on your priced public model.
+- **Model** — Earn 75% of eligible generation spending by others on your priced public model.
 
-Your own usage earns nothing. When your own endpoint serves your request, Pollinations doesn’t charge you for that model.
+Safety fees earn nothing. Your own usage earns nothing. When your own endpoint serves your request, Pollinations doesn’t charge you for generation, but safety checks you require still cost you.
 
 ### Can I withdraw my earnings? {#when-are-earnings-credited-and-can-i-withdraw-them}
 <!-- search: payout, payout date, cash, transfer, withdraw money -->

@@ -4,6 +4,7 @@ import type {
     GenerationCacheIdentity,
     GenerationJob,
     GenerationOutcome,
+    ProviderJob,
 } from "@/middleware/generation-deduplication.ts";
 import {
     executeGeneration,
@@ -12,6 +13,8 @@ import {
     readHandoffResponse,
 } from "@/utils/execute-generation.ts";
 
+// Leave a minute to hand off polling before Cloudflare ends the alarm.
+const STEP_MS = 14 * 60_000;
 const JOB_KEY = "job";
 const ASYNC_KEY = "async";
 const ASYNC_TTL_MS = 24 * 60 * 60 * 1_000;
@@ -98,7 +101,12 @@ function errorMessage(body: Uint8Array): string {
  */
 export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
     private readonly waiters = new Set<(outcome: GenerationOutcome) => void>();
-    private handoff?: { nonce: string; job: GenerationJob };
+    private step?: {
+        nonce: string;
+        handoff?: GenerationJob;
+        endsAt: number;
+        polling: boolean;
+    };
 
     /**
      * The body arrives as a stream: RPC streams it with flow control, while
@@ -226,10 +234,32 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
 
     /** The public execution route claims the job this alarm handed off. */
     async takeHandoff(nonce: string): Promise<GenerationJob | null> {
-        if (!this.handoff || this.handoff.nonce !== nonce) return null;
-        const { job } = this.handoff;
-        this.handoff = undefined;
-        return job;
+        if (this.step?.nonce !== nonce) return null;
+        const job = this.step.handoff;
+        this.step.handoff = undefined;
+        return job ?? null;
+    }
+
+    /** Save before polling. Clearing the handle claims settlement for this step
+     * only, even if an old origin request outlives its alarm. */
+    async updateProviderJob(
+        nonce: string,
+        expectedId: string | undefined,
+        providerJob: ProviderJob | undefined,
+    ): Promise<boolean> {
+        const job = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+        if (
+            !job ||
+            this.step?.nonce !== nonce ||
+            job.providerJob?.id !== expectedId
+        )
+            return false;
+        this.step.polling = !!providerJob;
+        const writes = [this.ctx.storage.put(JOB_KEY, { ...job, providerJob })];
+        if (providerJob)
+            writes.push(this.ctx.storage.setAlarm(this.step.endsAt));
+        await Promise.all(writes);
+        return true;
     }
 
     async alarm(): Promise<void> {
@@ -242,8 +272,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 return;
             }
 
-            // The alarm provides an independent timeout, not retry semantics.
-            // Keep the previous claim state; only fresh jobs may call a provider.
+            // Only a fresh job may submit a new generation.
             stored = job;
             if (!job.started) {
                 await this.ctx.storage.put(JOB_KEY, { ...job, started: true });
@@ -259,9 +288,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 await this.finish({ status: "cached" }, bodyChunks);
                 return;
             }
-            // An interrupted execution may have saved its result before dying.
-            // Without that result, fail closed instead of generating it again.
-            if (started) {
+            if (started && !job.providerJob) {
                 await this.finish(
                     unavailable("Detached generation was interrupted"),
                     bodyChunks,
@@ -269,25 +296,48 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                 return;
             }
 
+            const nonce = crypto.randomUUID();
+            const endsAt = Date.now() + STEP_MS;
+            this.step = { nonce, endsAt, polling: !!job.providerJob };
+            // Also wake after a hard cutoff, when the catch below cannot run.
+            if (job.providerJob) await this.ctx.storage.setAlarm(endsAt);
             const body = await this.restoreBody(bodyChunks);
             const origin = this.env.GENERATION_EXECUTION_ORIGIN;
             if (origin) {
+                this.step.handoff = job;
                 await this.finish(
-                    await this.executeAtOrigin(origin, job, body),
+                    await this.executeAtOrigin(origin, nonce, body),
                     bodyChunks,
                 );
                 return;
             }
-            const execution = await executeGeneration(job, body, this.env);
+            const execution = await executeGeneration(
+                job,
+                body,
+                this.env,
+                (expectedId, providerJob) =>
+                    this.updateProviderJob(nonce, expectedId, providerJob),
+            );
             settlement = execution.settlement;
             await this.finish(execution.result, bodyChunks);
         } catch {
+            this.step = undefined;
+            const pending = await this.ctx.storage.get<PersistedJob>(JOB_KEY);
+            if (
+                pending?.providerJob &&
+                pending.admittedAt &&
+                Date.now() - pending.admittedAt < 60 * 60_000
+            ) {
+                await this.ctx.storage.setAlarm(Date.now() + 2000);
+                return;
+            }
             console.error("Detached generation failed");
             await this.finish(
                 unavailable("Detached generation failed"),
                 bodyChunks,
             );
         } finally {
+            this.step = undefined;
             if (settlement) await settlement;
         }
     }
@@ -302,11 +352,17 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
      */
     private async executeAtOrigin(
         origin: string,
-        job: GenerationJob,
+        nonce: string,
         body: ReadableStream<Uint8Array> | undefined,
     ): Promise<GenerationOutcome> {
-        const nonce = crypto.randomUUID();
-        this.handoff = { nonce, job };
+        // A single open HTTP request has no handle and cannot be handed over.
+        const controller = new AbortController();
+        const timer = setTimeout(() => {
+            if (this.step?.polling) {
+                this.step = undefined;
+                controller.abort();
+            }
+        }, STEP_MS);
         try {
             return await readHandoffResponse(
                 await fetch(
@@ -315,11 +371,12 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                         method: "POST",
                         headers: { [GENERATION_HANDOFF_HEADER]: nonce },
                         body,
+                        signal: controller.signal,
                     },
                 ),
             );
         } finally {
-            this.handoff = undefined;
+            clearTimeout(timer);
         }
     }
 
@@ -330,6 +387,7 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         const chunks = body ? await readBodyChunks(body) : [];
         const stored: PersistedJob = {
             ...job,
+            admittedAt: Date.now(),
             bodyChunks: chunks.length,
             started: false,
         };
@@ -367,11 +425,6 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
         bodyChunks: number,
     ): Promise<void> {
         await this.ctx.blockConcurrencyWhile(async () => {
-            // Waiters learn whose request a failure ran for, so one who only
-            // joined it can tell another account's refusal from its own.
-            const ranFor = (await this.ctx.storage.get<PersistedJob>(JOB_KEY))
-                ?.requestId;
-            if (outcome.status === "failed") outcome = { ...outcome, ranFor };
             await this.clear(bodyChunks);
             const record = await this.readRecord();
             if (record?.status === "pending") {
@@ -383,7 +436,10 @@ export class GenerationCoordinatorV2 extends DurableObject<CloudflareBindings> {
                     ...(outcome.status === "failed" && {
                         error: {
                             httpStatus: outcome.error.httpStatus,
-                            message: errorMessage(outcome.error.body),
+                            // Keep key-specific fix links out of stored job status.
+                            message: outcome.error.skippedPaidFallback
+                                ? "The provider failed and this model's backup route needs paid credit."
+                                : errorMessage(outcome.error.body),
                         },
                     }),
                 });

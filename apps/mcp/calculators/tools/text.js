@@ -14,17 +14,18 @@ export const textTools = [
         },
         async ({ text }) => {
             const characters = [...text].length;
-            const charactersNoWhitespace = [...text.replace(/\s/g, "")].length;
-            const words =
-                text.trim() === "" ? 0 : text.trim().split(/\s+/).length;
-            const lines = text === "" ? 0 : text.split(/\r\n|\r|\n/).length;
-            const sentences =
-                text.trim() === ""
+            // JavaScript \s excludes Unicode NEXT LINE even though it is whitespace.
+            const charactersNoWhitespace = [...text.replace(/[\s\u0085]/g, "")]
+                .length;
+            const words = text.match(/[^\s\u0085]+/g)?.length ?? 0;
+            // UTS #18 line boundaries; match CRLF as a single break.
+            const lines =
+                text === ""
                     ? 0
-                    : text
-                          .split(/[.!?。！？]+/)
-                          .map((part) => part.trim())
-                          .filter(Boolean).length;
+                    : text.split(/\r\n|[\r\n\u0085\u2028\u2029]/).length;
+            const sentences = text
+                .split(/[.!?。！？]+/)
+                .filter((part) => /[^\s\u0085]/.test(part)).length;
             return {
                 characters,
                 charactersNoWhitespace,

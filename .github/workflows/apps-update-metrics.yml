@@ -8,6 +8,9 @@ on:
 jobs:
   update-metrics:
     if: github.ref == 'refs/heads/main'
+    environment:
+      name: app-metrics
+      deployment: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -40,7 +43,7 @@ jobs:
       - name: Update app metrics
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
-          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
+          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_APP_METRICS_READ_TOKEN }}
         run: node operations/app-management/performance/update-metrics.js --verbose
 
       - name: Check for changes

@@ -3,11 +3,13 @@ import {
     PREPAID_KEY_REFUSAL,
 } from "@shared/auth/api-key-metadata.ts";
 import { getUserBalance, payerBucketToMeter } from "@shared/billing/balance.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
 import {
     handleBalanceDeduction,
     type MarkupResolution,
+    paidBalanceBeforeCharge,
 } from "@shared/billing/track-helpers.ts";
 import {
     HOLD_TTL_SECONDS,
@@ -20,6 +22,7 @@ import {
     stripIPv4MappedPrefix,
     truncateIpToSubnet,
 } from "@shared/client-ip.ts";
+import { withoutD1Retry } from "@shared/d1-calls.ts";
 import {
     ensureUpstreamOk,
     UpstreamError,
@@ -58,6 +61,7 @@ import { RealtimeUsageSchema } from "@/schemas/realtime.ts";
 import { generateRandomId } from "@/util.ts";
 import {
     requireGenerationAccess,
+    requirePaidFallbackAccess,
     requiresPaidBalance,
 } from "@/utils/generation-access.ts";
 import { fallbackCandidates, withModelFallback } from "../fallback.ts";
@@ -66,7 +70,6 @@ import {
     releaseFunds,
     reserveFunds,
     reserveKeyBudget,
-    UNSIZED_HOLD,
     type WalletHold,
 } from "../utils/wallet-hold.ts";
 import {
@@ -926,6 +929,8 @@ async function settleRealtimeSession(
     }
 
     const balances = await getUserBalance(db, tracking.identity.userId);
+    const paidBefore = paidBalanceBeforeCharge(tracking.deduction);
+    if (paidBefore != null) balances.packBalance = paidBefore;
     await sendToTinybird(
         createRealtimeTrackingEvent({
             tracking,
@@ -987,17 +992,23 @@ async function fundSession(
                     hold.amount,
                     roundPollenLedgerAmount(spent + UNSIZED_HOLD),
                 );
-                const raised = await raiseWalletHold(drizzle(c.env.DB), {
-                    ...hold,
-                    userId: tracking.identity.userId,
-                    amount,
-                });
+                // The session keeps forwarding while it is funded: a D1
+                // refusal ends it now instead of after the retries' wait.
+                const raised = await withoutD1Retry(() =>
+                    raiseWalletHold(drizzle(c.env.DB), {
+                        ...hold,
+                        userId: tracking.identity.userId,
+                        amount,
+                    }),
+                );
                 if (!raised) return stopSession(tracking);
                 hold.amount = amount;
                 hold.renewedAt = Date.now();
             }
             if (keyShort) {
-                await reserveKeyBudget(c, hold, hold.amount, spent);
+                await withoutD1Retry(() =>
+                    reserveKeyBudget(c, hold, hold.amount, spent),
+                );
             }
         }
     } catch (error) {
@@ -1814,6 +1825,14 @@ export async function handleRealtimeWebSocket(
             candidates,
             ({ id }) =>
                 connectOpenAIRealtime(c, userId, model, id === directRoute),
+            undefined,
+            (candidate) =>
+                requirePaidFallbackAccess(
+                    c,
+                    candidate,
+                    tracking.walletHold,
+                    false,
+                ),
         );
         ({ socket: upstream, deployment } = result);
         tracking.upstreamRequestId = result.requestId;
@@ -1825,7 +1844,11 @@ export async function handleRealtimeWebSocket(
         }
     } catch (error) {
         await releaseSessionHold(c, tracking);
-        if (!(error instanceof UpstreamError) || !error.upstreamStatus)
+        if (
+            c.var.skippedPaidFallback ||
+            !(error instanceof UpstreamError) ||
+            !error.upstreamStatus
+        )
             throw error;
         return new Response(error.responseBody, {
             status: error.upstreamStatus,

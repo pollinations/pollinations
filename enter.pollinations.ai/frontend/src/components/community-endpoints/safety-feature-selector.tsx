@@ -1,41 +1,18 @@
-import { InfoTip } from "@pollinations/ui";
+import { InfoTip, InlineLink } from "@pollinations/ui";
 import { AuthAccessItem } from "@pollinations/ui/auth";
 import { SAFETY_FEATURES, type SafetyFeature } from "@shared/schemas/safety.ts";
 
-const SAFETY_OPTIONS: Record<
-    SafetyFeature,
-    { label: string; description: string }
-> = {
-    privacy: {
-        label: "Redact personal data",
-        description: "Redact detected personal information from prompts.",
-    },
-    secrets: {
-        label: "Block secrets",
-        description:
-            "Block prompts containing detected credentials or financial details.",
-    },
-    sexual: {
-        label: "Block sexual content",
-        description: "Block prompts flagged for sexual content.",
-    },
-    violence: {
-        label: "Block violence & hate",
-        description: "Block prompts flagged for violence, hate, or insults.",
-    },
-    shield: {
-        label: "Block prompt attacks",
-        description: "Block prompts flagged for prompt attacks or misconduct.",
-    },
-};
+import { formatSafetyPrice, SAFETY_OPTIONS } from "../../lib/safety-options.ts";
 
 export function SafetyFeatureSelector({
     value,
     disabled = false,
+    hasFallbacks = false,
     onChange,
 }: {
     value: SafetyFeature[];
     disabled?: boolean;
+    hasFallbacks?: boolean;
     onChange: (value: SafetyFeature[]) => void;
 }) {
     function toggle(feature: SafetyFeature): void {
@@ -47,23 +24,17 @@ export function SafetyFeatureSelector({
 
     return (
         <div className="space-y-3">
-            <div className="flex items-center">
-                <p className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
-                    Prompt safety
-                </p>
+            <div className="flex items-center gap-1">
+                <h3 className="font-body text-sm font-semibold leading-5 text-theme-text-strong">
+                    Safety
+                </h3>
                 <InfoTip
-                    text="Always apply selected checks before prompts reach this model. Personal data is redacted; other matches are blocked. Callers cannot turn these checks off."
-                    label="Prompt safety information"
+                    label="About safety checks"
+                    tapEnabled
+                    text="Callers can't turn these checks off. They pay even when a prompt is blocked. This includes your own requests."
                 />
             </div>
-            <ul
-                aria-label="Required prompt safety checks"
-                className="grid gap-x-4 gap-y-3"
-                style={{
-                    gridTemplateColumns:
-                        "repeat(auto-fit, minmax(min(100%, 16rem), 1fr))",
-                }}
-            >
+            <ul className="grid gap-x-6 sm:grid-cols-2">
                 {SAFETY_FEATURES.map((feature) => (
                     <AuthAccessItem
                         key={feature}
@@ -81,6 +52,29 @@ export function SafetyFeatureSelector({
                     </AuthAccessItem>
                 ))}
             </ul>
+            <p className="text-sm text-theme-text-muted" aria-live="polite">
+                {value.length > 0 ? (
+                    <>
+                        Adds{" "}
+                        <strong className="font-semibold text-theme-text-strong">
+                            {formatSafetyPrice(value)}
+                        </strong>{" "}
+                        /M chars
+                    </>
+                ) : (
+                    "No checks selected"
+                )}
+                {" · "}
+                {/* A new tab keeps the unsaved form. */}
+                <InlineLink href="/models?category=safety" external>
+                    See prices
+                </InlineLink>
+            </p>
+            {hasFallbacks && (
+                <p className="text-sm text-theme-text-muted">
+                    Fallback models may add their own checks.
+                </p>
+            )}
         </div>
     );
 }

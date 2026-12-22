@@ -1,6 +1,7 @@
 import { bloom } from "./bloom.js";
 import { claudeCode } from "./claude-code.js";
 import { codex } from "./codex.js";
+import { crumb } from "./crumb.js";
 import { dsh } from "./dsh.js";
 import { hermes } from "./hermes.js";
 import { openclaw } from "./openclaw.js";
@@ -15,6 +16,7 @@ export const HARNESSES: HarnessAdapter[] = [
     bloom,
     claudeCode,
     codex,
+    crumb,
     dsh,
     hermes,
     opencode,

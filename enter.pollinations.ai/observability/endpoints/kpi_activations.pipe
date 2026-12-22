@@ -2,7 +2,7 @@ DESCRIPTION >
     D7 activations: users who made their first regular API request within 7 days
     of registration, grouped by registration week. Reads first activity from
     user_first_activity_mv so dashboard requests do not scan raw
-    generation_event_v2. Leaves out held accounts, like kpi_registrations.
+    generation_event_v2.
 
 TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
@@ -16,7 +16,6 @@ SQL >
         toStartOfWeek(fromUnixTimestamp(assumeNotNull(created_at)), 1) AS registration_week
     FROM current_d1_user
     WHERE created_at IS NOT NULL
-        AND ifNull(quest_pollen_restricted, 0) = 0
         AND created_at >= {{Int64(min_created_at, 0)}}
 
 NODE first_activity

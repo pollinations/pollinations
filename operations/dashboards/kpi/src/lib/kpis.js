@@ -26,7 +26,7 @@ export const KPIS = [
         name: "New registrations",
         category: "Acquisition",
         tooltip:
-            "Count of new user accounts created during the week, without accounts held as sign-up bursts. Source: D1 database (user.created_at)",
+            "Count of new user accounts created during the week. Source: D1 database (user.created_at)",
     },
     {
         key: "googleSignups",

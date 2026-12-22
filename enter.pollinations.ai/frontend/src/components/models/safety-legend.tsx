@@ -1,9 +1,4 @@
-import {
-    BotIcon,
-    FileIcon,
-    ShieldCheckIcon,
-    WarningIcon,
-} from "@pollinations/ui";
+import { BotIcon, FileIcon, UsageIcon, WarningIcon } from "@pollinations/ui";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import type { FC, ReactNode } from "react";
 import { formatSafetyMax } from "../../lib/safety-options.ts";
@@ -18,30 +13,29 @@ const Legend: FC<{
     </p>
 );
 
+/** Shared by every tab whose cards show "Requests /$1". */
+export const RequestsLegend: FC = () => (
+    <Legend Icon={UsageIcon}>
+        <strong>Requests /$1:</strong> how many typical requests $1 buys, based
+        on the last 7 days. A dash means not enough data yet.
+    </Legend>
+);
+
 export const SafetyLegend: FC = () => (
     <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">
-        <Legend Icon={ShieldCheckIcon}>
-            <strong>safe:</strong> add it to a request, e.g.{" "}
-            <code>safe=privacy,sexual</code>, and Bedrock Guardrails checks the
-            prompt before the model runs. You pay for the checks you pick.
-        </Legend>
         <Legend Icon={FileIcon}>
             <strong>/M chars:</strong> per million characters, billed per
-            started 1,000. With <code>safe</code>, all checks together cost at
-            most {formatSafetyMax(SAFETY_FEATURES)} per request. The caller
-            pays, on top of the model price, even when a check blocks the
-            prompt.
+            started 1,000. Checking a prompt costs at most{" "}
+            {formatSafetyMax(SAFETY_FEATURES)} per request.
         </Legend>
         <Legend Icon={BotIcon}>
-            <strong>Required checks:</strong> a model or agent with a{" "}
-            <strong>checks</strong> chip runs its publisher’s checks on every
-            text prompt, at these prices. Embedding inputs and transcription
-            prompts aren’t checked.
+            <strong>Required checks:</strong> some models and agents always run
+            checks. The caller pays, even if the prompt is blocked.
         </Legend>
         <Legend Icon={WarningIcon}>
-            <strong>Limits:</strong> checks read input text only, up to the
-            latest 50,000 characters and 25 text parts. They can miss harmful
-            content or flag harmless text.
+            <strong>Limits:</strong> only input text is checked, and checks can
+            make mistakes.
         </Legend>
+        <RequestsLegend />
     </div>
 );

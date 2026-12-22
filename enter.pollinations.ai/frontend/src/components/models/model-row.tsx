@@ -130,7 +130,7 @@ export const PerPollenEstimate: FC<{
 };
 
 const GUARDRAILS_BALANCE =
-    "With safe: Quest balance first, then paid; paid only with a paid-only model. Called directly: paid only.";
+    "Checking prompts: Quest balance first, then paid; paid only with a paid-only model. Scoring text: paid only.";
 
 /** Where to try a model: a chat for chat models, Play for the media ones;
  * nowhere for 3D, embedding, realtime and moderation-only models. */
@@ -383,7 +383,6 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             {modelDescription && <ModelDescription text={modelDescription} />}
             {isGuardrails && (
                 <p className="text-xs leading-snug text-theme-text-muted">
-                    Called directly, it only scores harmful text.{" "}
                     <InlineLink
                         href={`${PUBLIC_URLS.gen.production}/docs/tag/safety`}
                     >

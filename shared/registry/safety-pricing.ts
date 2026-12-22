@@ -136,7 +136,7 @@ export const GUARDRAILS_DEFINITION: ModelDefinition = {
         ],
     },
     title: "Bedrock Guardrails",
-    description: "Checks prompts with safe, or scores text at /v1/moderations.",
+    description: "Checks prompts before a model runs, or scores text directly.",
     inputModalities: ["text"],
     outputModalities: ["text"],
     supportsStreaming: false,

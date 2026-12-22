@@ -5548,6 +5548,13 @@ curl "https://gen.pollinations.ai/v1/jobs/9f86d081884c7d659a2feaa0c55ad015a3bf4f
 
 ### Safety
 
+- **Protect a request.** Add `safe` to check the prompt before the model runs. Bedrock Guardrails can block the prompt or replace personal data.
+- **Score text.** Call [`POST /v1/moderations`](https://gen.pollinations.ai/docs/tag/safety/POST/v1/moderations) to get safety scores without blocking anything. It uses Qwen3Guard by default. Set `"model": "guardrails"` to use Bedrock Guardrails instead.
+
+Scoring requires paid balance. Bedrock Guardrails scores harmful content only, at $0.15 per million characters.
+
+### Protect a request
+
 Safety checks read a request's text before it reaches the model. Embedding requests, transcription prompts, realtime sessions and ElevenLabs `composition_plan` text aren't checked. Turn them on per request with `safe`, or require them on your model or agent. Callers can't turn off required checks. The model catalog lists them in `required_safety`, including those of configured fallbacks. For community models, checks run before text is sent to the provider or a fallback.
 
 Checks read input text only. Generated images, video and audio are not inspected: `X-Safety-Applied` lists the checks requested for the input, not a review of the output. Checks can miss harmful content or flag harmless text. A prompt can pass `sexual` and still produce nudity, for example when it asks for an artistic framing. If your app must exclude all nudity, moderate the output too.
@@ -5578,6 +5585,8 @@ curl https://gen.pollinations.ai/v1/chat/completions \
   -H "Pollinations-Safe: privacy" \
   -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"email me at a@example.com"}]}'
 ```
+
+On media uploads, `safe=privacy` removes image metadata instead and is free: see [Media Storage](https://gen.pollinations.ai/docs/tag/media-storage).
 
 Blocked requests return `400` with `error.code: "content_blocked"` and a message naming the triggered checks, such as `Request blocked by safety filter: secrets`; generation never started. The Messages API returns the same message as `400 invalid_request_error`. A model refusal is different: the model declines after generation starts, and it may be billed. Safety service failures return `503`: the safety check could not complete, and no safety fee applies. Check the `X-Safety-Applied`, `X-Safety-Redacted`, and `X-Safety-Status` headers.
 

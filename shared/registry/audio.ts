@@ -4,11 +4,13 @@ import { mergeFallbacks } from "./merge-fallbacks";
 import type { ModelDefinition } from "./registry";
 
 // Voice name to ElevenLabs voice ID mapping
+// Retired Default voices use ElevenLabs' suggested Infinity replacements:
+// https://elevenlabs.io/docs/help-center/product/voices/my-voices/what-are-default-voices
 export const VOICE_MAPPING: Record<string, string> = {
     // OpenAI-compatible voice names
     alloy: "21m00Tcm4TlvDq8ikWAM", // Rachel
     echo: "29vD33N1CtxCmqQRPOHJ", // Drew
-    fable: "EXAVITQu4vr4xnSDxMaL", // Bella
+    fable: "OZ0L6eISlOejga3XjDFt", // Bella
     onyx: "ErXwobaYiN019PkySvjV", // Antoni
     nova: "MF3mGyEYCl7XYWbV9V6O", // Elli
     shimmer: "ThT5KcBeYPX3keUQqHPh", // Dorothy
@@ -21,29 +23,29 @@ export const VOICE_MAPPING: Record<string, string> = {
     // ElevenLabs native voices - Female
     rachel: "21m00Tcm4TlvDq8ikWAM", // Calm, conversational
     domi: "AZnzlk1XvdvUeBnXmlld", // Strong, confident
-    bella: "EXAVITQu4vr4xnSDxMaL", // Soft, gentle
+    bella: "OZ0L6eISlOejga3XjDFt", // Soft, gentle
     elli: "MF3mGyEYCl7XYWbV9V6O", // Young, bright
     charlotte: "XB0fDUnXU5powFXDhCwa", // Sophisticated, seductive
     dorothy: "ThT5KcBeYPX3keUQqHPh", // Pleasant, British
-    sarah: "EXAVITQu4vr4xnSDxMaL", // Soft, news anchor
+    sarah: "OZ0L6eISlOejga3XjDFt", // Soft, news anchor
     emily: "LcfcDJNUP1GQjkzn1xUU", // Calm, gentle
-    lily: "pFZP5JQG7iQjIQuC4Bku", // Warm, British narrator
-    matilda: "XrExE9yKIg1WjnnlVkGX", // Warm, friendly
+    lily: "22N9cF8z0o7y23njdyaY", // Warm, British narrator
+    matilda: "QtY3JBOUKEB5xzrRfOKc", // Warm, friendly
     // ElevenLabs native voices - Male
     adam: "pNInz6obpgDQGcFmaJgB", // Deep, natural
     antoni: "ErXwobaYiN019PkySvjV", // Well-rounded, calm
     arnold: "VR6AewLTigWG4xSOukaG", // Crisp, deep
     josh: "TxGEqnHWrfWFTfGW9XjX", // Deep, young American
     sam: "yoZ06aMxZJJ28mfd3POQ", // Raspy, young American
-    daniel: "onwK4e9ZLuTAKqWW03F9", // Deep, British
-    charlie: "IKne3meq5aSn9XLyUdCD", // Casual Australian
+    daniel: "fnYMz3F5gMEDGMWcH1ex", // Deep, British
+    charlie: "jSuBIjxMKhqIfb0wCK1F", // Casual Australian
     james: "ZQe5CZNOzWyzPSCn5a3c", // Calm, old British
     fin: "D38z5RcWu1voky8WS1ja", // Sailor, Irish
-    callum: "N2lVS1w4EtoT3dr4eOWO", // Intense, transatlantic
-    liam: "TX3LPaxmHKxFdv7VOQHJ", // Articulate, neutral
-    george: "JBFqnCBsd6RMkjVDRZzb", // Warm, British
-    brian: "nPczCjzI2devNBz1zQrb", // Deep, American narrator
-    bill: "pqHfZKP75CvOlQylNhV4", // Trustworthy, American
+    callum: "fs2OqxduwXgp9foh2xjK", // Intense, transatlantic
+    liam: "ktkP7Nsj67dw2zcplQYt", // Articulate, neutral
+    george: "6WwXjDDEMyNmFG95zycZ", // Warm, British
+    brian: "8dEUmyPMdDdK91vboYih", // Deep, American narrator
+    bill: "FrS6cKLB1wg4WYgPa9GW", // Trustworthy, American
 };
 
 export const ELEVENLABS_VOICES = Object.keys(VOICE_MAPPING);

@@ -777,9 +777,9 @@ describe("community endpoint 3-hour price-change delay", () => {
             bearerToken: "old-revoked-token",
             promptTextPrice: 0.000002,
             perUserRpm: 10,
-            advertised: true,
         });
-        const id = created.id;
+        const id = created.id as string;
+        await publishPendingModel(accountToken, id);
         const db = drizzle(env.DB, { schema });
         const stored = () =>
             db.query.communityEndpoint.findFirst({
@@ -799,7 +799,7 @@ describe("community endpoint 3-hour price-change delay", () => {
         await postModel(accountToken, `/${id}/update`, {
             bearerToken: "new-rotated-token",
             perUserRpm: 25,
-            advertised: false,
+            advertised: { streaming: false },
         });
         const after = await stored();
         const activePayload = JSON.parse(after?.payload ?? "{}");
@@ -811,7 +811,7 @@ describe("community endpoint 3-hour price-change delay", () => {
             activePayload.bearerTokenCiphertext,
         );
         expect(pendingPayload.perUserRpm).toBe(25);
-        expect(pendingPayload.advertised).toBe(false);
-        expect(pendingPayload.promptTextPrice).toBe(0.000005);
+        expect(pendingPayload.advertised).toEqual({ streaming: false });
+        expect(pendingPayload.prices.promptTextPrice).toBe(0.000005);
     });
 });

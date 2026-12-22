@@ -1304,7 +1304,11 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     if (pricingChanged) {
                         pendingAt = new Date();
                     }
-                } else if (queued && changesProxyPayload(input)) {
+                } else if (
+                    queued &&
+                    pendingPayload !== null &&
+                    changesProxyPayload(withoutProxyPricingChanges(input))
+                ) {
                     const queuedPolicy = deriveUpdatedProxyPolicy(
                         queued,
                         withoutProxyPricingChanges(input),

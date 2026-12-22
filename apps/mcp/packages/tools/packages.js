@@ -143,8 +143,14 @@ export async function lookup({ ecosystem, name, version }) {
                 if (x[k] !== y[k]) return (y[k] ?? 0) - (x[k] ?? 0);
             return 0;
         };
+        // Composer treats 6.7 and 6.7.0 as one version, so a numeric version
+        // also matches the tag whose four normalized numbers are the same.
+        const padded = /^\d+(\.\d+){0,3}$/.test(bare(version ?? ""))
+            ? [...bare(version).split("."), "0", "0", "0"].slice(0, 4).join(".")
+            : null;
         const selected = version
-            ? versions.find((v) => bare(v.version) === bare(version))
+            ? versions.find((v) => bare(v.version) === bare(version)) ||
+              versions.find((v) => padded && v.version_normalized === padded)
             : versions
                   .filter((v) =>
                       /^\d+(\.\d+){3}(-patch\d*)?$/.test(v.version_normalized),

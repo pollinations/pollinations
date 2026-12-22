@@ -1020,30 +1020,30 @@ test.for([
     },
 );
 
-test("nano-banana-3 distinguishes a Vercel filter from a primary HTTP error", async ({
-    paidApiKey,
-    mocks,
-}) => {
-    await mocks.enable("tinybird", "gemini", "vercel");
-    mocks.vercel.state.response = {
-        choices: [{ finish_reason: "content_filter" }],
-    };
-    const { response, wait } = await fetchWorker(
-        "/image/filter?model=google/gemini-nano-banana-3",
-        { headers: { authorization: `Bearer ${paidApiKey}` } },
-    );
-    expect(response.status).toBe(400);
-    await response.text();
-    await wait();
-    expect(mocks.tinybird.state.events).toMatchObject([
-        { responseStatus: 502, errorMessage: "overloaded" },
-        {
-            responseStatus: 400,
-            errorResponseCode: "content_policy_violation",
-            errorMessage: "gemini_content_filter",
-        },
-    ]);
-});
+test.for(["content_filter", "content-filter"])(
+    "nano-banana-3 distinguishes a Vercel %s from a primary HTTP error",
+    async (finish_reason, { paidApiKey, mocks }) => {
+        await mocks.enable("tinybird", "gemini", "vercel");
+        mocks.vercel.state.response = {
+            choices: [{ finish_reason }],
+        };
+        const { response, wait } = await fetchWorker(
+            `/image/${finish_reason}?model=google/gemini-nano-banana-3`,
+            { headers: { authorization: `Bearer ${paidApiKey}` } },
+        );
+        expect(response.status).toBe(400);
+        await response.text();
+        await wait();
+        expect(mocks.tinybird.state.events).toMatchObject([
+            { responseStatus: 502, errorMessage: "overloaded" },
+            {
+                responseStatus: 400,
+                errorResponseCode: "content_policy_violation",
+                errorMessage: "gemini_content_filter",
+            },
+        ]);
+    },
+);
 
 test.for(["no image tokens", "totals disagree"])(
     "nano-banana-3 does not bill Vercel Vertex usage with %s",

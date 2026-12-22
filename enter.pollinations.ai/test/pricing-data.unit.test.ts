@@ -44,7 +44,7 @@ import {
     hasPollinationsTools,
 } from "../frontend/src/components/models/model-info.ts";
 import { ModelRow } from "../frontend/src/components/models/model-row.tsx";
-import { ModelHealthIndicator } from "../frontend/src/components/models/model-status-chips.tsx";
+import { ModelHealthStatus } from "../frontend/src/components/models/model-status-chips.tsx";
 import {
     formatPriceLine,
     getPricingVariantControls,
@@ -63,6 +63,20 @@ const getCatalogModelPrices = () =>
     ]);
 
 test("health indicators show the current reliability sample", () => {
+    const indicator = (
+        status: "healthy" | "degraded" | "down" | "unknown",
+        communityProxy = true,
+    ) =>
+        renderToStaticMarkup(
+            createElement(ModelHealthStatus, {
+                communityProxy,
+                health: {
+                    status,
+                    requests: status === "unknown" ? 0 : 12,
+                    success_rate: status === "unknown" ? null : 90,
+                },
+            }),
+        );
     for (const [status, label] of [
         [
             "healthy",
@@ -78,27 +92,10 @@ test("health indicators show the current reliability sample", () => {
         ],
         ["unknown", "No data · last 7 days"],
     ] as const) {
-        const markup = renderToStaticMarkup(
-            createElement(ModelHealthIndicator, {
-                communityProxy: true,
-                health: {
-                    status,
-                    requests: status === "unknown" ? 0 : 12,
-                    success_rate: status === "unknown" ? null : 90,
-                },
-            }),
-        );
-        expect(markup).toContain(`aria-label="${label}"`);
+        expect(indicator(status)).toContain(`aria-label="${label}"`);
     }
-
-    const official = renderToStaticMarkup(
-        createElement(ModelHealthIndicator, {
-            communityProxy: false,
-            health: { status: "healthy", requests: 12, success_rate: 90 },
-        }),
-    );
-    expect(official).toContain(
-        'aria-label="Healthy · 90% success · last 24 hours"',
+    expect(indicator("degraded", false)).toContain(
+        'aria-label="Degraded · 90% success · last 24 hours"',
     );
 });
 

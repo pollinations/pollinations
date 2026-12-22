@@ -1,0 +1,8 @@
+NODE infra_watch_model_failures_mv_node
+SQL >
+    SELECT resolved_model_requested AS model, start_time, user_id
+    FROM generation_event_v2
+    WHERE is_final AND NOT private_model AND response_status >= 500
+
+TYPE MATERIALIZED
+DATASOURCE infra_watch_model_failures

@@ -72,22 +72,10 @@ html {
     }
 }
 
-@media (min-width: 48rem) and (max-width: 63.999rem) {
+@media (min-width: 48rem) {
     .site-header-gutter {
-        padding-inline: clamp(2rem, calc(18vw - 7rem), 4.5rem);
+        padding-inline: clamp(0.5rem, calc(24vw - 13rem), 4.5rem);
     }
-}
-
-/* Hovering the logo previews "Hello" like hovering the pill itself
-   (TabButton intent="brand"). Not on Hello, where it is already the current
-   page. */
-.site-home-nav-group:has(.site-home-logo:hover)
-    .site-home-nav-button:not([aria-current="page"]) {
-    background-color: var(--polli-color-fill-wash);
-}
-
-.site-home-nav-group:has(.site-home-nav-button:hover) .site-home-logo {
-    transform: translateY(-0.125rem);
 }
 
 .site-drawer-social-label {

@@ -4,6 +4,7 @@
  *
  * Nothing on this site is hardcoded that these can measure.
  */
+import type { ModelInfo } from "@pollinations/sdk";
 import { API_BASE_URL } from "../config";
 import { cachePublic } from "./cachePublic";
 import { useAsync } from "./useAsync";
@@ -193,18 +194,6 @@ type PlatformStats = {
     newest: Record<string, string[]>;
 };
 
-type CatalogModel = {
-    name: string;
-    title?: string;
-    agent?: boolean;
-    community?: boolean;
-    category?: string;
-    publisher?: string;
-    /** Epoch milliseconds. */
-    added_date?: number;
-    is_specialized?: boolean;
-};
-
 /**
  * Shared across the dev kit and Community so each mount reuses the cached
  * catalog and platform statistics instead of repeating their requests.
@@ -213,14 +202,26 @@ export function usePlatformStats() {
     return useAsync<PlatformStats | null>(loadPlatformStats, null);
 }
 
-/** Only request the catalog used by the visible counts. */
-export const loadPlatformStats = cachePublic(
-    async (): Promise<PlatformStats> => {
-        const response = await fetch("https://gen.pollinations.ai/models");
+/** Catalog metadata shared by the homepage prices and discovery counts. */
+type CatalogModel = ModelInfo & { added_date?: number };
+
+export const loadPublicModels = cachePublic(
+    async (): Promise<CatalogModel[]> => {
+        const response = await fetch(`${API_BASE_URL}/models`);
         if (!response.ok) throw new Error(`models: ${response.status}`);
         const body = await response.json();
         if (!Array.isArray(body)) throw new Error("models: invalid catalog");
-        const catalog = body as CatalogModel[];
+        return body;
+    },
+);
+
+export function usePublicModels() {
+    return useAsync<CatalogModel[] | null>(loadPublicModels, null);
+}
+
+export const loadPlatformStats = cachePublic(
+    async (): Promise<PlatformStats> => {
+        const catalog = await loadPublicModels();
         const models = catalog.filter((model) => model.agent !== true);
         const official = models.filter((model) => model.community !== true);
         const kinds: Record<string, number> = {};

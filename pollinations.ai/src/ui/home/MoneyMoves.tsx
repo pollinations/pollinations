@@ -1,72 +1,81 @@
 import {
-    CardIcon,
     ContentHeader,
-    EarningsIcon,
-    formatCount,
-    Heading,
-    IconTile,
-    type IconTileProps,
+    ImageIcon,
     InlineLink,
-    SproutIcon,
     Surface,
-    Text,
+    VideoIcon,
 } from "@pollinations/ui";
-import type { ReactNode } from "react";
 import { useArt } from "../../art";
-import { useQuestLeaderboard } from "../../data/community";
+import { ENTER_URL } from "../../config";
+import { MODELS_URL } from "../site/links";
+import { featuredVideo, type HomePrice } from "./examples";
 
-/** How billing works: pay as you go, free Quest credits, and earnings. */
-export function MoneyMoves() {
+export function MoneyMoves({ prices }: { prices: HomePrice[] }) {
     const scene = useArt("home", "quests");
-    const { data: quests } = useQuestLeaderboard();
-
     return (
         <Surface
             variant="card"
-            className="relative flex flex-col overflow-hidden p-5 sm:p-8 lg:min-h-[30rem] lg:justify-center"
+            className="relative flex flex-col overflow-hidden p-5 sm:p-8 lg:justify-center"
         >
-            <div className="relative z-10 flex flex-col gap-10 lg:max-w-[46%]">
+            <div className="relative z-10 flex flex-col items-start gap-5 lg:max-w-[50%]">
                 <ContentHeader
-                    eyebrow={null}
-                    title="One credit for every model, agent and tool."
-                />
-                <ul className="flex flex-col gap-6">
-                    {/* Paid gold and Quest green, as on the wallet; earnings
-                        land in both, so that row takes the info blue. */}
-                    <Item icon={CardIcon} tone="paid" title="Pay as you go">
-                        Top up any time and pay only for what you use.
-                    </Item>
-                    <Item icon={SproutIcon} tone="tier" title="Free credits">
-                        Complete Quests to add to your balance: solve GitHub
-                        issues, try models, or build an app or agent.{" "}
-                        {quests ? (
-                            <>
-                                {formatCount(quests.totals.contributors)} people
-                                have completed Quests.{" "}
-                            </>
-                        ) : null}
-                        <InlineLink href="https://enter.pollinations.ai/quests">
-                            Explore Quests
-                        </InlineLink>
-                    </Item>
-                    <Item icon={EarningsIcon} tone="info" title="Earnings">
-                        Get a share of what others spend on your{" "}
-                        <InlineLink href="https://gen.pollinations.ai/docs/tag/publish-a-model">
-                            models
-                        </InlineLink>{" "}
-                        and{" "}
-                        {/* Keep the link's arrow and the full stop on its line. */}
-                        <span className="whitespace-nowrap">
-                            <InlineLink href="https://gen.pollinations.ai/docs/tag/pollinations-pay">
-                                apps
+                    eyebrow="Models & pricing"
+                    title="Pay as you go."
+                    subtitle={
+                        <>
+                            Top up your wallet or earn credit through{" "}
+                            <InlineLink href={`${ENTER_URL}/quests`}>
+                                Quests
                             </InlineLink>
-                            .
-                        </span>
-                    </Item>
-                </ul>
+                            . Use it in the Playground, through the API and in
+                            apps with Pollinations Pay.
+                        </>
+                    }
+                />
+                {prices.length > 0 && (
+                    <ul className="w-full divide-y divide-theme-border">
+                        {prices.map(
+                            ({ id, title, category, cost, eligibility }) => {
+                                const video = category === "video";
+                                const Icon = video ? VideoIcon : ImageIcon;
+                                return (
+                                    <li key={id}>
+                                        <a
+                                            className="group flex items-center gap-3 py-3 text-sm font-semibold text-theme-text-strong"
+                                            href={`${MODELS_URL}?${new URLSearchParams({ category, q: id })}`}
+                                        >
+                                            <Icon
+                                                className="hidden size-5 shrink-0 text-theme-text-soft sm:block"
+                                                aria-hidden="true"
+                                            />
+                                            <span className="group-hover:underline">
+                                                {title}
+                                                <span className="block text-xs font-normal text-theme-text-muted">
+                                                    {video
+                                                        ? "Text to video"
+                                                        : "Image"}
+                                                </span>
+                                            </span>
+                                            <span className="ml-auto shrink-0 text-right tabular-nums">
+                                                {cost} /{" "}
+                                                {video
+                                                    ? `${featuredVideo.duration}s clip`
+                                                    : "image"}
+                                                <span className="block text-xs font-normal text-theme-text-muted">
+                                                    {eligibility}
+                                                </span>
+                                            </span>
+                                        </a>
+                                    </li>
+                                );
+                            },
+                        )}
+                    </ul>
+                )}
+                <InlineLink href={MODELS_URL}>
+                    See all models and prices
+                </InlineLink>
             </div>
-            {/* Under the copy on phones, reaching the card's edges; the right
-                side of the card on wide screens. */}
             <img
                 src={scene.src}
                 srcSet={scene.srcSet}
@@ -77,32 +86,8 @@ export function MoneyMoves() {
                 height={1024}
                 loading="lazy"
                 decoding="async"
-                className="first-call-scene pointer-events-none -mx-5 -mb-5 mt-8 h-auto w-[calc(100%+2.5rem)] max-w-none select-none sm:-mx-8 sm:-mb-8 sm:w-[calc(100%+4rem)] lg:absolute lg:right-0 lg:bottom-0 lg:m-0 lg:w-[58%]"
+                className="first-call-scene pointer-events-none -mx-5 -mb-5 h-auto w-[calc(100%+2.5rem)] max-w-none select-none sm:-mx-8 sm:-mb-8 sm:w-[calc(100%+4rem)] lg:absolute lg:right-0 lg:bottom-0 lg:m-0 lg:w-[56%]"
             />
         </Surface>
-    );
-}
-
-function Item({
-    icon,
-    tone,
-    title,
-    children,
-}: {
-    icon: IconTileProps["icon"];
-    tone?: IconTileProps["tone"];
-    title: string;
-    children: ReactNode;
-}) {
-    return (
-        <li className="flex gap-4">
-            <IconTile icon={icon} tone={tone} />
-            <div className="flex flex-col gap-1">
-                <Heading as="h3" size="card">
-                    {title}
-                </Heading>
-                <Text size="sm">{children}</Text>
-            </div>
-        </li>
     );
 }

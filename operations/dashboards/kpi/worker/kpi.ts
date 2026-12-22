@@ -186,7 +186,8 @@ export const kpiRoutes = new Hono<Env>();
 
 // Tinybird: Weekly registrations from the week of Oct 1, 2025, with running
 // account totals. Every week is read so the totals include older accounts; the
-// snapshot holds current accounts only, so deleted ones are not counted.
+// snapshot holds current accounts only, so deleted ones are not counted. The
+// pipe leaves out accounts held as sign-up bursts, so the totals do too.
 // `banned` is the week's signups that are banned now.
 kpiRoutes.get("/registrations", async (c) => {
     const result = await fetchTinybird(c.env, "kpi_registrations");

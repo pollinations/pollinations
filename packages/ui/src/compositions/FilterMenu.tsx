@@ -49,7 +49,7 @@ export function FilterMenu({
     const Icon = only?.icon;
     const removable = Boolean(chosen) && !required;
     return (
-        <span className="polli:relative polli:inline-flex">
+        <span className="polli:relative polli:inline-flex polli:max-w-full">
             <Dropdown
                 className="polli:mt-1.5 polli:min-w-40 polli:max-w-72 polli:p-1"
                 trigger={(open) => (
@@ -57,23 +57,25 @@ export function FilterMenu({
                         type="button"
                         size="sm"
                         intent="neutral"
+                        // Nothing to offer: keep its place, but never open empty.
+                        disabled={options.length === 0}
                         aria-label={
                             chosen
                                 ? `Filter by ${label}: ${chosen}`
                                 : `Filter by ${label}`
                         }
                         className={cn(
-                            "polli:min-h-8 polli:gap-1.5",
+                            "polli:min-h-8 polli:max-w-full polli:gap-1.5",
                             removable && "polli:pr-8",
                         )}
                     >
                         {chosen ? (
-                            <span className="polli:inline-flex polli:items-center polli:gap-1 polli:font-normal">
+                            <span className="polli:inline-flex polli:min-w-0 polli:items-center polli:gap-1 polli:font-normal">
                                 {label}:
                                 {Icon && (
                                     <Icon className="polli:size-3.5 polli:shrink-0" />
                                 )}
-                                <span className="polli:font-semibold polli:text-theme-text-strong">
+                                <span className="polli:truncate polli:font-semibold polli:text-theme-text-strong">
                                     {chosen}
                                 </span>
                             </span>

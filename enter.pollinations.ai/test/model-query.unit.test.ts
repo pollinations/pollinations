@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+    applyTypedFilters,
     CATALOG_FILTER_KEYS,
     catalogFilterOptions,
     getModelQueryDraftFilter,
@@ -138,6 +139,24 @@ describe("empty model searches", () => {
         });
     });
 
+    it("counts models under the tab that lists them", () => {
+        const guard = model({
+            name: "guard",
+            supportedEndpoints: ["/v1/moderations"],
+        });
+        const suggest = (category: "text" | "safety") =>
+            suggestModelSearch(
+                [guard, model({ name: "guard chat" })],
+                "source:community guard",
+                category,
+            );
+        expect(suggest("text")).toMatchObject({ count: 1, category: "text" });
+        expect(suggest("safety")).toMatchObject({
+            count: 1,
+            category: "safety",
+        });
+    });
+
     it("preserves literal terms and other filters across both changes", () => {
         expect(
             suggestModelSearch(
@@ -200,6 +219,33 @@ describe("catalog links", () => {
         expect(
             joinCatalogQuery(setCatalogFilter(query, "source", ["community"])),
         ).toBe("access:paid source:community fox");
+        // Picking the source it already has changes nothing.
+        expect(setCatalogFilter(query, "source", ["official"]).filters).toEqual(
+            expect.arrayContaining(query.filters),
+        );
+    });
+
+    it("drops the publisher for a typed source too, unless both are typed", () => {
+        const apply = (text: string) =>
+            joinCatalogQuery(
+                applyTypedFilters(
+                    {
+                        ...splitCatalogQuery(
+                            "publisher:openai",
+                            CATALOG_FILTER_KEYS,
+                        ),
+                        text,
+                    },
+                    CATALOG_FILTER_KEYS,
+                ),
+            );
+        expect(apply("fox source:community")).toBe("source:community fox");
+        expect(apply("source:official")).toBe(
+            "publisher:openai source:official",
+        );
+        expect(apply("source:community publisher:alice")).toBe(
+            "source:community publisher:alice",
+        );
     });
 });
 

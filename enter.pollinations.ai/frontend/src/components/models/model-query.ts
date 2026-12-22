@@ -1,6 +1,7 @@
 import { matchesSearch } from "@pollinations/ui";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
+import { isModerationModel } from "./model-catalog.ts";
 import { getModelCapabilities, getModelDisplayName } from "./model-info.ts";
 import type { ModelCategory } from "./model-search.ts";
 import type { ModelPrice } from "./types.ts";
@@ -210,23 +211,44 @@ export function joinCatalogQuery({ filters, text }: CatalogQuery): string {
         .join(" ");
 }
 
+const sourceOf = ({ filters }: CatalogQuery) =>
+    filters.find(({ key }) => key === "source")?.value;
+
 /** Publishers belong to one source, so a new source drops the publisher. */
+function dropStalePublisher(previous: CatalogQuery, next: CatalogQuery) {
+    return sourceOf(previous) === sourceOf(next)
+        ? next
+        : {
+              ...next,
+              filters: next.filters.filter(({ key }) => key !== "publisher"),
+          };
+}
+
 export function setCatalogFilter(
-    { filters, text }: CatalogQuery,
+    query: CatalogQuery,
     key: CatalogFilterKey,
     values: string[],
 ): CatalogQuery {
-    return {
+    return dropStalePublisher(query, {
         filters: [
-            ...filters.filter(
-                (item) =>
-                    item.key !== key &&
-                    !(key === "source" && item.key === "publisher"),
-            ),
+            ...query.filters.filter((item) => item.key !== key),
             ...values.map((value) => ({ key, value })),
         ],
-        text,
-    };
+        text: query.text,
+    });
+}
+
+/** Turn filters typed in the search box into menu filters. */
+export function applyTypedFilters(
+    query: CatalogQuery,
+    keys: readonly CatalogFilterKey[],
+): CatalogQuery {
+    const next = splitCatalogQuery(joinCatalogQuery(query), keys);
+    // A publisher typed along with the source belongs to it.
+    const typed = splitCatalogQuery(query.text, keys);
+    return typed.filters.some(({ key }) => key === "publisher")
+        ? next
+        : dropStalePublisher(query, next);
 }
 
 export function getModelQueryFilterTokens(
@@ -591,6 +613,10 @@ export function matchesModelQuery(
     return matchesSearch(query.terms.join(" "), getSearchableFields(model));
 }
 
+/** The tab a model is listed under. */
+export const getModelSection = (model: ModelPrice) =>
+    isModerationModel(model) ? "safety" : model.type;
+
 /** For an empty tab, prefer keeping the source, then keeping the category. */
 export function suggestModelSearch(
     models: ModelPrice[],
@@ -617,7 +643,7 @@ export function suggestModelSearch(
             sameSource = true;
         } else {
             otherSource++;
-            if (model.type === category) sameCategory++;
+            if (getModelSection(model) === category) sameCategory++;
         }
     }
 

@@ -6,7 +6,7 @@ import {
     AccountIdentityLink,
 } from "../compositions/AccountIdentity.tsx";
 import { AccountMenu } from "../compositions/AccountMenu.tsx";
-import type { Choice } from "../compositions/ChoiceList.tsx";
+import { type Choice, ChoiceList } from "../compositions/ChoiceList.tsx";
 import { ConfirmationDialog } from "../compositions/ConfirmationDialog.tsx";
 import { FieldStack } from "../compositions/FieldStack.tsx";
 import {
@@ -251,6 +251,42 @@ describe("shared control accessibility", () => {
         expect(html({})).toContain(remove);
         expect(html({ value: [] })).not.toContain(remove);
         expect(html({ required: true })).not.toContain(remove);
+    });
+
+    it("keeps a filter with nothing to offer in place, but closed", () => {
+        const html = (options: FilterMenuProps["options"]) =>
+            renderToStaticMarkup(
+                <FilterMenu
+                    label="Status"
+                    options={options}
+                    value={[]}
+                    onChange={vi.fn()}
+                />,
+            ).match(/<button[^>]*Filter by Status[^>]*>/)?.[0];
+        expect(html([])).toContain("disabled");
+        expect(html([{ value: "down", label: "Down" }])).not.toContain(
+            'disabled=""',
+        );
+    });
+
+    it("greys out a choice without taking it from the keyboard", () => {
+        const onPick = vi.fn();
+        const [item] = ChoiceList({
+            label: "Status",
+            choices: [
+                {
+                    value: "down",
+                    label: "Down",
+                    disabled: true,
+                    checked: false,
+                },
+            ],
+            onPick,
+        }).props.children;
+        expect(item.props["aria-disabled"]).toBe(true);
+        expect(item.props.disabled).toBeUndefined();
+        item.props.onClick();
+        expect(onPick).not.toHaveBeenCalled();
     });
 
     it("shows the chosen filter's icon on the button", () => {

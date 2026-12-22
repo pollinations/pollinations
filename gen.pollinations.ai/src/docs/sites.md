@@ -28,7 +28,7 @@ curl -X PUT https://gen.pollinations.ai/account/sites/my-app \
 
 - Binary files take `"encoding": "base64"`. Bigger sites upload in two steps; see the site endpoints under [Account](/docs/tag/account).
 - The SDK's `deploySite(name, files)` and the `deploySite` tool of the [Pollinations MCP server](/docs/tag/mcp-servers) send the same request; the tool is subject to the MCP transport's 4 MiB body cap, so use the SDK or `polli sites deploy` for larger inline sites.
-- API keys need the `sites` account permission.
+- API keys need the `publish` account permission.
 
 ### Rules and limits
 

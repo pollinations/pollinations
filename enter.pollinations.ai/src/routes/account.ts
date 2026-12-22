@@ -187,7 +187,7 @@ const CreateKeySchema = z.object({
         .nullable()
         .optional()
         .describe(
-            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, "machines" to let it run hosted sandboxes, and "sites" to let it publish sites.',
+            'Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, "machines" to let it run hosted sandboxes, and "publish" to let it manage agents, community models and sites.',
         ),
     redirectUris: z
         .array(z.string())

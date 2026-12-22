@@ -41,15 +41,16 @@ export const requireKey = (): string => {
 // A login without these gets a 403 from every route that needs one. Say how
 // to get the permission instead.
 const PERMISSION_HINTS: Record<string, string> = {
-    keys: "Your login didn't allow managing keys, agents and models. Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
+    keys: "Your login didn't allow managing keys. Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
     machines:
         'Your login didn\'t allow sandboxes. Run `polli auth login` again and tick "Run hosted sandboxes".',
-    sites: 'Your login didn\'t allow sites. Run `polli auth login` again and tick "Publish and delete sites on pollinations.app".',
+    publish:
+        'Your login didn\'t allow agents, models and sites. Run `polli auth login` again and tick "Publish agents, models and sites (including private ones)".',
 };
 
 const permissionHint = (status: number, text: string) => {
     const permission =
-        status === 403 && text.match(/'account:(keys|machines|sites)'/)?.[1];
+        status === 403 && text.match(/'account:(keys|machines|publish)'/)?.[1];
     if (!permission) return undefined;
     // Gen's sandbox refusal also links a page that adds it to this key.
     const grant = text.match(/https:\/\/[^\s"]+\/grant\?[^\s"]+/)?.[0];

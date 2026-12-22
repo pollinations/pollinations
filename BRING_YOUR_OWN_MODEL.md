@@ -118,7 +118,7 @@ npx @pollinations/cli my-models create \
   --upstream-model image-v1
 ```
 
-Use `polli my-models list`, `update`, and `delete` for the rest of the lifecycle. API keys used for model management require the `account:keys` permission.
+Use `polli my-models list`, `update`, and `delete` for the rest of the lifecycle. API keys used for model management require the `account:publish` permission.
 
 Set safety checks on create or update with `--required-safety`. For example, `polli my-models update <id> --required-safety privacy,secrets` sets both, and `--required-safety none` clears the listing’s selection. In the Account API, send `"requiredSafetyFeatures": ["privacy", "secrets"]` or an empty array to clear it.
 

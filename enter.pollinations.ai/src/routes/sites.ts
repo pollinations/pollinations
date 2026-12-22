@@ -211,7 +211,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             tags: ["👤 Account"],
             summary: "List Sites",
             description:
-                "Your sites at `https://<name>.pollinations.app`, and the account's limits. API keys need `account:sites`.",
+                "Your sites at `https://<name>.pollinations.app`, and the account's limits. API keys need `account:publish`.",
             responses: {
                 200: {
                     description: "Owned sites and limits",
@@ -237,7 +237,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "sites");
+            requireAccountPermission(c, "publish");
             const rows = await drizzle(c.env.DB)
                 .select()
                 .from(site)
@@ -302,7 +302,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "sites");
+            requireAccountPermission(c, "publish");
             await limitAccountAction(c, "site-upload", user.id);
             const { name } = c.req.valid("param");
             await claimSite(c.env, name, user.id);
@@ -374,7 +374,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "sites");
+            requireAccountPermission(c, "publish");
             await limitAccountAction(c, "site-publish", user.id);
             const { name } = c.req.valid("param");
             const body = c.req.valid("json");
@@ -447,7 +447,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "sites");
+            requireAccountPermission(c, "publish");
             await limitAccountAction(c, "deployment-delete", user.id);
             const { name } = c.req.valid("param");
             const db = drizzle(c.env.DB);

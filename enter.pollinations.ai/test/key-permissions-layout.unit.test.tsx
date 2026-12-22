@@ -228,7 +228,7 @@ describe("key permissions layout", () => {
         expect(html).toContain(">Limits<");
         expect(html).toContain(">Permissions<");
         expect(html).not.toContain(">Settings<");
-        expect(html).not.toContain("Manage keys, agents and models");
+        expect(html).not.toContain("Manage keys and connectors");
         expect(html).not.toContain("Run hosted sandboxes");
         expect(html.indexOf("Generate")).toBeLessThan(
             html.indexOf("20% of what"),
@@ -238,12 +238,12 @@ describe("key permissions layout", () => {
     it("groups sandbox execution with generation and keeps administration in account access", () => {
         const html = renderToStaticMarkup(<Editor />);
         const [, account, models, sandboxes] = lists(html);
-        expect(account.body).toContain("Manage keys, agents and models");
+        expect(account.body).toContain("Manage keys and connectors");
         expect(account.body).not.toContain("Run hosted sandboxes");
         expect(models.body).toContain("Generate");
         expect(sandboxes.body).toContain("Run hosted sandboxes");
         expect(sandboxes.body).toContain("Sandboxes are in alpha");
-        expect(sandboxes.body).not.toContain("Manage keys, agents and models");
+        expect(sandboxes.body).not.toContain("Manage keys and connectors");
         expect(html).not.toContain(">Account access<");
         expect(html).not.toContain(">AI &amp; tools<");
         const cards = [...html.matchAll(/polli-surface-card/g)];
@@ -263,17 +263,19 @@ describe("key permissions layout", () => {
         );
         expect(html).toContain("Run hosted sandboxes");
         expect(html).not.toContain(
-            "Publish and delete sites on pollinations.app",
+            "Publish agents, models and sites (including private ones)",
         );
         expect(html).not.toContain("See your name and email");
-        expect(html).not.toContain("Manage keys, agents and models");
+        expect(html).not.toContain("Manage keys and connectors");
     });
 
-    it("shows requested site access on its own", () => {
+    it("shows requested publish access on its own", () => {
         const html = renderToStaticMarkup(
-            <Editor visiblePermissions={new Set(["sites"])} />,
+            <Editor visiblePermissions={new Set(["publish"])} />,
         );
-        expect(html).toContain("Publish and delete sites on pollinations.app");
+        expect(html).toContain(
+            "Publish agents, models and sites (including private ones)",
+        );
         expect(html).not.toContain("Run hosted sandboxes");
     });
 });

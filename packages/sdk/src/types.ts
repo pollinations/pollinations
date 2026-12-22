@@ -1065,7 +1065,7 @@ export type AccountPermission =
     | "usage"
     | "keys"
     | "machines"
-    | "sites";
+    | "publish";
 
 /** Options for building a BYOP authorization URL */
 export interface AuthorizeOptions {

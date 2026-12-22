@@ -109,7 +109,7 @@ const DEFAULT_TIMEOUT_SECONDS = 300;
 // What `polli auth login` asks for, except `keys`: every process in the box can
 // read the login, and `keys` would let it raise any key's budget. polli's
 // harnesses then use the login itself instead of keys of their own.
-const POLLI_PERMISSIONS = ["profile", "usage", "machines", "sites"];
+const POLLI_PERMISSIONS = ["profile", "usage", "machines", "publish"];
 // E2B takes a timeout as 32-bit seconds.
 const MAX_TIMEOUT_SECONDS = 2 ** 31 - 1;
 // A timeout longer than 10 minutes keeps the sandbox: E2B gets 10 minutes at a

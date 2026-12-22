@@ -16,7 +16,7 @@ export const accountPermissions = [
     {
         id: "keys",
         section: "account",
-        label: "Manage keys, agents and models",
+        label: "Manage keys and connectors",
     },
     {
         id: "machines",
@@ -24,18 +24,18 @@ export const accountPermissions = [
         label: "Run hosted sandboxes",
     },
     {
-        id: "sites",
+        id: "publish",
         section: "tools",
-        label: "Publish and delete sites on pollinations.app",
+        label: "Publish agents, models and sites (including private ones)",
     },
 ] as const;
 
 /**
  * Shown wherever a key can get `keys`. The keys it creates or changes stay
- * within its own limits; its agents and models don't.
+ * within its own limits; its connectors don't.
  */
 export const keysPermissionWarning =
-    "Only allow this for apps you trust. It can create, change or revoke your keys, agents and models.";
+    "Only allow this for apps you trust. It can create, change or revoke your keys and connectors.";
 
 /** The same optional grants in dashboard keys and connection consent. */
 export function AccountPermissionsInput({

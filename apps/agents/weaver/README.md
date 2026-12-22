@@ -20,7 +20,7 @@ Weaver is a private prompt agent owned by `polli@pollinations.ai` (GitHub user `
 1. Edit `system-prompt.md`. It must stay under 8,000 characters and keep its Area headings; the organizer reads the Area names from them.
 2. Regenerate the manifest: `bash apps/agents/weaver/config.sh assemble > /tmp/weaver-agent.json && cp /tmp/weaver-agent.json apps/agents/weaver/agent.json`. CI checks that both files agree.
 3. Before merging, add any new Dev field options; keep old ones until running jobs finish.
-4. After merge, update the saved agent from `main` with an owner session that has `account:keys`, then verify it:
+4. After merge, update the saved agent from `main` with an owner session that has `account:publish`, then verify it:
 
 ```bash
 set -euo pipefail

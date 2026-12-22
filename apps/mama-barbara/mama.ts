@@ -15,10 +15,10 @@ const ENTER = "https://enter.pollinations.ai";
 const GEN = "https://gen.pollinations.ai";
 // `keys` lets gen give each new box a key of its own (see logIn in
 // gen.pollinations.ai/src/routes/e2b.ts); `machines` creates the boxes, and
-// `sites` lets Barbara publish from hers. That key carries `profile` and
+// `publish` lets Barbara publish from hers. That key carries `profile` and
 // `usage`, and a key only creates, edits or revokes keys within its own
 // permissions.
-const SCOPE = "generate profile usage machines sites keys";
+const SCOPE = "generate profile usage machines publish keys";
 // The computers a new Barbara can get; gen's pricing list gives their CPUs,
 // memory and rates. Only E2B's, whose envd Mama reaches directly (envd.ts).
 const SIZES: Record<string, string> = {

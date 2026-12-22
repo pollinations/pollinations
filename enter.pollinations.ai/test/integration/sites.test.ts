@@ -372,7 +372,7 @@ describe("/api/account/sites", () => {
     });
 
     // A sandbox key must not publish or delete the owner's sites.
-    test("API keys need account:sites, not account:machines", async ({
+    test("API keys need account:publish, not account:machines", async ({
         accountToken,
     }) => {
         const sandboxKey = await createApiKeyViaApi(accountToken, {
@@ -380,7 +380,7 @@ describe("/api/account/sites", () => {
             accountPermissions: ["machines"],
         });
         // Enter links to its own origin, localhost in tests.
-        const grant = `http://localhost:3000/grant?id=${sandboxKey.id}&permission=sites&ref=agent_grant`;
+        const grant = `http://localhost:3000/grant?id=${sandboxKey.id}&permission=publish&ref=agent_grant`;
         const refused = await Promise.all([
             sites(sandboxKey.key, "GET"),
             upload(sandboxKey.key, "my-site"),
@@ -392,18 +392,18 @@ describe("/api/account/sites", () => {
         for (const response of refused) {
             expect(response.status).toBe(403);
             expect((await response.json()).error).toMatchObject({
-                message: `API key does not have 'account:sites' permission. Allow it at ${grant}`,
+                message: `API key does not have 'account:publish' permission. Allow it at ${grant}`,
                 fixUrl: grant,
             });
         }
     });
 
-    test("a key with only account:sites can use sites", async ({
+    test("a key with only account:publish can use sites", async ({
         accountToken,
     }) => {
         const { key } = await createApiKeyViaApi(accountToken, {
-            name: "sites-key",
-            accountPermissions: ["sites"],
+            name: "publish-key",
+            accountPermissions: ["publish"],
         });
         expect((await sites(key, "GET")).status).toBe(200);
     });

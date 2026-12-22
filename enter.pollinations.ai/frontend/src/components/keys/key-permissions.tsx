@@ -208,7 +208,7 @@ export const KeyPermissionsInputs: FC<KeyPermissionsInputsProps> = ({
                     </p>
                     {(!visiblePermissions ||
                         visiblePermissions.has("machines") ||
-                        visiblePermissions.has("sites")) && (
+                        visiblePermissions.has("publish")) && (
                         <ul className="text-sm">
                             <AccountPermissionsInput
                                 {...accountPermissionProps}

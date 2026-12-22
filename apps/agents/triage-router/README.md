@@ -123,7 +123,7 @@ one-line change.
 
 For automatic sync after a push, enable GitHub Actions and set the repository **variable**
 `POLLINATIONS_SYNC_URL` to `https://gen.pollinations.ai/account/agents/YOUR_AGENT_ID/sync`
-and the repository **secret** `POLLINATIONS_API_KEY` to an API key with `account:keys`.
+and the repository **secret** `POLLINATIONS_API_KEY` to an API key with `account:publish`.
 
 ## Test
 

@@ -95,6 +95,8 @@ On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-li
 polli models                 # all models
 polli models --type image    # filter (text, decision, image, audio, video, 3d, embedding, realtime)
 polli models flux --source community   # search; --reliability all adds unhealthy community models
+polli models --quest-credit --type text   # only models quest credit can pay for
+polli completion zsh            # tab completion script (bash, zsh, fish)
 polli models --type audio --voices     # voices per model
 polli models --stats         # health + perf (last 60m)
 polli docs                   # full API reference in the terminal

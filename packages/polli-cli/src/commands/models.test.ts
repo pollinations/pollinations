@@ -114,3 +114,28 @@ it("labels video model health rows as video, not their image event type", async 
         /example-video-model\s+video\s+10/,
     );
 });
+
+it("--quest-credit drops paid-only models and combines with --type", async () => {
+    vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+            Response.json([
+                { name: "a", category: "image" },
+                { name: "b", category: "image", paid_only: true },
+                { name: "c", category: "text" },
+            ]),
+        ),
+    );
+    const write = vi
+        .spyOn(process.stdout, "write")
+        .mockImplementation(() => true);
+    setOutputMode("json");
+    await modelsCommand.parseAsync(["--quest-credit", "--type", "image"], {
+        from: "user",
+    });
+    expect(
+        JSON.parse(String(write.mock.calls[0][0])).map(
+            (m: { name: string }) => m.name,
+        ),
+    ).toEqual(["a"]);
+});

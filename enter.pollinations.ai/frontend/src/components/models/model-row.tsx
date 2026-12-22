@@ -17,12 +17,14 @@ import {
 import { isNewModel } from "@shared/model-recency.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
 import { freeModelAccess } from "@shared/registry/free-model-limits.ts";
+import { GUARDRAILS_MODEL } from "@shared/registry/safety-pricing.ts";
 import { Link } from "@tanstack/react-router";
 import { type FC, Fragment } from "react";
 import { safetyNames } from "../../lib/safety-options.ts";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
 import { formatModelDuration } from "./formatters.ts";
+import { isModerationModel } from "./model-catalog.ts";
 import { ModelDescription } from "./model-description.tsx";
 import { CAPABILITY_ICON, ContextIcon, MODALITY_ICON } from "./model-icons.tsx";
 import {
@@ -127,11 +129,15 @@ export const PerPollenEstimate: FC<{
     );
 };
 
+const GUARDRAILS_BALANCE =
+    "Checking prompts: Quest balance first, then paid; paid only with a paid-only model. Scoring text: paid only.";
+
 /** Where to try a model: a chat for chat models, Play for the media ones;
- * nowhere for 3D, embedding and realtime models. */
+ * nowhere for 3D, embedding, realtime and moderation-only models. */
 function modelTryUrl(model: ModelPrice): string | undefined {
     if (isOpenWebUiChattable(model)) return openWebUiChatUrl(model.name);
     if (["3d", "embedding", "realtime"].includes(model.type)) return undefined;
+    if (isModerationModel(model)) return undefined;
     return `${PUBLIC_URLS.root}/play?model=${encodeURIComponent(model.name)}`;
 }
 
@@ -158,6 +164,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
     // so a down model can still answer most requests and keeps its Try.
     const mostlyFailing = (model.health?.success_rate ?? 100) < 50;
     const tryUrl = mostlyFailing ? undefined : modelTryUrl(model);
+    const isGuardrails = model.name === GUARDRAILS_MODEL;
 
     // What the model takes, can do and holds, on one line; a thin rule
     // between each group.
@@ -253,8 +260,13 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                     align="left"
                     requestBadge={
                         <BalanceAccessChip
-                            access={showPaidOnly ? "paid" : "quest"}
+                            access={
+                                showPaidOnly && !isGuardrails ? "paid" : "quest"
+                            }
                             freeModel={model.free}
+                            explanation={
+                                isGuardrails ? GUARDRAILS_BALANCE : undefined
+                            }
                         />
                     }
                     hasTools={pollinationsTools}
@@ -360,6 +372,15 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             }
         >
             {modelDescription && <ModelDescription text={modelDescription} />}
+            {isGuardrails && (
+                <p className="text-xs leading-snug text-theme-text-muted">
+                    <InlineLink
+                        href={`${PUBLIC_URLS.gen.production}/docs/tag/safety`}
+                    >
+                        How to use
+                    </InlineLink>
+                </p>
+            )}
             {baseModel && (
                 <span className="min-w-0 max-w-full truncate text-xs leading-snug text-theme-text-muted">
                     Base model{" "}

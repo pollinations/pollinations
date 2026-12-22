@@ -1,4 +1,5 @@
 import {
+    Alert,
     BotIcon,
     Button,
     InlineLink,
@@ -22,7 +23,7 @@ import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import {
     accountPermissions,
-    KeysPermissionWarning,
+    keysPermissionWarning,
 } from "../components/keys/account-permissions-input.tsx";
 import { KeySubject } from "../components/keys/key-subject.tsx";
 import type { ApiKey } from "../components/keys/types.ts";
@@ -342,9 +343,7 @@ function GrantPage() {
                 </div>
             </Surface>
             {permission === "keys" && (
-                <Text size="sm">
-                    <KeysPermissionWarning />
-                </Text>
+                <Alert intent="advisory">{keysPermissionWarning}</Alert>
             )}
             {modelEntry && (
                 <Text size="sm">

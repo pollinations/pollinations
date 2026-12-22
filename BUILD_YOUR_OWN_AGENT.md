@@ -82,6 +82,25 @@ The callback also receives `request`, `pollinations(path, init)`, `mcp.listTools
 
 `pollinations("/v1/images/generations", init)` returns base64 by default; send `response_format: "url"` to get a media URL that later steps, such as ffmpeg on `computer`, can download. The `pollinations` MCP image tool already returns a URL. Identical image and video requests return the cached result, and `seed: -1` is a fixed seed, not a random one: pass a new seed for a new result.
 
+### Types and local runner
+
+Install `@pollinations/cli` and `ai` in the agent repository to check and autocomplete the callback:
+
+```ts
+import type { Agent } from "@pollinations/cli/agent";
+
+const agent: Agent = async ({ model, respond }) =>
+    respond({ model: model("openai-fast") });
+
+export default agent;
+```
+
+Run it on your machine against the real API with your own key (`polli auth login`). It uses the production runtime with the same limits: 16 `mcp.tools` calls, 8 steps by default and 64 outgoing requests. Calls are billed to your balance. It needs Node.js 22.18 or later; the 5-second CPU limit is not enforced locally.
+
+```bash
+npx @pollinations/cli agents run ./agent.ts "Hello"
+```
+
 Example `code-agent.json`:
 
 ```json

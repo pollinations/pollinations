@@ -16,6 +16,7 @@ type UnifiedModelTableProps = {
     audioModels: ModelPrice[];
     realtimeModels: ModelPrice[];
     embeddingModels: ModelPrice[];
+    ocrModels: ModelPrice[];
     agentModels: ModelPrice[];
     safetyModels: ModelPrice[];
     activeTab: SectionType;
@@ -31,6 +32,7 @@ export const sectionLabels: Record<SectionType, string> = {
     text: "Text",
     decision: "Decision",
     embedding: "Embedding",
+    ocr: "OCR",
     agent: "Agents",
     mcp: "MCPs",
     sandbox: "Sandboxes",
@@ -110,6 +112,7 @@ export const UnifiedModelTable: FC<UnifiedModelTableProps> = ({
     audioModels,
     realtimeModels,
     embeddingModels,
+    ocrModels,
     agentModels,
     safetyModels,
     activeTab,
@@ -124,6 +127,7 @@ export const UnifiedModelTable: FC<UnifiedModelTableProps> = ({
         { type: "text", models: textModels },
         { type: "decision", models: decisionModels },
         { type: "embedding", models: embeddingModels },
+        { type: "ocr", models: ocrModels },
         { type: "agent", models: agentModels },
         { type: "safety", models: safetyModels },
     ];

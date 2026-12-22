@@ -23,6 +23,7 @@ import { resolveModel } from "@/middleware/model.ts";
 import { textExecutionCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
 import { model3dRequestCost } from "@/model3d/handler.ts";
+import { generateOcrResponse, ocrRequestCost } from "@/ocr/handler.ts";
 import { CreateEmbeddingRequestSchema } from "@/schemas/embeddings.ts";
 import {
     GenerateImageRequestQueryParamsSchema,
@@ -32,6 +33,7 @@ import {
     Generate3dRequestBodySchema,
     Generate3dRequestQueryParamsSchema,
 } from "@/schemas/model3d.ts";
+import { CreateOcrRequestSchema } from "@/schemas/ocr.ts";
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
@@ -147,6 +149,17 @@ generationExecutorRoutes.post(
     track("generate.embedding"),
     textExecutionCache,
     generateEmbeddingsResponse,
+);
+
+generationExecutorRoutes.post(
+    "/alpha/ocr",
+    textBodyLimit,
+    validator("json", CreateOcrRequestSchema),
+    resolveModel("generate.ocr", { supportedEndpoint: "/alpha/ocr" }),
+    track("generate.ocr"),
+    textExecutionCache,
+    ocrRequestCost,
+    generateOcrResponse,
 );
 
 generationExecutorRoutes.post(

@@ -286,6 +286,7 @@ describe("/openapi.json", () => {
             "embedding",
             "realtime",
             "decision",
+            "ocr",
         ]);
         expect(
             (

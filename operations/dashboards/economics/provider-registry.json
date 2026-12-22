@@ -5071,7 +5071,16 @@
       "id": "mistral",
       "aliases": [],
       "modelLabels": {
-        "mistral-ocr": "mistral-ocr",
+        "mistral-ocr": [
+          {
+            "until": "2026-11",
+            "model": "mistral-ocr"
+          },
+          {
+            "from": "2026-12",
+            "model": "mistralai/mistral-ocr-4.1"
+          }
+        ],
         "Mistral Small 2603": [
           {
             "from": "2026-09",

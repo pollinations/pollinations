@@ -10,6 +10,7 @@ export const MODEL_CATEGORY_ORDER: ModelCategory[] = [
     "audio",
     "realtime",
     "embedding",
+    "ocr",
 ];
 
 export const CATEGORY_LABELS: Record<ModelCategory, string> = {
@@ -21,4 +22,5 @@ export const CATEGORY_LABELS: Record<ModelCategory, string> = {
     audio: "Audio",
     realtime: "Realtime",
     embedding: "Embedding",
+    ocr: "OCR",
 };

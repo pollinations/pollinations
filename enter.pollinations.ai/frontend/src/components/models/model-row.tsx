@@ -133,10 +133,11 @@ const GUARDRAILS_BALANCE =
     "Checking prompts: Quest balance first, then paid; paid only with a paid-only model. Scoring text: paid only.";
 
 /** Where to try a model: a chat for chat models, Play for the media ones;
- * nowhere for 3D, embedding, realtime and moderation-only models. */
+ * nowhere for 3D, embedding, OCR, realtime and moderation-only models. */
 function modelTryUrl(model: ModelPrice): string | undefined {
     if (isOpenWebUiChattable(model)) return openWebUiChatUrl(model.name);
-    if (["3d", "embedding", "realtime"].includes(model.type)) return undefined;
+    if (["3d", "embedding", "ocr", "realtime"].includes(model.type))
+        return undefined;
     if (isModerationModel(model)) return undefined;
     return `${PUBLIC_URLS.root}/play?model=${encodeURIComponent(model.name)}`;
 }

@@ -22,6 +22,7 @@ const PRICE_UNIT_SUFFIX: Record<PriceUnit, string> = {
     character: "/K chars",
     byte: "/K bytes",
     image: "/image",
+    page: "/page",
 };
 
 export const formatDisplayPrice = (

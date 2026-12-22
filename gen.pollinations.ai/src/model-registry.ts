@@ -10,6 +10,7 @@ import {
     modelInfoFromDefinition,
 } from "@shared/registry/model-info.ts";
 import { DEFAULT_3D_MODEL } from "@shared/registry/model3d.ts";
+import { DEFAULT_OCR_MODEL } from "@shared/registry/ocr.ts";
 import { DEFAULT_REALTIME_MODEL } from "@shared/registry/realtime.ts";
 import {
     type Category,
@@ -106,6 +107,7 @@ const CATEGORY_ORDER: Record<Category, number> = {
     audio: 5,
     realtime: 6,
     embedding: 7,
+    ocr: 8,
 };
 const DEFAULT_MODEL_BY_CATEGORY: Partial<Record<Category, string>> = {
     text: DEFAULT_TEXT_MODEL,
@@ -115,6 +117,7 @@ const DEFAULT_MODEL_BY_CATEGORY: Partial<Record<Category, string>> = {
     audio: DEFAULT_AUDIO_MODEL,
     realtime: DEFAULT_REALTIME_MODEL,
     embedding: DEFAULT_EMBEDDING_MODEL,
+    ocr: DEFAULT_OCR_MODEL,
 };
 
 export type GenerationModelEntry = {
@@ -155,6 +158,7 @@ function eventTypeForCategory(category: Category): EventType {
     if (category === "audio") return "generate.audio";
     if (category === "embedding") return "generate.embedding";
     if (category === "realtime") return "generate.realtime";
+    if (category === "ocr") return "generate.ocr";
     // Decision models are billed, cached and tracked as text, the way video
     // shares image events.
     if (category === "text" || category === "decision") return "generate.text";
@@ -167,6 +171,7 @@ function supportedEndpointsForCategory(category: Category): string[] {
     }
     if (category === "audio") return ["/audio/{text}", "/v1/audio/speech"];
     if (category === "embedding") return ["/v1/embeddings"];
+    if (category === "ocr") return ["/alpha/ocr"];
     if (category === "realtime") return ["/realtime", "/v1/realtime"];
     // Video and 3D models share the image billing event but are served by
     // their own native routes.

@@ -19,6 +19,7 @@ import { EMBEDDING_SERVICES, type EmbeddingServiceId } from "./embeddings";
 import { IMAGE_SERVICES, type ImageModelName } from "./image";
 import type { ModelInfo } from "./model-info.ts";
 import { MODEL3D_SERVICES, type Model3dName } from "./model3d";
+import { OCR_SERVICES, type OcrServiceId } from "./ocr";
 import type { BillingRateDefinition, PricingDimension } from "./public-pricing";
 import { REALTIME_SERVICES, type RealtimeModelName } from "./realtime";
 import { GUARDRAILS_DEFINITION, GUARDRAILS_MODEL } from "./safety-pricing";
@@ -33,6 +34,7 @@ export const MODEL_CATEGORIES = [
     "embedding",
     "realtime",
     "decision",
+    "ocr",
 ] as const;
 
 export type Category = (typeof MODEL_CATEGORIES)[number];
@@ -77,7 +79,7 @@ export type UsageType =
 // Usage represents raw usage metrics (tokens, seconds, etc.)
 export type Usage = { [K in UsageType]?: number };
 
-export const PRICE_UNITS = ["megapixel", "token", "byte"] as const;
+export const PRICE_UNITS = ["megapixel", "token", "byte", "page"] as const;
 
 // Billed unit for a usage field whose name or category default misdescribes
 // it. `quantity` usage units make one billed unit. Display-only.
@@ -113,7 +115,8 @@ export type ModelName =
     | AudioModelName
     | EmbeddingServiceId
     | RealtimeModelName
-    | Model3dName;
+    | Model3dName
+    | OcrServiceId;
 
 export const VIDEO_CAPABILITIES = [
     "start_frame",
@@ -663,6 +666,7 @@ const MODEL_REGISTRY = {
     ...EMBEDDING_SERVICES,
     ...REALTIME_SERVICES,
     ...MODEL3D_SERVICES,
+    ...OCR_SERVICES,
 } as Record<ModelName, ModelDefinition>;
 
 /**

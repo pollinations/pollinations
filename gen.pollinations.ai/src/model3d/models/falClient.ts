@@ -11,11 +11,14 @@
  * verify against each model's /api docs page if output extraction fails).
  */
 
+import { extractUpstreamMessage } from "@shared/error.ts";
 import { sleep } from "../../image/util.ts";
+import { providerJob } from "../../image/utils/providerJob.ts";
 import { getModel3dEnv } from "../env.ts";
 
 const QUEUE_BASE = "https://queue.fal.run";
-const POLL_INTERVAL_MS = 5000;
+// Matches the generation coordinator, which resumes a saved job until then.
+const MAX_WAIT_MS = 60 * 60_000;
 
 export class FalError extends Error {
     constructor(
@@ -28,13 +31,14 @@ export class FalError extends Error {
     }
 }
 
-interface FalQueueSubmitResponse {
+interface FalQueueJob {
     status_url: string;
     response_url: string;
 }
 
 interface FalQueueStatusResponse {
-    status: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED";
+    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
+    error?: string;
 }
 
 export interface FalModelMesh {
@@ -47,6 +51,8 @@ export interface FalModelMesh {
 export interface RunFalJobOptions {
     endpoint: string;
     input: Record<string, unknown>;
+    /** Gives up sooner than the shared 60-minute limit. */
+    timeoutMs?: number;
 }
 
 function requireFalApiKey(): string {
@@ -69,27 +75,79 @@ export async function runFalJobResponse(
     opts: RunFalJobOptions,
     apiKey = requireFalApiKey(),
 ): Promise<Response> {
-    const submitted = await falFetch(apiKey, {
-        method: "POST",
-        url: `${QUEUE_BASE}/${opts.endpoint}`,
-        body: opts.input,
-    });
-    const submission = (await submitted.json()) as FalQueueSubmitResponse;
-
-    // Fal still runs and bills a job we stop polling, so wait until it
-    // finishes. The durable generation alarm bounds the wait.
-    while (true) {
-        await sleep(POLL_INTERVAL_MS);
-        const polled = await falFetch(apiKey, {
-            method: "GET",
-            url: submission.status_url,
+    const job = providerJob.getStore();
+    const started = Date.now();
+    // The hour counts from admission, so a resumed job keeps it; a caller's
+    // own shorter limit counts from this attempt.
+    const deadline = Math.min(
+        (job?.admittedAt ?? started) + MAX_WAIT_MS,
+        started + (opts.timeoutMs ?? MAX_WAIT_MS),
+    );
+    // A rejoin after a generation step's cutoff polls the saved job instead
+    // of paying for a second one.
+    let queued = job?.id ? (JSON.parse(job.id) as FalQueueJob) : undefined;
+    if (!queued) {
+        const submitted = await falFetch(apiKey, deadline, {
+            method: "POST",
+            url: `${QUEUE_BASE}/${opts.endpoint}`,
+            body: opts.input,
         });
-        const status = (await polled.json()) as FalQueueStatusResponse;
-        if (status.status === "COMPLETED") {
-            return falFetch(apiKey, {
-                method: "GET",
-                url: submission.response_url,
+        const { status_url, response_url } = (await submitted
+            .json()
+            .catch(() => ({}))) as Partial<FalQueueJob>;
+        if (!status_url || !response_url) {
+            throw new FalError("fal.ai returned no job URLs", 502);
+        }
+        queued = { status_url, response_url };
+        await job?.onSubmitted(JSON.stringify(queued));
+    }
+
+    // Fal still runs and bills a job we stop polling, so a failed or
+    // unreadable status read only skips that poll, until the deadline. Fal
+    // reports a failed job as COMPLETED; its result read then returns the
+    // error, which is why that read retries only twice. Fast image jobs
+    // finish in seconds.
+    while (true) {
+        await sleep(
+            Math.min(
+                Date.now() - started < 10_000 ? 1000 : 5000,
+                Math.max(0, deadline - Date.now()),
+            ),
+        );
+        const polled = await falFetch(apiKey, deadline, {
+            method: "GET",
+            url: queued.status_url,
+        })
+            .then(
+                (response) =>
+                    response.json() as Promise<FalQueueStatusResponse>,
+            )
+            .catch((error: unknown) => {
+                if (
+                    error instanceof FalError &&
+                    !isTransient(error.status ?? 502)
+                )
+                    throw error;
+                if (Date.now() >= deadline) {
+                    throw new FalError("fal.ai job timed out", 504);
+                }
+                return undefined;
             });
+        if (!polled?.status) continue;
+        const { status, error } = polled;
+        if (status === "COMPLETED") {
+            return falFetch(
+                apiKey,
+                deadline,
+                { method: "GET", url: queued.response_url },
+                2,
+            );
+        }
+        if (status !== "IN_QUEUE" && status !== "IN_PROGRESS") {
+            throw new FalError(
+                error || `fal.ai job ended with status ${status}`,
+                502,
+            );
         }
     }
 }
@@ -114,38 +172,55 @@ export function extractFalModelMesh(
 
 async function falFetch(
     apiKey: string,
+    deadline: number,
     args: {
         method: "GET" | "POST";
         url: string;
         body?: Record<string, unknown>;
     },
+    retries = 0,
 ): Promise<Response> {
     const headers: Record<string, string> = {
         Authorization: `Key ${apiKey}`,
     };
     if (args.body) headers["Content-Type"] = "application/json";
 
-    const response = await fetch(args.url, {
-        method: args.method,
-        headers,
-        body: args.body ? JSON.stringify(args.body) : undefined,
-    });
-
-    if (!response.ok) {
-        const text = await response.text().catch(() => "<no body>");
+    for (let attempt = 0; ; attempt++) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new FalError("fal.ai job timed out", 504);
+        const response = await fetch(args.url, {
+            method: args.method,
+            headers,
+            body: args.body ? JSON.stringify(args.body) : undefined,
+            signal: AbortSignal.timeout(remaining),
+        }).catch((error: unknown) => error as Error);
+        if (response instanceof Response && response.ok) return response;
+        const transient =
+            !(response instanceof Response) || isTransient(response.status);
+        if (transient && attempt < retries) {
+            if (response instanceof Response)
+                await response.body?.cancel().catch(() => undefined);
+            await sleep(1000);
+            continue;
+        }
+        if (!(response instanceof Response)) {
+            throw new FalError(
+                `fal.ai ${args.method} ${args.url} failed: ${response.message}`,
+                Date.now() >= deadline ? 504 : 502,
+            );
+        }
+        // Kept whole: rejected-after-generation checks read it to bill.
+        // A fal 4xx keeps its status; any fal 5xx is our bad gateway.
+        const text = await response.text().catch(() => "");
         throw new FalError(
-            `fal.ai ${args.method} ${args.url} failed (HTTP ${response.status}): ${text}`,
-            classifyFalHttpStatus(response.status),
+            (text && extractUpstreamMessage(text)) ||
+                `fal.ai ${args.method} failed (HTTP ${response.status})`,
+            response.status >= 500 ? 502 : response.status,
             text,
         );
     }
-    return response;
 }
 
-export function classifyFalHttpStatus(httpStatus: number): number {
-    // 429 → 429 so clients can back off. 400/422 → pass through (input
-    // validation). Other 4xx and all 5xx → 502 (our config / upstream outage).
-    if (httpStatus === 429) return 429;
-    if (httpStatus === 400 || httpStatus === 422) return httpStatus;
-    return 502;
+function isTransient(status: number): boolean {
+    return status === 429 || status >= 500;
 }

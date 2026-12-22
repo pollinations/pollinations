@@ -534,7 +534,14 @@ const models: ModelDefinition[] = [
     },
     {
         name: "openai/gpt-6.3-astra",
-        config: portkeyConfig["gpt-6.3-astra-openai"],
+        config: portkeyConfig["gpt-6.3-astra"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.3-astra:aws",
+        config: portkeyConfig["gpt-6.3-astra-bedrock"],
         transform: omitOpenAISampling,
         reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
@@ -945,6 +952,17 @@ const models: ModelDefinition[] = [
     {
         name: "anthropic/claude-sonnet-5.5:aws",
         config: portkeyConfig["anthropic/claude-sonnet-5.5:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-sonnet-5.6",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6"],
+        // Reasoning is mandatory on this route and sampling params are rejected.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-sonnet-5.6:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {

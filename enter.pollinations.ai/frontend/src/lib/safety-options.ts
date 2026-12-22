@@ -44,25 +44,18 @@ export const SAFETY_OPTIONS: Record<
 /** Checks in one group run in one scan, so one or both cost the same. */
 export const SAFETY_GROUPS: {
     title: string;
-    summary: string;
     features: SafetyFeature[];
 }[] = [
     {
         title: "Private data",
-        summary:
-            "Redacts detected personal data or blocks prompts containing secrets. One or both checks cost the same.",
         features: ["privacy", "secrets"],
     },
     {
-        title: "Harmful content",
-        summary:
-            "Checks for sexual content, violence, hate and insults. One or both checks cost the same.",
+        title: "Harmful text",
         features: ["sexual", "violence"],
     },
     {
         title: "Prompt attacks",
-        summary:
-            "Checks for attempts to override instructions and requests for help with crime, harm or fraud.",
         features: ["shield"],
     },
 ];

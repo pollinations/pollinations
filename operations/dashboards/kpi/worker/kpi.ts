@@ -23,7 +23,7 @@ async function fetchTinybird(
     env: Env["Bindings"],
     pipe: string,
     params: Record<string, string | number> = {},
-    ttl = TINYBIRD_CACHE_TTL,
+    finishedWeek = false,
 ): Promise<{
     data: unknown[];
     error?: string;
@@ -45,6 +45,32 @@ async function fetchTinybird(
         return { data: json.data };
     }
 
+    const cacheAtEdge = (data: unknown[], ttl: number) =>
+        cache.put(
+            cacheKey,
+            Response.json(
+                { data },
+                {
+                    headers: { "Cache-Control": `public, max-age=${ttl}` },
+                },
+            ),
+        );
+
+    // Share finished weeks across locations without restarting their seven-day TTL.
+    const weeks = finishedWeek ? env.KPI_FINISHED_WEEKS : undefined;
+    if (weeks) {
+        const saved = await weeks
+            .get<{ data: unknown[]; expiresAt: number }>(cacheKey.url, "json")
+            .catch(() => null);
+        if (saved && Array.isArray(saved.data)) {
+            const remaining = saved.expiresAt - Math.floor(Date.now() / 1000);
+            if (remaining > 0 && remaining <= FINISHED_WEEK_CACHE_TTL) {
+                await cacheAtEdge(saved.data, remaining).catch(() => {});
+                return { data: saved.data };
+            }
+        }
+    }
+
     const headers = { Authorization: `Bearer ${env.TINYBIRD_READ_TOKEN}` };
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -52,13 +78,20 @@ async function fetchTinybird(
             const res = await fetch(url, { headers });
             if (res.ok) {
                 const json = (await res.json()) as { data: unknown[] };
-                // Cache successful responses at the edge
-                const cacheResponse = new Response(JSON.stringify(json), {
-                    headers: {
-                        "Cache-Control": `public, max-age=${ttl}`,
-                    },
-                });
-                await cache.put(cacheKey, cacheResponse);
+                if (!Array.isArray(json.data))
+                    throw new Error("Missing Tinybird data");
+                const ttl = finishedWeek
+                    ? FINISHED_WEEK_CACHE_TTL
+                    : TINYBIRD_CACHE_TTL;
+                const expiresAt = Math.floor(Date.now() / 1000) + ttl;
+                await Promise.allSettled([
+                    cacheAtEdge(json.data, ttl),
+                    weeks?.put(
+                        cacheKey.url,
+                        JSON.stringify({ data: json.data, expiresAt }),
+                        { expiration: expiresAt },
+                    ),
+                ]);
                 return { data: json.data };
             }
             const body = await res.text();
@@ -137,7 +170,7 @@ async function fetchTinybirdByWeek(
             env,
             pipe,
             { start_date: monday },
-            finished ? FINISHED_WEEK_CACHE_TTL : TINYBIRD_CACHE_TTL,
+            finished,
         );
         if (result.error) {
             errors.push(`${monday}: ${result.error}`);

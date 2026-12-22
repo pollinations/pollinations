@@ -699,7 +699,11 @@ export const track = (eventType: EventType) =>
                     billedPrice,
                     errorTracking:
                         responseTracking.errorTracking ??
-                        collectErrorData(response.status, c.get("error")),
+                        collectErrorData(
+                            response.status,
+                            c.get("error"),
+                            !!modelInfo.communityEndpoint,
+                        ),
                 });
 
                 if (
@@ -2143,7 +2147,28 @@ type ErrorData = {
     // errorStack and errorDetails removed to reduce D1 memory usage
 };
 
-export function collectErrorData(status: number, error?: Error): ErrorData {
+/**
+ * Why the generation coordinator failed, as a fixed label: the RPC error's own
+ * text can hold request content, so it is never recorded.
+ */
+function coordinationFailure(error?: Error): string | undefined {
+    if (error?.message !== "Generation coordination is unavailable") return;
+    const cause = error.cause as
+        | { overloaded?: boolean; durableObjectReset?: boolean }
+        | undefined;
+    if (cause?.overloaded) return "overloaded";
+    if (cause?.durableObjectReset) return "reset";
+    return cause instanceof Error &&
+        /^network connection lost/i.test(cause.message)
+        ? "connection lost"
+        : "other";
+}
+
+export function collectErrorData(
+    status: number,
+    error?: Error,
+    communityModel = false,
+): ErrorData {
     if (status < 400 && !error) return {};
     let source: string | undefined;
     let explicitCode: string | undefined;
@@ -2155,6 +2180,8 @@ export function collectErrorData(status: number, error?: Error): ErrorData {
             if (code) explicitCode ??= `CLOUDFLARE_${code}`;
         }
     }
+    // My Models shows a community model's source to its owner as a hostname.
+    if (!communityModel) source ??= coordinationFailure(error);
     if (error instanceof PaymentRequiredError) explicitCode = error.errorCode;
     // Failed fallback attempts can carry the status on a plain service error.
     const upstreamStatus =

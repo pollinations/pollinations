@@ -1,9 +1,10 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
@@ -188,7 +189,6 @@ export async function callHappyWanFalAPI(
             ? "image-to-video"
             : "text-to-video";
     const endpoint = `alibaba/happy-wan/${variant === "prime" ? "prime/" : ""}${mode}`;
-    const headers = { Authorization: `Key ${key}` };
     const resolution = params.resolution ?? "480p";
     const duration = params.duration ?? 5;
     const audio = params.audio ?? true;
@@ -219,41 +219,11 @@ export async function callHappyWanFalAPI(
               reference_audio_urls: params.reference_audios,
           };
     const unitCost = await falUnitPrice(endpoint, key);
-    const submission = await fetchUpstream(
-        `https://queue.fal.run/${endpoint}`,
-        {
-            method: "POST",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify(body),
-            errorLabel: "HappyWan fal submission failed",
-        },
-    );
-    const { status_url, response_url } = (await submission.json()) as {
-        status_url?: string;
-        response_url?: string;
-    };
-    if (!status_url || !response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "HappyWan fal returned no job URLs",
-        });
-    }
-    for (;;) {
-        const response = await fetchUpstream(status_url, {
-            headers,
-            errorLabel: "HappyWan fal status check failed",
-        });
-        const { status } = (await response.json()) as { status?: string };
-        if (status === "COMPLETED") break;
-        if (status !== "IN_QUEUE" && status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: "HappyWan fal generation failed",
-            });
-        }
-        await sleep(2000);
-    }
-    const response = await fetchUpstream(response_url, {
-        headers,
-        errorLabel: "HappyWan fal result fetch failed",
+    const response = await runFalJobResponse(
+        { endpoint, input: body },
+        key,
+    ).catch((error) => {
+        throw toUpstreamError(error, "HappyWan fal generation failed");
     });
     const units = falBillableUnits(response);
     const result = (await response.json()) as {

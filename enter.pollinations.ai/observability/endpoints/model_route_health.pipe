@@ -28,7 +28,7 @@ fact).
 `errors_402` is the part of `errors_4xx` refused for balance or key budget
 before the model was called, so it says nothing about the model itself. Upstream
 402s are stored as 502 (`remapUpstreamStatus`), so every 402 here is our own
-billing check.
+billing check. `errors_429` is the rate-limited part of `errors_4xx`.
 
 Column names match `model_health` so consumers reuse one health rule for both.
 Traffic defaults to all for existing API and catalog consumers. Model Monitor
@@ -86,6 +86,11 @@ SQL >
             countIf(is_final AND response_status = 402),
             countIf(response_status = 402)
         ) as errors_402,
+        if(
+            GROUPING(model_used) = 1,
+            countIf(is_final AND response_status = 429),
+            countIf(response_status = 429)
+        ) as errors_429,
         if(
             GROUPING(model_used) = 1,
             countIf(is_final AND response_status >= 500),

@@ -259,24 +259,15 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                     className="w-full"
                     align="left"
                     requestBadge={
-                        isGuardrails ? (
-                            <span className="flex items-center gap-1 whitespace-nowrap text-xs text-theme-text-muted sm:gap-1.5">
-                                <BalanceAccessChip
-                                    access="quest"
-                                    explanation={GUARDRAILS_BALANCE}
-                                />
-                                <span className="max-sm:sr-only">or</span>
-                                <BalanceAccessChip
-                                    access="paid"
-                                    explanation={GUARDRAILS_BALANCE}
-                                />
-                            </span>
-                        ) : (
-                            <BalanceAccessChip
-                                access={showPaidOnly ? "paid" : "quest"}
-                                freeModel={model.free}
-                            />
-                        )
+                        <BalanceAccessChip
+                            access={
+                                showPaidOnly && !isGuardrails ? "paid" : "quest"
+                            }
+                            freeModel={model.free}
+                            explanation={
+                                isGuardrails ? GUARDRAILS_BALANCE : undefined
+                            }
+                        />
                     }
                     hasTools={pollinationsTools}
                     requestEstimate={

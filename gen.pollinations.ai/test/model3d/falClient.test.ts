@@ -306,7 +306,7 @@ describe("runFalJob", () => {
         ).rejects.toMatchObject({ name: "FalError", status: 429 });
     });
 
-    it("keeps the provider's server error status", async () => {
+    it("maps a provider server error to 502", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(JSON.stringify({ detail: "Server error" }), {
                 status: 500,
@@ -315,6 +315,6 @@ describe("runFalJob", () => {
 
         await expect(
             runFalJob({ endpoint: "fal-ai/triposr", input: {} }),
-        ).rejects.toMatchObject({ name: "FalError", status: 500 });
+        ).rejects.toMatchObject({ name: "FalError", status: 502 });
     });
 });

@@ -210,11 +210,12 @@ async function falFetch(
             );
         }
         // Kept whole: rejected-after-generation checks read it to bill.
+        // A fal 4xx keeps its status; any fal 5xx is our bad gateway.
         const text = await response.text().catch(() => "");
         throw new FalError(
             (text && extractUpstreamMessage(text)) ||
                 `fal.ai ${args.method} failed (HTTP ${response.status})`,
-            response.status,
+            response.status >= 500 ? 502 : response.status,
             text,
         );
     }

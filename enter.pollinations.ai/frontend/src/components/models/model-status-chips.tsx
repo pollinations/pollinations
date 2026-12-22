@@ -21,8 +21,6 @@ type ModelStatusChipsProps = {
     showNew: boolean;
     showAlpha: boolean;
     alphaTooltip?: boolean;
-    health?: ModelHealth;
-    communityProxy?: boolean;
     verified?: boolean;
 };
 
@@ -33,39 +31,36 @@ type BalanceAccessChipProps = {
     explanation?: string;
 };
 
-const healthStyles = {
+// The dot carries the colour; the text joins in only when there is a problem.
+const healthStates = {
     healthy: {
-        className: "text-intent-success-text",
         label: "Healthy",
+        dot: "bg-intent-success-text",
+        text: "text-theme-text-muted",
     },
     degraded: {
-        className: "text-intent-warning-text",
         label: "Degraded",
+        dot: "bg-intent-warning-text",
+        text: "text-intent-warning-text",
     },
     down: {
-        className: "text-intent-danger-text",
         label: "Down",
+        dot: "bg-intent-danger-text",
+        text: "text-intent-danger-text",
     },
     unknown: {
-        className: "text-theme-text-muted",
         label: "No data",
+        dot: "bg-theme-text-muted/50",
+        text: "text-theme-text-muted",
     },
 } as const;
 
-export function ModelHealthIcon({
-    status = "healthy",
-    className = "h-5 w-5",
-}: {
-    status?: ModelHealth["status"];
-    className?: string;
-}) {
-    const activeBars = { healthy: 3, degraded: 2, down: 1, unknown: 0 }[status];
-
+export function ModelHealthIcon() {
     return (
         <svg
             aria-hidden="true"
             viewBox="0 0 24 24"
-            className={className}
+            className="h-5 w-5"
             fill="currentColor"
         >
             {[6, 11, 16].map((height, index) => (
@@ -76,7 +71,6 @@ export function ModelHealthIcon({
                     width="4"
                     height={height}
                     rx="2"
-                    opacity={index < activeBars ? 1 : 0.3}
                 />
             ))}
         </svg>
@@ -87,62 +81,42 @@ const healthNumber = new Intl.NumberFormat("en", {
     maximumFractionDigits: 1,
 });
 
-export function ModelHealthIndicator({
+/** A dot rather than a tag, so it is not mistaken for the balance chip. */
+export function ModelHealthStatus({
     health,
     communityProxy,
-    showLabel = false,
 }: {
     health: ModelHealth;
     communityProxy: boolean;
-    /** The state's name beside the bars, in its colour, where there is room
-     * for it. */
-    showLabel?: boolean;
 }) {
-    const { className, label } = healthStyles[health.status];
-    const sample = communityProxy
-        ? `last ${health.requests} eligible requests · up to 7 days`
-        : "last 24 hours";
-    // The label already names the state; the tooltip then adds only the rest.
+    const rate = health.success_rate;
+    const status = rate == null ? "unknown" : health.status;
+    const { label, dot, text } = healthStates[status];
+    const period = communityProxy ? "last 7 days" : "last 24 hours";
+    // The text already names the state; the tooltip adds only the rest.
     const facts =
-        health.status === "unknown" || health.success_rate == null
-            ? communityProxy
-                ? "last 7 days"
-                : "last 24 hours"
-            : `${healthNumber.format(health.success_rate)}% success · ${sample}`;
-    const shownLabel =
-        health.status === "unknown" || health.success_rate == null
-            ? "No data"
-            : label;
-    const detail = showLabel ? facts : `${shownLabel} · ${facts}`;
+        rate == null || status === "unknown"
+            ? period
+            : `${healthNumber.format(rate)}% success · ${
+                  communityProxy
+                      ? `last ${health.requests} eligible requests · up to 7 days`
+                      : period
+              }`;
 
     return (
         <Tooltip
-            content={detail}
-            ariaLabel={`${shownLabel} · ${facts}`}
+            content={facts}
+            ariaLabel={`${label} · ${facts}`}
             tapEnabled
             displayContents
         >
-            {showLabel ? (
-                // A reading, not a tag: no badge behind it, the bars (lit by
-                // state) and the state's name in its colour.
-                <span
-                    aria-hidden="true"
-                    className={`inline-flex shrink-0 items-center gap-1 text-xs font-medium ${className}`}
-                >
-                    <ModelHealthIcon
-                        status={health.status}
-                        className="h-4 w-4 shrink-0"
-                    />
-                    {shownLabel}
-                </span>
-            ) : (
-                <span
-                    aria-hidden="true"
-                    className={`inline-flex h-5 w-5 items-center justify-center ${className}`}
-                >
-                    <ModelHealthIcon status={health.status} />
-                </span>
-            )}
+            <span
+                aria-hidden="true"
+                className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${text}`}
+            >
+                <span className={`size-2 rounded-full ${dot}`} />
+                {label}
+            </span>
         </Tooltip>
     );
 }
@@ -151,22 +125,14 @@ export const ModelStatusChips: FC<ModelStatusChipsProps> = ({
     showNew,
     showAlpha,
     alphaTooltip = true,
-    health,
-    communityProxy = false,
     verified = false,
 }) => {
-    if (!showNew && !showAlpha && !health && !verified) return null;
+    if (!showNew && !showAlpha && !verified) return null;
 
     const alphaTooltipLabel = "Alpha model. Experimental and may be unstable.";
 
     return (
         <span className="inline-flex min-w-0 flex-wrap items-center gap-1.5">
-            {health && (
-                <ModelHealthIndicator
-                    health={health}
-                    communityProxy={communityProxy}
-                />
-            )}
             {verified && (
                 <Tooltip
                     triggerAs="span"

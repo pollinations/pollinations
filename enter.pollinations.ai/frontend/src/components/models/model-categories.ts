@@ -10,6 +10,7 @@ export const MODEL_CATEGORY_ORDER: ModelCategory[] = [
     "audio",
     "realtime",
     "embedding",
+    "safety",
 ];
 
 export const CATEGORY_LABELS: Record<ModelCategory, string> = {
@@ -21,4 +22,6 @@ export const CATEGORY_LABELS: Record<ModelCategory, string> = {
     audio: "Audio",
     realtime: "Realtime",
     embedding: "Embedding",
+    // Not "Safety": these are models, not the safety checks a key can add.
+    safety: "Safety models",
 };

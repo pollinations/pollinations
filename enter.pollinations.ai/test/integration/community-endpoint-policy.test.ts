@@ -554,7 +554,12 @@ describe("community endpoint configuration policy", () => {
             systemPrompt: "Answer briefly.",
         };
 
-        for (const baseModel of ["no-such/model-xyz", "flux"]) {
+        for (const baseModel of [
+            "no-such/model-xyz",
+            "flux",
+            "amazon/bedrock-guardrails",
+            "qwen/qwen3guard-gen-8b",
+        ]) {
             const rejected = await request("POST", "", {
                 ...agent,
                 baseModel,

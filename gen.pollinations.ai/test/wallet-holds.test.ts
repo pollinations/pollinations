@@ -481,7 +481,7 @@ describe("text attempt cost", () => {
         ).toBe(2_000_000);
     });
 
-    it("sizes Responses and decision requests the same way", () => {
+    it("sizes Responses, decision and safety requests the same way", () => {
         const reader = (category: string) =>
             model({
                 category,
@@ -499,6 +499,9 @@ describe("text attempt cost", () => {
                 state: "x".repeat(4000),
                 questions: [],
             }),
+        ).toBeGreaterThan(1000);
+        expect(
+            textAttemptCost(reader("safety"), { input: "x".repeat(4000) }),
         ).toBeGreaterThan(1000);
     });
 

@@ -333,7 +333,9 @@ function GrantPage() {
                 <div className="break-words">
                     <Text size="sm" weight="semibold" tone="strong">
                         {category
-                            ? `${CATEGORY_LABELS[category]} models`
+                            ? category === "safety"
+                                ? CATEGORY_LABELS.safety
+                                : `${CATEGORY_LABELS[category]} models`
                             : model
                               ? displayName(model)
                               : accountPermissions.find(

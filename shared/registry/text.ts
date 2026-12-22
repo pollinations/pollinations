@@ -5188,7 +5188,7 @@ const TEXT_BASE_SERVICES = {
         aliases: ["qwen3guard-gen-8b", "qwen-safety"],
         provider: "ovhcloud",
         publisher: "Qwen",
-        category: "text",
+        category: "safety",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,

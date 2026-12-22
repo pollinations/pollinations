@@ -262,7 +262,9 @@ describe("key permissions layout", () => {
             <Editor visiblePermissions={new Set(["machines"])} />,
         );
         expect(html).toContain("Run hosted sandboxes");
-        expect(html).not.toContain("Publish sites on pollinations.app");
+        expect(html).not.toContain(
+            "Publish and delete sites on pollinations.app",
+        );
         expect(html).not.toContain("See your name and email");
         expect(html).not.toContain("Manage keys, agents and models");
     });
@@ -271,7 +273,7 @@ describe("key permissions layout", () => {
         const html = renderToStaticMarkup(
             <Editor visiblePermissions={new Set(["sites"])} />,
         );
-        expect(html).toContain("Publish sites on pollinations.app");
+        expect(html).toContain("Publish and delete sites on pollinations.app");
         expect(html).not.toContain("Run hosted sandboxes");
     });
 });

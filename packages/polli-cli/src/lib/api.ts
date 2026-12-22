@@ -44,7 +44,7 @@ const PERMISSION_HINTS: Record<string, string> = {
     keys: "Your login didn't allow managing keys, agents and models. Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
     machines:
         'Your login didn\'t allow sandboxes. Run `polli auth login` again and tick "Run hosted sandboxes".',
-    sites: 'Your login didn\'t allow sites. Run `polli auth login` again and tick "Publish sites on pollinations.app".',
+    sites: 'Your login didn\'t allow sites. Run `polli auth login` again and tick "Publish and delete sites on pollinations.app".',
 };
 
 const permissionHint = (status: number, text: string) => {

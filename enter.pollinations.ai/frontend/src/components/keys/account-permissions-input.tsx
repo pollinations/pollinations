@@ -26,7 +26,7 @@ export const accountPermissions = [
     {
         id: "sites",
         section: "tools",
-        label: "Publish sites on pollinations.app",
+        label: "Publish and delete sites on pollinations.app",
     },
 ] as const;
 

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
+import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,8 +61,13 @@ describe("runAgentFile", () => {
 
 describe("agent types", () => {
     it("type-checks an example agent", () => {
-        execFileSync("npx", ["tsc", "--noEmit", "-p", "tsconfig.json"], {
-            cwd: join(import.meta.dirname, "../.."),
-        });
+        const tsc = createRequire(import.meta.url).resolve(
+            "typescript/bin/tsc",
+        );
+        execFileSync(
+            process.execPath,
+            [tsc, "--noEmit", "-p", "tsconfig.json"],
+            { cwd: join(import.meta.dirname, "../..") },
+        );
     });
 });

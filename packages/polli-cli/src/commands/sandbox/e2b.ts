@@ -49,6 +49,7 @@ export const createSandbox = (
     templateID: string,
     timeout = LEASE_SECONDS,
     autoResume = false,
+    publish = false,
 ) =>
     gen<Connection>(`${E2B_PATH}/sandboxes`, {
         method: "POST",
@@ -57,6 +58,7 @@ export const createSandbox = (
             timeout,
             autoPause: true,
             ...(autoResume && { autoResume: { enabled: true } }),
+            ...(publish && { publish }),
         },
     });
 

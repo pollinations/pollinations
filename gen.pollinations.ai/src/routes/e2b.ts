@@ -108,8 +108,9 @@ const MAX_RUN_MS = 24 * 60 * 60_000;
 const DEFAULT_TIMEOUT_SECONDS = 300;
 // What `polli auth login` asks for, except `keys`: every process in the box can
 // read the login, and `keys` would let it raise any key's budget. polli's
-// harnesses then use the login itself instead of keys of their own.
-const POLLI_PERMISSIONS = ["profile", "usage", "machines", "publish"];
+// harnesses then use the login itself instead of keys of their own. `publish`
+// is only added when the create asks for it.
+const POLLI_PERMISSIONS = ["profile", "usage", "machines"];
 // E2B takes a timeout as 32-bit seconds.
 const MAX_TIMEOUT_SECONDS = 2 ** 31 - 1;
 // A timeout longer than 10 minutes keeps the sandbox: E2B gets 10 minutes at a
@@ -156,6 +157,8 @@ type NewSandbox = {
     autoResume?: { enabled?: boolean };
     // Not E2B's: see idleTimeoutOf.
     idleTimeout?: number;
+    // Not E2B's: gives the box's polli login `publish`.
+    publish?: boolean;
     iam?: unknown;
     volumeMounts?: unknown[];
 };
@@ -757,8 +760,11 @@ function noteRequestActivity(
 // has, and from a caller with a budget a budget of 0: the box's rent is billed
 // to the caller's budget, so the caller keeps all of it. Returns what the
 // caller must do then to fund the box key.
-async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
+async function logIn(c: E2bContext, sandbox: CreatedSandbox, publish: boolean) {
     const callerKey = c.var.auth.apiKey;
+    const permissions = publish
+        ? [...POLLI_PERMISSIONS, "publish"]
+        : POLLI_PERMISSIONS;
     const budgeted = typeof callerKey?.pollenBalance === "number";
     const created = await c.env.ENTER.fetch(
         `${isIsolatedStaging(c.env) ? STAGING_WORKERS.enter : PUBLIC_URLS.enter.production}/api/account/keys`,
@@ -772,10 +778,10 @@ async function logIn(c: E2bContext, sandbox: CreatedSandbox) {
                 name: `polli-sandbox-${sandbox.sandboxID}`,
                 type: "secret",
                 accountPermissions: callerKey
-                    ? POLLI_PERMISSIONS.filter((permission) =>
+                    ? permissions.filter((permission) =>
                           callerKey.permissions?.account?.includes(permission),
                       )
-                    : POLLI_PERMISSIONS,
+                    : permissions,
                 ...(budgeted && { pollenBudget: 0 }),
             }),
         },
@@ -859,8 +865,10 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
         .post("/v2/sandboxes", sandboxDocs.create)
         .on("POST", ["/sandboxes", "/v2/sandboxes"], async (c) => {
             const startTime = new Date();
-            const { idleTimeout, autoResume, ...body } =
+            const { idleTimeout, autoResume, publish, ...body } =
                 await readJson<NewSandbox>(c);
+            const publishes = publish === true;
+            if (publishes) requireAccountPermission(c, "publish");
             if (body.iam || body.volumeMounts?.length) {
                 throw new HTTPException(400, {
                     message: "iam and volumeMounts are not supported.",
@@ -960,7 +968,7 @@ const sandboxApi = (keeper: boolean, ...authenticate: MiddlewareHandler[]) =>
             let notice: string | undefined;
             if (template) {
                 try {
-                    notice = await logIn(c, created);
+                    notice = await logIn(c, created, publishes);
                 } catch {
                     // The sandbox still works; `polli auth login` in it logs in.
                     c.var.log.error("Sandbox login failed");

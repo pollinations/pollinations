@@ -45,7 +45,7 @@ const PERMISSION_HINTS: Record<string, string> = {
     machines:
         'Your login didn\'t allow sandboxes. Run `polli auth login` again and tick "Run hosted sandboxes".',
     publish:
-        'Your login didn\'t allow agents, models and sites. Run `polli auth login` again and tick "Publish agents, models and sites (including private ones)".',
+        'Your login didn\'t allow agents, models and sites. Run `polli auth login` again and tick "Manage agents, models and sites".',
 };
 
 const permissionHint = (status: number, text: string) => {

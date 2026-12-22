@@ -77,13 +77,22 @@ export const sandboxCommand = new Command("sandbox")
                 "--auto-resume",
                 "Resume it when a request reaches one of its ports while paused, 5 minutes prepaid per resume (E2B templates)",
             )
+            .option(
+                "--publish",
+                "Let its polli login manage your agents, models and sites, including private ones",
+            )
             .action(
                 async (
                     template: string,
                     {
                         timeout,
                         autoResume,
-                    }: { timeout?: number; autoResume?: boolean },
+                        publish,
+                    }: {
+                        timeout?: number;
+                        autoResume?: boolean;
+                        publish?: boolean;
+                    },
                 ) => {
                     requireKey();
                     try {
@@ -91,6 +100,7 @@ export const sandboxCommand = new Command("sandbox")
                             template,
                             timeout,
                             autoResume,
+                            publish,
                         );
                         try {
                             setupSsh();

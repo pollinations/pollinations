@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { expect, it } from "vitest";
 import migrationSql from "../drizzle/0112_publish_permission.sql?raw";
 
-it("adds publish to keys that have keys or machines, once", async () => {
+it("adds publish only to keys that have keys, once", async () => {
     await env.DB.prepare(
         "CREATE TABLE publish_permission_apikey (id TEXT PRIMARY KEY, permissions TEXT)",
     ).run();
@@ -10,11 +10,11 @@ it("adds publish to keys that have keys or machines, once", async () => {
         machines: '{"models":["text"],"account":["usage","machines"]}',
         keys: '{"account":["keys"]}',
         keysAndMachines: '{"account":["keys","machines"]}',
-        done: '{"account":["machines","publish"]}',
+        done: '{"account":["keys","publish"]}',
         usage: '{"account":["usage"]}',
-        model: '{"models":["machines"],"account":["usage"]}',
-        noAccount: '{"models":["machines"]}',
-        invalid: '{"account":["machines"]',
+        model: '{"models":["keys"],"account":["usage"]}',
+        noAccount: '{"models":["keys"]}',
+        invalid: '{"account":["keys"]',
         none: null,
     };
     await env.DB.batch(
@@ -39,8 +39,6 @@ it("adds publish to keys that have keys or machines, once", async () => {
         Object.fromEntries(results.map((row) => [row.id, row.permissions])),
     ).toEqual({
         ...rows,
-        machines:
-            '{"models":["text"],"account":["usage","machines","publish"]}',
         keys: '{"account":["keys","publish"]}',
         keysAndMachines: '{"account":["keys","machines","publish"]}',
     });

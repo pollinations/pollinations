@@ -1311,7 +1311,7 @@ export interface AccountKey {
 }
 
 /** Key-scope permissions that can be granted on created keys. */
-export type KeyAccountPermission = "profile" | "usage" | "keys" | string;
+export type KeyAccountPermission = AccountPermission | string;
 
 /** Options for POST /account/keys */
 export interface CreateKeyOptions {

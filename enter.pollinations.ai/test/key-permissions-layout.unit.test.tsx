@@ -262,9 +262,7 @@ describe("key permissions layout", () => {
             <Editor visiblePermissions={new Set(["machines"])} />,
         );
         expect(html).toContain("Run hosted sandboxes");
-        expect(html).not.toContain(
-            "Publish agents, models and sites (including private ones)",
-        );
+        expect(html).not.toContain("Manage agents, models and sites");
         expect(html).not.toContain("See your name and email");
         expect(html).not.toContain("Manage keys and connectors");
     });
@@ -273,9 +271,7 @@ describe("key permissions layout", () => {
         const html = renderToStaticMarkup(
             <Editor visiblePermissions={new Set(["publish"])} />,
         );
-        expect(html).toContain(
-            "Publish agents, models and sites (including private ones)",
-        );
+        expect(html).toContain("Manage agents, models and sites");
         expect(html).not.toContain("Run hosted sandboxes");
     });
 });

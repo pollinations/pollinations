@@ -453,6 +453,8 @@ async function setUp(owner: TgUser, bot: TgUser) {
                 templateID: template,
                 timeout: KEEP_SECONDS,
                 autoPause: true,
+                // Barbara deploys sites with the box's login.
+                publish: true,
                 metadata: { name: `barbara-${bot.username}` },
             },
         });

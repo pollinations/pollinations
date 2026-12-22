@@ -14,7 +14,7 @@ This is different from hosting your own OpenAI-compatible model endpoint. It is 
 
 <p align="left"><img src="https://media.pollinations.ai/f5329a86-5beb-4746-8cee-f67aaa86f4ab" alt="Create agent dialog for a prompt agent with a base model and Exa Search MCP" width="560"></p>
 
-A linked GitHub username is required to create an agent. Private agents are visible and callable only by their owner. Unlisted agents are callable by anyone who knows their id but stay out of `/models`; callers pay for its model, tools and any selected safety checks. IDs are easy to guess, so keep confidential prompts private. Public listings require [community publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml). A new agent becomes callable within about two minutes; until then, requests for it return `400 Invalid model`.
+A linked GitHub username is required to create an agent. Private agents are visible and callable only by their owner. Unlisted agents are callable by anyone who knows their id but stay out of `/models`; callers pay for the agent's model, tools and any selected safety checks. IDs are easy to guess, so keep confidential prompts private. Public listings require [community publisher access](https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml). A new agent becomes callable within about two minutes; until then, requests for it return `400 Invalid model`.
 
 ## Prompt agent configuration
 

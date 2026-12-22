@@ -2,15 +2,20 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.62] - 2026-12-22
+## [5.1.0-alpha.63] - 2026-12-22
 
 ### Changed
 
-- `listSites()`, `deploySite()` and `deleteSite()` need the new `publish`
-  account permission instead of `machines`. It also covers the account's agents
-  and community models, which needed `keys`. `AccountPermission` and
-  `KeyAccountPermission` include `publish`. Existing keys with `keys` also get
-  `publish`; a key with only `machines` needs it added to manage sites.
+- `AccountPermission` and `KeyAccountPermission` include the new `publish`
+  permission. It covers the account's agents, community models and sites.
+  Agents and community models needed `keys` before; existing keys with `keys`
+  also get `publish`. `listSites()`, `deploySite()` and `deleteSite()` accept
+  `publish` or `machines`.
+
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Added
+- `safety` model category for the models served at `/v1/moderations`.
 
 ## [5.1.0-alpha.61] - 2026-12-19
 

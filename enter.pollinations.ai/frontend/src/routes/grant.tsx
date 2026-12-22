@@ -26,13 +26,14 @@ import {
     permissionWarnings,
 } from "../components/keys/account-permissions-input.tsx";
 import { KeySubject } from "../components/keys/key-subject.tsx";
+import { keyAllowsEntry } from "../components/keys/model-selection.ts";
 import type { ApiKey } from "../components/keys/types.ts";
 import {
     getCatalogDisplayName,
     getCatalogModelId,
 } from "../components/models/model-catalog.ts";
 import {
-    CATEGORY_LABELS,
+    categoryModelsLabel,
     MODEL_CATEGORY_ORDER,
 } from "../components/models/model-categories.ts";
 import type { ModelCategory } from "../components/models/types.ts";
@@ -166,10 +167,10 @@ function GrantPage() {
         };
     }, [userId, id, grant, agent, sig]);
 
+    const findListing = (modelId?: string) =>
+        catalog?.find((item) => getCatalogModelId(item) === modelId);
     const displayName = (modelId: string) => {
-        const listing = catalog?.find(
-            (item) => getCatalogModelId(item) === modelId,
-        );
+        const listing = findListing(modelId);
         return listing ? getCatalogDisplayName(listing, modelId) : modelId;
     };
     // Who asks sits on top: the key, then the agent gen signed for, if any.
@@ -224,9 +225,9 @@ function GrantPage() {
         return <AuthModalLoading title={title} />;
     }
 
-    const models = key.permissions?.models;
+    const modelCategory = findListing(model)?.category;
     const alreadyAllowed = modelEntry
-        ? !Array.isArray(models) || models.includes(modelEntry)
+        ? keyAllowsEntry(key.permissions?.models, modelEntry, modelCategory)
         : Boolean(permission && key.permissions?.account?.includes(permission));
 
     if (outcome !== "pending" || alreadyAllowed) {
@@ -291,7 +292,11 @@ function GrantPage() {
                                     // No model list already allows every model.
                                     if (
                                         Array.isArray(models) &&
-                                        !models.includes(modelEntry)
+                                        !keyAllowsEntry(
+                                            models,
+                                            modelEntry,
+                                            modelCategory,
+                                        )
                                     ) {
                                         await updateApiKey(id, {
                                             allowedModels: [
@@ -333,7 +338,7 @@ function GrantPage() {
                 <div className="break-words">
                     <Text size="sm" weight="semibold" tone="strong">
                         {category
-                            ? `${CATEGORY_LABELS[category]} models`
+                            ? categoryModelsLabel(category)
                             : model
                               ? displayName(model)
                               : accountPermissions.find(

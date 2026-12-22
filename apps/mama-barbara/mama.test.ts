@@ -191,7 +191,7 @@ test("the sign-in link fills in a $10 budget and keeps the code a string", () =>
     );
     assert.deepEqual(search, {
         user_code: "2E345678",
-        scope: "generate profile usage machines publish keys",
+        scope: "generate profile usage machines keys",
         budget: 10,
     });
 });
@@ -202,11 +202,7 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
         get: async () => ({ 42: owner }),
         put: async () => {},
     } as never);
-    let signIn = {
-        expiresAt: null,
-        pollenBudget: 5 as number | null,
-        permissions: { account: ["machines", "keys"] },
-    };
+    let signIn = { expiresAt: null, pollenBudget: 5 as number | null };
     const sent: string[] = [];
     const calls: string[] = [];
     t.mock.method(
@@ -267,7 +263,7 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
 
     // A day of rent plus $1 for her is the least that starts her box.
     for (const pollenBudget of [0, 1.5, 2.9]) {
-        signIn = { ...signIn, pollenBudget };
+        signIn = { expiresAt: null, pollenBudget };
         await newBot();
         assert.match(
             sent.at(-1) ?? "",
@@ -281,23 +277,17 @@ test("a new Barbara gets what the sign-in has left after a day of rent", async (
 
     // The $10 the sign-in page starts with sets her up with what's left
     // after a day of rent.
-    signIn = { ...signIn, pollenBudget: 10 };
+    signIn = { expiresAt: null, pollenBudget: 10 };
     await newBot();
-    const created = () =>
-        calls.find((call) => call.startsWith("POST /alpha/e2b/sandboxes"));
-    assert.match(created() ?? "", /"publish":false/);
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":8}'));
     calls.length = 0;
 
-    // Signed in without a budget and with `publish`: her box is made, its key
-    // gets hers and may publish.
-    signIn = {
-        expiresAt: null,
-        pollenBudget: null,
-        permissions: { account: ["machines", "keys", "publish"] },
-    };
+    // Signed in without a budget: her box is made and its key gets hers.
+    signIn = { expiresAt: null, pollenBudget: null };
     await newBot();
-    assert.match(created() ?? "", /"publish":true/);
+    assert.ok(
+        calls.some((call) => call.startsWith("POST /alpha/e2b/sandboxes")),
+    );
     assert.ok(calls.includes('PATCH /account/keys/k1 {"pollenBudget":10}'));
 });
 

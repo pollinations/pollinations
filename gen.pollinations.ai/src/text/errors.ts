@@ -65,6 +65,10 @@ function serializeDetails(details: unknown): string | undefined {
     return typeof details === "string" ? details : JSON.stringify(details);
 }
 
+/** Provider wording for media or tool history that only the caller can fix. */
+export const INVALID_INPUT =
+    /no endpoints found that support (?:image|audio|video) input|multimodal processing failed|(?:image|audio) decode error|invalid or unsupported audio file|failed to load image|cannot identify image file|image URL must be a valid and downloadable URL or look like data:|Tool call id was [^\r\n]* but must be a-z, A-Z, 0-9, with a length of 9\./i;
+
 /** Classify provider errors consistently for HTTP responses and stream metrics. */
 export function classifyTextApiError(details: unknown, status: number) {
     const refusal = typedContentRefusal(details);
@@ -80,12 +84,7 @@ export function classifyTextApiError(details: unknown, status: number) {
         return { status: CONTENT_POLICY_STATUS };
     const rejection = textProviderRejection(details, status);
     if (rejection) return rejection;
-    if (
-        /no endpoints found that support (?:image|audio|video) input|multimodal processing failed|(?:image|audio) decode error|invalid or unsupported audio file|failed to load image|cannot identify image file|image URL must be a valid and downloadable URL or look like data:|Tool call id was [^\r\n]* but must be a-z, A-Z, 0-9, with a length of 9\./i.test(
-            serialized,
-        )
-    )
-        return { status: 400 };
+    if (INVALID_INPUT.test(serialized)) return { status: 400 };
     return { status: remapUpstreamStatus(status) };
 }
 

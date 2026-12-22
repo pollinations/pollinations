@@ -1017,7 +1017,9 @@ describe("withModelFallback", () => {
         ).catch((error) => error);
 
         expect(failure).toBeInstanceOf(UpstreamError);
-        expect(failure).toMatchObject({ status: 400, upstreamStatus: 400 });
+        // Vercel broke first, so OpenRouter's 400 is not the caller's mistake.
+        expect(failure).toMatchObject({ status: 502, upstreamStatus: 400 });
+        expect(refusal.status).toBe(400);
         expect(failure.message).toBe(
             "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit. First attempt (bytedance/seedance-2.5-flash via vercel) failed with 502: Vercel Seedance generation failed: expected the aspect ratio to be between 0.39 and 2.50, but received image with aspect ratio: 2.64",
         );
@@ -1026,6 +1028,33 @@ describe("withModelFallback", () => {
             "bytedance/seedance-2.5-flash on OpenRouter cannot select task_type=edit.",
         );
     });
+
+    it.each([
+        {
+            reason: "a coded caller error",
+            error: new UpstreamError(400, {
+                upstreamStatus: 400,
+                errorCode: "context_length_exceeded",
+            }),
+        },
+        {
+            reason: "media the provider could not read",
+            error: UpstreamError.fromProvider(400, {
+                message: "cannot identify image file",
+            }),
+        },
+    ])(
+        "keeps an internal route's 400 for $reason after the primary broke",
+        async ({ error }) => {
+            const failure = await withModelFallback(
+                [candidate("primary"), aws],
+                async (c) => {
+                    throw c.id === "primary" ? blocked : error;
+                },
+            ).catch((thrown) => thrown);
+            expect(failure.status).toBe(400);
+        },
+    );
 
     it("does not reveal a first failure that was not an HTTP error", async () => {
         const failure = await withModelFallback(

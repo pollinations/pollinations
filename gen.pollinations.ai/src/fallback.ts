@@ -16,6 +16,7 @@ import {
     providerErrorText,
 } from "./image/utils/contentModeration.ts";
 import type { GenerationModelEntry } from "./model-registry.ts";
+import { INVALID_INPUT } from "./text/errors.ts";
 import { UserImageError } from "./userImage.ts";
 
 /** Formats the served target marker in Portkey's header shape. */
@@ -285,6 +286,17 @@ function isRouteRejection(error: unknown): boolean {
     );
 }
 
+/** A route's 400 that names nothing the caller could fix. */
+function isUnexplainedRouteRejection(error: unknown): boolean {
+    return (
+        isRouteRejection(error) &&
+        !(error as { errorCode?: string }).errorCode &&
+        !upstreamFailureText(error as UpstreamFailure).some(
+            (text) => text !== undefined && INVALID_INPUT.test(text),
+        )
+    );
+}
+
 /**
  * One model to generate with. The minimal shape every modality needs, so the
  * seam below does not depend on how any one handler reaches its provider.
@@ -515,7 +527,16 @@ export async function withModelFallback<
     // skipped does the first refusal answer.
     if (failure) {
         failure.settled = true;
-        throw withFirstFailure(failure.error, first);
+        const error = withFirstFailure(failure.error, first);
+        // The requested model's provider broke, so an internal route's
+        // unexplained 400 does not make this the caller's mistake.
+        if (
+            failure !== first &&
+            failure.candidate.definition?.fallbackOnly &&
+            isUnexplainedRouteRejection(failure.error)
+        )
+            Object.assign(error as Error, { status: 502 });
+        throw error;
     }
     if (refusal) {
         skippedModels.get(refusal as object)?.();

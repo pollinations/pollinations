@@ -50,7 +50,8 @@ const PERMISSION_HINTS: Record<string, string> = {
 
 const permissionHint = (status: number, text: string) => {
     const permission =
-        status === 403 && text.match(/'account:(keys|machines|publish)'/)?.[1];
+        status === 403 &&
+        text.match(/does not have 'account:(keys|machines|publish)'/)?.[1];
     if (!permission) return undefined;
     // Gen's sandbox refusal also links a page that adds it to this key.
     const grant = text.match(/https:\/\/[^\s"]+\/grant\?[^\s"]+/)?.[0];

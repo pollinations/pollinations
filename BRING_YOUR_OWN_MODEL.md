@@ -162,7 +162,7 @@ A model registered with `advertised.streaming: false` is listed in `/models` and
 
 Endpoint agents also select one upstream API and exact URL. Managed prompt agents use Pollinations' Responses runtime and have no publisher-configured endpoint URL. Both kinds of agent use the outer request ID to group child model and tool calls: the wrapper has no generation price of its own. Safety fees are billed separately, and each completed child operation is billed once even if a later step fails.
 
-Gen calls an endpoint agent with a short-lived `ag_` run token (up to 30 minutes) instead of the caller's key. The token carries that key's permissions and budget, so call third-party agents with a key limited to what they need. The agent's server can check the token with `GET /account/key`.
+Gen calls an endpoint agent with a short-lived `ag_` run token (up to 30 minutes) instead of the caller's key. The token carries that key's model limits and budget, never its account permissions, so call third-party agents with a key limited to what they need. The agent's server can check the token with `GET /account/key`.
 
 ## Fallbacks and Health
 

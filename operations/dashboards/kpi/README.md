@@ -60,8 +60,8 @@ The deploy step takes `TINYBIRD_KPI_READ_TOKEN` from GitHub's `production`
 environment. It checks the production reader's fingerprint and reads
 `kpi_registrations` before uploading only `TINYBIRD_READ_TOKEN` with the Worker.
 KPI deployment does not use SOPS.
-On the first deployment, Wrangler needs permission to provision the
-`KPI_FINISHED_WEEKS` KV namespace. Local development uses local KV.
+The `KPI_FINISHED_WEEKS` binding points to the dedicated
+`myceli-kpi-finished-weeks` namespace. Local development uses local KV.
 Provision the app's session signing secret separately with approval. The deploy
 preserves the live value. Deploy Enter's KPI OAuth client registration first.
 Use `workflow_dispatch` with `operations/dashboards/kpi` to force a deploy.

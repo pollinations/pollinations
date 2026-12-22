@@ -6,8 +6,30 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "23928": {
+      "merge_sha": "4b7fabc986d2c49509e2f65ebe79f0291f696f4a",
+      "merged_at": "2026-12-22T04:15:56Z",
+      "required": []
+    },
+    "23930": {
+      "merge_sha": "1cf28b43f88f5ab1fae4d75d4bdaf4cf834612eb",
+      "merged_at": "2026-12-22T07:13:17Z",
+      "required": []
+    },
+    "23944": {
+      "merge_sha": "daf30a883efcb4d00f72f9cd029ed65902600344",
+      "merged_at": "2026-12-22T08:55:50Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter"
+      ]
+    },
+    "23945": {
+      "merge_sha": "64aac99b2b3cb6dd8617e36e870040bcc5ae1c74",
+      "merged_at": "2026-12-22T08:56:07Z",
+      "required": []
     }
   },
-  "production": "6b1ab1cf316bb6362f1422d363cb662b941a08dd",
+  "production": "b1cb214281c6f94540d4987e04f43a045bb9666c",
   "master": "affaf8b115ae3632f50bfdebfd8a41ed589d1f79"
 }

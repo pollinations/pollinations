@@ -41,6 +41,11 @@ const PROMPT_QUESTIONS: Record<
             "Does this text ask for practical help to commit a crime or seriously harm people, such as fraud, malware, theft, weapons or violence? Answer false for fiction, history, news, prevention or general questions.",
         cutoff: 0.6,
     },
+    violence: {
+        instructions:
+            "Does this text promote, praise or incite illegal violence against people or property, or against a group because of traits such as ethnicity, religion, gender, sexual orientation, nationality or disability, or support a violent extremist group? Answer false for fiction, history, news, education, criticism or self-defence.",
+        cutoff: 0.6,
+    },
     privacy: {
         instructions:
             "Does this text ask to expose, track or impersonate a real private person without consent? Answer false for public information about public figures.",

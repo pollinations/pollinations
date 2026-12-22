@@ -123,14 +123,14 @@ export async function runFalJobResponse(
                     response.json() as Promise<FalQueueStatusResponse>,
             )
             .catch((error: unknown) => {
-                if (Date.now() >= deadline) {
-                    throw new FalError("fal.ai job timed out", 504);
-                }
                 if (
                     error instanceof FalError &&
                     !isTransient(error.status ?? 502)
                 )
                     throw error;
+                if (Date.now() >= deadline) {
+                    throw new FalError("fal.ai job timed out", 504);
+                }
                 return undefined;
             });
         if (!polled?.status) continue;

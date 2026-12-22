@@ -15,7 +15,7 @@ import { edgeRateLimit } from "@/middleware/rate-limit-edge.ts";
 import { perRequestTextCache, textCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
 import { model3dRequestCost } from "@/model3d/handler.ts";
-import { generateOcrResponse } from "@/ocr/handler.ts";
+import { generateOcrResponse, ocrRequestCost } from "@/ocr/handler.ts";
 import {
     MediaChatCompletionSchema,
     MediaResponseSchema,
@@ -1097,7 +1097,16 @@ export const proxyRoutes = new Hono<Env>()
                         },
                     },
                 },
-                ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
             },
         }),
         textBodyLimit,
@@ -1106,7 +1115,7 @@ export const proxyRoutes = new Hono<Env>()
         track("generate.ocr"),
         prepareGenerationRequest,
         perRequestTextCache,
-        generationAccess,
+        every(ocrRequestCost, generationAccess),
         deduplicateGeneration,
         generateOcrResponse,
     )

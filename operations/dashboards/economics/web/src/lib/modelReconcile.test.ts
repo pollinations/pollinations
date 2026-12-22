@@ -528,15 +528,15 @@ describe("modelReconcileRows", () => {
             data({
                 vendorLedger: [
                     cloud({
-                        vendor: "anthropic",
-                        model: "claude-legacy",
+                        vendor: "mistral",
+                        model: "mistral-ocr",
                         paid: -9,
                     }),
                 ],
                 opPollen: [
                     pollen({
-                        vendor: "anthropic",
-                        model: "claude-legacy",
+                        vendor: "mistral",
+                        model: "mistral-ocr",
                         cost_paid: 8,
                     }),
                 ],
@@ -545,7 +545,7 @@ describe("modelReconcileRows", () => {
 
         expect(row.models).toEqual([
             expect.objectContaining({
-                model: "claude-legacy",
+                model: "mistral-ocr",
                 status: "allocated",
                 providerCashUsd: 9,
             }),

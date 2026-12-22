@@ -1,7 +1,11 @@
 import { UpstreamError } from "@shared/error.ts";
-import type { Usage } from "@shared/registry/registry.ts";
+import {
+    getPriceDefinitionForModel,
+    type Usage,
+} from "@shared/registry/registry.ts";
 import { buildUsageHeaders } from "@shared/registry/usage-headers.ts";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { Env } from "@/env.ts";
 import { withModelFallbackResponse } from "../fallback.ts";
@@ -50,9 +54,13 @@ export async function generateOcr(
 
     const data = (await upstreamRes.json()) as CreateOcrResponse;
     const pagesProcessed = data.usage_info?.pages_processed;
-    if (!Number.isInteger(pagesProcessed) || pagesProcessed < 0) {
+    if (
+        !Array.isArray(data.pages) ||
+        !Number.isInteger(pagesProcessed) ||
+        pagesProcessed < 0
+    ) {
         throw new UpstreamError(502, {
-            message: `OCR upstream for "${responseModel}" returned no usage_info.pages_processed`,
+            message: `OCR upstream for "${responseModel}" returned no pages or usage_info.pages_processed`,
             requestUrl: new URL(MISTRAL_OCR_URL),
         });
     }
@@ -76,6 +84,17 @@ export async function generateOcr(
         },
     });
 }
+
+/** The page count is unknown until the provider answers; one page is the least. */
+export const ocrRequestCost = createMiddleware<Env>(async (c, next) => {
+    c.set("attemptCost", ({ definition }) => ({
+        atLeast:
+            (definition &&
+                getPriceDefinitionForModel(definition).promptImageTokens) ??
+            0,
+    }));
+    await next();
+});
 
 /** Route handler shared by the gateway chain and the durable executor. */
 export async function generateOcrResponse(c: Context<Env>): Promise<Response> {

@@ -324,6 +324,39 @@ describe("POST /alpha/ocr", () => {
         );
     });
 
+    it("refuses a balance below the price of one page", async () => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0.001 },
+        });
+        const before = await getUserBalance(db, caller.userId);
+        const upstream = vi.fn(async (_input: RequestInfo | URL) =>
+            Response.json(OCR_RESPONSE),
+        );
+        vi.stubGlobal("fetch", upstream);
+
+        const response = await fetchGen(
+            new Request("https://gen.pollinations.ai/alpha/ocr", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${caller.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    document: {
+                        type: "document_url",
+                        document_url: "https://example.com/invoice.pdf",
+                    },
+                }),
+            }),
+        );
+
+        expect(response.status).toBe(402);
+        expect(
+            upstream.mock.calls.map(([input]) => String(input)),
+        ).not.toContain(MISTRAL_OCR_URL);
+        expect(await getUserBalance(db, caller.userId)).toEqual(before);
+    });
+
     it("rejects a key with only quest credit because the Mistral route is paid-only", async () => {
         const caller = await createTestApiKey({
             user: { tierBalance: 10, packBalance: 0 },
@@ -426,39 +459,48 @@ describe("POST /alpha/ocr", () => {
         ).toBeCloseTo((PAGES_PROCESSED + 1) * PRICE_PER_PAGE, 10);
     });
 
-    it("charges nothing when the upstream provider fails", async () => {
-        const caller = await createTestApiKey({
-            user: { tierBalance: 0, packBalance: 10 },
-        });
-        const before = await getUserBalance(db, caller.userId);
-        vi.stubGlobal(
-            "fetch",
-            vi.fn(
-                async () =>
-                    new Response(JSON.stringify({ message: "rate limited" }), {
-                        status: 429,
-                    }),
-            ),
-        );
+    it.each([
+        [
+            "fails",
+            () => Response.json({ message: "rate limited" }, { status: 429 }),
+            "rate limited",
+        ],
+        [
+            "returns no pages",
+            () => Response.json({ usage_info: { pages_processed: 1 } }),
+            "returned no pages",
+        ],
+    ])(
+        "charges nothing when the upstream provider %s",
+        async (_label, reply, message) => {
+            const caller = await createTestApiKey({
+                user: { tierBalance: 0, packBalance: 10 },
+            });
+            const before = await getUserBalance(db, caller.userId);
+            vi.stubGlobal(
+                "fetch",
+                vi.fn(async () => reply()),
+            );
 
-        const response = await fetchGen(
-            new Request("https://gen.pollinations.ai/alpha/ocr", {
-                method: "POST",
-                headers: {
-                    Authorization: `Bearer ${caller.key}`,
-                    "Content-Type": "application/json",
-                },
-                body: JSON.stringify({
-                    document: {
-                        type: "document_url",
-                        document_url: "https://example.com/invoice.pdf",
+            const response = await fetchGen(
+                new Request("https://gen.pollinations.ai/alpha/ocr", {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${caller.key}`,
+                        "Content-Type": "application/json",
                     },
+                    body: JSON.stringify({
+                        document: {
+                            type: "document_url",
+                            document_url: "https://example.com/invoice.pdf",
+                        },
+                    }),
                 }),
-            }),
-        );
+            );
 
-        expect(response.status).toBe(502);
-        expect(await response.text()).toContain("rate limited");
-        expect(await getUserBalance(db, caller.userId)).toEqual(before);
-    });
+            expect(response.status).toBe(502);
+            expect(await response.text()).toContain(message);
+            expect(await getUserBalance(db, caller.userId)).toEqual(before);
+        },
+    );
 });

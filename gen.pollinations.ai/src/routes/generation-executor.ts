@@ -23,7 +23,7 @@ import { resolveModel } from "@/middleware/model.ts";
 import { textExecutionCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
 import { model3dRequestCost } from "@/model3d/handler.ts";
-import { generateOcrResponse } from "@/ocr/handler.ts";
+import { generateOcrResponse, ocrRequestCost } from "@/ocr/handler.ts";
 import { CreateEmbeddingRequestSchema } from "@/schemas/embeddings.ts";
 import {
     GenerateImageRequestQueryParamsSchema,
@@ -158,6 +158,7 @@ generationExecutorRoutes.post(
     resolveModel("generate.ocr", { supportedEndpoint: "/alpha/ocr" }),
     track("generate.ocr"),
     textExecutionCache,
+    ocrRequestCost,
     generateOcrResponse,
 );
 

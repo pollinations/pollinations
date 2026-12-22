@@ -1,5 +1,7 @@
-TOKEN tinybird_read_public READ
+TOKEN tinybird_gen_stats_read READ
+TOKEN tinybird_model_monitor_read READ
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 DESCRIPTION >
 Model health at two grains in one pass: one rollup row per model, plus one row
@@ -168,6 +170,7 @@ SQL >
     AND ({{String(traffic, 'all')}} = 'all' OR traffic_group = {{String(traffic, 'all')}})
     -- Owner-only models stay out of this public listing.
     AND NOT private_model
+    AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
     -- provider is deliberately not a key: a route id already determines it, and
     -- keying on it would make it unaggregatable and leave rollup rows blank.
     GROUP BY GROUPING SETS (

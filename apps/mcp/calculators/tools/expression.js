@@ -75,7 +75,7 @@ function parse(expression) {
     let depth = 0;
 
     function skipSpaces() {
-        while (expression[index] === " ") index += 1;
+        while (/\s/.test(expression[index] ?? "")) index += 1;
     }
 
     function fail(message) {

@@ -15,11 +15,11 @@ export function processParameters(
     messages: ChatMessage[],
     options: TransformOptions,
 ): TransformResult {
-    if (!options.modelConfig || !options.modelDef) {
+    if (!options.modelConfig) {
         return { messages, options };
     }
 
-    const config = options.modelConfig as Record<string, unknown>;
+    const config = options.modelConfig;
     const updatedOptions = { ...options };
 
     if (updatedOptions.stream && config.supportsStreamOptions !== false) {

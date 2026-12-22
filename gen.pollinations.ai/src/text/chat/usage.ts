@@ -1,5 +1,8 @@
 import { UpstreamError } from "@shared/error.ts";
-import { CompletionUsageSchema } from "@shared/schemas/openai.ts";
+import {
+    type CompletionUsage,
+    CompletionUsageSchema,
+} from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
 import {
     CONTENT_POLICY_ERROR_CODE,
@@ -9,11 +12,14 @@ import type { ChatCompletion } from "../types.js";
 import { validatedSSEStream } from "../validatedSSEStream.js";
 
 // Without usage, a filtered reply is the provider's rejection, not a missing count.
-const CONTENT_FILTERED_MESSAGE =
+export const CONTENT_FILTERED_MESSAGE =
     "Upstream rejected generation for content policy";
 
-export function requireChatCompletionUsage(completion: ChatCompletion): void {
-    if (CompletionUsageSchema.safeParse(completion.usage).success) return;
+export function requireChatCompletionUsage(
+    completion: ChatCompletion,
+): CompletionUsage {
+    const usage = CompletionUsageSchema.safeParse(completion.usage);
+    if (usage.success) return usage.data;
 
     if (
         completion.choices?.some(
@@ -49,6 +55,69 @@ export class ChatUsageError extends Error {
 export const CHAT_USAGE_MISSING_AT_DONE_MESSAGE =
     "Chat Completions provider returned invalid or omitted terminal usage";
 
+export function hasChatOutput(message?: Record<string, unknown>): boolean {
+    if (!message) return false;
+    return Boolean(
+        (typeof message.content === "string"
+            ? message.content.trim()
+            : Array.isArray(message.content) && message.content.length) ||
+            (typeof message.refusal === "string" && message.refusal.trim()) ||
+            (Array.isArray(message.tool_calls) && message.tool_calls.length) ||
+            message.function_call ||
+            message.audio,
+    );
+}
+
+export type ChoiceFinish = {
+    finish_reason?: string | null;
+    native_finish_reason?: unknown;
+};
+
+// Compare the labels so native "STOP" and normalized "stop" agree.
+export function emptyChatDiagnostic(
+    choices: ChoiceFinish[],
+): UpstreamError["diagnostic"] {
+    const [first, ...others] = choices.map(emptyChoiceDiagnostic);
+    return first && others.every((label) => label === first)
+        ? first
+        : "chat_empty_unknown";
+}
+
+// OpenRouter can preserve a more specific provider reason alongside "stop".
+// Never copy a provider string into telemetry.
+function emptyChoiceDiagnostic(
+    choice: ChoiceFinish,
+): UpstreamError["diagnostic"] {
+    switch (choice.native_finish_reason ?? choice.finish_reason) {
+        case "STOP":
+        case "stop":
+        case "end_turn":
+        case "completed":
+            return "chat_empty_stop";
+        case "MAX_TOKENS":
+        case "max_tokens":
+        case "length":
+            return "chat_empty_length";
+        case "tool_calls":
+        case "tool_use":
+        case "function_call":
+            return "chat_empty_tool_calls";
+        case "MALFORMED_FUNCTION_CALL":
+        case "UNEXPECTED_TOOL_CALL":
+            return "chat_empty_invalid_tool_call";
+        case "SAFETY":
+        case "PROHIBITED_CONTENT":
+        case "BLOCKLIST":
+        case "SPII":
+        case "MODEL_ARMOR":
+            return "chat_empty_filtered";
+        case "RECITATION":
+            return "chat_empty_recitation";
+        default:
+            return "chat_empty_unknown";
+    }
+}
+
 export function createChatStreamUsageValidator() {
     const decoder = new TextDecoder();
     let lastUsage: unknown;
@@ -67,10 +136,12 @@ export function createChatStreamUsageValidator() {
         onEvent(message) {
             if (doneSeen) return;
             if (message.data.trim() === "[DONE]") {
-                if (
-                    !errorSeen &&
-                    !CompletionUsageSchema.safeParse(lastUsage).success
-                ) {
+                if (errorSeen) {
+                    doneSeen = true;
+                    return;
+                }
+                const finalUsage = CompletionUsageSchema.safeParse(lastUsage);
+                if (!finalUsage.success) {
                     throw missingUsage(CHAT_USAGE_MISSING_AT_DONE_MESSAGE);
                 }
                 doneSeen = true;
@@ -118,6 +189,10 @@ export function createChatStreamUsageValidator() {
     return {
         feed(chunk: Uint8Array) {
             parser.feed(decoder.decode(chunk, { stream: true }));
+        },
+        // [DONE] arrives only after the final usage was validated.
+        get ended() {
+            return doneSeen || errorSeen;
         },
         finish() {
             // Some compatible providers close after one newline instead of an

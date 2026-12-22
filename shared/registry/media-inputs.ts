@@ -7,6 +7,8 @@ import type { Model3dName } from "./model3d";
 type MediaInputs = {
     duration?: "input" | "prompt" | "auto-with-video";
     maxReferenceSeconds?: number;
+    /** Longest output with both a start and an end frame. */
+    maxFramePairSeconds?: number;
     requiresImage?: boolean;
     /** The prompt once an image is attached. Unset means still required. */
     promptWithImage?: "optional" | "unused";
@@ -14,9 +16,15 @@ type MediaInputs = {
 
 export const MEDIA_INPUTS = {
     "alibaba/wan-2.7": { maxReferenceSeconds: 10 },
+    "google/gemini-omni-1.2-flash": { maxFramePairSeconds: 10 },
     "bytedance/seedance-2.0": { duration: "auto-with-video" },
+    "bytedance/seedance-2.0-mini": { duration: "auto-with-video" },
+    "bytedance/seedance-2.0-fast": { duration: "auto-with-video" },
     "bytedance/seedance-2.5": { duration: "auto-with-video" },
+    "bytedance/seedance-2.5-flash": { duration: "auto-with-video" },
+    "bytedance/seedance-2.6": { duration: "auto-with-video" },
     "prunaai/p-video-2-pro-replace": { duration: "input" },
+    "prunaai/p-video-edit": { duration: "input" },
     "prunaai/p-video-2-pro-lipsync": { duration: "input" },
     "prunaai/p-video-upscale": { duration: "input" },
     "google/lyria-3.5": { duration: "prompt" },

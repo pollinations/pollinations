@@ -540,6 +540,41 @@ test("HTTP stops redirect loops and never reads HEAD or binary bodies", async (t
     assert.equal((await probe("https://example.com", "GET")).preview, null);
     assert.equal((await probe("https://example.com", "HEAD")).preview, null);
 });
+test("HTTP previews SVG and JSON Lines text responses", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) => {
+        if (url.pathname === "/icon.svg")
+            return new Response("<svg></svg>", {
+                headers: { "content-type": "IMAGE/SVG+XML; charset=utf-8" },
+            });
+        return new Response('{"ok":true}', {
+            headers: { "content-type": "application/x-ndjson" },
+        });
+    });
+    const svg = await probe("https://example.com/icon.svg", "GET");
+    assert.equal(svg.preview.truncated, false);
+    assert.equal(svg.preview.text, "<svg></svg>");
+    const lines = await probe("https://example.com/events", "GET");
+    assert.match(lines.preview.text, /"ok":true/);
+});
+test("HTTP previews YAML and form-encoded text responses", async (t) => {
+    t.mock.method(globalThis, "fetch", async (url) =>
+        url.pathname === "/form"
+            ? new Response("a=1&b=2", {
+                  headers: {
+                      "content-type": "application/x-www-form-urlencoded",
+                  },
+              })
+            : new Response("apiVersion: v1\n", {
+                  headers: {
+                      "content-type": "application/yaml; charset=utf-8",
+                  },
+              }),
+    );
+    const yaml = await probe("https://example.com/config", "GET");
+    assert.equal(yaml.preview.text, "apiVersion: v1\n");
+    const form = await probe("https://example.com/form", "GET");
+    assert.equal(form.preview.text, "a=1&b=2");
+});
 test("tool schemas reject oversized inputs before I/O", async (t) => {
     const client = await clientFor(t);
     for (const [name, args] of [

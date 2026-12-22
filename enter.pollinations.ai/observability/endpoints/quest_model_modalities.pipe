@@ -13,6 +13,7 @@ DESCRIPTION >
     user-triggered quest checks.
 
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 NODE quest_model_modalities_node
 SQL >

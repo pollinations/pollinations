@@ -874,6 +874,7 @@ for (const modern of [false, true]) {
         assert.deepEqual(
             (await c.listTools()).tools.map((t) => t.name).sort(),
             [
+                "cve_record",
                 "wikipedia_page",
                 "wikipedia_search",
                 "wiktionary_define",
@@ -2283,4 +2284,262 @@ test("World Bank still rejects missing rows when the response reports data", asy
     });
     assert.equal(result.isError, true);
     assert.match(result.content[0].text, /World Bank rejected the request/);
+});
+
+test("cve_record returns the canonical CNA record, caps references and drops n/a placeholders", async (t) => {
+    const requests = [];
+    mock.method(globalThis, "fetch", async (input, init) => {
+        const request = new Request(input, init);
+        requests.push(request);
+        assert.equal(request.headers.get("authorization"), null);
+        assert.equal(request.headers.get("cookie"), null);
+        assert.match(
+            request.headers.get("user-agent"),
+            /hello@pollinations.ai/,
+        );
+        const url = new URL(request.url);
+        assert.equal(url.hostname, "cveawg.mitre.org");
+        if (url.pathname === "/api/cve/CVE-2021-44228")
+            return Response.json({
+                dataType: "CVE_RECORD",
+                dataVersion: "5.1",
+                cveMetadata: {
+                    state: "PUBLISHED",
+                    cveId: "CVE-2021-44228",
+                    assignerOrgId: "f0158376-9dc2-43b6-827c-5f631a4d8d09",
+                    assignerShortName: "apache",
+                    dateUpdated: "2025-10-21T23:25:23.121Z",
+                    dateReserved: "2021-11-26T00:00:00.000Z",
+                    datePublished: "2021-12-10T00:00:00.000Z",
+                },
+                containers: {
+                    cna: {
+                        title: "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+                        descriptions: [
+                            {
+                                lang: "en",
+                                value: "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.",
+                            },
+                        ],
+                        affected: [
+                            {
+                                vendor: "Apache Software Foundation",
+                                product: "Apache Log4j2",
+                                versions: [
+                                    {
+                                        version: "2.0-beta9",
+                                        status: "affected",
+                                        lessThan: "log4j-core*",
+                                        versionType: "custom",
+                                        changes: [
+                                            {
+                                                at: "2.3.1",
+                                                status: "unaffected",
+                                            },
+                                            {
+                                                at: "2.15.0",
+                                                status: "unaffected",
+                                            },
+                                        ],
+                                    },
+                                ],
+                            },
+                        ],
+                        references: [
+                            {
+                                url: "https://logging.apache.org/log4j/2.x/security.html",
+                            },
+                            {
+                                name: "[oss-security] 20211210 CVE-2021-44228: Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+                                tags: ["mailing-list"],
+                                url: "http://www.openwall.com/lists/oss-security/2021/12/10/1",
+                            },
+                            {
+                                name: "DSA-5020",
+                                tags: ["vendor-advisory"],
+                                url: "https://www.debian.org/security/2021/dsa-5020",
+                            },
+                        ],
+                        problemTypes: [
+                            {
+                                descriptions: [
+                                    {
+                                        type: "CWE",
+                                        lang: "en",
+                                        description:
+                                            "CWE-502 Deserialization of Untrusted Data",
+                                        cweId: "CWE-502",
+                                    },
+                                ],
+                            },
+                            {
+                                descriptions: [
+                                    {
+                                        type: "CWE",
+                                        lang: "en",
+                                        description:
+                                            "CWE-400 Uncontrolled Resource Consumption",
+                                        cweId: "CWE-400",
+                                    },
+                                ],
+                            },
+                        ],
+                        metrics: [
+                            {
+                                other: {
+                                    type: "unknown",
+                                    content: { other: "critical" },
+                                },
+                            },
+                        ],
+                    },
+                },
+            });
+        if (url.pathname === "/api/cve/CVE-2014-0160")
+            return Response.json({
+                dataType: "CVE_RECORD",
+                dataVersion: "5.1",
+                cveMetadata: {
+                    state: "PUBLISHED",
+                    cveId: "CVE-2014-0160",
+                    assignerOrgId: "53f830b8-0a3f-465b-8143-3b8a9948e749",
+                    assignerShortName: "redhat",
+                    dateUpdated: "2025-10-22T00:05:38.217Z",
+                    dateReserved: "2013-12-03T00:00:00.000Z",
+                    datePublished: "2014-04-07T00:00:00.000Z",
+                },
+                containers: {
+                    cna: {
+                        descriptions: [
+                            {
+                                lang: "en",
+                                value: "The (1) TLS and (2) DTLS implementations in OpenSSL 1.0.1 before 1.0.1g do not properly handle Heartbeat Extension packets, which allows remote attackers to obtain sensitive information from process memory via crafted packets that trigger a buffer over-read, as demonstrated by reading private keys, related to d1_both.c and t1_lib.c, aka the Heartbleed bug.",
+                            },
+                        ],
+                        affected: [
+                            {
+                                vendor: "n/a",
+                                product: "n/a",
+                                versions: [
+                                    { version: "n/a", status: "affected" },
+                                ],
+                            },
+                        ],
+                        references: [
+                            {
+                                url: "https://support.f5.com/kb/en-us/solutions/public/15000/100/sol15159.html?sr=36517217",
+                            },
+                            {
+                                name: "1030077",
+                                tags: ["vdb-entry"],
+                                url: "http://www.securitytracker.com/id/1030077",
+                            },
+                            ...Array.from({ length: 19 }, (_, i) => ({
+                                url: `https://example.com/ref${i}`,
+                            })),
+                        ],
+                        problemTypes: [
+                            {
+                                descriptions: [
+                                    {
+                                        type: "text",
+                                        lang: "en",
+                                        description: "n/a",
+                                    },
+                                ],
+                            },
+                        ],
+                    },
+                },
+            });
+        return new Response("private source stack", { status: 404 });
+    });
+    const c = await client(t);
+    let result = await call(c, "cve_record", { cve: "cve-2021-44228" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    assert.equal(new URL(requests[0].url).pathname, "/api/cve/CVE-2021-44228");
+    assert.deepEqual(value(result), {
+        cve: "CVE-2021-44228",
+        state: "PUBLISHED",
+        title: "Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+        description:
+            "Apache Log4j2 2.0-beta9 through 2.15.0 (excluding security releases 2.12.2, 2.12.3, and 2.3.1) JNDI features used in configuration, log messages, and parameters do not protect against attacker controlled LDAP and other JNDI related endpoints. An attacker who can control log messages or log message parameters can execute arbitrary code loaded from LDAP servers when message lookup substitution is enabled. From log4j 2.15.0, this behavior has been disabled by default. From version 2.16.0 (along with 2.12.2, 2.12.3, and 2.3.1), this functionality has been completely removed. Note that this vulnerability is specific to log4j-core and does not affect log4net, log4cxx, or other Apache Logging Services projects.",
+        descriptionTruncated: false,
+        assigner: "apache",
+        datePublished: "2021-12-10T00:00:00.000Z",
+        dateReserved: "2021-11-26T00:00:00.000Z",
+        dateUpdated: "2025-10-21T23:25:23.121Z",
+        cvss: null,
+        cwes: [
+            {
+                id: "CWE-502",
+                description: "CWE-502 Deserialization of Untrusted Data",
+            },
+            {
+                id: "CWE-400",
+                description: "CWE-400 Uncontrolled Resource Consumption",
+            },
+        ],
+        affected: [
+            {
+                vendor: "Apache Software Foundation",
+                product: "Apache Log4j2",
+                defaultStatus: null,
+                versions: [
+                    {
+                        version: "2.0-beta9",
+                        status: "affected",
+                        lessThan: "log4j-core*",
+                        lessThanOrEqual: null,
+                        versionType: "custom",
+                    },
+                ],
+            },
+        ],
+        references: [
+            {
+                url: "https://logging.apache.org/log4j/2.x/security.html",
+                name: null,
+                tags: [],
+            },
+            {
+                url: "http://www.openwall.com/lists/oss-security/2021/12/10/1",
+                name: "[oss-security] 20211210 CVE-2021-44228: Apache Log4j2 JNDI features do not protect against attacker controlled LDAP and other JNDI related endpoints",
+                tags: ["mailing-list"],
+            },
+            {
+                url: "https://www.debian.org/security/2021/dsa-5020",
+                name: "DSA-5020",
+                tags: ["vendor-advisory"],
+            },
+        ],
+        url: "https://www.cve.org/CVERecord?id=CVE-2021-44228",
+    });
+
+    result = await call(c, "cve_record", { cve: "CVE-2014-0160" });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const heartbleed = value(result);
+    assert.equal(heartbleed.title, null);
+    assert.match(heartbleed.description, /Heartbleed bug/);
+    assert.deepEqual(heartbleed.affected, []);
+    assert.deepEqual(heartbleed.cwes, []);
+    assert.equal(heartbleed.cvss, null);
+    assert.equal(heartbleed.references.length, 20);
+    assert.equal(
+        heartbleed.references[0].url,
+        "https://support.f5.com/kb/en-us/solutions/public/15000/100/sol15159.html?sr=36517217",
+    );
+
+    result = await call(c, "cve_record", { cve: "CVE-2021-99999" });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /CVE record CVE-2021-99999 not found/);
+    assert.doesNotMatch(result.content[0].text, /private source stack/);
+
+    for (const bad of ["hello", "CVE-2021-442", "CVE-21-44228", ""]) {
+        result = await call(c, "cve_record", { cve: bad }).catch(() => ({
+            isError: true,
+        }));
+        assert.equal(result.isError, true, bad);
+    }
+    assert.equal(requests.length, 3);
 });

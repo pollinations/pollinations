@@ -1,18 +1,21 @@
 import { describe, expect, it } from "vitest";
 import {
-    catalogScopeOptions,
-    commitCatalogScope,
-    ensureModelQueryDefaults,
+    applyTypedFilters,
+    CATALOG_FILTER_KEYS,
+    catalogFilterOptions,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
     getModelQueryFilterTokens,
     getModelQuerySuggestions,
     getModelQueryVisibleSearch,
+    joinCatalogQuery,
     MODEL_PAGE_QUERY_FILTER_KEYS,
     matchesModelQuery,
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    setCatalogFilter,
+    splitCatalogQuery,
     suggestModelSearch,
 } from "../frontend/src/components/models/model-query.ts";
 import type { ModelPrice } from "../frontend/src/components/models/types.ts";
@@ -121,14 +124,11 @@ describe("empty model searches", () => {
         model({ name: "bot", agent: true }),
     ];
 
-    it("tries the same source first, then keeps the category when switching", () => {
+    it("offers the other source, keeping the category when it has matches", () => {
+        // This source has it in another category, and those are one click away.
         expect(
-            suggestModelSearch(models, "source:official fox", "image"),
-        ).toEqual({
-            count: 1,
-            category: "all",
-            q: "source:official fox",
-        });
+            suggestModelSearch(models, "source:official fox", "video"),
+        ).toBeUndefined();
         expect(
             suggestModelSearch(models, "source:official paint", "image"),
         ).toEqual({
@@ -136,6 +136,24 @@ describe("empty model searches", () => {
             category: "image",
             source: "community",
             q: "source:community paint",
+        });
+    });
+
+    it("counts models under the tab that lists them", () => {
+        const guard = model({
+            name: "guard",
+            supportedEndpoints: ["/v1/moderations"],
+        });
+        const suggest = (category: "text" | "safety") =>
+            suggestModelSearch(
+                [guard, model({ name: "guard chat" })],
+                "source:community guard",
+                category,
+            );
+        expect(suggest("text")).toMatchObject({ count: 1, category: "text" });
+        expect(suggest("safety")).toMatchObject({
+            count: 1,
+            category: "safety",
         });
     });
 
@@ -159,23 +177,74 @@ describe("empty model searches", () => {
     });
 });
 
-describe("model query defaults", () => {
-    it("preselects official models of every status without replacing explicit or unfinished filters", () => {
-        expect(ensureModelQueryDefaults("")).toBe("source:official status:all");
-        expect(ensureModelQueryDefaults("capability:reasoning")).toBe(
-            "source:official status:all capability:reasoning",
+describe("catalog links", () => {
+    const normalize = (query: string) =>
+        joinCatalogQuery(splitCatalogQuery(query, CATALOG_FILTER_KEYS));
+
+    it.each([
+        ["", "source:official"],
+        ["source:official status:all", "source:official"],
+        ["source:community", "source:community"],
+        ["status:reliable flux", "source:official status:reliable flux"],
+        ["SOURCE:community status:all", "source:community"],
+        // The last value wins, so typing a filter replaces the menu's.
+        ["source:official fox source:community", "source:community fox"],
+        ["status:down status:all", "source:official"],
+        // Features combine.
+        [
+            "capability:tool_calling capability:reasoning capability:tool-calling",
+            "source:official capability:reasoning capability:tool-calling",
+        ],
+        // Filters without a menu, and unfinished ones, stay in the search box.
+        [
+            "id:openai/gpt GPT status:",
+            "source:official id:openai/gpt GPT status:",
+        ],
+    ])("reads '%s' as '%s'", (link, expected) => {
+        expect(normalize(link)).toBe(expected);
+        expect(normalize(expected)).toBe(expected);
+    });
+
+    it("adds no source where a page has no source filter", () => {
+        expect(
+            splitCatalogQuery("source:community bot", ["publisher"]),
+        ).toEqual({ filters: [], text: "source:community bot" });
+    });
+
+    it("drops the publisher when the source changes", () => {
+        const query = splitCatalogQuery(
+            "access:paid publisher:openai fox",
+            CATALOG_FILTER_KEYS,
         );
-        expect(ensureModelQueryDefaults("source:community")).toBe(
-            "status:all source:community",
+        expect(
+            joinCatalogQuery(setCatalogFilter(query, "source", ["community"])),
+        ).toBe("access:paid source:community fox");
+        // Picking the source it already has changes nothing.
+        expect(setCatalogFilter(query, "source", ["official"]).filters).toEqual(
+            expect.arrayContaining(query.filters),
         );
-        expect(ensureModelQueryDefaults("status:reliable")).toBe(
-            "source:official status:reliable",
+    });
+
+    it("drops the publisher for a typed source too, unless both are typed", () => {
+        const apply = (text: string) =>
+            joinCatalogQuery(
+                applyTypedFilters(
+                    {
+                        ...splitCatalogQuery(
+                            "publisher:openai",
+                            CATALOG_FILTER_KEYS,
+                        ),
+                        text,
+                    },
+                    CATALOG_FILTER_KEYS,
+                ),
+            );
+        expect(apply("fox source:community")).toBe("source:community fox");
+        expect(apply("source:official")).toBe(
+            "publisher:openai source:official",
         );
-        expect(ensureModelQueryDefaults("source: status:")).toBe(
-            "source: status:",
-        );
-        expect(ensureModelQueryDefaults("SOURCE:community status:all")).toBe(
-            "SOURCE:community status:all",
+        expect(apply("source:community publisher:alice")).toBe(
+            "source:community publisher:alice",
         );
     });
 });
@@ -225,8 +294,8 @@ it("filters community models by the catalog's listing verdict and permits show a
         ),
     ).toBe(false);
     // Official models without recent traffic stay listed by default (#15377).
-    expect(matches(model(), ensureModelQueryDefaults(""))).toBe(true);
-    expect(matches(official, ensureModelQueryDefaults(""))).toBe(true);
+    expect(matches(model(), "source:official")).toBe(true);
+    expect(matches(official, "source:official")).toBe(true);
     expect(
         matches(
             model({
@@ -237,7 +306,7 @@ it("filters community models by the catalog's listing verdict and permits show a
                     listed: true,
                 },
             }),
-            ensureModelQueryDefaults(""),
+            "source:official",
         ),
     ).toBe(true);
     expect(matches(model(), "status:healthy")).toBe(false);
@@ -246,6 +315,7 @@ it("filters community models by the catalog's listing verdict and permits show a
         "status:degraded ",
         "status:down ",
         "status:healthy ",
+        "status:low-sample ",
         "status:unknown ",
     ]);
 });
@@ -533,56 +603,49 @@ describe("Models dashboard filter choices", () => {
         }),
         model({ name: "alice/fox", community: true, free: true }),
     ];
-    const suggest = (query: string, token: string) =>
-        getModelQuerySuggestions(
-            token,
-            catalog,
-            MODEL_PAGE_QUERY_FILTER_KEYS,
-            parseModelQuery(query),
+    const options = (
+        key: Parameters<typeof catalogFilterOptions>[0],
+        query: string,
+    ) =>
+        catalogFilterOptions(key, catalog, parseModelQuery(query)).map(
+            ({ label, disabled }) => (disabled ? `(${label})` : label),
         );
 
-    it("narrows suggestions in either selection order and respects the search text", () => {
-        expect(suggest("source:official publisher:studio", "access:")).toEqual([
-            "access:paid ",
+    it("lists only the publishers and features the other filters leave", () => {
+        expect(options("publisher", "source:official")).toEqual([
+            "Lab",
+            "Studio",
         ]);
-        expect(suggest("source:official access:quest", "publisher:")).toEqual([
-            "publisher:lab ",
+        expect(options("publisher", "source:official access:quest")).toEqual([
+            "Lab",
         ]);
-        expect(suggest("source:official fox", "publisher:")).toEqual([
-            "publisher:studio ",
-        ]);
-        expect(suggest("source:official status:healthy", "id:")).toEqual([
-            "id:fox ",
-        ]);
+        expect(options("publisher", "source:official fox")).toEqual(["Studio"]);
+        expect(options("capability", "source:official")).toEqual([]);
+        // A choice from a link stays visible even when nothing matches it.
+        expect(options("publisher", "publisher:gone")).toContain("Gone");
     });
 
-    it("checks a replacement against every other filter and keeps unavailable choices visible", () => {
-        const query = parseModelQuery(
-            "source:official status:healthy access:paid",
-        );
-        expect(catalogScopeOptions("source", catalog, query)).toEqual([
-            { value: "official", disabled: false },
-            { value: "community", disabled: true },
+    it("keeps fixed choices visible and disables those that leave nothing", () => {
+        const query = "source:official status:healthy access:paid";
+        expect(options("source", query)).toEqual(["Official", "(Community)"]);
+        expect(options("status", query)).toEqual([
+            "Healthy",
+            "(Degraded)",
+            "(Down)",
+            "(Low sample)",
+            "(No data)",
         ]);
-        expect(suggest("source:official status:healthy", "status:d")).toEqual([
-            "status:down ",
+        expect(options("access", "source:official")).toEqual([
+            "Quest",
+            "Paid",
+            "(Free)",
         ]);
-        expect(
-            suggest("source:official status:healthy access:paid", "status:d"),
-        ).toEqual([]);
-        expect(suggest("source:community", "status:")).toEqual([
-            "status:all ",
-            "status:unknown ",
+        expect(options("status", "status:reliable")).toContain("Reliable");
+        // Changing source drops the publisher, so it does not block the choice.
+        expect(options("source", "source:official publisher:lab")).toEqual([
+            "Official",
+            "Community",
         ]);
-        expect(suggest("source:community", "status:no")).toEqual([
-            "status:unknown ",
-        ]);
-        expect(suggest("source:official", "status:no")).toEqual([]);
-        expect(
-            commitCatalogScope(
-                "source:official status:all fox source:community status:down",
-            ),
-        ).toBe("fox source:community status:down");
     });
 
     it("matches the card health states including models without measurements", () => {
@@ -605,6 +668,11 @@ describe("Models dashboard filter choices", () => {
                 "status:unknown",
             ),
         ).toBe(true);
+        const lowSample = model({
+            health: { status: "unknown", requests: 4, success_rate: 75 },
+        });
+        expect(matches(lowSample, "status:low-sample")).toBe(true);
+        expect(matches(lowSample, "status:unknown")).toBe(false);
     });
 });
 

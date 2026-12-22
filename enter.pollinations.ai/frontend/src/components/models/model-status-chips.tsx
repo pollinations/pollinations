@@ -14,6 +14,7 @@ import {
 } from "@shared/registry/free-model-limits.ts";
 import type { ModelHealth } from "@shared/registry/model-info.ts";
 import type { FC } from "react";
+import { getHealthState, type HealthState } from "./model-query.ts";
 
 export type BalanceAccess = "quest" | "paid" | "free";
 
@@ -48,17 +49,36 @@ const healthStates = {
         dot: "bg-intent-danger-text",
         text: "text-intent-danger-text",
     },
-    lowSample: {
+    "low-sample": {
         label: "Low sample",
         dot: "bg-theme-text-muted/50",
         text: "text-theme-text-muted",
     },
     unknown: {
         label: "No data",
-        dot: "bg-theme-text-muted/50",
+        dot: "border border-theme-text-muted",
         text: "text-theme-text-muted",
     },
-} as const;
+} as const satisfies Record<HealthState, object>;
+
+export function HealthDot({
+    state,
+    className,
+}: {
+    state: HealthState;
+    className?: string;
+}) {
+    return (
+        <span
+            aria-hidden="true"
+            className={`inline-flex items-center justify-center ${className ?? ""}`}
+        >
+            <span
+                className={`size-2 rounded-full ${healthStates[state].dot}`}
+            />
+        </span>
+    );
+}
 
 export function ModelHealthIcon() {
     return (
@@ -96,17 +116,13 @@ export function ModelHealthStatus({
     community: boolean;
 }) {
     const rate = health.success_rate;
-    // Measured, but too few requests for the API to judge.
-    const lowSample = rate != null && health.status === "unknown";
-    const { label, dot, text } =
-        healthStates[
-            lowSample ? "lowSample" : rate == null ? "unknown" : health.status
-        ];
+    const state = getHealthState(health);
+    const { label, text } = healthStates[state];
     const period = community ? "last 7 days" : "last 24 hours";
     const count = `${health.requests} ${community ? "eligible " : ""}${health.requests === 1 ? "request" : "requests"}`;
     let sample = period;
     if (community) sample = `last ${count} · up to 7 days`;
-    else if (lowSample) sample = `${count} · ${period}`;
+    else if (state === "low-sample") sample = `${count} · ${period}`;
     // The text already names the state; the tooltip adds only the rest.
     const facts =
         rate == null || health.requests === 0
@@ -124,7 +140,7 @@ export function ModelHealthStatus({
                 aria-hidden="true"
                 className={`inline-flex shrink-0 items-center gap-1.5 text-xs font-medium ${text}`}
             >
-                <span className={`size-2 rounded-full ${dot}`} />
+                <HealthDot state={state} />
                 {label}
             </span>
         </Tooltip>

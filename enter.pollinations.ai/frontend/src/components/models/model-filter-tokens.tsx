@@ -24,17 +24,18 @@ export const MODEL_FILTER_LABELS: Record<ModelQueryFilter["key"], string> = {
     capability: "Capability",
 };
 
+const hasOwnCase = (value: string) =>
+    value === "unknown" || value === "low-sample";
+
 function formatFilterValue(key: ModelQueryFilter["key"], value: string) {
     if (key === "status" && value === "unknown") return NO_DATA_LABEL;
+    if (key === "status" && value === "low-sample") return "Low sample";
     return key === "id" || key === "publisher"
         ? value
         : value.replaceAll("-", " ");
 }
 
 type ModelFilterTokensProps = {
-    scopeOptions?: (
-        key: "source" | "status",
-    ) => { value: string; disabled: boolean }[];
     tokens: ModelQueryFilterToken[];
     draft?: ModelQueryDraftFilter;
     pendingRemovalIndex?: number;
@@ -44,11 +45,6 @@ type ModelFilterTokensProps = {
 
 export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
     tokens,
-    scopeOptions = (key) =>
-        MODEL_SCOPE_VALUES[key].map((value) => ({
-            value,
-            disabled: false,
-        })),
     draft,
     pendingRemovalIndex,
     onEdit,
@@ -74,7 +70,7 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                                     label={label}
                                     value={value}
                                     className={
-                                        current === "unknown"
+                                        hasOwnCase(current)
                                             ? undefined
                                             : "capitalize"
                                     }
@@ -86,33 +82,27 @@ export const ModelFilterTokens: FC<ModelFilterTokensProps> = ({
                             )}
                         >
                             {(close) =>
-                                scopeOptions(key).map(
-                                    ({ value: nextValue, disabled }) => {
-                                        const selected = current === nextValue;
-                                        return (
-                                            <DropdownItem
-                                                key={nextValue}
-                                                type="button"
-                                                disabled={disabled && !selected}
-                                                aria-pressed={selected}
-                                                onClick={() => {
-                                                    onChange(token, nextValue);
-                                                    close();
-                                                }}
-                                                className={`catalog-filter-option disabled:cursor-not-allowed! disabled:opacity-50 ${nextValue === "unknown" ? "" : "capitalize"}`}
-                                            >
-                                                {formatFilterValue(
-                                                    key,
-                                                    nextValue,
-                                                )}
-                                                <CheckIcon
-                                                    aria-hidden="true"
-                                                    className={`ml-auto h-3.5 w-3.5 shrink-0 ${selected ? "" : "invisible"}`}
-                                                />
-                                            </DropdownItem>
-                                        );
-                                    },
-                                )
+                                MODEL_SCOPE_VALUES[key].map((nextValue) => {
+                                    const selected = current === nextValue;
+                                    return (
+                                        <DropdownItem
+                                            key={nextValue}
+                                            type="button"
+                                            aria-pressed={selected}
+                                            onClick={() => {
+                                                onChange(token, nextValue);
+                                                close();
+                                            }}
+                                            className={`catalog-filter-option ${hasOwnCase(nextValue) ? "" : "capitalize"}`}
+                                        >
+                                            {formatFilterValue(key, nextValue)}
+                                            <CheckIcon
+                                                aria-hidden="true"
+                                                className={`ml-auto h-3.5 w-3.5 shrink-0 ${selected ? "" : "invisible"}`}
+                                            />
+                                        </DropdownItem>
+                                    );
+                                })
                             }
                         </Dropdown>
                     );

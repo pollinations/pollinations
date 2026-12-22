@@ -3,25 +3,25 @@ import {
     ClockIcon,
     ContentHeader,
     cn,
-    EditableCombobox,
-    EditableComboboxToken,
     EmptyState,
     ExternalLinkButton,
+    FilterBar,
+    FilterMenu,
     LoadingStatus,
     matchesSearch,
     NoMatches,
     PlusIcon,
-    SearchIcon,
+    SearchInput,
     Skeleton,
     SortMenu,
     type SortOption,
-    StableLabel,
     Surface,
     TabButton,
     TrendUpIcon,
+    WalletIcon,
 } from "@pollinations/ui";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
-import { type KeyboardEvent, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import {
     appIdentity,
     compareAppUsage,
@@ -40,7 +40,6 @@ import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
     APP_PLATFORMS,
-    type AppPlatform,
     type AppSearch,
     type AppSort,
     CATEGORY_LABELS,
@@ -111,285 +110,54 @@ function FilterAxis<T extends string>({
     );
 }
 
-type AppFilterKey = "platform" | "pollinations-pay";
-type AppFilterDraft = {
-    key: AppFilterKey;
-    value: string;
-    editingPlatform?: AppPlatform;
-};
-
-const APP_FILTER_LABELS: Record<AppFilterKey, string> = {
-    platform: "Platform",
-    "pollinations-pay": "Pollinations Pay",
-};
-
-function AppSearchInput({
-    query,
-    platforms,
-    pollenPay,
-    onQueryChange,
-    onPlatformsChange,
-    onPollenPayChange,
-}: {
-    query: string;
-    platforms: AppPlatform[];
-    pollenPay: boolean | undefined;
-    onQueryChange: (query: string) => void;
-    onPlatformsChange: (platforms: AppPlatform[]) => void;
-    onPollenPayChange: (pollenPay: boolean | undefined) => void;
-}) {
-    const [draft, setDraft] = useState<AppFilterDraft>();
-    const [pendingRemoval, setPendingRemoval] = useState<string>();
-    const [open, setOpen] = useState(false);
-
-    const visibleSearch = draft?.value ?? query;
-    const availablePlatforms = APP_PLATFORMS.filter(
-        (value) =>
-            value === draft?.editingPlatform || !platforms.includes(value),
-    );
-    const options = draft
-        ? draft.key === "platform"
-            ? availablePlatforms.map((value) => PLATFORM_LABELS[value])
-            : ["Yes", "No"]
-        : (() => {
-              const tokenStart = query.lastIndexOf(" ") + 1;
-              const prefix = query.slice(0, tokenStart);
-              const token = query.slice(tokenStart).toLowerCase();
-              const availableKeys: AppFilterKey[] = [
-                  ...(platforms.length < APP_PLATFORMS.length
-                      ? (["platform"] as const)
-                      : []),
-                  ...(pollenPay === undefined
-                      ? (["pollinations-pay"] as const)
-                      : []),
-              ];
-              return availableKeys
-                  .filter((key) => `${key}:`.startsWith(token))
-                  .map((key) => `${prefix}${key}:`);
-          })();
-
-    const findPlatform = (value: string) =>
-        APP_PLATFORMS.find(
-            (platform) =>
-                platform === value.trim().toLowerCase() ||
-                PLATFORM_LABELS[platform].toLowerCase() ===
-                    value.trim().toLowerCase(),
-        );
-
-    const resetDraft = () => {
-        setDraft(undefined);
-        setPendingRemoval(undefined);
-        setOpen(false);
-    };
-
-    const commitFilter = (nextDraft: AppFilterDraft, value: string) => {
-        if (nextDraft.key === "platform") {
-            const selected = findPlatform(value);
-            if (!selected) return false;
-            const next = platforms.filter(
-                (platform) => platform !== nextDraft.editingPlatform,
-            );
-            if (!next.includes(selected)) next.push(selected);
-            onPlatformsChange(next);
-        } else {
-            const normalized = value.trim().toLowerCase();
-            if (!["yes", "no", "true", "false"].includes(normalized))
-                return false;
-            onPollenPayChange(normalized === "yes" || normalized === "true");
-        }
-        resetDraft();
-        return true;
-    };
-
-    const handleChange = (next: string) => {
-        setPendingRemoval(undefined);
-        if (draft) {
-            if (!commitFilter(draft, next)) setDraft({ ...draft, value: next });
-            return;
-        }
-
-        const tokenStart = next.lastIndexOf(" ") + 1;
-        const token = next.slice(tokenStart);
-        const separator = token.indexOf(":");
-        const key = token.slice(0, separator).toLowerCase() as AppFilterKey;
-        if (
-            separator < 0 ||
-            (key !== "platform" && key !== "pollinations-pay")
-        ) {
-            onQueryChange(next);
-            return;
-        }
-
-        onQueryChange(next.slice(0, tokenStart).trim());
-        const nextDraft = {
-            key,
-            value: token.slice(separator + 1),
-        } satisfies AppFilterDraft;
-        if (!commitFilter(nextDraft, nextDraft.value)) {
-            setDraft(nextDraft);
-            setOpen(true);
-        }
-    };
-
-    const editPlatform = (value: AppPlatform) => {
-        setPendingRemoval(undefined);
-        setDraft({ key: "platform", value: "", editingPlatform: value });
-        setOpen(true);
-    };
-
-    const editPollenPay = () => {
-        setPendingRemoval(undefined);
-        setDraft({ key: "pollinations-pay", value: "" });
-        setOpen(true);
-    };
-
-    const removeFilter = (id: string) => {
-        if (id === "pollinations-pay") {
-            onPollenPayChange(undefined);
-        } else {
-            const value = id.slice("platform:".length) as AppPlatform;
-            onPlatformsChange(
-                platforms.filter((platform) => platform !== value),
-            );
-        }
-    };
-
-    const visiblePlatforms = platforms.filter(
-        (platform) => platform !== draft?.editingPlatform,
-    );
-    const showPollenToken =
-        pollenPay !== undefined && draft?.key !== "pollinations-pay";
-    const pollenLabel = pollenPay ? "Yes" : "No";
-    const tokenIds = [
-        ...visiblePlatforms.map((platform) => `platform:${platform}`),
-        ...(showPollenToken ? ["pollinations-pay"] : []),
-    ];
-
-    const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (event.key !== "Backspace") {
-            setPendingRemoval(undefined);
-            return;
-        }
-        if (visibleSearch !== "") {
-            setPendingRemoval(undefined);
-            return;
-        }
-
-        event.preventDefault();
-        if (draft) {
-            resetDraft();
-            return;
-        }
-
-        const lastToken = tokenIds[tokenIds.length - 1];
-        if (!lastToken) return;
-        if (pendingRemoval === lastToken) {
-            removeFilter(lastToken);
-            setPendingRemoval(undefined);
-        } else {
-            setPendingRemoval(lastToken);
-        }
-    };
-
-    return (
-        <EditableCombobox
-            search
-            value={visibleSearch}
-            options={options}
-            onChange={handleChange}
-            open={open && (Boolean(draft) || options.length > 0)}
-            onOpenChange={setOpen}
-            onClick={() => setPendingRemoval(undefined)}
-            onKeyDown={handleKeyDown}
-            onBlur={() => {
-                if (draft) resetDraft();
-            }}
-            placeholder={
-                draft
-                    ? `${APP_FILTER_LABELS[draft.key]} value…`
-                    : "Search apps…"
-            }
-            aria-label="Search apps"
-            autoComplete="off"
-            startContent={
-                tokenIds.length === 0 && !draft ? (
-                    <SearchIcon className="pointer-events-none ml-1 mr-0.5 size-4 shrink-0 text-theme-text-muted" />
-                ) : (
-                    <>
-                        {visiblePlatforms.map((platform) => (
-                            <EditableComboboxToken
-                                key={platform}
-                                label="Platform"
-                                value={PLATFORM_LABELS[platform]}
-                                highlighted={
-                                    pendingRemoval === `platform:${platform}`
-                                }
-                                aria-label={`Change Platform filter: ${PLATFORM_LABELS[platform]}`}
-                                onClick={() => editPlatform(platform)}
-                            />
-                        ))}
-                        {showPollenToken && (
-                            <EditableComboboxToken
-                                label="Pollinations Pay"
-                                value={pollenLabel}
-                                highlighted={
-                                    pendingRemoval === "pollinations-pay"
-                                }
-                                aria-label={`Change Pollinations Pay filter: ${pollenLabel}`}
-                                onClick={editPollenPay}
-                            />
-                        )}
-                        {draft && (
-                            <div className="flex h-7 max-w-full shrink-0 items-center text-xs">
-                                <span className="py-1 pl-1.5 pr-1 text-theme-text-muted">
-                                    {APP_FILTER_LABELS[draft.key]}:
-                                </span>
-                            </div>
-                        )}
-                    </>
-                )
-            }
-        />
-    );
+/** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
+function matchesApp(app: DirectoryApp, search: AppSearch) {
+    const { q, category, platform, pollen } = search;
+    if (category && category !== app.category?.toLowerCase()) return false;
+    if (platform) {
+        const wanted = platform.split(",");
+        if (!platformsOf(app).some((own) => wanted.includes(own))) return false;
+    }
+    if (pollen && !isPollen(app)) return false;
+    return matchesSearch(q ?? "", [
+        app.name,
+        app.description,
+        app.github_username,
+    ]);
 }
 
 function AppsPage() {
     const search = Route.useSearch();
-    const { q, category, pollen: pollenPay } = search;
-    // validateAppSearch has already whitelisted every platform in the URL.
-    const platform = useMemo(
-        () => (search.platform?.split(",") ?? []) as AppPlatform[],
-        [search.platform],
-    );
+    const { q, category, platform, pollen } = search;
     const sort = search.sort ?? "fresh";
     const navigate = useNavigate({ from: Route.fullPath });
     const { data: apps, loading, failed } = useAppDirectory();
 
     const { data: spotlight, loading: spotlightLoading } = useWeeklyApps();
 
-    /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
-    const filtered = useMemo(() => {
-        return apps
-            .filter((app) => {
-                if (category) {
-                    const own = app.category?.toLowerCase();
-                    if (category !== own) return false;
-                }
-                if (platform.length) {
-                    const own = platformsOf(app);
-                    if (!platform.some((p) => own.includes(p))) return false;
-                }
-                if (pollenPay !== undefined && isPollen(app) !== pollenPay) {
-                    return false;
-                }
-                return matchesSearch(q ?? "", [
-                    app.name,
-                    app.description,
-                    app.github_username,
-                ]);
-            })
-            .sort(compareApps(sort));
-    }, [apps, category, platform, pollenPay, q, sort]);
+    const filtered = useMemo(
+        () =>
+            apps
+                .filter((app) =>
+                    matchesApp(app, { q, category, platform, pollen }),
+                )
+                .sort(compareApps(sort)),
+        [apps, category, platform, pollen, q, sort],
+    );
+    // Choices that would leave nothing with the other filters are disabled.
+    const platformOptions = useMemo(() => {
+        const available = new Set(
+            apps
+                .filter((app) => matchesApp(app, { q, category, pollen }))
+                .flatMap(platformsOf),
+        );
+        return APP_PLATFORMS.map((value) => ({
+            value,
+            label: PLATFORM_LABELS[value],
+            disabled:
+                !available.has(value) && !platform?.split(",").includes(value),
+        }));
+    }, [apps, category, platform, pollen, q]);
 
     // replace: true — filter changes refine one view, not a history of
     // keystrokes. resetScroll: false — the filters sit halfway down, and
@@ -502,71 +270,79 @@ function AppsPage() {
                         onSelect={(value) => updateSearch({ category: value })}
                     />
 
-                    <div className="flex w-full flex-wrap items-center justify-between gap-3">
-                        {/* The count sits right by the search, as plain text:
-                            it is what the search and filters leave. */}
-                        <div className="flex min-w-0 max-w-xl flex-1 basis-[280px] items-center gap-3">
-                            <div className="min-w-0 flex-1">
-                                <AppSearchInput
-                                    query={q ?? ""}
-                                    platforms={platform}
-                                    pollenPay={pollenPay}
-                                    onQueryChange={(next) =>
-                                        updateSearch({
-                                            q: next || undefined,
-                                        })
-                                    }
-                                    onPlatformsChange={(next) =>
-                                        updateSearch({
-                                            platform:
-                                                next.length > 0
-                                                    ? next.join(",")
-                                                    : undefined,
-                                        })
-                                    }
-                                    onPollenPayChange={(next) =>
-                                        updateSearch({ pollen: next })
-                                    }
-                                />
-                            </div>
-                            {/* One live region, mounted from the start and
-                                sized for "0000 / 0000 apps" (tabular digits),
-                                so loading and filtering never move the search
-                                and the first count is announced. */}
-                            <span
+                    <FilterBar
+                        search={
+                            <SearchInput
+                                label="Search apps"
+                                value={q ?? ""}
+                                onChange={(next) =>
+                                    updateSearch({ q: next || undefined })
+                                }
+                            />
+                        }
+                        sort={
+                            <SortMenu
+                                label="Sort apps"
+                                options={APP_SORT_OPTIONS}
+                                value={sort}
+                                onChange={(value) =>
+                                    updateSearch({
+                                        sort:
+                                            value === "fresh"
+                                                ? undefined
+                                                : value,
+                                    })
+                                }
+                            />
+                        }
+                        // One live region, mounted from the start, so the first
+                        // count is announced.
+                        status={
+                            <div
                                 aria-live="polite"
-                                className="relative shrink-0 text-sm tabular-nums text-theme-text-muted"
+                                className="text-sm tabular-nums text-theme-text-muted"
                             >
-                                <StableLabel
-                                    text={
-                                        loading
-                                            ? ""
-                                            : filtered.length === apps.length
-                                              ? `${apps.length} apps`
-                                              : `${filtered.length} / ${apps.length} apps`
-                                    }
-                                    options={["0000 / 0000 apps"]}
-                                />
-                                {loading && (
+                                {loading ? (
                                     <Skeleton
                                         shape="text"
-                                        className="absolute inset-0 h-5"
+                                        className="h-5 w-20"
                                     />
+                                ) : filtered.length === apps.length ? (
+                                    `${apps.length} apps`
+                                ) : (
+                                    `${filtered.length} / ${apps.length} apps`
                                 )}
-                            </span>
-                        </div>
-
-                        <SortMenu
-                            label="Sort apps"
-                            options={APP_SORT_OPTIONS}
-                            value={sort}
-                            onChange={(value) =>
+                            </div>
+                        }
+                    >
+                        <FilterMenu
+                            label="Platform"
+                            multiple
+                            options={platformOptions}
+                            value={platform?.split(",") ?? []}
+                            onChange={(values) =>
                                 updateSearch({
-                                    sort: value === "fresh" ? undefined : value,
+                                    platform: values.join(",") || undefined,
                                 })
                             }
                         />
-                    </div>
+                        {/* The wallet marks these apps in the list too. */}
+                        <TabButton
+                            size="sm"
+                            className="min-h-8"
+                            icon={<WalletIcon />}
+                            active={Boolean(pollen)}
+                            ariaLabel="Only apps with Pollinations Pay"
+                            title="Only apps with Pollinations Pay"
+                            onClick={() =>
+                                updateSearch({
+                                    pollen: pollen ? undefined : true,
+                                })
+                            }
+                        >
+                            Pay
+                        </TabButton>
+                    </FilterBar>
                 </div>
 
                 {failed ? (
@@ -579,7 +355,9 @@ function AppsPage() {
                     <NoMatches
                         things="apps"
                         query={q ?? ""}
-                        clearLabel="Clear search and filters"
+                        clearLabel={
+                            q ? "Clear search and filters" : "Clear filters"
+                        }
                         onClear={() => {
                             setShown(PAGE);
                             updateSearch({

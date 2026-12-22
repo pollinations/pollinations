@@ -19,3 +19,9 @@ test("clears an empty query and ignores non-string queries", () => {
         expect(validateAppSearch({ q }).q).toBeUndefined();
     }
 });
+
+test("reads Pollinations Pay as on or off", () => {
+    expect(validateAppSearch({ pollen: true }).pollen).toBe(true);
+    expect(validateAppSearch({ pollen: "true" }).pollen).toBe(true);
+    expect(validateAppSearch({ pollen: false }).pollen).toBeUndefined();
+});

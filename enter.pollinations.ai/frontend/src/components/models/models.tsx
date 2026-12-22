@@ -3,21 +3,23 @@ import {
     BotIcon,
     Button,
     ClockIcon,
-    EditableCombobox,
     FileIcon,
+    FilterBar,
+    FilterMenu,
     ImageIcon,
     InlineLink,
     NoMatches,
+    SearchInput,
     Section,
     ShieldCheckIcon,
     SparklesIcon,
     TabButton,
     TokensIcon,
 } from "@pollinations/ui";
+import { WalletKindIcon } from "@pollinations/ui/wallet";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import {
     type FC,
-    type KeyboardEvent,
     useCallback,
     useEffect,
     useMemo,
@@ -32,37 +34,27 @@ import {
     type ApiModelInfo,
     fetchModelCatalog,
     getModelPricesFromCatalog,
-    isModerationModel,
 } from "./model-catalog.ts";
 import {
-    MODEL_FILTER_LABELS,
-    ModelFilterTokens,
-} from "./model-filter-tokens.tsx";
-import {
-    catalogScopeOptions,
-    commitCatalogScope,
-    ensureModelQueryDefaults,
+    applyTypedFilters,
+    CATALOG_FILTER_KEYS,
+    type CatalogFilterKey,
+    catalogFilterOptions,
     getExplicitModelQuerySource,
-    getModelQueryDraftFilter,
-    getModelQueryDraftSuggestionValue,
-    getModelQueryFilterTokens,
-    getModelQuerySuggestions,
-    getModelQueryVisibleSearch,
+    getModelSection,
+    joinCatalogQuery,
     MODEL_PAGE_QUERY_FILTER_KEYS,
-    type ModelQueryDraftFilter,
     type ModelQueryFilterKey,
-    type ModelQueryFilterToken,
     matchesModelQuery,
     parseModelQuery,
-    removeModelQueryFilterToken,
-    replaceModelQueryFilterToken,
+    setCatalogFilter,
+    splitCatalogQuery,
     suggestModelSearch,
-    updateModelQueryInput,
 } from "./model-query.ts";
 import type { ModelSearch, ModelSort } from "./model-search.ts";
 import { sortModels } from "./model-sort.ts";
 import { ModelSortMenu } from "./model-sort-menu.tsx";
-import { ModelHealthIcon } from "./model-status-chips.tsx";
+import { HealthDot, ModelHealthIcon } from "./model-status-chips.tsx";
 import {
     type SectionType,
     sectionLabels,
@@ -88,19 +80,44 @@ const MODEL_SECTION_ORDER: SectionType[] = [
 /** Catalog pages: /models, and /agents showing agents or MCP servers. */
 export type CatalogKind = "models" | "agent" | "mcp";
 
-const AGENT_QUERY_FILTER_KEYS = [
-    "publisher",
-    "id",
-    "capability",
-    "success",
-] as const;
 const QUERY_FILTER_KEYS_BY_KIND: Record<
     CatalogKind,
     readonly ModelQueryFilterKey[]
 > = {
     models: MODEL_PAGE_QUERY_FILTER_KEYS,
-    agent: AGENT_QUERY_FILTER_KEYS,
+    agent: ["publisher", "id", "capability", "success"],
     mcp: [],
+};
+
+const FILTER_LABELS: Record<CatalogFilterKey, string> = {
+    source: "Source",
+    status: "Status",
+    access: "Balance",
+    publisher: "Publisher",
+    capability: "Features",
+};
+
+type FilterIcon = FC<{ className?: string }>;
+
+/** The same marks as on the cards: dots for health, icons for the balance. */
+const FILTER_ICONS: Partial<
+    Record<CatalogFilterKey, Record<string, FilterIcon>>
+> = {
+    status: Object.fromEntries(
+        (["healthy", "degraded", "down", "low-sample", "unknown"] as const).map(
+            (state): [string, FilterIcon] => [
+                state,
+                (props) => <HealthDot state={state} {...props} />,
+            ],
+        ),
+    ),
+    access: {
+        quest: (props) => <WalletKindIcon kind="tier" {...props} />,
+        paid: (props) => <WalletKindIcon kind="paid" {...props} />,
+        free: ({ className }) => (
+            <SparklesIcon className={`text-intent-free-text ${className}`} />
+        ),
+    },
 };
 
 const SEARCH_LABELS: Record<SectionType, string> = {
@@ -143,19 +160,11 @@ function categorizeModels(
             categorized.agent.push(model);
         } else {
             categorized.all.push(model);
-            categorized[isModerationModel(model) ? "safety" : model.type].push(
-                model,
-            );
+            categorized[getModelSection(model)].push(model);
         }
     }
     return categorized;
 }
-
-const isSourceSuggestion = (option: string): boolean =>
-    option
-        .slice(option.lastIndexOf(" ") + 1)
-        .toLowerCase()
-        .startsWith("source:");
 
 export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
     const navigate = useNavigate();
@@ -164,22 +173,17 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         kind === "models" ? (modelSearch.category ?? "all") : kind;
     const activeSort = modelSearch.sort ?? "popular";
     const supportedFilterKeys = QUERY_FILTER_KEYS_BY_KIND[kind];
-    const urlSearch = modelSearch.q ?? "";
-    const initialSearch =
-        kind === "models" ? ensureModelQueryDefaults(urlSearch) : urlSearch;
-    const [search, setSearch] = useState(initialSearch);
-    const [draftFilter, setDraftFilter] = useState<
-        ModelQueryDraftFilter | undefined
-    >(() =>
-        getModelQueryDraftFilter(initialSearch, false, supportedFilterKeys),
+    const filterKeys = useMemo(
+        () =>
+            CATALOG_FILTER_KEYS.filter((key) =>
+                supportedFilterKeys.includes(key),
+            ),
+        [supportedFilterKeys],
     );
-    const [editingFilterToken, setEditingFilterToken] = useState<
-        ModelQueryFilterToken | undefined
-    >();
-    const [pendingRemovalIndex, setPendingRemovalIndex] = useState<
-        number | undefined
-    >();
-    const [searchOpen, setSearchOpen] = useState(false);
+    const urlSearch = modelSearch.q ?? "";
+    const [search, setSearch] = useState(() =>
+        splitCatalogQuery(urlSearch, filterKeys),
+    );
     const lastPushedSearchRef = useRef(urlSearch);
     const [catalogModels, setCatalogModels] = useState<ApiModelInfo[]>([]);
     const [catalogLoading, setCatalogLoading] = useState(true);
@@ -189,41 +193,17 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         () => getModelPricesFromCatalog(catalogModels, stats),
         [catalogModels, stats],
     );
-    const allFilterTokens = useMemo(
-        () => getModelQueryFilterTokens(search, supportedFilterKeys),
-        [search, supportedFilterKeys],
+    // A filter typed as text applies right away and moves to its menu on blur.
+    const applied = useMemo(
+        () => applyTypedFilters(search, filterKeys),
+        [search, filterKeys],
     );
-    const filterTokens = useMemo(
-        () =>
-            allFilterTokens.filter(({ index }) => index !== draftFilter?.index),
-        [allFilterTokens, draftFilter],
-    );
-    const query =
-        draftFilter === undefined
-            ? search.trim()
-            : editingFilterToken
-              ? replaceModelQueryFilterToken(
-                    search,
-                    draftFilter.index,
-                    editingFilterToken.token,
-                )
-              : removeModelQueryFilterToken(search, draftFilter.index);
+    const query = joinCatalogQuery(applied);
     const parsedQuery = useMemo(
         () => parseModelQuery(query, supportedFilterKeys),
         [query, supportedFilterKeys],
     );
     const explicitModelSource = getExplicitModelQuerySource(parsedQuery);
-    const visibleSearchText = getModelQueryVisibleSearch(
-        search,
-        filterTokens,
-        draftFilter,
-    );
-    // Keep the space while the user types the next word. The query sent to
-    // the router and the filters above still use the trimmed value.
-    const visibleSearch =
-        visibleSearchText && (search.endsWith(" ") || draftFilter?.value === "")
-            ? `${visibleSearchText} `
-            : visibleSearchText;
     const sections = useMemo(() => categorizeModels(allModels), [allModels]);
     const activeTabModels = sections[activeTab];
     const matchingSections = useMemo(
@@ -236,54 +216,32 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [allModels, parsedQuery],
     );
 
-    const scopeOptions = (key: "source" | "status") =>
-        catalogScopeOptions(key, activeTabModels, parsedQuery);
-    const searchOptions = useMemo(() => {
-        let options = getModelQuerySuggestions(
-            draftFilter
-                ? `${draftFilter.key}:${draftFilter.value}`
-                : visibleSearch,
-            activeTabModels,
-            supportedFilterKeys,
-            kind === "models" && draftFilter
-                ? parseModelQuery(
-                      removeModelQueryFilterToken(search, draftFilter.index),
-                      supportedFilterKeys,
-                  )
-                : undefined,
-        );
-        if (explicitModelSource && draftFilter?.key !== "source") {
-            options = options.filter((option) => !isSourceSuggestion(option));
-        }
-        return draftFilter
-            ? options.map((option) =>
-                  getModelQueryDraftSuggestionValue(
-                      option,
-                      visibleSearch,
-                      draftFilter.value,
-                  ),
-              )
-            : options;
-    }, [
-        activeTabModels,
-        kind,
-        search,
-        draftFilter,
-        explicitModelSource,
-        supportedFilterKeys,
-        visibleSearch,
-    ]);
-    const draftFilterKey = draftFilter?.key;
-
-    useEffect(() => {
-        if (draftFilterKey) setSearchOpen(true);
-    }, [draftFilterKey]);
-
-    useEffect(() => {
-        if (!draftFilterKey && searchOptions.length === 0) {
-            setSearchOpen(false);
-        }
-    }, [draftFilterKey, searchOptions.length]);
+    // Leave out a menu only when this category never uses it, so the row
+    // stays put while other filters narrow the list.
+    const filterMenus = useMemo(
+        () =>
+            filterKeys
+                .filter(
+                    (key) =>
+                        allModels.length === 0 ||
+                        parsedQuery.filters.some(
+                            (filter) => filter.key === key,
+                        ) ||
+                        catalogFilterOptions(key, activeTabModels, {
+                            terms: [],
+                            filters: [],
+                        }).length > 0,
+                )
+                .map((key) => ({
+                    key,
+                    options: catalogFilterOptions(
+                        key,
+                        activeTabModels,
+                        parsedQuery,
+                    ),
+                })),
+        [filterKeys, allModels, activeTabModels, parsedQuery],
+    );
 
     const loadModelCatalog = useCallback(
         () =>
@@ -313,12 +271,17 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [activeSort, activeTab, matchingSections],
     );
     const noMatches = Boolean(query) && sectionModels[activeTab].length === 0;
+    // Source picks the catalog, so clearing keeps it.
+    const withoutFilters = applied.filters.filter(
+        ({ key }) => key === "source",
+    );
+    const hasFilters = withoutFilters.length < applied.filters.length;
     const suggestion = useMemo(
         () =>
-            kind === "models" && noMatches && !draftFilter
+            kind === "models" && noMatches && !hasFilters
                 ? suggestModelSearch(allModels, query, activeTab)
                 : undefined,
-        [kind, noMatches, draftFilter, allModels, query, activeTab],
+        [kind, noMatches, hasFilters, allModels, query, activeTab],
     );
     const searchLabel = SEARCH_LABELS[activeTab];
     const searchTarget =
@@ -352,116 +315,14 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [navigate],
     );
 
-    const commitSearch = (value: string) =>
-        kind === "models" ? commitCatalogScope(value) : value;
-
-    const setVisibleSearch = (nextSearch: string) => {
-        setPendingRemovalIndex(undefined);
-        const nextQuery = updateModelQueryInput(
-            filterTokens,
-            draftFilter,
-            nextSearch,
-        );
-
-        // Clearing the text leaves an applied filter last; it is not being typed.
-        const nextDraftFilter =
-            nextSearch.endsWith(" ") || (!nextSearch && !draftFilter)
-                ? undefined
-                : getModelQueryDraftFilter(
-                      nextQuery,
-                      true,
-                      supportedFilterKeys,
-                  );
-        setDraftFilter(nextDraftFilter);
-        if (!nextDraftFilter) setEditingFilterToken(undefined);
-        setSearch(nextDraftFilter ? nextQuery : commitSearch(nextQuery));
-    };
-
-    const removeFilter = (filterToken: ModelQueryFilterToken) => {
-        setPendingRemovalIndex(undefined);
-        setSearchOpen(false);
-        setDraftFilter(undefined);
-        setEditingFilterToken(undefined);
-        setSearch(removeModelQueryFilterToken(search, filterToken.index));
-    };
-
-    const editFilter = (filterToken: ModelQueryFilterToken) => {
-        setPendingRemovalIndex(undefined);
-        setEditingFilterToken(filterToken);
-        const tokens = search.split(/\s+/).filter(Boolean);
-        tokens[filterToken.index] = `${filterToken.filter.key}:`;
-        setSearch(tokens.join(" "));
-        setDraftFilter({
-            index: filterToken.index,
-            key: filterToken.filter.key,
-            value: "",
-        });
-        setSearchOpen(true);
-    };
-
-    const getCancelledDraftSearch = () => {
-        if (!draftFilter) return search.trim();
-        return editingFilterToken
-            ? replaceModelQueryFilterToken(
-                  search,
-                  draftFilter.index,
-                  editingFilterToken.token,
-              )
-            : removeModelQueryFilterToken(search, draftFilter.index);
-    };
-
-    const removeDraftFilter = () => {
-        if (!draftFilter) return;
-        setPendingRemovalIndex(undefined);
-        setSearchOpen(false);
-        setSearch(getCancelledDraftSearch());
-        setDraftFilter(undefined);
-        setEditingFilterToken(undefined);
-    };
-
-    const handleSearchKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
-        if (event.key !== "Backspace") {
-            setPendingRemovalIndex(undefined);
-            return;
-        }
-        if (visibleSearch !== "") {
-            setPendingRemovalIndex(undefined);
-            return;
-        }
-
-        const lastFilter = filterTokens.at(-1);
-        if (!draftFilter && !lastFilter) return;
-
-        event.preventDefault();
-        if (draftFilter) {
-            removeDraftFilter();
-        } else if (lastFilter) {
-            // Auto-repeat is the tail of a held key that just cleared the
-            // text. It must not arm removal, or clearing a search would
-            // select the last filter.
-            if (event.repeat) return;
-            setSearchOpen(false);
-            if (pendingRemovalIndex === lastFilter.index) {
-                removeFilter(lastFilter);
-            } else {
-                setPendingRemovalIndex(lastFilter.index);
-            }
-        }
-    };
+    const setText = (text: string) => setSearch({ ...search, text });
 
     useEffect(() => {
         if (urlSearch === lastPushedSearchRef.current) return;
 
         lastPushedSearchRef.current = urlSearch;
-        setPendingRemovalIndex(undefined);
-        setEditingFilterToken(undefined);
-        const nextSearch =
-            kind === "models" ? ensureModelQueryDefaults(urlSearch) : urlSearch;
-        setDraftFilter(
-            getModelQueryDraftFilter(nextSearch, false, supportedFilterKeys),
-        );
-        setSearch(nextSearch);
-    }, [kind, supportedFilterKeys, urlSearch]);
+        setSearch(splitCatalogQuery(urlSearch, filterKeys));
+    }, [filterKeys, urlSearch]);
 
     useEffect(() => {
         if (query === lastPushedSearchRef.current) return;
@@ -528,11 +389,6 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                 <TabButton
                                     key={section}
                                     active={activeTab === section}
-                                    disabled={
-                                        section !== "all" &&
-                                        section !== activeTab &&
-                                        !matchingSections[section].length
-                                    }
                                     onClick={() => setActiveTab(section)}
                                     ariaLabel={sectionLabels[section]}
                                 >
@@ -542,78 +398,49 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         </div>
                     </div>
                 )}
-                <div className="flex w-full flex-wrap items-center justify-between gap-2">
-                    <div className="min-w-0 flex-1 basis-full sm:basis-[240px]">
-                        <div>
-                            <EditableCombobox
-                                search
-                                value={visibleSearch}
-                                options={searchOptions}
-                                onChange={setVisibleSearch}
-                                open={searchOpen}
-                                onOpenChange={setSearchOpen}
-                                onClick={() =>
-                                    setPendingRemovalIndex(undefined)
-                                }
-                                onKeyDown={handleSearchKeyDown}
-                                onBlur={() => {
-                                    const normalizedSearch =
-                                        draftFilter && !draftFilter.value
-                                            ? getCancelledDraftSearch()
-                                            : commitSearch(search.trim());
-                                    setDraftFilter(undefined);
-                                    setEditingFilterToken(undefined);
-                                    setSearch(normalizedSearch);
-                                    pushSearch(normalizedSearch);
-                                }}
-                                placeholder={
-                                    draftFilter
-                                        ? `${MODEL_FILTER_LABELS[draftFilter.key]} value…`
-                                        : `Search ${searchTarget}…`
-                                }
-                                aria-label={`Search ${searchTarget}`}
-                                autoComplete="off"
-                                contentClassName="catalog-search-panel"
-                                startContent={
-                                    <ModelFilterTokens
-                                        tokens={filterTokens}
-                                        scopeOptions={
-                                            kind === "models"
-                                                ? scopeOptions
-                                                : undefined
-                                        }
-                                        draft={draftFilter}
-                                        pendingRemovalIndex={
-                                            pendingRemovalIndex
-                                        }
-                                        onEdit={editFilter}
-                                        onChange={(token, value) => {
-                                            setSearch(
-                                                replaceModelQueryFilterToken(
-                                                    getCancelledDraftSearch(),
-                                                    token.index,
-                                                    `${token.filter.key}:${value}`,
-                                                ),
-                                            );
-                                            setDraftFilter(undefined);
-                                            setEditingFilterToken(undefined);
-                                            setPendingRemovalIndex(undefined);
-                                            setSearchOpen(false);
-                                        }}
-                                    />
-                                }
-                            />
-                        </div>
-                    </div>
-                    {activeTab !== "mcp" && (
-                        <div className="flex flex-wrap items-center gap-2">
+                <FilterBar
+                    search={
+                        <SearchInput
+                            label={`Search ${searchTarget}`}
+                            placeholder={
+                                kind === "models" ? "Search models…" : undefined
+                            }
+                            value={search.text}
+                            onChange={setText}
+                            onBlur={() => setSearch(applied)}
+                        />
+                    }
+                    sort={
+                        activeTab !== "mcp" && (
                             <ModelSortMenu
                                 value={activeSort}
                                 onChange={setActiveSort}
                             />
-                        </div>
-                    )}
-                </div>
+                        )
+                    }
+                >
+                    {filterMenus.length > 0 &&
+                        filterMenus.map(({ key, options }) => (
+                            <FilterMenu
+                                key={key}
+                                label={FILTER_LABELS[key]}
+                                options={options.map((option) => ({
+                                    ...option,
+                                    icon: FILTER_ICONS[key]?.[option.value],
+                                }))}
+                                value={applied.filters
+                                    .filter((filter) => filter.key === key)
+                                    .map(({ value }) => value)}
+                                required={key === "source"}
+                                multiple={key === "capability"}
+                                onChange={(values) =>
+                                    setSearch(
+                                        setCatalogFilter(applied, key, values),
+                                    )
+                                }
+                            />
+                        ))}
+                </FilterBar>
             </div>
             {(kind === "agent" ||
                 (kind === "models" && explicitModelSource !== "official")) && (
@@ -641,7 +468,7 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             {activeTab === "mcp" ? (
                 <McpServerList
                     query={query}
-                    onClear={() => setVisibleSearch("")}
+                    onClear={() => setText("")}
                     models={catalogModels}
                 />
             ) : // Usage stats set the default order and the estimates: without
@@ -655,10 +482,22 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             ) : noMatches ? (
                 <NoMatches
                     things={searchTarget.toLowerCase()}
-                    query={visibleSearch}
+                    query={applied.text}
+                    clearLabel={
+                        hasFilters
+                            ? applied.text
+                                ? "Clear search and filters"
+                                : "Clear filters"
+                            : undefined
+                    }
+                    // One way out: the other source when it has matches.
                     onClear={
-                        visibleSearch.trim()
-                            ? () => setVisibleSearch("")
+                        !suggestion && (hasFilters || applied.text)
+                            ? () =>
+                                  setSearch({
+                                      filters: withoutFilters,
+                                      text: "",
+                                  })
                             : undefined
                     }
                 >

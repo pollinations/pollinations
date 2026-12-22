@@ -82,6 +82,12 @@ export {
     FileUpload,
     type FileUploadProps,
 } from "./compositions/FileUpload.tsx";
+export { FilterBar, type FilterBarProps } from "./compositions/FilterBar.tsx";
+export {
+    FilterMenu,
+    type FilterMenuProps,
+    type FilterOption,
+} from "./compositions/FilterMenu.tsx";
 export { InfoTip } from "./compositions/InfoTip.tsx";
 export { KeyChip, type KeyChipProps } from "./compositions/KeyChip.tsx";
 export { LinkCard, type LinkCardProps } from "./compositions/LinkCard.tsx";

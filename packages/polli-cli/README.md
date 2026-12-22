@@ -96,6 +96,7 @@ polli models                 # all models
 polli models --type image    # filter (text, decision, image, audio, video, 3d, embedding, realtime)
 polli models flux --source community   # search; --reliability all adds unhealthy community models
 polli models --type audio --voices     # voices per model
+polli models --quest-credit  # only models quest credit can pay for
 polli models --stats         # health + perf (last 60m)
 polli docs                   # full API reference in the terminal
 polli docs /image            # one endpoint

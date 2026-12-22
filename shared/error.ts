@@ -141,7 +141,7 @@ export function collectUpstreamHeaders(
     return entries.length > 0 ? Object.fromEntries(entries) : undefined;
 }
 
-export const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
+const MAX_UPSTREAM_ERROR_BODY_BYTES = 64 * 1024;
 
 /**
  * The provider's own ID for one call (Azure: `apim-request-id`), as its support

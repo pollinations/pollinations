@@ -202,6 +202,7 @@ describe("runFalJob", () => {
             () => Promise.reject(new TypeError("Network connection lost.")),
             () => new Response("slow down", { status: 429 }),
             () => new Response("bad gateway", { status: 502 }),
+            () => new Response("gateway timeout", { status: 504 }),
             () => new Response("not json"),
             () => Response.json({ status: "FAILED", error: "model crashed" }),
         ];
@@ -222,9 +223,9 @@ describe("runFalJob", () => {
             status: 502,
             message: "model crashed",
         });
-        await vi.advanceTimersByTimeAsync(5000);
+        await vi.advanceTimersByTimeAsync(6000);
         await failed;
-        expect(fetchSpy).toHaveBeenCalledTimes(6);
+        expect(fetchSpy).toHaveBeenCalledTimes(7);
     });
 
     it("times out at the caller's deadline with 504", async () => {

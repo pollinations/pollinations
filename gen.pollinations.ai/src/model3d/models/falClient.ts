@@ -11,11 +11,7 @@
  * verify against each model's /api docs page if output extraction fails).
  */
 
-import {
-    extractUpstreamMessage,
-    MAX_UPSTREAM_ERROR_BODY_BYTES,
-} from "@shared/error.ts";
-import { readResponseText } from "@shared/response-bytes.ts";
+import { extractUpstreamMessage } from "@shared/error.ts";
 import { sleep } from "../../image/util.ts";
 import { providerJob } from "../../image/utils/providerJob.ts";
 import { getModel3dEnv } from "../env.ts";
@@ -127,6 +123,9 @@ export async function runFalJobResponse(
                     response.json() as Promise<FalQueueStatusResponse>,
             )
             .catch((error: unknown) => {
+                if (Date.now() >= deadline) {
+                    throw new FalError("fal.ai job timed out", 504);
+                }
                 if (
                     error instanceof FalError &&
                     !isTransient(error.status ?? 502)
@@ -199,7 +198,8 @@ async function falFetch(
         const transient =
             !(response instanceof Response) || isTransient(response.status);
         if (transient && attempt < retries) {
-            if (response instanceof Response) await response.body?.cancel();
+            if (response instanceof Response)
+                await response.body?.cancel().catch(() => undefined);
             await sleep(1000);
             continue;
         }
@@ -209,11 +209,8 @@ async function falFetch(
                 Date.now() >= deadline ? 504 : 502,
             );
         }
-        const text = await readResponseText(
-            response,
-            MAX_UPSTREAM_ERROR_BODY_BYTES,
-            () => new Error("fal.ai error body is too large"),
-        ).catch(() => "");
+        // Kept whole: rejected-after-generation checks read it to bill.
+        const text = await response.text().catch(() => "");
         throw new FalError(
             (text && extractUpstreamMessage(text)) ||
                 `fal.ai ${args.method} failed (HTTP ${response.status})`,
@@ -223,7 +220,6 @@ async function falFetch(
     }
 }
 
-// A rate limit or server error; 504 means our own deadline passed.
 function isTransient(status: number): boolean {
-    return status === 429 || (status >= 500 && status !== 504);
+    return status === 429 || status >= 500;
 }

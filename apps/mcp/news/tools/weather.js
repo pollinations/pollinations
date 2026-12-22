@@ -13,8 +13,10 @@ const USER_AGENT =
     "Pollinations-News/0.1 (+https://pollinations.ai; hello@pollinations.ai)";
 const ACTIVE = "https://api.weather.gov/alerts/active";
 const ALERTS = "https://api.weather.gov/alerts";
+const POINTS = "https://api.weather.gov/points";
 const MAX_BYTES = 8 * 1024 * 1024;
 const MAX_LIMIT = 50;
+const MAX_HOURS = 48;
 
 const areaCodes = z
     .string()
@@ -51,6 +53,29 @@ async function nws(url) {
     } finally {
         await response.body?.cancel();
     }
+}
+
+function compactPeriod(period) {
+    return {
+        name: period.name ?? null,
+        startTime: period.startTime ?? null,
+        endTime: period.endTime ?? null,
+        isDaytime: period.isDaytime ?? null,
+        temperature: period.temperature ?? null,
+        temperatureUnit: period.temperatureUnit ?? null,
+        precipitation_percent: period.probabilityOfPrecipitation?.value ?? null,
+        windSpeed: period.windSpeed ?? null,
+        windDirection: period.windDirection ?? null,
+        shortForecast: period.shortForecast ?? null,
+        detailedForecast: period.detailedForecast ?? "",
+    };
+}
+
+async function forecastPeriods(url) {
+    const forecast = await nws(url);
+    if (!forecast)
+        throw new Error("The NWS forecast is not available for this point.");
+    return forecast.properties?.periods ?? [];
 }
 
 /** The fields that fit in a list entry. Long prose stays in weather_alert. */
@@ -135,6 +160,65 @@ export const weatherTools = [
                 ...compact(properties),
                 description: properties.description,
                 instruction: properties.instruction,
+            };
+        },
+    ],
+    [
+        "weather_forecast",
+        "Weather forecast from the US National Weather Service for a point in the United States, its territories or adjacent marine areas. Returns the nearest place name, time zone, daily periods (day and night, up to seven days) and optionally hourly periods. Use weather_alerts for active warnings. NWS only covers US locations; a point outside its coverage returns a tool error.",
+        z.object({
+            latitude: z
+                .number()
+                .min(-90)
+                .max(90)
+                .describe("Latitude in decimal degrees."),
+            longitude: z
+                .number()
+                .min(-180)
+                .max(180)
+                .describe("Longitude in decimal degrees."),
+            hours: z
+                .number()
+                .int()
+                .min(1)
+                .max(MAX_HOURS)
+                .optional()
+                .describe(
+                    `Also return this many hourly periods, 1 to ${MAX_HOURS}. Omit for daily periods only.`,
+                ),
+        }),
+        async ({ latitude, longitude, hours }) => {
+            // NWS asks callers to send at most four decimal places.
+            const point = await nws(
+                `${POINTS}/${Number(latitude.toFixed(4))},${Number(longitude.toFixed(4))}`,
+            );
+            const properties = point?.properties;
+            if (
+                !properties?.forecast ||
+                (hours !== undefined && !properties.forecastHourly)
+            )
+                throw new Error(
+                    "The National Weather Service has no forecast for this point. It covers the United States, its territories and adjacent marine areas.",
+                );
+            const daily = await forecastPeriods(properties.forecast);
+            const hourly =
+                hours === undefined
+                    ? null
+                    : (await forecastPeriods(properties.forecastHourly)).slice(
+                          0,
+                          hours,
+                      );
+            const relative = properties.relativeLocation?.properties;
+            return {
+                location: {
+                    city: relative?.city ?? null,
+                    state: relative?.state ?? null,
+                    latitude,
+                    longitude,
+                    timeZone: properties.timeZone ?? null,
+                },
+                daily: daily.map(compactPeriod),
+                ...(hourly && { hourly: hourly.map(compactPeriod) }),
             };
         },
     ],

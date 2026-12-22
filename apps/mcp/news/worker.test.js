@@ -25,7 +25,7 @@ async function client(options = {}) {
     return connection;
 }
 
-test("private worker exposes fourteen tools using the MCP transport", async () => {
+test("private worker exposes fifteen tools using the MCP transport", async () => {
     const c = await client();
     assert.deepEqual((await c.listTools()).tools.map((t) => t.name).sort(), [
         "earthquake_event",
@@ -41,6 +41,7 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
         "wayback_snapshots",
         "weather_alert",
         "weather_alerts",
+        "weather_forecast",
         "wikipedia_most_read",
     ]);
     await c.close();
@@ -63,7 +64,7 @@ test("private worker exposes fourteen tools using the MCP transport", async () =
 test("modern MCP clients work without server-side sessions", async () => {
     const c = await client({ versionNegotiation: { mode: "auto" } });
     assert.equal(c.getProtocolEra(), "modern");
-    assert.equal((await c.listTools()).tools.length, 14);
+    assert.equal((await c.listTools()).tools.length, 15);
     await c.close();
 });
 
@@ -1210,6 +1211,156 @@ test("weather rejects a lowercase area and an out-of-range limit before any I/O"
         );
     }
     assert.equal(stub.mock.callCount(), 0);
+});
+
+test("weather forecast resolves the NWS grid and returns daily and capped hourly periods", async (t) => {
+    const calls = [];
+    const period = {
+        number: 1,
+        name: "Today",
+        startTime: "2026-12-22T09:00:00-06:00",
+        endTime: "2026-12-22T18:00:00-06:00",
+        isDaytime: true,
+        temperature: 45,
+        temperatureUnit: "F",
+        probabilityOfPrecipitation: { unitCode: "wmoUnit:percent", value: 20 },
+        windSpeed: "10 mph",
+        windDirection: "SW",
+        shortForecast: "Mostly Sunny",
+        detailedForecast: "Mostly sunny, with a high near 45.",
+    };
+    const hourlyPeriod = {
+        ...period,
+        name: "",
+        endTime: "2026-12-22T10:00:00-06:00",
+        detailedForecast: "",
+    };
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        const url = new URL(input);
+        calls.push(url.href);
+        assert.equal(url.hostname, "api.weather.gov");
+        assert.equal(init.headers.Accept, "application/json");
+        assert.equal(new Headers(init.headers).has("authorization"), false);
+        assert.equal(new Headers(init.headers).has("cookie"), false);
+        if (url.pathname === "/points/39.7456,-97.0892")
+            return Response.json({
+                properties: {
+                    forecast:
+                        "https://api.weather.gov/gridpoints/TOP/32,81/forecast",
+                    forecastHourly:
+                        "https://api.weather.gov/gridpoints/TOP/32,81/forecast/hourly",
+                    timeZone: "America/Chicago",
+                    relativeLocation: {
+                        properties: { city: "Linn", state: "KS" },
+                    },
+                },
+            });
+        if (url.pathname === "/gridpoints/TOP/32,81/forecast")
+            return Response.json({ properties: { periods: [period] } });
+        if (url.pathname === "/gridpoints/TOP/32,81/forecast/hourly")
+            return Response.json({
+                properties: {
+                    periods: [
+                        hourlyPeriod,
+                        {
+                            ...hourlyPeriod,
+                            startTime: "2026-12-22T10:00:00-06:00",
+                            endTime: "2026-12-22T11:00:00-06:00",
+                        },
+                        {
+                            ...hourlyPeriod,
+                            startTime: "2026-12-22T11:00:00-06:00",
+                            endTime: "2026-12-22T12:00:00-06:00",
+                        },
+                    ],
+                },
+            });
+        throw new Error(`unexpected fetch ${url}`);
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const result = await c.callTool({
+        name: "weather_forecast",
+        arguments: { latitude: 39.74564, longitude: -97.08923, hours: 2 },
+    });
+    assert.notEqual(result.isError, true, JSON.stringify(result));
+    const forecast = JSON.parse(result.content[0].text);
+    assert.deepEqual(forecast.location, {
+        city: "Linn",
+        state: "KS",
+        latitude: 39.74564,
+        longitude: -97.08923,
+        timeZone: "America/Chicago",
+    });
+    assert.equal(forecast.daily.length, 1);
+    assert.equal(forecast.daily[0].shortForecast, "Mostly Sunny");
+    assert.equal(forecast.daily[0].precipitation_percent, 20);
+    assert.equal(
+        forecast.daily[0].detailedForecast,
+        "Mostly sunny, with a high near 45.",
+    );
+    assert.equal(forecast.hourly.length, 2);
+    assert.equal(forecast.hourly[1].startTime, "2026-12-22T10:00:00-06:00");
+    assert.deepEqual(calls, [
+        "https://api.weather.gov/points/39.7456,-97.0892",
+        "https://api.weather.gov/gridpoints/TOP/32,81/forecast",
+        "https://api.weather.gov/gridpoints/TOP/32,81/forecast/hourly",
+    ]);
+
+    calls.length = 0;
+    const dailyOnly = await c.callTool({
+        name: "weather_forecast",
+        arguments: { latitude: 39.74564, longitude: -97.08923 },
+    });
+    assert.notEqual(dailyOnly.isError, true, JSON.stringify(dailyOnly));
+    assert.equal("hourly" in JSON.parse(dailyOnly.content[0].text), false);
+    assert.deepEqual(calls, [
+        "https://api.weather.gov/points/39.7456,-97.0892",
+        "https://api.weather.gov/gridpoints/TOP/32,81/forecast",
+    ]);
+});
+
+test("weather forecast explains NWS coverage and validates coordinates before I/O", async (t) => {
+    let calls = 0;
+    t.mock.method(globalThis, "fetch", async (input, init) => {
+        calls += 1;
+        assert.equal(new URL(input).pathname, "/points/0,0");
+        assert.equal(init.headers.Accept, "application/json");
+        return Response.json(
+            { title: "Data Unavailable For Requested Point", status: 404 },
+            { status: 404 },
+        );
+    });
+    const c = await client();
+    t.after(() => c.close());
+    const outside = await c.callTool({
+        name: "weather_forecast",
+        arguments: { latitude: 0, longitude: 0 },
+    });
+    assert.equal(outside.isError, true);
+    assert.match(outside.content[0].text, /no forecast for this point/);
+    assert.equal(calls, 1);
+    for (const arguments_ of [
+        { latitude: 91, longitude: 0 },
+        { latitude: -91, longitude: 0 },
+        { latitude: 0, longitude: 181 },
+        { latitude: 0, longitude: -181 },
+        { latitude: 39, longitude: -97, hours: 0 },
+        { latitude: 39, longitude: -97, hours: 49 },
+        { latitude: 39, longitude: -97, hours: 1.5 },
+    ]) {
+        assert.equal(
+            (
+                await c.callTool({
+                    name: "weather_forecast",
+                    arguments: arguments_,
+                })
+            ).isError,
+            true,
+            JSON.stringify(arguments_),
+        );
+    }
+    assert.equal(calls, 1);
 });
 
 test("lobsters_stories fetches hottest and tag feeds", async (t) => {

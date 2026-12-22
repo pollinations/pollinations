@@ -5,13 +5,13 @@ import {
 } from "cloudflare:test";
 import { getLogger } from "@logtape/logtape";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { HOLD_TTL_SECONDS } from "@shared/billing/wallet-holds.ts";
+import { HOLD_TTL_SECONDS, heldFromKey } from "@shared/billing/wallet-holds.ts";
 import {
     apikey as apiKeyTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import { createTestApiKey, test } from "@shared/test/fixtures/index.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, expect, vi } from "vitest";
 import worker from "../src/index.ts";
@@ -107,6 +107,7 @@ function mockRealtimeProvider(
     initialMessage?: string,
     estimatedCost = 0,
     model = "openai/gpt-realtime-2.1",
+    failAzure = false,
 ) {
     let upstreamRequest: Request | undefined;
     let upstreamClient: WebSocket | undefined;
@@ -137,6 +138,11 @@ function mockRealtimeProvider(
                 });
             }
 
+            if (
+                failAzure &&
+                new URL(request.url).hostname.endsWith(".openai.azure.com")
+            )
+                return new Response("overloaded", { status: 429 });
             upstreamRequest = request;
             const pair = new WebSocketPair();
             const [client, server] = Object.values(pair) as [
@@ -208,9 +214,14 @@ async function getUserBalances(userId: string) {
     return user;
 }
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function getApiKeyBalance(apiKeyId: string) {
     const [row] = await drizzle(env.DB)
-        .select({ pollenBalance: apiKeyTable.pollenBalance })
+        .select({
+            pollenBalance: sql<
+                number | null
+            >`ROUND(${apiKeyTable.pollenBalance} - ${heldFromKey(apiKeyId)}, 8)`,
+        })
         .from(apiKeyTable)
         .where(eq(apiKeyTable.id, apiKeyId));
     return row?.pollenBalance;
@@ -1586,6 +1597,65 @@ test("grows a realtime session's hold with its usage and ends the session when t
     expect(await getApiKeyBalance(id)).toBeNull();
 });
 
+test("ends a realtime session at once when D1 refuses its hold raise, without retrying", async () => {
+    const { key } = await createTestApiKey({
+        name: "realtime-refused-hold-key",
+        user: { tierBalance: 0, packBalance: 2 },
+    });
+    let raises = 0;
+    const refuse = async () => {
+        raises++;
+        throw new Error(
+            "D1_ERROR: D1 DB is overloaded. Requests queued for too long.",
+        );
+    };
+    // Refuses only the hold raise, beneath the retry the Worker adds.
+    const refusingDb = {
+        prepare: (query: string) => {
+            if (!query.includes("UPDATE wallet_hold SET amount"))
+                return env.DB.prepare(query);
+            const stmt = {
+                bind: () => stmt,
+                first: refuse,
+                raw: refuse,
+                all: refuse,
+                run: refuse,
+            };
+            return stmt;
+        },
+        batch: (list: D1PreparedStatement[]) => env.DB.batch(list),
+    } as unknown as D1Database;
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1",
+        { headers: { Authorization: `Bearer ${key}`, Upgrade: "websocket" } },
+        { ...env, DB: refusingDb },
+    );
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+    const closed = nextClose(client);
+
+    // Spending past the first hold needs a raise; the session keeps
+    // forwarding meanwhile, so a refusal must end it now.
+    upstream.server.send(
+        JSON.stringify({
+            type: "response.done",
+            response: {
+                usage: {
+                    output_tokens: 10_000,
+                    output_token_details: { audio_tokens: 10_000 },
+                },
+            },
+        }),
+    );
+    await expect(closed).resolves.toMatchObject({ code: 1008 });
+    expect(raises).toBe(1);
+    await waitOnExecutionContext(ctx);
+});
+
 // 10,000 output audio tokens: $0.48 price.
 const audioUsageEvent = JSON.stringify({
     type: "response.done",
@@ -2430,3 +2500,130 @@ test("Tinybird event total equals actual wallet debit with BYOP markup and ledge
     expect(telemetry.markupRate).toBeGreaterThan(0);
     expect(telemetry.totalPrice).toBe(roundPollenLedgerAmount(actualDebit));
 });
+
+test("allows Quest-only balance for gpt-realtime-2.1-mini and deducts from Quest pollen", async () => {
+    const { key, userId } = await createTestApiKey({
+        name: "gpt-realtime-2-1-mini-quest-only-key",
+        user: { tierBalance: 1, packBalance: 0 },
+    });
+    const upstream = mockRealtimeProvider();
+    const { response, ctx } = await fetchWorkerWithContext(
+        "/v1/realtime?model=gpt-realtime-2.1-mini",
+        {
+            headers: {
+                Authorization: `Bearer ${key}`,
+                Upgrade: "websocket",
+            },
+        },
+    );
+
+    expect(response.status).toBe(101);
+    const client = response.webSocket;
+    if (!client) throw new Error("Expected downstream WebSocket");
+    client.accept();
+    upstream.server.accept();
+
+    const usageEvent = JSON.stringify({
+        type: "response.done",
+        response: {
+            usage: {
+                input_tokens: 100,
+                output_tokens: 50,
+                input_token_details: { text_tokens: 100 },
+                output_token_details: { text_tokens: 50 },
+            },
+        },
+    });
+    upstream.server.send(usageEvent);
+    await closeAndReadTelemetry({ client, ctx, upstream });
+
+    const balances = await getUserBalances(userId);
+    const expectedCharge = roundPollenLedgerAmount(
+        (100 * 0.0000006 + 50 * 0.0000024) * 0.75,
+    );
+    expect(balances?.tierBalance).toBeCloseTo(1 - expectedCharge, 8);
+    expect(balances?.packBalance).toBe(0);
+});
+
+test.each([
+    ["Quest on Azure", false],
+    ["Paid on the OpenAI backup", true],
+] as const)(
+    "gpt-realtime-2.1-mini charges %s when both balances exist",
+    async (_, fallback) => {
+        // Only Paid can cover the first increase after a provider switch.
+        const tierBalance = fallback ? 0.25 : 1;
+        const { key, userId, id } = await createTestApiKey({
+            name: "gpt-realtime-2-1-mini-quest-before-paid-key",
+            pollenBudget: 1,
+            user: { tierBalance, packBalance: 1 },
+        });
+        const upstream = mockRealtimeProvider(
+            undefined,
+            0,
+            undefined,
+            fallback,
+        );
+        const { response, ctx } = await fetchWorkerWithContext(
+            "/v1/realtime?model=gpt-realtime-2.1-mini",
+            {
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    Upgrade: "websocket",
+                },
+            },
+        );
+
+        expect(response.status).toBe(101);
+        const client = response.webSocket;
+        if (!client) throw new Error("Expected downstream WebSocket");
+        client.accept();
+        upstream.server.accept();
+
+        const usageEvent = JSON.stringify({
+            type: "response.done",
+            response: {
+                usage: {
+                    input_tokens: 100,
+                    output_tokens: 50,
+                    input_token_details: { text_tokens: 100 },
+                    output_token_details: { text_tokens: 50 },
+                },
+            },
+        });
+        upstream.server.send(usageEvent);
+        // Two audio responses push usage past the initial $0.25 reservation.
+        upstream.server.send(audioUsageEvent);
+        upstream.server.send(audioUsageEvent);
+        const expectedCharge = roundPollenLedgerAmount(
+            (100 * 0.0000006 + 50 * 0.0000024 + 20_000 * 0.00002) * 0.75,
+        );
+        const raised = roundPollenLedgerAmount(expectedCharge + 0.25);
+        expect(await waitForWalletHolds(userId, [raised])).toEqual([raised]);
+        const telemetry = await closeAndReadTelemetry({
+            client,
+            ctx,
+            upstream,
+        });
+        expect(telemetry.selectedMeterSlug).toBe(
+            fallback ? "v1:meter:pack" : "v1:meter:tier",
+        );
+        expect(
+            await env.DB.prepare(
+                "SELECT amount FROM quest_backup_spend",
+            ).first(),
+        ).toBeNull();
+        expect(telemetry.totalPrice).toBeCloseTo(expectedCharge, 8);
+        expect(await getApiKeyBalance(id)).toBeCloseTo(1 - expectedCharge, 8);
+        const balances = await getUserBalances(userId);
+        expect(balances?.tierBalance).toBeCloseTo(
+            fallback ? tierBalance : tierBalance - expectedCharge,
+            8,
+        );
+        expect(balances?.packBalance).toBeCloseTo(
+            fallback ? 1 - expectedCharge : 1,
+            8,
+        );
+        expect(await walletHoldAmounts(userId)).toEqual([]);
+    },
+);

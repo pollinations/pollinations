@@ -1,12 +1,11 @@
 import {
     claimReward,
     MAX_REWARD_AMOUNT,
-    recordRewards,
     rewardKey,
 } from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { count, eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -115,31 +114,30 @@ export const promoCodeRedeemRoutes = new Hono<Env & AuthEnv>().post(
 
         const db = drizzle(c.env.DB, { schema });
         const questId = `promo:${promo.eventId}`;
-        // ponytail: count-then-insert isn't atomic, so simultaneous redemptions
-        // at the limit can overshoot it slightly; fine for event-sized limits.
-        const [redeemed] = await db
-            .select({ count: count() })
-            .from(schema.rewards)
-            .where(eq(schema.rewards.questId, questId));
-        if ((redeemed?.count ?? 0) >= promo.maxRedemptions) {
+        const idempotencyKey = rewardKey(questId, user);
+        const rewardId = crypto.randomUUID();
+        // One statement checks the limit and records the reward, so
+        // simultaneous redemptions can't overshoot maxRedemptions.
+        const inserted = await db.run(sql`
+            INSERT INTO rewards (id, idempotency_key, user_id, quest_id, title,
+                pollen_amount, balance_bucket, earned_at)
+            SELECT ${rewardId}, ${idempotencyKey}, ${user.id}, ${questId},
+                ${promo.title}, ${promo.pollenAmount}, 'tier', unixepoch()
+            WHERE (SELECT COUNT(*) FROM rewards WHERE quest_id = ${questId})
+                < ${promo.maxRedemptions}
+            ON CONFLICT (idempotency_key) DO NOTHING`);
+        if (!inserted.meta.changes) {
+            const [own] = await db
+                .select({ id: schema.rewards.id })
+                .from(schema.rewards)
+                .where(eq(schema.rewards.idempotencyKey, idempotencyKey));
+            if (own) {
+                throw new HTTPException(409, {
+                    message: "You have already redeemed a code for this event",
+                });
+            }
             throw new HTTPException(410, {
                 message: "This code has been fully redeemed",
-            });
-        }
-        const { rewardIds } = await recordRewards(db, [
-            {
-                idempotencyKey: rewardKey(questId, user),
-                userId: user.id,
-                amount: promo.pollenAmount,
-                bucket: "tier",
-                questId,
-                title: promo.title,
-            },
-        ]);
-        const [rewardId] = rewardIds;
-        if (!rewardId) {
-            throw new HTTPException(409, {
-                message: "You have already redeemed a code for this event",
             });
         }
 

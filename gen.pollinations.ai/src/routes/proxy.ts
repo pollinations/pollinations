@@ -4,6 +4,7 @@ import { every } from "hono/combine";
 import { resolver as baseResolver, describeRoute } from "hono-openapi";
 import type { Env } from "@/env.ts";
 import { handleRegisterServer } from "@/image/handler.ts";
+import { acceptsMarkdown } from "@/middleware/agent-discovery.ts";
 import { auth } from "@/middleware/auth.ts";
 import { balance } from "@/middleware/balance.ts";
 import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
@@ -35,6 +36,7 @@ import {
     prepareOpenAIImageEdit,
     prepareOpenAIImageGeneration,
 } from "./images.ts";
+import { modelListMarkdown } from "./model-list-markdown.ts";
 
 // Wrapper for resolver that enables schema deduplication via $ref
 // Schemas with .meta({ $id: "Name" }) will be extracted to components/schemas
@@ -43,6 +45,7 @@ const resolver = <T extends Parameters<typeof baseResolver>[0]>(schema: T) =>
 
 import { createErrorResponseSchema } from "@shared/error.ts";
 import { validator } from "@shared/middleware/validator.ts";
+import { getPublicOrigin } from "@shared/public-origin.ts";
 import { AUDIO_VOICES } from "@shared/registry/audio.ts";
 import {
     DEFAULT_IMAGE_MODEL,
@@ -110,7 +113,17 @@ import { generationAccess } from "@/utils/generation-access.ts";
 import {
     type GenerationModelEntry,
     getGenerationModelRegistry,
+    getRetiredModelMessage,
 } from "../model-registry.ts";
+import {
+    generateModerationResponse,
+    moderationRequestCost,
+} from "../moderations/handler.ts";
+import {
+    CreateModerationRequestSchema,
+    CreateModerationResponseSchema,
+    DEFAULT_MODERATION_MODEL,
+} from "../schemas/moderations.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
@@ -347,7 +360,35 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            return c.json(catalog.map((entry) => entry.info));
+            const models = catalog.map((entry) =>
+                entry.fallbackEntries?.length
+                    ? {
+                          ...entry.info,
+                          required_safety: getRequiredSafetyFeatures(entry),
+                      }
+                    : entry.info,
+            );
+            // An agent picking a model pays for every byte it reads, and the
+            // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
+            // gets one line per model instead; anything else keeps the JSON.
+            // Both bodies depend on Accept, so caches must key on it.
+            c.header("Vary", "Accept", { append: true });
+            if (
+                acceptsMarkdown(
+                    c.req.header("accept") ?? "",
+                    "application/json",
+                )
+            ) {
+                // The list also depends on the key and the model-filter
+                // headers, and Cloudflare ignores Vary, so nothing may store it.
+                c.header("Cache-Control", "no-store");
+                return c.body(
+                    modelListMarkdown(models, getPublicOrigin(c)),
+                    200,
+                    { "Content-Type": "text/markdown; charset=utf-8" },
+                );
+            }
+            return c.json(models);
         },
     ] as const;
 
@@ -594,7 +635,9 @@ export const proxyRoutes = new Hono<Env>()
             const visible = await resolveVisibleModelEntry(c, modelId);
             if (!visible) {
                 throw new HTTPException(404, {
-                    message: `Model '${modelId}' not found`,
+                    message:
+                        getRetiredModelMessage(modelId) ??
+                        `Model '${modelId}' not found`,
                 });
             }
             // Same permission and paid-only semantics as the list endpoint.
@@ -806,7 +849,7 @@ export const proxyRoutes = new Hono<Env>()
                 "Generate text responses using AI models. Fully compatible with the OpenAI Chat Completions API. Use an OpenAI SDK by pointing it to `https://gen.pollinations.ai/v1`.",
                 "",
                 "Supports streaming, function calling, vision (image input), structured outputs, and reasoning/thinking modes depending on the model.",
-                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 32 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
+                "JSON request bodies may be up to 100 MiB when inline media use image_url.url, video_url.url, or file.file_url data URIs. Larger requests also accept PDF file_data on OpenRouter models (a PDF data URI or raw base64 with mime_type application/pdf). For requests over 16 MiB, each inline media item may be up to 20 MiB and the chat JSON must shrink below 16 MiB after media are replaced with URLs. Stored media are unlisted but publicly readable for provider access; retention is 30 days.",
                 "",
                 "Successful text JSON responses contain usage. Text streams contain a usage chunk before `[DONE]`; missing text-provider usage fails the response.",
                 "",
@@ -950,17 +993,17 @@ export const proxyRoutes = new Hono<Env>()
             description: [
                 "Generate vector embeddings with an OpenAI-compatible response format.",
                 "",
-                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` supports text and one image. OpenAI and Qwen embedding models are text-only.",
+                "**Models:** `google/gemini-embedding-2` supports text, image, audio, and video. `cohere/embed-v4.0` and `cohere/embed-v5.0-fast` support text and one image per input. OpenAI and Qwen embedding models are text-only.",
                 "",
                 "**Input:** Pass a string, an array of up to 32 strings, or supported multimodal content parts (`text`, `image_url`, `input_audio`, `video_url`) in the `input` field.",
                 "",
                 "**Retrieval roles:** Use `task_type` with Gemini text input; it is converted to the model's recommended prompt instruction. Use `input_type` (`query` or `document`) with Cohere.",
                 "",
-                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere image requests expose one combined usage count, so text accompanying an image is billed at the image-input rate.",
+                "**Billing:** Gemini task instructions count toward prompt token usage. Cohere Embed 5 Fast bills text and image tokens at their respective rates. Cohere Embed 4 bills the combined usage for requests containing an image at the image-input rate.",
                 "",
                 "**Gemini migration:** `google/gemini-embedding-2` uses the GA embedding space. Do not mix preview-era and GA vectors; re-embed stored `google/gemini-embedding-2` data before comparing it with new results.",
                 "",
-                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere supports 256, 512, 1024, or 1536.",
+                "**Dimensions:** Defaults are model-specific. Qwen supports up to 4096; Gemini and OpenAI large up to 3072; OpenAI small up to 1536; Cohere Embed 4 supports 256, 512, 1024, or 1536. Embed 5 Fast also supports 768 and 2048.",
             ].join("\n"),
             responses: {
                 200: {
@@ -985,6 +1028,48 @@ export const proxyRoutes = new Hono<Env>()
         generateEmbeddingsResponse,
     )
     .post(
+        "/v1/moderations",
+        describeRoute({
+            tags: ["Safety"],
+            summary: "Create Moderation",
+            description: [
+                "Classify a string or up to 32 strings in order. Text only. Paid credit is required. Each completed input is billed even if a later input fails.",
+                "The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1) and bills by token.",
+                "`guardrails` checks up to 50,000 characters per input and bills each input in units of up to 1,000 characters. It maps hate, insults (harassment), sexual content, violence and misconduct (illicit) when assessed. Confidence scores are 0, 0.33, 0.66 or 1. Only detected or blocked categories set `flagged`. Prompt attacks are excluded.",
+                "Other categories have empty applied input types and zero scores. An input may be flagged without a matching category.",
+            ].join("\n\n"),
+            responses: {
+                200: {
+                    description: "Success",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CreateModerationResponseSchema),
+                        },
+                    },
+                },
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
+            },
+        }),
+        textBodyLimit,
+        validator("json", CreateModerationRequestSchema),
+        resolveModel("generate.text", {
+            defaultModel: DEFAULT_MODERATION_MODEL,
+            supportedEndpoint: "/v1/moderations",
+        }),
+        track("generate.text"),
+        every(moderationRequestCost, generationAccess),
+        generateModerationResponse,
+    )
+    .post(
         "/text",
         describeRoute({
             tags: ["✍️ Text"],
@@ -1006,7 +1091,7 @@ export const proxyRoutes = new Hono<Env>()
         }),
         textBodyLimit,
         validator("json", CreateChatCompletionRequestSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1047,7 +1132,7 @@ export const proxyRoutes = new Hono<Env>()
             }),
         ),
         validator("query", GenerateTextRequestQueryParamsSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text/{prompt}" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1138,7 +1223,11 @@ export const proxyRoutes = new Hono<Env>()
                 "",
                 "You can pass reference images via the `image` parameter: `image[0]` is the start frame, and `image[1]` is the end frame for models with `end_frame` in `video_capabilities`.",
                 "",
-                "Seedance 2.0, Seedance 2.5, Wan 3.0, and MiniMax H3 Max also accept `reference_images`, `reference_videos`, and `reference_audios` for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "Models with `reference_images`, `reference_videos` or `reference_audios` in `video_capabilities` accept those URLs for guidance distinct from frame controls. Separate URLs with `|`; commas inside URLs are preserved.",
+                "",
+                "Models with `video_tasks` take `task_type` to choose how the reference media is used: `edit` changes the first reference video, `extend` continues it. The model description says how long the output is and whether extend returns the whole clip or only the new part.",
+                "",
+                "HappyWan and HappyWan Prime accept the same reference media. Set `task_type=edit` to restyle the first reference video at its own length, or `task_type=extend` to continue it.",
                 "",
                 "`mirelo/sfx-2.0` adds sound effects to an existing video: pass exactly one `reference_videos` URL and describe the sound in the prompt. The output keeps the source dimensions. It covers the first 120 seconds, or the whole video if shorter; set `duration` to cover less. Billing is per returned second.",
                 "",

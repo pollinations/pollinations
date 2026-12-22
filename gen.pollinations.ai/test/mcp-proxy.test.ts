@@ -9,6 +9,7 @@ import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
 import { getUserBalance } from "@shared/billing/balance.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
+import { heldFromKey } from "@shared/billing/wallet-holds.ts";
 import { apikey } from "@shared/db/better-auth.ts";
 import { MCP_MAX_BODY_BYTES } from "@shared/mcp-request.ts";
 import { withMcpUsageHeaders } from "@shared/mcp-usage.ts";
@@ -27,7 +28,7 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 import { expect, onTestFinished } from "vitest";
@@ -71,6 +72,25 @@ test.for(["staging", "production"] as const)(
         expect((await fetchPath("/mcp/pollinations-code")).status).toBe(401);
     },
 );
+
+test("limits FFmpeg calls per account across its keys and separately per account", async () => {
+    const first = await createTestApiKey({ user: { packBalance: 10 } });
+    const second = await createTestApiKey({ userId: first.userId });
+    const other = await createTestApiKey({ user: { packBalance: 10 } });
+    // The test environment allows 10 FFmpeg calls per minute per account.
+    for (let i = 0; i < 5; i++) {
+        expect((await toolCall("ffmpeg", first.key, "runFfmpeg")).status).toBe(
+            200,
+        );
+        expect(
+            (await toolCall("ffmpeg", second.key, "probeMedia")).status,
+        ).toBe(200);
+    }
+    const limited = await toolCall("ffmpeg", second.key, "runFfmpeg");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect((await toolCall("ffmpeg", other.key, "runFfmpeg")).status).toBe(200);
+});
 
 test("requires a funded direct key and shares the code execution limit across an account’s keys", async () => {
     const funded = await createTestApiKey({ user: { tierBalance: 1 } });
@@ -119,10 +139,10 @@ test("requires a funded direct key and shares the code execution limit across an
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: funded.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
     });
     expect((await call("sk_invalid")).status).toBe(401);
     expect((await call(session)).status).toBe(401);
-    expect((await call(agent)).status).toBe(403);
     expect((await call(empty.key)).status).toBe(402);
     expect((await call(wallet.key)).status).toBe(402);
     expect((await call(wallet.key, "tools/list")).status).toBe(200);
@@ -131,11 +151,15 @@ test("requires a funded direct key and shares the code execution limit across an
     expect(await execution.json()).toEqual({
         authorization: `Bearer ${funded.key}`,
     });
-    // Ten runs per account per minute, whichever of its keys sends them.
-    for (let run = 2; run <= 10; run++) {
+    // Ten runs per account per minute, whichever of its keys or agent runs
+    // sends them.
+    for (let run = 2; run <= 9; run++) {
         const key = run % 2 ? funded.key : secondKey.key;
         expect((await call(key)).status).toBe(200);
     }
+    const agentRun = await call(agent);
+    expect(agentRun.status).toBe(200);
+    expect(await agentRun.json()).toEqual({ authorization: `Bearer ${agent}` });
     const limited = await call(funded.key);
     expect(limited.status).toBe(429);
     expect(limited.headers.get("Retry-After")).toBe("60");
@@ -379,11 +403,11 @@ test("lists the MCP servers exposed through Gen", async () => {
                 alpha: true,
                 name: "Pollinations Code",
                 description:
-                    "Run JavaScript that combines Pollinations discovery and generation tools.",
+                    "Run JavaScript that combines the tools of every other hosted MCP server.",
                 url: "https://gen.pollinations.ai/mcp/pollinations-code",
                 pricing: {
                     description:
-                        "Generation uses the selected model's listed rate. No additional execution fee.",
+                        "Each call inside the code is billed at that server's rate. No additional execution fee.",
                     rates: [],
                 },
             },
@@ -719,9 +743,14 @@ function exaSearch(key: string) {
     });
 }
 
+/** What the key can still spend: its budget less what running holds set aside. */
 async function keyBudget(id: string) {
     const key = await drizzle(env.DB)
-        .select({ remaining: apikey.pollenBalance })
+        .select({
+            remaining: sql<
+                number | null
+            >`ROUND(${apikey.pollenBalance} - ${heldFromKey(id)}, 8)`,
+        })
         .from(apikey)
         .where(eq(apikey.id, id))
         .get();
@@ -762,20 +791,23 @@ function toolCall(server: string, key: string, name: string) {
     });
 }
 
-test("concurrent receipt-priced MCP calls share a finite key budget", async () => {
+test("concurrent receipt-priced MCP calls take what a finite key budget has left, then stop", async () => {
     const { key, id, userId } = await createTestApiKey({
         user: { packBalance: 1 },
         pollenBudget: 0.3,
     });
+    // Neither cost is known up front: the second call sets aside the $0.05
+    // the first leaves, and its receipt overruns the key like a last request.
     const results = await Promise.all([
         toolCall("ffmpeg", key, "runFfmpeg"),
         toolCall("ffmpeg", key, "runFfmpeg"),
     ]);
-    expect(results.map((r) => r.status).sort()).toEqual([200, 402]);
+    expect(results.map((r) => r.status)).toEqual([200, 200]);
     expect(await getUserBalance(drizzle(env.DB), userId)).toMatchObject({
-        packBalance: 0.75,
+        packBalance: 0.5,
     });
-    expect(await keyBudget(id)).toBeCloseTo(0.05, 8);
+    expect(await keyBudget(id)).toBeCloseTo(-0.2, 8);
+    expect((await toolCall("ffmpeg", key, "runFfmpeg")).status).toBe(402);
     expect(await walletHoldAmount(userId)).toBeNull();
 });
 
@@ -962,6 +994,65 @@ test.for([...MCP_SERVERS.map(({ id }) => id), "unknown"])(
     },
 );
 
+// The proxy forwards request.body for every method except GET/HEAD
+// (requestForMcp), so the body cap must cover those methods too — not only
+// POST. Otherwise an oversized PUT/PATCH/DELETE is streamed to the backend
+// unbounded.
+test.for(["PUT", "PATCH", "DELETE"])(
+    "rejects oversized streamed %s requests before forwarding",
+    async (method) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/composio",
+            {
+                method,
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: new Blob([
+                    new Uint8Array(MCP_MAX_BODY_BYTES + 1),
+                ]).stream(),
+            },
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: { code: "PAYLOAD_TOO_LARGE" },
+        });
+    },
+);
+
+test("routes a small non-POST body through the cap unchanged", async () => {
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const payload = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_sandboxes", arguments: {} },
+    };
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/machines",
+        {
+            method: "PUT",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+        },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        pathname: "/",
+        authorization: `Bearer ${key}`,
+        cookie: null,
+        payload,
+    });
+});
+
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({
         user: { packBalance: 1, githubId: 583231, githubUsername: "octocat" },
@@ -1000,14 +1091,16 @@ test("routes a streamed Computer call and bills the authenticated user", async (
     });
 });
 
-test("refuses agent run tokens on Connectors", async () => {
+test("an agent run uses Connectors as the agent, billed to the caller", async () => {
     const parent = await createTestApiKey({
-        user: { tierBalance: 1 },
+        user: { tierBalance: 0, packBalance: 1 },
     });
     const token = await signAgentRunToken({
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
+        agentModelId: "community/owner/agent",
     });
     const response = await SELF.fetch(
         "https://gen.pollinations.ai/mcp/composio",
@@ -1017,11 +1110,22 @@ test("refuses agent run tokens on Connectors", async () => {
                 Authorization: `Bearer ${token}`,
                 "Content-Type": "application/json",
             },
-            body: JSON.stringify(MCP_REQUEST),
+            body: JSON.stringify({
+                ...MCP_REQUEST,
+                params: {
+                    name: "COMPOSIO_MULTI_EXECUTE_TOOL",
+                    arguments: { tools: [{ tool_slug: "GMAIL_SEND_EMAIL" }] },
+                },
+            }),
         },
     );
 
-    expect(response.status).toBe(403);
+    expect(response.status).toBe(200);
+    expect(await response.text()).toContain(
+        `${parent.userId}:agent:agent-listing-id`,
+    );
+    const balance = await getUserBalance(drizzle(env.DB), parent.userId);
+    expect(balance.packBalance).toBeCloseTo(1 - 0.0002, 8);
 });
 
 test("prepaid keys and their agents cannot open any MCP server", async () => {
@@ -1037,6 +1141,7 @@ test("prepaid keys and their agents cannot open any MCP server", async () => {
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: prepaid.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
         agentModelId: "community/owner/agent",
     });
     for (const key of [prepaid.key, run]) {
@@ -1067,7 +1172,7 @@ test("prepaid keys and their agents cannot open any MCP server", async () => {
     }
 });
 
-test("gives each agent its own Computer on the account, kept across runs", async () => {
+test("gives each agent listing its own Computer on the account, kept across runs and renames", async () => {
     const parent = await createTestApiKey({
         user: { packBalance: 1 },
     });
@@ -1086,25 +1191,28 @@ test("gives each agent its own Computer on the account, kept across runs", async
         expect(response.status).toBe(200);
         return response.text();
     };
-    const runOf = (agentModelId: string) =>
+    const runOf = (managedAgentId: string, agentModelId: string) =>
         signAgentRunToken({
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: parent.id,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId,
             agentModelId,
         });
 
     const agentOne = await computerFor(
-        await runOf("community/owner/agent-one"),
+        await runOf("listing-one", "community/owner/agent"),
     );
-    expect(agentOne).toContain(
-        `computer:${parent.userId}:agent:community/owner/agent-one:`,
-    );
-    expect(await computerFor(await runOf("community/owner/agent-one"))).toBe(
-        agentOne,
-    );
+    expect(agentOne).toContain(`computer:${parent.userId}:agent:listing-one:`);
+    // Renamed: still the same listing, so the same Computer.
     expect(
-        await computerFor(await runOf("community/owner/agent-two")),
+        await computerFor(
+            await runOf("listing-one", "community/owner/renamed"),
+        ),
+    ).toBe(agentOne);
+    // Another listing that took the freed name gets its own.
+    expect(
+        await computerFor(await runOf("listing-two", "community/owner/agent")),
     ).not.toBe(agentOne);
     expect(await computerFor(parent.key)).not.toBe(agentOne);
 });
@@ -1411,6 +1519,8 @@ test("bills a two-action Connectors call at today's price and records its estima
     ]);
     expect(tinybird.state.events[0].totalCost).toBeCloseTo(2 * 0.002, 8);
     expect(tinybird.state.events[0].totalPrice).toBeCloseTo(0.0004, 8);
+    // Paid credit just before the charge, for quest sums.
+    expect(tinybird.state.events[0].balances).toEqual({ "v1:meter:pack": 1 });
 });
 
 test("limits Repo searches per account across its keys, separately per account, and leaves file reads unlimited", async () => {
@@ -1528,6 +1638,7 @@ test("bills FFmpeg MCP usage when authorized with an ag_ run token", async () =>
         secret: env.BETTER_AUTH_SECRET,
         parentApiKeyId: parent.id,
         parentRequestId: crypto.randomUUID(),
+        managedAgentId: "agent-listing-id",
     });
 
     const response = await SELF.fetch(

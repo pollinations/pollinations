@@ -265,20 +265,6 @@ export const CHAT_PARAMETERS = {
         "search_domain_filter",
         "search_recency_filter",
     ],
-    laguna: [...CHAT, ...TOOLS, ...OPENROUTER_REASONING, "temperature"],
-    longcat: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
-        "stop",
-        "logit_bias",
-    ],
     // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
     solarMini45: [
         ...TOOL_CHAT,
@@ -443,10 +429,10 @@ export const CHAT_PARAMETERS = {
         "include_reasoning",
         "reasoning_effort",
     ],
-    // Tencent's only OpenRouter endpoint (2026-09-12): no top_p, penalties,
-    // seed or logprobs in supported_parameters. Forced tool_choice isn't
-    // supported (only "auto"/"none"), so "tools" is declared alone.
-    openRouterHy4Preview: [
+    // Tencent's OpenRouter endpoint (2026-12-11): no top_p, penalties, seed
+    // or logprobs in supported_parameters. Forced tool_choice isn't supported
+    // (only "auto"/"none"), so "tools" is declared alone.
+    openRouterHy4: [
         ...CHAT,
         "tools",
         "response_format",
@@ -496,6 +482,26 @@ export const CHAT_PARAMETERS = {
         "seed",
         "response_format",
         "structured_outputs",
+        ...OPENROUTER_REASONING,
+        "reasoning_effort",
+    ],
+    // OpenRouter Cloudflare endpoint for DeepSeek V4.1 Flash 1214 (2026-12-14).
+    openRouterDeepseekV41Flash1214: [
+        "max_tokens",
+        "stream",
+        ...TOOLS,
+        "temperature",
+        "top_p",
+        "top_k",
+        "min_p",
+        ...PENALTIES,
+        "repetition_penalty",
+        "stop",
+        "seed",
+        "logit_bias",
+        "response_format",
+        "structured_outputs",
+        ...LOGPROBS,
         ...OPENROUTER_REASONING,
         "reasoning_effort",
     ],
@@ -601,25 +607,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
-    alibabaQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
-        "stop",
-    ],
-    step35: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "frequency_penalty",
-    ],
     // OpenRouter's Step 5 Preview endpoint lists these parameters (2026-10-08).
     step5: [
         ...CHAT,

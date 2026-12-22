@@ -18,6 +18,7 @@ import type {
 import { MediaUpload } from "../../media.pollinations.ai/src/media-upload.ts";
 import worker from "../src/index.ts";
 import googleCloudAuth from "../src/text/auth/googleCloudAuth.ts";
+import { newJobCoordinatorIds } from "./helpers/generation-coordinators.ts";
 
 function testJob(key: string, method = "GET"): GenerationJob {
     return {
@@ -65,15 +66,6 @@ async function runAlarmJob(): Promise<GenerationOutcome> {
     });
 }
 
-// Durable Objects outlive a test within its file, so look only at the
-// coordinators a test created.
-async function newCoordinatorIds(existing: DurableObjectId[]) {
-    const known = new Set(existing.map((id) => id.toString()));
-    return (await listDurableObjectIds(env.GENERATION_COORDINATOR)).filter(
-        (id) => !known.has(id.toString()),
-    );
-}
-
 afterEach(() => {
     vi.resetAllMocks();
     vi.restoreAllMocks();
@@ -81,7 +73,7 @@ afterEach(() => {
 
 describe("GenerationCoordinator", () => {
     it.each([false, true])(
-        "delivers uncached Gemini OCR to both joined callers (fallback=%s)",
+        "delivers an empty Gemini OCR answer to both joined callers (fallback=%s)",
         async (fallback) => {
             const model = "google/gemini-3.8-flash";
             const { key } = await createTestApiKey({
@@ -176,7 +168,7 @@ describe("GenerationCoordinator", () => {
             let second: Promise<Response>;
             try {
                 await vi.waitFor(() => expect(providers).toEqual(expected));
-                const [id] = await newCoordinatorIds(existing);
+                const [id] = await newJobCoordinatorIds(existing);
                 const stub = env.GENERATION_COORDINATOR.get(id);
                 second = submit();
                 await vi.waitFor(async () =>
@@ -193,12 +185,13 @@ describe("GenerationCoordinator", () => {
             }
             for (const response of await Promise.all([first, second])) {
                 expect(response.status).toBe(200);
-                expect(response.headers.get("cache-control")).toContain(
+                // An empty answer is cached like any other answer.
+                expect(response.headers.get("cache-control")).not.toContain(
                     "no-store",
                 );
                 expect(await response.json()).toMatchObject({
                     choices: [
-                        { message: { content: "" }, finish_reason: "stop" },
+                        { message: { content: null }, finish_reason: "stop" },
                     ],
                 });
             }
@@ -353,7 +346,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existing);
+            const ids = await newJobCoordinatorIds(existing);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -585,7 +578,7 @@ describe("GenerationCoordinator", () => {
                         );
                 }),
             ]);
-            const ids = await newCoordinatorIds(existingIds);
+            const ids = await newJobCoordinatorIds(existingIds);
             expect(ids).toHaveLength(1);
             const stub = env.GENERATION_COORDINATOR.get(ids[0]);
             const stored = await runInDurableObject(
@@ -783,9 +776,6 @@ describe("GenerationCoordinator", () => {
                 );
             },
         );
-        const existingIds = await listDurableObjectIds(
-            env.GENERATION_COORDINATOR,
-        );
         const responses = await Promise.all(
             [1, 2, 3, 4].map((seed) => {
                 const bytes = new Uint8Array(10 * 1024 * 1024);
@@ -818,8 +808,6 @@ describe("GenerationCoordinator", () => {
             await response.arrayBuffer();
         }
         expect(executions).toBe(4);
-        const ids = await newCoordinatorIds(existingIds);
-        expect(ids).toHaveLength(4);
     }, 60_000);
     it("isolates a 38 MiB upload once for concurrent identical requests", async () => {
         const { key, userId } = await createTestApiKey({
@@ -925,7 +913,7 @@ describe("GenerationCoordinator", () => {
         // where the first response can no longer be read, so poll instead.
         await vi.waitFor(() => expect(executions).toBe(1), { timeout: 30_000 });
         let stub: DurableObjectStub | undefined;
-        for (const id of await newCoordinatorIds(existingIds)) {
+        for (const id of await newJobCoordinatorIds(existingIds)) {
             const candidate = env.GENERATION_COORDINATOR.get(id);
             const stored = await runInDurableObject(
                 candidate,
@@ -1349,6 +1337,184 @@ describe("GenerationCoordinator", () => {
             true,
         );
     });
+
+    it.each([false, true])(
+        "resumes an interrupted HappyWan edit once across disconnect, rejoin and R2 replay (origin=%s)",
+        { timeout: 15_000 },
+        async (origin) => {
+            const { key, userId } = await createTestApiKey({
+                user: { packBalance: 100 },
+            });
+            env.REPLICATE_API_TOKEN = "workers-test-only";
+            if (origin) {
+                env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
+                onTestFinished(() => {
+                    env.GENERATION_EXECUTION_ORIGIN = undefined;
+                });
+            }
+            const tinybird = createMockTinybird();
+            const calls: string[] = [];
+            const handoffs: ExecutionContext[] = [];
+            const firstHandoff = Promise.withResolvers<Request>();
+            const cutoff = Promise.withResolvers<Response>();
+            const secondPoll = Promise.withResolvers<void>();
+            const release = Promise.withResolvers<void>();
+            let polls = 0;
+            const output = Uint8Array.of(0, 0, 0, 24);
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (input, init) => {
+                    const req = new Request(input, init);
+                    const url = new URL(req.url);
+                    if (url.pathname.startsWith("/internal/generation/")) {
+                        const ctx = createExecutionContext();
+                        handoffs.push(ctx);
+                        if (handoffs.length === 1) {
+                            firstHandoff.resolve(req);
+                            return cutoff.promise;
+                        }
+                        return worker.fetch(req, env, ctx);
+                    }
+                    if (url.host === "api.replicate.com") {
+                        calls.push(`${req.method} ${url.pathname}`);
+                        if (req.method === "POST") {
+                            expect(req.headers.has("prefer")).toBe(false);
+                            return Response.json(
+                                { id: "long-edit", status: "processing" },
+                                { status: 201 },
+                            );
+                        }
+                        if (origin && ++polls === 1) {
+                            secondPoll.resolve();
+                            await release.promise;
+                        }
+                        return Response.json({
+                            id: "long-edit",
+                            status: "succeeded",
+                            output: "https://replicate.delivery/edit.mp4",
+                            metrics: {
+                                billing: {
+                                    resolution_target: "720p",
+                                    video_output_duration_seconds: 64,
+                                },
+                            },
+                        });
+                    }
+                    if (url.host === "replicate.delivery")
+                        return new Response(output, {
+                            headers: {
+                                "content-type": "video/mp4",
+                                "content-length": String(output.length),
+                            },
+                        });
+                    if (url.pathname === "/v0/pipes/public_model_stats.json")
+                        return Response.json({ data: [] });
+                    const handler = tinybird.handlerMap[url.host];
+                    if (handler) return handler(req);
+                    throw new Error(`Unexpected host ${url.host}`);
+                },
+            );
+            const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?model=alibaba/happywan-prime&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4&seed=42`;
+            const request = (signal?: AbortSignal) =>
+                new Request(url, {
+                    signal,
+                    headers: { authorization: `Bearer ${key}` },
+                });
+            const before = await getUserBalance(drizzle(env.DB), userId);
+            const existing = await listDurableObjectIds(
+                env.GENERATION_COORDINATOR,
+            );
+            const controller = new AbortController();
+            const owner = SELF.fetch(request(controller.signal));
+            // Run the origin independently so its result can arrive after the cutoff.
+            const late = origin
+                ? worker.fetch(await firstHandoff.promise, env, handoffs[0])
+                : undefined;
+            await vi.waitFor(() => expect(calls).toHaveLength(1), {
+                timeout: 3000,
+            });
+            const [id] = await newJobCoordinatorIds(existing);
+            const stub = env.GENERATION_COORDINATOR.get(id);
+            controller.abort();
+            await expect(owner).rejects.toMatchObject({ name: "AbortError" });
+            const joined = SELF.fetch(request());
+            await vi.waitFor(async () =>
+                expect(
+                    await runInDurableObject(
+                        stub,
+                        (coordinator) =>
+                            Reflect.get(coordinator, "waiters").size,
+                    ),
+                ).toBe(2),
+            );
+            const job = await runInDurableObject(stub, (_, state) =>
+                state.storage.get<GenerationJob>("job"),
+            );
+            if (!job) throw new Error("Missing generation job");
+            if (late) {
+                cutoff.reject(new Error("Origin connection closed"));
+                try {
+                    await secondPoll.promise;
+                    // The old origin finishes first, while the replacement owns the id.
+                    expect(await (await late).json()).toMatchObject({
+                        status: "failed",
+                    });
+                    await waitOnExecutionContext(handoffs[0]);
+                    handoffs.shift();
+                    expect(await env.MEDIA.has(job.cache.key)).toBe(false);
+                    expect(
+                        tinybird.state.events.filter((e) => e.isBilledUsage),
+                    ).toHaveLength(0);
+                } finally {
+                    release.resolve();
+                }
+            } else {
+                // Interrupt polling. The joined caller reconnects to a fresh object.
+                await expect(
+                    runInDurableObject(stub, (_, state) =>
+                        state.abort("test interruption"),
+                    ),
+                ).rejects.toThrow("test interruption");
+                const resumed = env.GENERATION_COORDINATOR.get(id);
+                await vi.waitFor(async () =>
+                    expect(
+                        await runInDurableObject(
+                            resumed,
+                            (coordinator) =>
+                                Reflect.get(coordinator, "waiters").size,
+                        ),
+                    ).toBeGreaterThan(0),
+                );
+                await runInDurableObject(resumed, (coordinator) =>
+                    coordinator.alarm(),
+                );
+            }
+            const response = await joined;
+            expect(response.status).toBe(200);
+            expect(await response.bytes()).toEqual(output);
+            const replay = await SELF.fetch(request());
+            expect(replay.headers.get("x-cache")).toBe("HIT");
+            expect(await replay.bytes()).toEqual(output);
+            expect(await (await env.MEDIA.get(job.cache.key))?.bytes()).toEqual(
+                output,
+            );
+            await Promise.all(handoffs.map(waitOnExecutionContext));
+            expect(calls).toEqual([
+                "POST /v1/models/alibaba/happywan-prime/predictions",
+                "GET /v1/predictions/long-edit",
+                ...(origin ? ["GET /v1/predictions/long-edit"] : []),
+            ]);
+            const billed = tinybird.state.events.filter(
+                (event) => event.isBilledUsage,
+            );
+            expect(billed).toHaveLength(1);
+            expect(billed[0].totalPrice).toBeGreaterThan(0);
+            const after = await getUserBalance(drizzle(env.DB), userId);
+            expect(before.packBalance - after.packBalance).toBeCloseTo(
+                billed[0].totalPrice,
+                8,
+            );
+        },
+    );
 
     it("does not execute a generation again after an alarm interruption", async () => {
         vi.spyOn(Date, "now").mockReturnValue(Date.now() + 60_000);

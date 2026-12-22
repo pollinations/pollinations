@@ -225,13 +225,10 @@ export async function uploadUnlistedMedia(
 // file must never run script there. Only images, audio and video open in the
 // browser; SVG and other XML, HTML and everything else download. Browsers
 // read "image/png,text/html" as its last type, so lists never open inline.
-function opensInline(contentType: string): boolean {
+function inlineMediaType(contentType: string): string | undefined {
     const essence = contentType.split(";")[0].trim().toLowerCase();
-    return (
-        !contentType.includes(",") &&
-        /^(image|audio|video)\//.test(essence) &&
-        !essence.endsWith("xml")
-    );
+    if (contentType.includes(",") || essence.endsWith("xml")) return undefined;
+    return /^(image|audio|video)\//.exec(essence)?.[1];
 }
 
 /** The same file response is served to browsers and to the generation cache. */
@@ -389,7 +386,8 @@ async function mediaHeaders(
     download: boolean,
 ): Promise<Headers> {
     const contentType = await storedMediaContentType(env.MEDIA_BUCKET, object);
-    const disposition = opensInline(contentType) ? "inline" : "attachment";
+    const mediaType = inlineMediaType(contentType);
+    const disposition = mediaType ? "inline" : "attachment";
     const originalName = object.customMetadata?.originalName;
     const headers = new Headers({
         "Content-Type": contentType,
@@ -434,9 +432,13 @@ async function mediaHeaders(
     }
     // Set last: no stored header may let a file run script.
     headers.set("X-Content-Type-Options", "nosniff");
+    // The browser's built-in player loads the file again as a media source.
+    const sandbox = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
     headers.set(
         "Content-Security-Policy",
-        "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        !download && (mediaType === "audio" || mediaType === "video")
+            ? `${sandbox}; media-src 'self'`
+            : sandbox,
     );
     return headers;
 }
@@ -714,7 +716,31 @@ export class MediaUpload extends WorkerEntrypoint<MediaStorageEnv & D1Env> {
         );
     }
 
-    /** Trusted generation write; the caller selects headers safe for public replay. */
+    /**
+     * Trusted write of an output Gen already holds in memory. The bytes cross
+     * RPC as one value: reading a streamed RPC body here sometimes got the
+     * call killed as hung.
+     */
+    async putBytes(
+        id: string,
+        bytes: Uint8Array,
+        headers: Headers,
+        requestId?: string,
+    ): Promise<void> {
+        const options = generationMediaOptions(id, headers);
+        if (!bytes.byteLength)
+            throw new Error("Refusing to store empty generated media");
+        await putGenerationResult(
+            this.env.MEDIA_BUCKET,
+            id,
+            bytes,
+            options,
+            "MEDIA_BUCKET",
+            requestId,
+        );
+    }
+
+    /** Trusted write of a provider stream of unknown length; the caller selects headers safe for public replay. */
     async put(
         id: string,
         response: Response,

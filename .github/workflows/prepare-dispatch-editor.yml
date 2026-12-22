@@ -1,0 +1,250 @@
+name: Prepare dispatch editor
+on: workflow_dispatch
+permissions:
+  contents: read
+
+concurrency:
+  group: pollinations-cloudflare-production
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  prepare:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/production'
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+      - uses: nhedger/setup-sops@18e52f363488ed469d2e1855e542a1c651743bba # v3
+        with:
+          version: "3.13.3"
+
+      - name: Verify namespace limits and disposable deployments
+        env:
+          CANDIDATE: ${{ secrets.DISPATCH_EDITOR_CANDIDATE }}
+          ACCOUNT: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
+        run: |
+          node --input-type=module <<'JS'
+          import { createHash, randomBytes } from "node:crypto";
+
+          const token = process.env.CANDIDATE;
+          const account = process.env.ACCOUNT;
+          if (!token || account !== "b6ec751c0862027ba269faf7029b2501")
+              throw Error("Missing token or wrong account");
+          const api = "https://api.cloudflare.com/client/v4/accounts/" + account;
+          const dispatch = "/workers/dispatch/namespaces/";
+          async function request(
+              path,
+              method = "GET",
+              body,
+              auth = token,
+              expected = [200, 201],
+          ) {
+              const headers = { Authorization: "Bearer " + auth };
+              if (typeof body === "string") headers["Content-Type"] = "application/json";
+              const res = await fetch(api + path, {
+                  method,
+                  headers,
+                  body,
+                  redirect: "error",
+                  signal: AbortSignal.timeout(20000),
+              });
+              const data = await res.json().catch(() => null);
+              if (
+                  !expected.includes(res.status) ||
+                  (res.ok && res.status !== 204 && data?.success !== true)
+              ) {
+                  const code = Number(data?.errors?.[0]?.code) || 0;
+                  throw Error(
+                      method +
+                          " " +
+                          path.split("?")[0] +
+                          " HTTP " +
+                          res.status +
+                          " code " +
+                          code,
+                  );
+              }
+              if (res.status === 404) return null;
+              if (method === "GET" && res.ok && data?.result == null)
+                  throw Error("Missing Cloudflare result");
+              return data?.result;
+          }
+          const identity = await request("/tokens/verify");
+          if (
+              identity?.status !== "active" ||
+              identity.id !== "e6da7a343b2ad753e29096094661c1e3"
+          )
+              throw Error("Wrong token");
+          for (const path of [
+              "/workers/scripts/pollinations-enter-production/settings",
+              dispatch + "pollinations-code-agents-staging/scripts?per_page=1",
+              dispatch + "pollinations-hosting-staging/scripts?per_page=1",
+          ]) {
+              await request(path, "GET", undefined, token, [401, 403]);
+          }
+          console.log(
+              "Verified identity, denied access to Enter and both staging namespaces",
+          );
+          function form(metadata) {
+              const data = new FormData();
+              data.set(
+                  "metadata",
+                  new Blob(
+                      [JSON.stringify({ compatibility_date: "2026-10-01", ...metadata })],
+                      { type: "application/json" },
+                  ),
+              );
+              return data;
+          }
+          function checkScript(result, namespace, expectedName) {
+              // Cloudflare can return a namespace record with a null script for a missing name.
+              if (result === null && expectedName === null) return;
+              if (result?.dispatch_namespace !== namespace)
+                  throw Error("Unexpected dispatch namespace");
+              if (
+                  expectedName === null
+                      ? result.script !== null
+                      : result.script?.id !== expectedName
+              )
+                  throw Error("Unexpected dispatch script");
+          }
+          const name = "probe-" + randomBytes(12).toString("hex");
+          for (const ns of [
+              "pollinations-code-agents-production",
+              "pollinations-hosting",
+          ]) {
+              const path = dispatch + ns + "/scripts/" + name;
+              checkScript(
+                  await request(path, "GET", undefined, token, [200, 404]),
+                  ns,
+                  null,
+              );
+              console.log("Testing disposable script " + name);
+              try {
+                  if (ns === "pollinations-hosting") {
+                      const content = Buffer.from(name).toString("base64");
+                      const hash = createHash("sha256")
+                          .update(content + "html")
+                          .digest("hex")
+                          .slice(0, 32);
+                      const manifest = { "/index.html": { hash, size: name.length } };
+                      const session = await request(
+                          path + "/assets-upload-session",
+                          "POST",
+                          JSON.stringify({ manifest }),
+                      );
+                      if (
+                          !session?.jwt ||
+                          session.buckets?.length !== 1 ||
+                          session.buckets[0][0] !== hash
+                      )
+                          throw Error("Unexpected upload");
+                      const files = new FormData();
+                      files.set(hash, new Blob([content], { type: "text/html" }), hash);
+                      const uploaded = await request(
+                          "/workers/assets/upload?base64=true",
+                          "POST",
+                          files,
+                          session.jwt,
+                      );
+                      if (!uploaded?.jwt) throw Error("Missing completion token");
+                      await request(
+                          path,
+                          "PUT",
+                          form({
+                              assets: {
+                                  jwt: uploaded.jwt,
+                                  config: {
+                                      html_handling: "auto-trailing-slash",
+                                      not_found_handling: "single-page-application",
+                                  },
+                              },
+                              tags: ["user-" + name],
+                          }),
+                      );
+                  } else {
+                      for (const version of ["one", "two"]) {
+                          const data = form({
+                              main_module: "index.mjs",
+                              bindings: [
+                                  {
+                                      type: "plain_text",
+                                      name: "POLLINATIONS_BASE_URL",
+                                      text: "https://gen.pollinations.ai",
+                                  },
+                              ],
+                          });
+                          data.set(
+                              "index.mjs",
+                              new Blob(
+                                  [
+                                      'export default {fetch(){return new Response("' +
+                                          version +
+                                          '")}}',
+                                  ],
+                                  { type: "application/javascript+module" },
+                              ),
+                              "index.mjs",
+                          );
+                          await request(path, "PUT", data);
+                      }
+                  }
+                  checkScript(await request(path), ns, name);
+              } finally {
+                  await request(path, "DELETE", undefined, token, [200, 204, 404]);
+              }
+              checkScript(
+                  await request(path, "GET", undefined, token, [200, 404]),
+                  ns,
+                  null,
+              );
+              console.log(ns + " disposable deployment and removal passed");
+          }
+          JS
+
+      - name: Replace only the encrypted Enter deployer
+        shell: python
+        env:
+          CANDIDATE: ${{ secrets.DISPATCH_EDITOR_CANDIDATE }}
+          SOPS_AGE_KEY: ${{ secrets.SOPS_AGE_KEY_CORE }}
+        run: |
+          import hashlib, json, os, subprocess
+          from pathlib import Path
+
+          path = Path("enter.pollinations.ai/secrets/prod.vars.json")
+          key = "CODE_AGENT_DEPLOY_API_TOKEN"
+          if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != "5ab83c6192087ae40ad30f94d9d5dd8b904f9ee67d1105c4870be92f49bfd4ef":
+              raise SystemExit("Unexpected encrypted input")
+
+          def decrypt():
+              return json.loads(subprocess.check_output(["sops","decrypt",path],stderr=subprocess.DEVNULL))
+
+          candidate = os.environ.pop("CANDIDATE")
+          expected = decrypt()
+          before = json.loads(path.read_bytes())
+          if len(expected) != 17 or not candidate or expected[key] == candidate:
+              raise SystemExit("Unexpected token or settings")
+          expected[key] = candidate
+          subprocess.run(["sops","set","--value-stdin",path,'["CODE_AGENT_DEPLOY_API_TOKEN"]'],
+                         input=json.dumps(candidate).encode(),capture_output=True,check=True)
+          after = json.loads(path.read_bytes())
+          if decrypt() != expected or not after[key].startswith("ENC[") or candidate in path.read_text():
+              raise SystemExit("Unexpected encrypted output")
+          for blob in (before,after):
+              for k in ("mac","lastmodified"):
+                  blob["sops"].pop(k)
+              del blob[key]
+          if before != after:
+              raise SystemExit("Unexpected ciphertext or recipient change")
+          print("Verified encrypted replacement and unchanged 16 settings and recipients")
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: dispatch-editor-encrypted
+          path: enter.pollinations.ai/secrets/prod.vars.json
+          if-no-files-found: error
+          retention-days: 1

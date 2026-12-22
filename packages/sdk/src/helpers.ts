@@ -570,9 +570,15 @@ export async function getUsage(
  * Get usage history for the currently configured API key only.
  */
 export async function getKeyUsage(
+    options: KeyUsageOptions & { format: "csv" },
+): Promise<string>;
+export async function getKeyUsage(
     options?: KeyUsageOptions,
-): Promise<UsageResponse> {
-    return getClient().accountKeyUsage(options);
+): Promise<UsageResponse>;
+export async function getKeyUsage(
+    options?: KeyUsageOptions,
+): Promise<UsageResponse | string> {
+    return getClient().accountKeyUsage(options as KeyUsageOptions);
 }
 
 /**

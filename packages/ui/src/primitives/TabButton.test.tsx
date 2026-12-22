@@ -80,7 +80,7 @@ describe("TabButton", () => {
         expect(active).not.toContain("polli:bg-theme-fill");
     });
 
-    test("renders the detail after the label", () => {
+    test("renders the detail after the label at the tab's full text colour", () => {
         const html = renderToStaticMarkup(
             <TabButton active={false} detail="@alice">
                 Tiny LLM
@@ -88,6 +88,8 @@ describe("TabButton", () => {
         );
 
         expect(html).toMatch(/Tiny LLM<span[^>]*>@alice<\/span>/);
+        expect(html).toContain("polli:font-normal");
+        expect(html).not.toContain("opacity-70");
     });
 
     test("makes disabled polymorphic links inert", () => {

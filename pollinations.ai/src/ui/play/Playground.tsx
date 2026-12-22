@@ -18,6 +18,7 @@ import {
     ButtonGroup,
     ChevronIcon,
     Chip,
+    CubeIcon,
     cn,
     Dialog,
     DownloadIcon,
@@ -66,28 +67,31 @@ import {
     useMemo,
     useRef,
     useState,
-    useSyncExternalStore,
 } from "react";
 import {
     calculatePerPollen,
-    hasFreePricing,
     typicalRequestCost,
 } from "../../../../shared/model-price-display";
 import { isNewModel } from "../../../../shared/model-recency";
 import { mediaInputs } from "../../../../shared/registry/media-inputs";
+import { hasFreePricing } from "../../../../shared/registry/public-pricing";
 import { API_BASE_URL, DEFAULT_AGENT_ID, ENTER_URL } from "../../config";
 import { LINKS } from "../../copy/content/socialLinks";
 import { playgroundModelOverride } from "../../data/playground-model-overrides";
 import { PLAY_SEARCH_KEYS, type PlaySearch } from "../../routes/-play-search";
-import { AgentChat, NewChatButton, useAgentChat } from "./AgentChat";
+import { AgentChat, NewChatButton } from "./AgentChat";
 import { ApiUrlCard } from "./ApiUrlCard";
 import { agentExampleInput } from "./agent-turn";
-import { audioEndpoint, audioTaskGroups, audioTaskIds } from "./audio-endpoint";
+import {
+    audioEndpoint,
+    audioTaskGroups,
+    audioTaskIds,
+    directUploadLimitMiB,
+} from "./audio-endpoint";
 import {
     type ConnectDrafts,
     saveConnectDraft,
     selectTaskDraft,
-    type VideoReference,
 } from "./connect-draft";
 import { DecisionAnswerPanel } from "./DecisionAnswerPanel";
 import { DecisionCriteriaFields } from "./DecisionCriteriaFields";
@@ -100,6 +104,7 @@ import {
     imageResult,
 } from "./image-output";
 import { MediaModelOption } from "./MediaModelOption";
+import { Model3dViewer } from "./Model3dViewer";
 import {
     type MediaModelMetadata,
     mediaModelSettings,
@@ -114,6 +119,13 @@ import {
     takesFileLinks,
 } from "./model-abilities";
 import {
+    model3dImageError,
+    model3dInput,
+    model3dPrompt,
+    model3dResolution,
+    model3dResult,
+} from "./playground-3d";
+import {
     audioConstraintError,
     audioFilesForModelSwitch,
     audioGroupForModel,
@@ -121,14 +133,13 @@ import {
     audioTaskForModel,
     generatePlaygroundAudio,
     isVideo,
-    type ReferenceUploads,
     supportsAudioLength,
     transcriptionControls,
-    uploadReference,
     VIDEO_EXTENSIONS,
 } from "./playground-audio";
 import { RunAnnouncement } from "./RunAnnouncement";
 import { RunStatBadge } from "./RunStatBadge";
+import { isConnectionDropped } from "./reconnect";
 import {
     fastModelsByTime,
     formatRunCost,
@@ -137,6 +148,14 @@ import {
 } from "./run-stats";
 import { createRunStore } from "./run-store";
 import { UploadPrivacyNote } from "./UploadPrivacyNote";
+import { useAgentChat } from "./use-agent-chat";
+import { useClipDurations } from "./use-clip-durations";
+import { useLinkedParams } from "./use-linked-params";
+import { type LinkedMedia, useLinkedResult } from "./use-linked-result";
+import { useMediaQueue } from "./use-media-queue";
+import { useModelStats } from "./use-model-stats";
+import { useReferenceUploads } from "./use-reference-uploads";
+import { type Reconnect, useRun } from "./use-run";
 import {
     videoDurationMode,
     videoOptions,
@@ -145,28 +164,8 @@ import {
 
 const RECONNECT_ATTEMPTS = 3;
 
-// A dropped connection rejects fetch with a TypeError: "Failed to fetch" in
-// Chrome, "Load failed" in Safari, "NetworkError…" in Firefox. Gen's own
-// 4xx/5xx answers arrive as PollinationsError and are never resent.
-const connectionDropped = (error: unknown) =>
-    error instanceof TypeError &&
-    /failed to fetch|load failed|network ?error/i.test(error.message);
-
-// A phone that locks its screen suspends the page and drops the request, so
-// reconnect once the visitor is back rather than while the network is down.
-const pageVisible = () =>
-    new Promise<void>((resolve) => {
-        const check = () => {
-            if (document.visibilityState !== "visible") return;
-            document.removeEventListener("visibilitychange", check);
-            resolve();
-        };
-        document.addEventListener("visibilitychange", check);
-        check();
-    });
-
 function errorMessage(error: unknown, canReuseSeed: boolean): string {
-    if (connectionDropped(error))
+    if (isConnectionDropped(error))
         return canReuseSeed
             ? "The connection dropped. Generate again without changing the model, prompt, or settings to reuse the same seed."
             : "The connection dropped before Play received a result. Check your connection before trying again.";
@@ -230,7 +229,13 @@ const WORKSPACES = [
         operations: audioTaskIds,
     },
     {
-        label: "Decide",
+        label: "3D",
+        icon: CubeIcon,
+        category: "3d",
+        operations: ["3d"],
+    },
+    {
+        label: "Decision",
         icon: GitBranchIcon,
         category: "decision",
         operations: ["decide"],
@@ -284,7 +289,7 @@ function playgroundModel(
         durationStep: model.duration_step,
         maxReferenceImages: model.agent
             ? (model.max_reference_images ?? AGENT_MAX_IMAGES)
-            : model.category === "image"
+            : model.category === "image" || model.category === "3d"
               ? model.max_reference_images
               : undefined,
         voices: model.voices ?? [],
@@ -310,6 +315,7 @@ const CATEGORY_ICON = {
     image: ImageIcon,
     video: VideoIcon,
     audio: AudioIcon,
+    "3d": CubeIcon,
 } as const;
 const UPLOAD_MEDIA_ORDER = ["image", "video", "audio"] as const;
 const REFERENCE_CAPABILITY = {
@@ -326,6 +332,7 @@ const UPLOAD_ACCEPT: Record<UploadMedia, string> = {
 
 type MediaResult =
     | ReturnType<typeof imageResult>
+    | ReturnType<typeof model3dResult>
     | {
           type: "video" | "audio" | "stems";
           url: string;
@@ -356,6 +363,7 @@ function promptPlaceholder(
     if (editsImage) return "Describe the changes you want…";
     if (category === "image") return "Describe the image you want…";
     if (category === "video") return "Describe the video you want…";
+    if (category === "3d") return "Describe the 3D object you want…";
     if (id === "transcription")
         return "Optional vocabulary, names, or context for the transcript…";
     if (id === "speech-generation") return "Enter the words you want spoken…";
@@ -383,46 +391,19 @@ function mediaResult(
     };
 }
 
+function linkedMediaResult(media: LinkedMedia): PlaygroundResult {
+    const kind = (["audio", "video"] as const).find((type) =>
+        media.contentType.startsWith(`${type}/`),
+    );
+    return kind ? mediaResult(kind, media) : imageResult(media);
+}
+
 /**
  * One media link from an agent's reply, fetched like any other result so it
  * gets the same panel. A link that cannot load stays a plain link.
  */
 function AgentMedia({ url }: { url: string }) {
-    const [result, setResult] = useState<PlaygroundResult | null>();
-    useEffect(() => {
-        let objectUrl: string | undefined;
-        let active = true;
-        const request = new AbortController();
-        fetch(url, {
-            credentials: "omit",
-            referrerPolicy: "no-referrer",
-            signal: request.signal,
-        })
-            .then(async (response) => {
-                if (!response.ok) throw new Error(response.statusText);
-                const media = {
-                    buffer: await response.arrayBuffer(),
-                    contentType: response.headers.get("content-type") ?? "",
-                };
-                const kind = (["audio", "video"] as const).find((type) =>
-                    media.contentType.startsWith(`${type}/`),
-                );
-                const next = kind
-                    ? mediaResult(kind, media)
-                    : imageResult(media);
-                if ("url" in next) objectUrl = next.url;
-                if (active) setResult(next);
-                else if (objectUrl) URL.revokeObjectURL(objectUrl);
-            })
-            .catch(() => {
-                if (active) setResult(null);
-            });
-        return () => {
-            active = false;
-            request.abort();
-            if (objectUrl) URL.revokeObjectURL(objectUrl);
-        };
-    }, [url]);
+    const result = useLinkedResult(url, linkedMediaResult);
     if (result === undefined)
         return <LoadingStatus>Loading media…</LoadingStatus>;
     if (result === null) return <InlineLink href={url}>{url}</InlineLink>;
@@ -637,7 +618,7 @@ const videoFilters = {
     "4k": "4K",
 };
 const image4KDimensions = { width: "3840", height: "2160" };
-const uploadLimitsMiB = { image: 5, video: 20, audio: 20, stemSeparation: 50 };
+const uploadLimitsMiB = { image: 5, video: 20, audio: 20 };
 
 const imageFilterOptions = ["All", ...Object.values(imageFilters)];
 const audioFilters = ["All", ...new Set(Object.values(audioTaskGroups))];
@@ -1014,7 +995,7 @@ function ResultDownloadButton({
     result: MediaResult;
     className?: string;
 }) {
-    const label = `Download ${result.type === "image" ? (result.formatLabel ?? "image") : result.type}`;
+    const label = `Download ${result.type === "image" ? (result.formatLabel ?? "image") : result.type === "3d" ? result.formatLabel : result.type}`;
     return (
         <Button
             as="a"
@@ -1080,7 +1061,7 @@ function Lightbox({
 }
 
 /** The result slot while an image or video is generating, in its modality's tint. */
-function BusyPlaceholder({ category }: { category: "image" | "video" }) {
+function BusyPlaceholder({ category }: { category: "image" | "video" | "3d" }) {
     const Icon = CATEGORY_ICON[category];
     return (
         <MediaPlaceholder
@@ -1119,6 +1100,36 @@ function ResultPanel({ result }: { result: PlaygroundResult }) {
                     Download original file
                 </InlineLink>
             </Alert>
+        );
+    }
+    if (result.type === "3d") {
+        if (result.formatLabel === "GLB")
+            return (
+                <div className="relative w-full max-w-3xl overflow-hidden rounded-card bg-surface-opaque max-md:mx-auto">
+                    <ResultDownloadButton
+                        result={result}
+                        className="absolute top-3 right-3 z-10"
+                    />
+                    <Model3dViewer key={result.url} url={result.url} />
+                </div>
+            );
+        // model-viewer reads glTF only, so a PLY result is a download.
+        return (
+            <Surface
+                variant="card"
+                className="flex items-center justify-between gap-3"
+            >
+                <div className="flex min-w-0 items-center gap-3">
+                    <CubeIcon className="size-8 shrink-0" />
+                    <div className="min-w-0">
+                        <Text>Generated 3D model ({result.formatLabel})</Text>
+                        <Text size="xs" tone="muted">
+                            Download to open in a compatible 3D viewer.
+                        </Text>
+                    </div>
+                </div>
+                <ResultDownloadButton result={result} />
+            </Surface>
         );
     }
     if (result.type === "stems") {
@@ -1209,19 +1220,16 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const dimensionsLabelId = useId();
     const { apiKey, isLoggedIn, isHydrated, error: authError } = useAuthState();
     const { login } = useAuthActions();
-    const session = useMemo(
+    const client = useMemo(
         () =>
-            apiKey
-                ? {
-                      client: new Pollinations({
-                          apiKey,
-                          baseUrl: API_BASE_URL,
-                      }),
-                      referenceUrls: new WeakMap() as ReferenceUploads,
-                  }
-                : null,
+            apiKey ? new Pollinations({ apiKey, baseUrl: API_BASE_URL }) : null,
         [apiKey],
     );
+    const { uploads: referenceUrlCache, upload: uploadFile } =
+        useReferenceUploads(client);
+    const session = client
+        ? { client, referenceUrls: referenceUrlCache }
+        : null;
     const catalog = useModelCatalog({
         baseUrl: API_BASE_URL,
         enabled: isHydrated,
@@ -1230,12 +1238,10 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const urlSearch = useSearch({ from: "/play" });
     const navigate = useNavigate({ from: "/play" });
     // A URL with Play keys wins; a bare /play restores the last inputs.
-    const [params, setParams] = useState<PlaySearch>(() =>
-        PLAY_SEARCH_KEYS.some((key) => urlSearch[key] !== undefined)
-            ? Object.fromEntries(
-                  PLAY_SEARCH_KEYS.map((key) => [key, urlSearch[key]]),
-              )
-            : (lastInputs ?? {}),
+    const { params, setParams, setParam } = useLinkedParams<PlaySearch>(
+        PLAY_SEARCH_KEYS,
+        urlSearch,
+        lastInputs,
     );
     const legacyGif =
         params.task === "gif" || (!params.task && params.tab === "gif");
@@ -1273,30 +1279,26 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         image: randomGenerationSeed(),
         video: randomGenerationSeed(),
     }));
+    const [model3dSeed, setModel3dSeed] = useState(randomGenerationSeed);
     function advanceVisualSeed(category: "image" | "video") {
         const next = randomGenerationSeed();
         setVisualSeeds((previous) =>
             rotateVisualSeed(previous, category, next),
         );
     }
-    function setParam(key: keyof PlaySearch, value: string) {
-        setParams((previous) => ({ ...previous, [key]: value }));
-    }
     const [referenceImages, setReferenceImages] = useState<File[]>(
         restored?.referenceImages ?? [],
     );
-    const [referenceQueue, setReferenceQueue] = useState<VideoReference[]>(
-        restored?.videoReferences ?? [],
+    const {
+        queue: referenceQueue,
+        setQueue: setReferenceQueue,
+        byMedia: videoReferences,
+        add: addReferences,
+        remove: removeReference,
+    } = useMediaQueue<UploadMedia>(
+        UPLOAD_MEDIA_ORDER,
+        restored?.videoReferences,
     );
-    const videoReferences = useMemo(() => {
-        const grouped: Record<UploadMedia, File[]> = {
-            image: [],
-            video: [],
-            audio: [],
-        };
-        for (const { media, file } of referenceQueue) grouped[media].push(file);
-        return grouped;
-    }, [referenceQueue]);
     const [recordingAudio, setRecordingAudio] = useState(false);
     const [recordingVideo, setRecordingVideo] = useState(false);
     const recording = recordingAudio || recordingVideo;
@@ -1305,12 +1307,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     );
     const linkedModelRef = useRef(selectedModel);
     const { runStore } = task;
-    const { result, running, error, notice } = useSyncExternalStore(
-        runStore.subscribe,
-        runStore.get,
-    );
-    const isGenerating = running !== null;
-    const [stats, setStats] = useState<ModelRunStat[]>();
+    const {
+        result,
+        running,
+        error,
+        notice,
+        isRunning: isGenerating,
+        run: startRun,
+    } = useRun(runStore, { attempts: RECONNECT_ATTEMPTS });
+    const stats = useModelStats(API_BASE_URL);
     const responseRef = useRef<HTMLDivElement>(null);
     const statusId = useId();
     const clipStatusId = useId();
@@ -1542,15 +1547,6 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         task.id,
     ]);
 
-    useEffect(() => {
-        fetch(`${API_BASE_URL}/models/stats`, {
-            signal: AbortSignal.timeout(5000),
-        })
-            .then((response) => response.json())
-            .then(({ data }) => setStats(data ?? []))
-            .catch(() => setStats([]));
-    }, []);
-
     // A new run brings its response area into view.
     useEffect(() => {
         if (isGenerating)
@@ -1582,8 +1578,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const supportsFrames =
         currentModel?.category === "video" &&
         currentModel.videoCapabilities.includes("start_frame");
+    const is3d = currentModel?.category === "3d";
+    const input3d = is3d
+        ? model3dInput(currentModel, referenceImages.length)
+        : undefined;
     const isReferenceImageListMode =
-        maxReferenceImages > 0 && currentModel?.category === "image";
+        maxReferenceImages > 0 && (currentModel?.category === "image" || is3d);
     const acceptsImageParam = supportsFrames || isReferenceImageListMode;
     const supportsLastFrame =
         currentModel?.category === "video" && acceptsFramePair(currentModel);
@@ -1634,6 +1634,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     const showPromptInput =
         !isAgent &&
         !videoWithoutPrompt &&
+        (!input3d || input3d.usesPrompt) &&
         (formatInfo
             ? formatInfo.input_modalities.includes("text")
             : currentModel?.category !== "audio" ||
@@ -1645,7 +1646,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         isAgent ? currentModel?.id : undefined,
         async (file) => {
             if (!session) throw new Error("Connect to attach images.");
-            return uploadReference(session.client, file, session.referenceUrls);
+            return uploadFile(file);
         },
         linkImages,
     );
@@ -1707,45 +1708,27 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
     );
     const inputs = mediaInputs(currentModel?.id ?? "");
     const requiresImage =
-        format !== "gif" &&
-        currentModel?.category === "image" &&
-        ((inputs?.requiresImage && inputModalities?.includes("image")) ||
-            (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
-                !currentModel.supportedEndpoints.includes(
-                    "/v1/images/generations",
-                )));
+        !!input3d?.requiresImage ||
+        (format !== "gif" &&
+            currentModel?.category === "image" &&
+            ((inputs?.requiresImage && inputModalities?.includes("image")) ||
+                (currentModel.supportedEndpoints.includes("/v1/images/edits") &&
+                    !currentModel.supportedEndpoints.includes(
+                        "/v1/images/generations",
+                    ))));
     const mediaSettings = mediaModelSettings(currentModel, {
         resolution: selectedResolution,
         duration,
         durationLimit: hasReferenceMedia
             ? inputs?.maxReferenceSeconds
-            : undefined,
+            : hasFrames && referenceImages.length > 1
+              ? inputs?.maxFramePairSeconds
+              : undefined,
     });
     const selectedAudioClips =
         currentModel?.category === "video" ? videoReferences.audio : audioFiles;
-    const [clipDurations, setClipDurations] = useState(
-        () => new Map<File, number | null>(),
-    );
-    useEffect(() => {
-        setClipDurations(
-            (previous) =>
-                new Map(
-                    [...previous].filter(([file]) =>
-                        selectedAudioClips.includes(file),
-                    ),
-                ),
-        );
-    }, [selectedAudioClips]);
-    const rememberClipDuration = useCallback(
-        (file: File, seconds: number | null) => {
-            setClipDurations((previous) =>
-                previous.get(file) === seconds
-                    ? previous
-                    : new Map(previous).set(file, seconds),
-            );
-        },
-        [],
-    );
+    const { durations: clipDurations, remember: rememberClipDuration } =
+        useClipDurations(selectedAudioClips);
     const inputConstraints = currentModel?.audioInputConstraints;
     const onClipDuration =
         inputConstraints?.min_seconds ||
@@ -1768,6 +1751,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         decision?.error ??
         clipError ??
         audioRequestError ??
+        (is3d && acceptsImageParam
+            ? model3dImageError(referenceImages)
+            : null) ??
         (invalidReference
             ? mediaDisabled(invalidReference)
                 ? `Remove ${invalidReference} references to use frames.`
@@ -1820,14 +1806,18 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         : {};
     // A blank field sends the shown random seed. It changes only after a
     // success for this media type, so retrying it reuses the same seed.
-    const autoSeed =
-        visualSeeds[currentModel?.category === "video" ? "video" : "image"];
+    const autoSeed = is3d
+        ? model3dSeed
+        : visualSeeds[currentModel?.category === "video" ? "video" : "image"];
     const requestSeed = resolveVisualSeed(seed, autoSeed);
     // A speech reference travels in the POST body.
     const audioGet =
         currentModel?.supportedEndpoints.includes("/audio/{text}") &&
         audioFiles.length === 0;
-    const apiMethod = isVisualModel || audioGet ? "GET" : "POST";
+    const resolution3d = is3d
+        ? model3dResolution(mediaSettings.resolution)
+        : undefined;
+    const apiMethod = isVisualModel || is3d || audioGet ? "GET" : "POST";
     const apiFields: Record<string, unknown> | undefined =
         currentModel?.category === "audio" && !audioGet
             ? {
@@ -1882,7 +1872,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : currentAudioEndpoint === "/audio/{text}"
             ? "/v1/audio/speech"
             : currentAudioEndpoint;
-    const routePrompt = videoWithoutPrompt ? "generate" : prompt.trim();
+    const routePrompt = is3d
+        ? model3dPrompt(currentModel, prompt, referenceImages.length)
+        : videoWithoutPrompt
+          ? "generate"
+          : prompt.trim();
     const apiUrl = currentModel
         ? apiMethod === "POST"
             ? `${API_BASE_URL}${postEndpoint}`
@@ -1891,7 +1885,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
               )}?${new URLSearchParams(
                   Object.entries({
                       model: currentModel.id,
-                      ...(isVisualModel
+                      ...(isVisualModel || is3d
                           ? {
                                 ...imageSize,
                                 output_format: outputOptions?.outputFormat,
@@ -2046,10 +2040,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             value,
             maxFiles,
             onChange(files: File[]) {
-                const added = files
-                    .slice(value.length)
-                    .map((file) => ({ id: crypto.randomUUID(), media, file }));
-                setReferenceQueue((previous) => [...previous, ...added]);
+                addReferences(media, files.slice(value.length));
             },
         };
     }
@@ -2068,63 +2059,46 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
 
         if (isGenerating || !session || !currentModel || blockedReason) return;
 
-        runStore.start(activeCategory);
-        // Resending the identical request joins the generation still running
-        // or returns its cached file, so a reconnect is billed once.
-        const reconnecting = async <T,>(send: () => Promise<T>) => {
-            for (let attempt = 1; ; attempt++) {
-                try {
-                    return await send();
-                } catch (err) {
-                    if (
-                        !connectionDropped(err) ||
-                        attempt === RECONNECT_ATTEMPTS
-                    )
-                        throw err;
-                    runStore.set({
-                        notice: `Connection dropped, reconnecting to your ${currentModel.category} (attempt ${attempt + 1} of ${RECONNECT_ATTEMPTS})…`,
-                    });
-                    await new Promise((resolve) =>
-                        setTimeout(resolve, attempt * 2000),
-                    );
-                    await pageVisible();
-                }
-            }
-        };
-
         let canReuseSeed = false;
-        try {
+        const send = async (
+            reconnect: Reconnect,
+        ): Promise<PlaygroundResult | undefined> => {
             const { client } = session;
             if (decisionRequest) {
                 const { answers } = await client.decision(decisionRequest);
                 const answer = answers.decision;
                 if (answer?.type !== decisionRequest.questions.decision.type)
                     throw new Error("The model returned an unexpected answer.");
-                runStore.set({
-                    result: {
-                        type: "decision",
-                        answer,
-                        question:
-                            decisionRequest.questions.decision.instructions,
-                    },
-                });
-                return;
+                return {
+                    type: "decision",
+                    answer,
+                    question: decisionRequest.questions.decision.instructions,
+                };
             }
             const uploadFiles = (files: File[]) =>
-                reconnecting(() =>
-                    Promise.all(
-                        files.map((file) =>
-                            uploadReference(
-                                client,
-                                file,
-                                session.referenceUrls,
-                            ),
-                        ),
-                    ),
+                reconnect(() =>
+                    Promise.all(files.map((file) => uploadFile(file))),
                 );
             const referenceUrls = acceptsImageParam
                 ? await uploadFiles(referenceImages)
                 : [];
+
+            if (currentModel.category === "3d") {
+                canReuseSeed = true;
+                const response = await reconnect(() =>
+                    client.model3d(trimmedPrompt, {
+                        model: currentModel.id,
+                        referenceImage: referenceUrls.length
+                            ? referenceUrls
+                            : undefined,
+                        resolution: resolution3d,
+                        seed: requestSeed,
+                    }),
+                );
+                const result = model3dResult(response);
+                setModel3dSeed(randomGenerationSeed());
+                return result;
+            }
 
             if (currentModel.category === "video") {
                 const [images, videos, audios] = await Promise.all(
@@ -2135,7 +2109,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     ),
                 );
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.video(trimmedPrompt, {
                         audio:
                             videoConfig.sound === "optional"
@@ -2156,14 +2130,14 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                runStore.set({ result: mediaResult("video", response) });
+                const result = mediaResult("video", response);
                 advanceVisualSeed("video");
-                return;
+                return result;
             }
 
             if (currentModel.category === "image") {
                 canReuseSeed = true;
-                const response = await reconnecting(() =>
+                const response = await reconnect(() =>
                     client.image(trimmedPrompt, {
                         model: currentModel.id,
                         ...imageSize,
@@ -2176,14 +2150,12 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                 : undefined,
                     }),
                 );
-                runStore.set({
-                    result: imageResult(
-                        response,
-                        formatInfo?.mode === "default" ? undefined : format,
-                    ),
-                });
+                const result = imageResult(
+                    response,
+                    formatInfo?.mode === "default" ? undefined : format,
+                );
                 advanceVisualSeed("image");
-                return;
+                return result;
             }
 
             if (currentModel.category === "audio") {
@@ -2202,25 +2174,22 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             : undefined,
                     },
                 );
-                runStore.set({
-                    result:
-                        response.type === "text"
-                            ? response
-                            : response.type === "stems"
-                              ? {
-                                    type: "stems",
-                                    url: URL.createObjectURL(response.archive),
-                                    filename: "stems.zip",
-                                }
-                              : mediaResult("audio", response),
-                });
-                return;
+                return response.type === "text"
+                    ? response
+                    : response.type === "stems"
+                      ? {
+                            type: "stems",
+                            url: URL.createObjectURL(response.archive),
+                            filename: "stems.zip",
+                        }
+                      : mediaResult("audio", response);
             }
-        } catch (err) {
-            runStore.set({ error: errorMessage(err, canReuseSeed) });
-        } finally {
-            runStore.set({ running: null, notice: null });
-        }
+        };
+        await startRun(activeCategory, send, {
+            retryNotice: (attempt, attempts) =>
+                `Connection dropped, reconnecting to your ${is3d ? "3D model" : currentModel.category} (attempt ${attempt} of ${attempts})…`,
+            errorMessage: (error) => errorMessage(error, canReuseSeed),
+        });
     }
 
     const editsImage =
@@ -2230,19 +2199,22 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         ? "Send"
         : isDecide
           ? "Evaluate"
-          : currentModel?.category === "video"
-            ? "Generate video"
-            : currentModel?.category === "audio"
-              ? isAudioTranscription
-                  ? "Transcribe audio"
-                  : currentAudioEndpoint === "/v1/audio/voice-changer"
-                    ? "Change voice"
-                    : currentAudioEndpoint === "/v1/audio/voice-isolator"
-                      ? "Isolate speech"
-                      : currentAudioEndpoint === "/alpha/audio/stem-separation"
-                        ? "Separate stems"
-                        : "Generate audio"
-              : imageActionLabel(editsImage, format);
+          : activeCategory === "3d"
+            ? "Generate 3D model"
+            : currentModel?.category === "video"
+              ? "Generate video"
+              : currentModel?.category === "audio"
+                ? isAudioTranscription
+                    ? "Transcribe audio"
+                    : currentAudioEndpoint === "/v1/audio/voice-changer"
+                      ? "Change voice"
+                      : currentAudioEndpoint === "/v1/audio/voice-isolator"
+                        ? "Isolate speech"
+                        : currentAudioEndpoint ===
+                            "/alpha/audio/stem-separation"
+                          ? "Separate stems"
+                          : "Generate audio"
+                : imageActionLabel(editsImage, format);
     const GenerateIcon =
         isAgent && agentChat.busy ? XIcon : task.workspace.icon;
     const busyLabel = isDecide
@@ -2252,7 +2224,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : "Generating…";
     // The placeholder belongs to the tab whose run is in flight; audio has none.
     const busyVisual =
-        running === "image" || running === "video" ? running : null;
+        running === "image" || running === "video" || running === "3d"
+            ? running
+            : null;
 
     const againLabel = generateLabel.startsWith("Generate ")
         ? "Generate again"
@@ -2267,7 +2241,8 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
             text={
                 isGenerating ? busyLabel : result ? againLabel : generateLabel
             }
-            options={[generateLabel, againLabel, busyLabel]}
+            // "again" repeats the label unless it starts with "Generate".
+            options={[...new Set([generateLabel, againLabel, busyLabel])]}
         />
     );
     const connectLabel = `Connect to ${generateLabel[0].toLowerCase()}${generateLabel.slice(1)}`;
@@ -2300,7 +2275,9 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
           : inputError
             ? inputError
             : needsEditImage
-              ? "Add an image to edit"
+              ? is3d
+                  ? "Upload a reference image first"
+                  : "Add an image to edit"
               : missingInput
                 ? missingInput
                 : !selectedModelAllowed
@@ -2378,7 +2355,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
         ? uploadProps(
               uploadMedia,
               "Use one media file.",
-              isStemSeparation ? uploadLimitsMiB.stemSeparation : undefined,
+              directUploadLimitMiB(currentAudioEndpoint),
           )
         : undefined;
     const audioInput =
@@ -2450,11 +2427,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                     onClipDuration={
                         item.media === "audio" ? onClipDuration : undefined
                     }
-                    onRemove={() =>
-                        setReferenceQueue((previous) =>
-                            previous.filter((entry) => entry !== item),
-                        )
-                    }
+                    onRemove={() => removeReference(item)}
                 />
             ),
     );
@@ -2802,11 +2775,15 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     run();
                                                 }
                                             }}
-                                            placeholder={promptPlaceholder(
-                                                task,
-                                                editsImage,
-                                                format,
-                                            )}
+                                            placeholder={
+                                                input3d?.promptOptional
+                                                    ? "Optional: describe details to guide the model…"
+                                                    : promptPlaceholder(
+                                                          task,
+                                                          editsImage,
+                                                          format,
+                                                      )
+                                            }
                                             className={cn(
                                                 !isDecide && "lg:min-h-56",
                                                 isAudioTranscription || isDecide
@@ -2897,6 +2874,13 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                                     </Text>
                                                 )}
                                         </div>
+                                        {input3d?.imageReplacesPrompt && (
+                                            <Text size="xs" tone="muted">
+                                                This model builds from the image
+                                                alone. Remove it to describe the
+                                                object instead.
+                                            </Text>
+                                        )}
                                         {referenceImages.length > 0 && (
                                             <UploadPrivacyNote />
                                         )}
@@ -3022,7 +3006,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                         </div>
                                     </FieldStack>
                                 )}
-                                {isVisualModel && (
+                                {(isVisualModel || is3d) && (
                                     <>
                                         <OptionField
                                             label="Output format"
@@ -3045,8 +3029,11 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                                             onChange={(value) =>
                                                 setParam("size", value)
                                             }
-                                            format={(resolution) =>
-                                                resolution.toUpperCase()
+                                            format={
+                                                is3d
+                                                    ? capitalize
+                                                    : (resolution) =>
+                                                          resolution.toUpperCase()
                                             }
                                         />
 
@@ -3377,7 +3364,7 @@ export function Playground({ drafts }: { drafts: ConnectDrafts }) {
                             fields={apiFields}
                             pendingMessage={
                                 isDecide && !decisionRequest
-                                    ? "Complete the Decide form to see a copyable API request."
+                                    ? "Complete the Decision form to see a copyable API request."
                                     : undefined
                             }
                         />

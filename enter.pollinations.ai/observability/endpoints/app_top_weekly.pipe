@@ -8,7 +8,7 @@ DESCRIPTION >
     Returns catalog URLs and names, public owner handles, and aggregate counts
     only. No user IDs, App Keys, wallet, revenue, or cost data is exposed.
 
-TOKEN "tinybird_read_public" READ
+TOKEN tinybird_gen_stats_read READ
 TOKEN "tinybird_read" READ
 
 NODE endpoint

@@ -37,8 +37,10 @@ To generate an image, call `pollinations.generateImage({ model, prompt, seed })`
 `data[0].url`. Keep the model, prompt, seed and options identical when retrying to rejoin
 a generation or fetch its cached image. Completed generations are billed even if the script fails.
 
-Each run allows four tool calls, 100 ms of sandbox CPU, three minutes and a 32 KB JSON result,
-with no direct network access. Each account gets about ten runs per minute.
+Every other hosted MCP server is a global too, such as `exa.web_search_exa(...)`;
+`codemode.describe("exa")` lists a server's tools. Each run allows 20 calls, 100 ms of
+sandbox CPU, four minutes and 32,768 characters of JSON result, with no direct network access. Each
+call is billed like a direct call to that server. Each account gets about ten runs per minute.
 
 For all Pollinations-hosted MCP servers, see the
 [MCP Servers documentation](https://gen.pollinations.ai/docs/tag/mcp-servers).
@@ -93,7 +95,7 @@ without `base_model` lists only `currency` in `pricing`.
 
 ## Development
 
-Requires Node.js 20 or newer. Run the tests with:
+Requires Node.js 22.18 or newer, as `engines` in `package.json` states. Run the tests with:
 
 ```bash
 npm test

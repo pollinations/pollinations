@@ -1,7 +1,28 @@
 import type { CreateChatCompletionRequest } from "@shared/schemas/openai.ts";
 import type { GenerateTextRequestQueryParams } from "@/schemas/text.ts";
-import type { ChatMessage, RequestData } from "./types.js";
+import type { ChatMessage, GatewayOptions, RequestData } from "./types.js";
 import { isPlainObject } from "./utils/objectCleaners.js";
+
+// Require every gateway setting to be filtered in both directions. Unknown
+// provider-specific JSON fields still pass through unchanged.
+const gatewayKeys = Object.keys({
+    modelDef: true,
+    modelConfig: true,
+    requestedModel: true,
+    additionalHeaders: true,
+    userApiKey: true,
+    portkeyGatewayUrl: true,
+    responsesFetcher: true,
+    normalizeFinishReasonAtTokenLimit: true,
+} satisfies Record<keyof GatewayOptions, true>);
+
+export function withoutGatewayOptions<T extends Record<string, unknown>>(
+    options: T,
+) {
+    const clean = { ...options };
+    for (const key of gatewayKeys) delete clean[key];
+    return clean;
+}
 
 function normalizeTextSeed(seed: number): number {
     return seed === -1 ? Math.floor(Math.random() * 2147483648) : seed;
@@ -73,10 +94,8 @@ export function getChatRequestData(
         jsonMode,
         thinking: _thinking,
         thinking_budget: _thinkingBudget,
-        // The route's config, processing tier, upstream routing, presets and
-        // plugins decide which provider runs the request and what it costs,
-        // so only the route and its transform set them.
-        modelConfig: _modelConfig,
+        // The route sets usage reporting, pricing and provider selection.
+        stream_options: _streamOptions,
         service_tier: _serviceTier,
         provider: _provider,
         providerOptions: _providerOptions,
@@ -84,7 +103,7 @@ export function getChatRequestData(
         preset: _preset,
         plugins: _plugins,
         ...requestData
-    } = body;
+    } = withoutGatewayOptions(body);
     const messages = [
         ...(typeof system === "string" && system
             ? [{ role: "system", content: system }]

@@ -7,11 +7,13 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import requests
+import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 import common
@@ -93,12 +95,13 @@ class NotesAndIndexTest(unittest.TestCase):
         node = {"number": 7, "title": "Add a model", "url": "https://github.com/example/repo/pull/7",
                 "body": "| `old/model` | RETIRE | Availability | Available | Retired | 2026-12-01 |",
                 "mergedAt": "2026-10-14T10:00:00Z", "baseRefName": "main", "headRefName": "auto/app-42-thing",
-                "author": {"login": "someone"}, "labels": {"nodes": [{"name": "chore"}]},
+                "author": {"login": "someone"}, "authorAssociation": "MEMBER", "labels": {"nodes": [{"name": "chore"}]},
                 "mergeCommit": {"oid": "after", "parents": {"nodes": [{"oid": "before"}]}},
                 "projectItems": {"nodes": [item("PVT_other", "Wrong"), item(prs.DEV_PROJECT_ID, "Models")]}}
         reply = {"summary": "Adds a model.", "category": "feature", "importance": "major",
                  "user_facing": False, "keywords": ["models"], "publish_tier": "daily", "image_prompt": "Bee"}
-        files = ("  modified: APIDOCS.md (+1/-1)", ["APIDOCS.md", "operations/app-management/app.json"])
+        files = ("  modified: APIDOCS.md (+1/-1)",
+                 ["APIDOCS.md", "operations/app-management/app.json", "shared/registry/text.ts"])
         docs = {"before": "#### `GET` `/a` — A\n", "after": "#### `GET` `/b` — B\n"}
         catalog = [{"name": "old/model", "title": "Old model", "category": "text"}]
         with tempfile.TemporaryDirectory() as directory:
@@ -346,6 +349,19 @@ class NotesAndIndexTest(unittest.TestCase):
         cancel = {**pr, "body": "| `x-ai/grok-imagine` | RETIRE | Availability | Retiring | Available | Cancelled |"}
         self.assertEqual(announced_retirements(cancel, catalog)[0]["effective_status"], "cancelled")
 
+    def test_only_the_teams_registry_prs_announce_retirements(self):
+        registry, docs = ["shared/registry/text.ts"], ["README.md"]
+        for node, files, announces in (
+            ({"authorAssociation": "MEMBER"}, registry, True),
+            # GitHub lists some of the team as Contributor; their ID still counts.
+            ({"authorAssociation": "CONTRIBUTOR", "author": {"login": "ElliotEtag", "databaseId": 36901823}}, registry, True),
+            ({"authorAssociation": "CONTRIBUTOR", "author": {"login": "someone", "databaseId": 1}}, registry, False),
+            ({"authorAssociation": "NONE", "author": None}, registry, False),
+            ({"authorAssociation": "MEMBER"}, docs, False),
+        ):
+            with self.subTest(node=node, files=files):
+                self.assertEqual(prs.announces_retirements(node, files), announces)
+
     def test_index_keeps_the_latest_announcement_until_the_model_is_removed(self):
         def announcing(number, merged_at, *announcements):
             return {"pr_number": number, "merged_at": merged_at, "announcements": list(announcements),
@@ -444,9 +460,9 @@ def note(number, merged_at, tier="daily"):
 class ReadmeTest(unittest.TestCase):
     def test_the_readme_lists_the_10_newest_daily_items_but_apps_with_badge_date_and_text(self):
         items = [{"date": "2026-10-06", "emoji": "🎵", "title": f"Item {n}", "kind": "model",
-                       "text": f"Try it. [Open it](https://example.com/{n})."} for n in range(14)]
+                       "text": f"Try it. [Open it](https://pollinations.ai/{n})."} for n in range(14)]
         items[1] = {"date": "2026-10-16", "title": "No link", "text": "Plain.", "kind": "product"}
-        items[2] = {**items[2], "kind": "api", "text": "Use [the store](https://example.com/s) now."}
+        items[2] = {**items[2], "kind": "api", "text": "Use [the store](https://pollinations.ai/s) now."}
         items[3] = {**items[3], "kind": "app"}
         del items[4]["kind"]
         with tempfile.TemporaryDirectory() as directory:
@@ -460,17 +476,38 @@ class ReadmeTest(unittest.TestCase):
         badge = '<img src="https://img.shields.io/badge/{}?style=flat-square" alt="{}" align="top">'.format
         self.assertEqual(len(lines), 10)
         self.assertEqual(lines[:4], [
-            f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://example.com/0) <sub>Oct 6</sub><br>Try it.",
+            f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://pollinations.ai/0) <sub>Oct 6</sub><br>Try it.",
             f"- {badge('Feature-f59e0b', 'Feature')} **No link** <sub>Oct 16</sub><br>Plain.",
-            f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://example.com/s) <sub>Oct 6</sub>"
-            "<br>Use [the store](https://example.com/s) now.",
-            f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://example.com/5) <sub>Oct 6</sub><br>Try it."])
+            f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://pollinations.ai/s) <sub>Oct 6</sub>"
+            "<br>Use &#91;the store&#93;(https:&#47;&#47;pollinations.ai/s) now.",
+            f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://pollinations.ai/5) <sub>Oct 6</sub><br>Try it."])
         self.assertTrue(text.startswith("intro\n") and text.endswith("outro\n") and "- old" not in text)
         # Bullets in an item's text stay inside its README list item.
         self.assertEqual(readme.news_lines({"daily": [{"date": "2026-12-18", "title": "Fee", "kind": "product",
-                                                      "text": "A fee.\n\n- **$1** each\n\n[Read the docs](https://example.com/d)."}]}),
-                         [f"- [{badge('Feature-f59e0b', 'Feature')} **Fee**](https://example.com/d) <sub>Dec 18</sub>"
+                                                      "text": "A fee.\n\n- **$1** each\n\n[Read the docs](https://pollinations.ai/d)."}]}),
+                         [f"- [{badge('Feature-f59e0b', 'Feature')} **Fee**](https://pollinations.ai/d) <sub>Dec 18</sub>"
                           "<br>A fee.\n  \n  - **$1** each"])
+
+
+    def test_model_written_text_cannot_add_html_pictures_or_links(self):
+        badge = '<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top">'
+        item = {"date": "2026-12-18", "kind": "product", "title": "Fee <b>now</b> [x](https://evil.example)",
+                "text": "A fee <!-- news:end --> ![p](https://evil.example/p.png) [[a](https://evil.example)](https://evil.example)."
+                        " See https://evil.example or WWW.evil.example or _www.evil.example_.\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
+        self.assertEqual(readme.news_lines({"daily": [item]}), [
+            f"- {badge} **Fee &lt;b&gt;now&lt;/b&gt; &#91;x&#93;(https:&#47;&#47;evil.example)** <sub>Dec 18</sub>"
+            "<br>A fee &lt;!-- news:end --&gt; !&#91;p&#93;(https:&#47;&#47;evil.example/p.png) "
+            "&#91;&#91;a&#93;(https:&#47;&#47;evil.example)&#93;(https:&#47;&#47;evil.example). "
+            "See https:&#47;&#47;evil.example or WWW&#46;evil.example or _www&#46;evil.example_.\n  \n  &#91;x&#93;: https:&#47;&#47;evil.example"])
+        # Brackets in a title keep its link working.
+        self.assertEqual(readme.news_lines({"daily": [{**item, "title": "Models [beta]", "text": "[Try](https://pollinations.ai/m)."}]}),
+                         [f"- [{badge} **Models &#91;beta&#93;**](https://pollinations.ai/m) <sub>Dec 18</sub><br>"])
+        # The title links only to pollinations.ai.
+        for url, linked in (("https://enter.pollinations.ai/models", True), ("https://pollinations.ai", True),
+                            ("https://pollinations.ai.evil.example/", False), ("https://evil.example/pollinations.ai/", False)):
+            with self.subTest(url=url):
+                line = readme.news_lines({"daily": [{**item, "title": "T", "text": f"Try it. [Open]({url})."}]})[0]
+                self.assertEqual(line.startswith(f"- [{badge} **T**]({url})"), linked)
 
 
 class TextCallTest(unittest.TestCase):
@@ -566,6 +603,34 @@ class ContributorsTest(unittest.TestCase):
                 github_account("user/403-test", "test")
             api.return_value.status_code = 404
             self.assertIsNone(github_account("user/404-test", "test"))
+
+    def test_id_mismatch_ignores_login_registered_after_pr_merge(self):
+        user = lambda user_id, login, kind="User", created="2020-01-01T00:00:00Z": {
+            "id": user_id, "login": login, "type": kind, "created_at": created,
+            "avatar_url": f"av{user_id}", "html_url": f"gh/{login}"}
+        github = {
+            "user/808": user(808, "TechMitten"),
+            "users/techcow2": user(9999, "techcow2", created="2026-08-17T00:00:00Z"),
+            "user/555": user(555, "art-otakus", "Organization"),
+            "users/pixArt": user(4040, "pixArt", created="2026-08-17T00:00:00Z"),
+        }
+        prs = [
+            {
+                "author": None,
+                "mergedAt": "2026-01-15T10:00:00Z",
+                "mergeCommit": {
+                    "message": (
+                        "Co-authored-by: Tech <808+techcow2@users.noreply.github.com>\n"
+                        "Co-authored-by: Pix <555+pixArt@users.noreply.github.com>\n"
+                    )
+                },
+            }
+        ]
+        with patch("contributors.github_account", side_effect=lambda path, _token: github.get(path)):
+            ranked = rank_contributors(prs, "test")
+        # Renamed author keeps credit when a new account takes their old login later;
+        # a mismatched org id paired with a post-merge login credits no one.
+        self.assertEqual([(p["id"], p["login"], p["prs"]) for p in ranked], [(808, "TechMitten", 1)])
 
 
 class ModelCardsTest(unittest.TestCase):
@@ -924,6 +989,18 @@ class PostsTest(unittest.TestCase):
         self.new("daily", "2026-10-06", overwrite=True)
         self.assertFalse((self.news / summary_file).exists())
         self.assertTrue(delivery.exists())
+
+    def test_a_post_carries_only_its_own_pictures(self):
+        # Picture links in the model's reply are dropped, on a one-picture post and on a carousel.
+        theirs = {"image": {"url": "https://evil.example/one.jpg"},
+                  "images": [{"prompt": f"Bee scene {n}", "url": f"https://evil.example/{n}.jpg"} for n in range(4)]}
+        self.notes["2026-10-06"] = [note(1, "2026-10-06T10:00:00Z")]
+        self.assertDeliverable("daily", "2026-10-06", self.new("daily", "2026-10-06", **theirs)[2])
+        self.put("data/summaries/daily/2026-09-30.json", {"date": "2026-09-30", "title": "Day", "pr_count": 1,
+                                                          "summary": "PR 1 shipped.", "prs": [{"number": 1, "date": "2026-09-30"}]})
+        saved = self.new("weekly", "2026-10-04", **theirs)[2]
+        self.assertDeliverable("weekly", "2026-10-04", saved)
+        self.assertEqual(len(json.loads(saved[posts.post_path("instagram", "weekly", "2026-10-04")])["images"]), 3)
 
     def test_weekly_with_and_without_the_linkedin_rewrite(self):
         for long_linkedin, temperatures in ((False, [0.3, 0.7, 0.7, 0.7, 0.8]),
@@ -1616,6 +1693,15 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
 
+    def test_application_targets_are_reachable_from_the_push_trigger(self):
+        # A deploy post waits for this target, so a push of the shared file the
+        # hosted MCP Worker watches must start Deploy / Applications.
+        file = "shared/mcp-request.ts"
+        self.assertIn("deploy-applications.yml:Deploy apps/mcp", deploy_posts.required_targets([file]))
+        workflow = Path(deploy_posts.get_repo_root()) / ".github/workflows/deploy-applications.yml"
+        paths = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["on"]["push"]["paths"]
+        self.assertTrue(any(fnmatchcase(file, pattern) for pattern in paths), paths)
+
     def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
         files = [{
             "filename": "enter.pollinations.ai/src/moved.ts",
@@ -1733,8 +1819,11 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual({n: pr["required"] for n, pr in state["held"].items()},
                          {"8": [f"{legacy}:deploy (text)"],
                           "9": [f"{legacy}:deploy (image)", f"{legacy}:deploy (text)"]})  # shared/ is in both
-        # Each job checks out master when it starts: a deploy started before a merge does not
-        # ship it, and a rollback (no "Deploy master") ships nothing.
+        # Both legs check out the revision the check job resolved once: a run resolved before a
+        # merge does not ship it, and a rollback (no "Deploy master") ships nothing.
+        def check(resolved):
+            return {"name": "check", "conclusion": "success", "steps": [
+                {"name": deploy_posts.RESOLVE, "conclusion": "success", "started_at": resolved}]}
         def job(worker, started, deploy="success"):
             return {"name": f"deploy ({worker})", "conclusion": "success", "started_at": started,
                     "steps": [{"name": "Deploy master", "conclusion": deploy}]}
@@ -1742,8 +1831,10 @@ class DeploymentReadinessTest(unittest.TestCase):
                  "status": "completed", "updated_at": "2026-10-21T13:01:00Z"},
                 {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
                  "status": "completed", "updated_at": "2026-10-21T11:01:00Z"}]
-        jobs = {1: [job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
-                2: [job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
+        jobs = {1: [check("2026-10-21T11:00:00Z"),
+                    job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
+                2: [check("2026-10-21T13:00:00Z"),
+                    job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
         def runs_api(path, **params):
             if path.endswith("/runs"):
                 self.assertNotIn("branch", params)  # dispatched from main or production
@@ -1804,7 +1895,7 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual(state["held"]["20599"]["required"],
                          [f"{deploy_posts.LEGACY}:deploy (text)"])
 
-    def test_legacy_run_queued_before_a_merge_counts_when_its_job_starts_after(self):
+    def test_legacy_run_resolved_before_a_merge_does_not_ship_it_when_its_job_starts_after(self):
         legacy = deploy_posts.LEGACY
         held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
                       "required": [f"{legacy}:deploy (text)"]},
@@ -1816,21 +1907,65 @@ class DeploymentReadinessTest(unittest.TestCase):
                 # Finished before the merge: its jobs are never fetched.
                 {"id": 1, "head_sha": "main", "created_at": "2026-10-20T09:00:00Z",
                  "status": "completed", "updated_at": "2026-10-20T09:01:00Z"}]
-        job = {"name": "deploy (text)", "conclusion": "success",
-               "started_at": "2026-10-21T11:00:00Z",
-               "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T09:59:30Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T10:00:05Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
         fetched = []
 
         def api(path, **params):
             if path.endswith("/runs"):
                 return {"workflow_runs": runs}
             fetched.append(path)
-            return {"jobs": [job] if path == "actions/runs/2/jobs" else []}
+            return {"jobs": [check, text] if path == "actions/runs/2/jobs" else []}
 
         with patch("deploy_posts.github", side_effect=api):
+            # The runner queue delayed the deploy leg past the merge, but the run resolved
+            # master before it, so the deployed revision does not contain the PRs.
             self.assertEqual(deploy_posts.waiting_for(held),
-                             {"7": [], "8": [f"{legacy}:deploy (image)"]})
+                             {"7": [f"{legacy}:deploy (text)"], "8": [f"{legacy}:deploy (image)"]})
         self.assertEqual(fetched, ["actions/runs/2/jobs"])
+
+    def test_legacy_run_resolved_after_a_merge_ships_it(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T11:00:01Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+    def test_legacy_run_without_the_resolution_timing_releases_nothing(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": [f"{legacy}:deploy (text)"]})
 
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"

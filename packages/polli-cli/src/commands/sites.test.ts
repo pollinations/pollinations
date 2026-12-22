@@ -61,12 +61,20 @@ describe("collectSiteFiles", () => {
         expect(hashes.size).toBe(3);
     });
 
-    it("warns about each symlink it skips", () => {
+    it("warns about each symlink it skips", (ctx) => {
         dir = mkdtempSync(join(tmpdir(), "polli-site-"));
         write("index.html", "<h1>hi</h1>");
         write("shared/logo.svg", "<svg/>");
-        symlinkSync(join(dir, "shared/logo.svg"), join(dir, "logo.svg"));
-        symlinkSync(join(dir, "shared"), join(dir, "assets"));
+        try {
+            symlinkSync(join(dir, "shared/logo.svg"), join(dir, "logo.svg"));
+            symlinkSync(join(dir, "shared"), join(dir, "assets"));
+        } catch (error) {
+            // Windows only allows symlinks with Developer Mode on or in an
+            // elevated shell, so there is nothing to assert on such a host.
+            if ((error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+            ctx.skip();
+            return;
+        }
         const stderr = vi
             .spyOn(process.stderr, "write")
             .mockImplementation(() => true);

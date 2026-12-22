@@ -24,8 +24,7 @@ import {
     stagingMcp,
 } from "./staging-workers.mjs";
 
-// Keep isolated staging separate from the legacy account. Never deploy
-// Vite's original config here: it targets the account containing production.
+// Deploy only the isolated configs. The base Wrangler files target the production account.
 const { values } = parseArgs({
     options: {
         service: { type: "string" },
@@ -45,6 +44,7 @@ const env = {
     TMPDIR,
     USER,
     CI: "true",
+    VITE_STAGING_LABEL: process.env.VITE_STAGING_LABEL,
     CLOUDFLARE_ACCOUNT_ID: account,
     WRANGLER_SEND_METRICS: "false",
     WRANGLER_WRITE_LOGS: "false",
@@ -68,9 +68,17 @@ const selected = [
     values.service,
     ...["composio", "media", "website"].filter((name) => values[name]),
 ].filter(Boolean);
-const service = selected[0] ?? "api";
+const service = selected[0] ?? (values.publish ? "all" : "api");
 const plans = {
-    all: ["media", "composio", "enter", "mcp", "gen", "website"],
+    all: [
+        "media",
+        "composio",
+        "enter",
+        "mcp",
+        "gen",
+        "website",
+        "staging-gate",
+    ],
     api: ["enter", "mcp", "gen"],
     gen: ["mcp", "gen"],
 };
@@ -79,6 +87,8 @@ if (
     !(Object.hasOwn(plans, service) || plans.all.includes(service))
 )
     throw new Error("Choose one staging service");
+if (values.publish && service !== "all")
+    throw new Error("Publish all staging services together with --service all");
 const token =
     process.env.GITHUB_ACTIONS &&
     process.env.CLOUDFLARE_API_TOKEN_ISOLATED_STAGING;
@@ -94,7 +104,10 @@ for (const name of plan) {
     } else if (name === "composio") deployComposio();
     else if (name === "media") deployMedia();
     else if (name === "website") deployWebsite();
-    else deployApi(name);
+    else if (name === "staging-gate") {
+        const dist = resolve(import.meta.dirname, "../staging");
+        deployments.push({ dist, path: resolve(dist, "wrangler.toml") });
+    } else deployApi(name);
 }
 
 // Finish dependency checks before changing the staging database.
@@ -119,7 +132,7 @@ for (const cwd of installs) {
             stdio: "inherit",
         });
 }
-const db = pending.find((item) => item.config.d1_databases);
+const db = pending.find((item) => item.config?.d1_databases);
 if (values.publish && db)
     wrangler(db, ["d1", "migrations", "apply", "DB", "--remote"]);
 for (const item of pending) {
@@ -134,6 +147,7 @@ if (values.publish)
         process.execPath,
         [
             resolve(import.meta.dirname, "check-isolated-staging.mjs"),
+            "--login",
             ...(plan.includes("mcp") ? ["--mcp"] : []),
             ...(plan.includes("gen") ? [] : ["--skip-generation"]),
             ...(values.generation ? ["--generation"] : []),
@@ -179,22 +193,18 @@ function deployMedia() {
                 bucket_name: "staging-pollinations-media",
             },
         ],
-        services: services.map((binding) => ({ ...binding, service: "enter" })),
+        services,
     });
 }
 
 function deployWebsite() {
     const cwd = resolve(root, "pollinations.ai");
     const dist = resolve(cwd, "dist/isolated-staging");
-    execFileSync(
-        resolve(cwd, "node_modules/.bin/vite"),
-        ["build", "--mode", "staging", "--outDir", resolve(dist, "client")],
-        {
-            cwd,
-            env: { ...env, VITE_ISOLATED_STAGING: "1" },
-            stdio: "inherit",
-        },
-    );
+    execFileSync("npm", ["run", "build:staging"], {
+        cwd,
+        env,
+        stdio: "inherit",
+    });
     appendFileSync(
         resolve(dist, "client/_headers"),
         `
@@ -304,6 +314,7 @@ function deployApi(name) {
         ...(name === "gen" && {
             services: [
                 { binding: "ENTER", service: "enter" },
+                { binding: "ZONOS3_CONTAINER", service: "pollinations-zonos" },
                 ...mcp.map((worker) => worker.service),
                 { binding: "MEDIA_SCHEMA", service: "media" },
                 {

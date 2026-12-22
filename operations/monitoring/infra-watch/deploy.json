@@ -1,6 +1,6 @@
 {
     "target": "worker",
-    "credentials": "myceli",
+    "credentials": "workers",
     "sops": "default",
     "install": "npm ci",
     "build": "npm test",

@@ -1,6 +1,10 @@
 import type { ApiKeyType } from "../auth/api-key-creation.ts";
 import type { CommunityEndpointRuntime } from "../community-endpoints.ts";
-import type { PriceDefinition, Usage } from "../registry/registry.ts";
+import {
+    effectiveRates,
+    type PriceDefinition,
+    type Usage,
+} from "../registry/registry.ts";
 import type { ContentFilterResult } from "./openai.ts";
 
 export type EventType =
@@ -10,7 +14,11 @@ export type EventType =
     | "generate.embedding"
     | "generate.realtime";
 
-export type TinybirdEventType = EventType | "mcp.call" | "sandbox.lease";
+export type TinybirdEventType =
+    | EventType
+    | "mcp.call"
+    | "sandbox.lease"
+    | "safety.scan";
 
 // Plain TypeScript type for Tinybird events (no D1 table - events sent directly to Tinybird)
 export type TinybirdEvent = {
@@ -165,6 +173,7 @@ export type TinybirdEvent = {
     moderationCompletionProtectedMaterialTextDetected?: boolean;
 
     // Error
+    upstreamStatus?: number;
     errorResponseCode?: string;
     errorSource?: string;
     errorMessage?: string;
@@ -209,15 +218,17 @@ export type GenerationEventUsageParams = {
 export function priceToEventParams(
     priceDefinition?: PriceDefinition,
 ): GenerationEventPriceParams {
+    // The cached and cache-write rates the lines were billed at.
+    const billed = priceDefinition && effectiveRates(priceDefinition);
     // biome-ignore format: custom formatting
     // Rates are now just numbers (DPT), not objects with .rate property
     return {
         tokenPricePromptText: 
             priceDefinition?.promptTextTokens || 0,
         tokenPricePromptCached: 
-            priceDefinition?.promptCachedTokens || 0,
+            billed?.promptCachedTokens || 0,
         tokenPricePromptCacheWrite:
-            priceDefinition?.promptCacheWriteTokens || 0,
+            billed?.promptCacheWriteTokens || 0,
         tokenPricePromptAudio: 
             priceDefinition?.promptAudioTokens || 0,
         tokenPricePromptAudioSeconds:

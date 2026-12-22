@@ -14,7 +14,6 @@ export async function callAlibabaVideo(
     params: ImageParams,
     version: "2.6" | "3.0",
 ): Promise<StreamedVideoGenerationResult> {
-    const duration = params.duration ?? 5;
     const frames = params.image ?? [];
     const references = [
         ...(params.reference_images ?? []).map((url) => ({
@@ -70,7 +69,11 @@ export async function callAlibabaVideo(
                               !params.dimensionsExplicit)
                               ? "adaptive"
                               : ratio,
-                      duration,
+                      // -1 lets an edit keep its source length and an
+                      // extension pick its own; Alibaba reports what it made.
+                      duration:
+                          params.duration ??
+                          (params.reference_videos?.length ? -1 : 5),
                       audio: params.audio ?? true,
                       seed: params.seed,
                       prompt_extend: true,
@@ -90,7 +93,7 @@ export async function callAlibabaVideo(
                                 size:
                                     ratio === "9:16" ? "720*1280" : "1280*720",
                             }),
-                      duration,
+                      duration: params.duration ?? 5,
                       seed: params.seed,
                       prompt_extend: true,
                       watermark: false,

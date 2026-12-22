@@ -1,19 +1,19 @@
 import { Buffer } from "node:buffer";
 import type { UserBalance } from "@shared/billing/balance.ts";
-import {
-    atomicAdjustApiKeyBalance,
-    atomicReserveApiKeyBalance,
-} from "@shared/billing/deduction.ts";
+import { UNSIZED_HOLD } from "@shared/billing/hold-limits.ts";
 import { mayOverdraw } from "@shared/billing/internal-automation.ts";
 import { withByopMarkup } from "@shared/billing/markup.ts";
 import {
     POLLEN_BILLING_PRECISION,
     roundPollenLedgerAmount,
 } from "@shared/billing/precision.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import {
     atRequestLimit,
     type HoldBucket,
+    keyBudgetLeft,
     releaseWalletHold,
+    reserveKeyHold,
     reserveWalletHold,
 } from "@shared/billing/wallet-holds.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
@@ -37,12 +37,19 @@ import {
     walletHoldRefused,
 } from "./refusals.ts";
 
-/** `keyReserved` is what the hold set aside from a key's budget. */
+/**
+ * `keyReserved` is what the hold set aside from a key's budget. It is stored
+ * on the hold, so it ends with the hold: settled, released or expired.
+ */
 export type WalletHold = {
     id: string;
     bucket: HoldBucket;
     amount: number;
+    /** Only unsized holds can shrink to a smaller balance on a paid backup. */
+    minimum?: number;
     keyReserved?: number;
+    /** What a Quest-funded paid backup set aside from that day's backup cap. */
+    questBackup?: { day: string; amount: number };
 };
 
 // English text averages about four bytes per token. Dense text can run to
@@ -56,10 +63,6 @@ export const ASSUMED_OUTPUT_TOKENS = 16_384;
 export const HELD_SHARE_OF_OUTPUT_LIMIT = 0.25;
 // An attached image bills a bounded number of tokens whatever its file size.
 const IMAGE_TOKENS = 4096;
-// Set aside for a request whose cost is not known before it runs, or all
-// that is left when the balance is smaller. Every request holds something,
-// so a balance bounds how many can run at once.
-export const UNSIZED_HOLD = 0.25;
 const INPUT_UNITS = new Set([
     "promptTextTokens",
     "promptCachedTokens",
@@ -243,6 +246,7 @@ export async function reserveFunds(
     paidOnly: boolean,
     cost: AttemptCost,
     balances?: UserBalance,
+    applyMarkup = Boolean(c.var.auth?.apiKey?.byopMarkupApplies),
 ): Promise<WalletHold | undefined> {
     const userId = c.var.auth?.user?.id;
     if (!userId || (typeof cost === "number" && cost <= 0)) return;
@@ -260,7 +264,7 @@ export async function reserveFunds(
         admitted?.[`v1:meter:${bucket}`] ??
         (bucket === "tier" ? balances?.tierBalance : balances?.packBalance);
     const priced = (amount: number) =>
-        roundUp(withByopMarkup(amount, Boolean(apiKey?.byopMarkupApplies)));
+        roundUp(withByopMarkup(amount, applyMarkup));
     const least = typeof cost === "number" ? 0 : priced(cost?.atLeast ?? 0);
     const amount =
         typeof cost === "number" ? priced(cost) : Math.max(UNSIZED_HOLD, least);
@@ -280,14 +284,13 @@ export async function reserveFunds(
         tried = true;
         if (!(await reserveWalletHold(db, { id, userId, ...hold }))) continue;
         const held: WalletHold = { id, ...hold };
-        const keyLeft = apiKey?.pollenBalance ?? 0;
+        if (typeof cost !== "number") held.minimum = least;
         try {
             await reserveKeyBudget(
                 c,
                 held,
-                typeof cost === "number"
-                    ? held.amount
-                    : Math.min(held.amount, Math.max(keyLeft, least)),
+                held.amount,
+                typeof cost === "number" ? held.amount : least,
             );
         } catch (error) {
             await releaseFunds(c, held);
@@ -311,40 +314,46 @@ export async function reserveFunds(
 }
 
 /**
- * Raises what `hold` sets aside from the key's budget to `target`, atomically,
- * so requests running at once cannot spend more than the key has. Refuses
- * when the key cannot cover it. A key without a budget sets nothing aside.
+ * Raises what `hold` sets aside from the key's budget to `target`, or to what
+ * the key has left if less but at least `atLeast`, atomically, so requests
+ * running at once cannot spend more than the key has. Refuses when the key
+ * cannot cover `atLeast`. A key without a budget sets nothing aside.
  */
 export async function reserveKeyBudget(
     c: Context<Env>,
     hold: WalletHold,
     target: number,
+    atLeast = target,
 ): Promise<void> {
     const apiKey = c.var.auth.apiKey;
     if (typeof apiKey?.pollenBalance !== "number") return;
-    const reserved = hold.keyReserved ?? 0;
     // D1 stores eight decimals; keep the reservation at that precision.
     const amount = roundPollenLedgerAmount(target);
-    if (amount <= reserved) return;
-    const reservation = await atomicReserveApiKeyBalance(
-        drizzle(c.env.DB),
-        apiKey.id,
-        roundPollenLedgerAmount(amount - reserved),
-    );
-    if (!reservation.ok) throw keyReservationFailed(c, amount);
-    hold.keyReserved = amount;
-}
-
-/** Hands the key's reservation to settlement, which reconciles it once. */
-export function takeKeyReservation(hold: WalletHold | undefined): number {
-    const amount = hold?.keyReserved ?? 0;
-    if (hold) hold.keyReserved = 0;
-    return amount;
+    const least = roundPollenLedgerAmount(atLeast);
+    if (least <= (hold.keyReserved ?? 0) && amount <= (hold.keyReserved ?? 0))
+        return;
+    // A safety fee earlier in the request may have spent the rest.
+    if (apiKey.pollenBalance <= 0)
+        throw keyReservationFailed(c, least, undefined);
+    const db = drizzle(c.env.DB);
+    const reserved = await reserveKeyHold(db, {
+        id: hold.id,
+        apiKeyId: apiKey.id,
+        amount,
+        atLeast: least,
+    });
+    if (reserved === undefined)
+        throw keyReservationFailed(
+            c,
+            least,
+            await keyBudgetLeft(db, apiKey.id),
+        );
+    hold.keyReserved = reserved;
 }
 
 /**
- * Gives back what settlement did not take: the key's reservation and the
- * hold. Failures are logged; an unreleased hold stops counting after its TTL.
+ * Gives back what settlement did not take: the hold and the key budget it set
+ * aside. Failures are logged; an unreleased hold stops counting after its TTL.
  */
 export async function releaseFunds(
     c: { env: CloudflareBindings; var: AuthVariables & LoggerVariables },
@@ -352,24 +361,18 @@ export async function releaseFunds(
 ): Promise<void> {
     const userId = c.var.auth?.user?.id;
     if (!userId || !hold) return;
-    const db = drizzle(c.env.DB);
-    const keyReserved = takeKeyReservation(hold);
-    const apiKeyId = c.var.auth.apiKey?.id;
-    const released = await Promise.allSettled([
-        // A key deleted or made unlimited meanwhile has no budget to refund.
-        keyReserved > 0 &&
-            apiKeyId &&
-            atomicAdjustApiKeyBalance(db, apiKeyId, -keyReserved),
-        releaseWalletHold(db, userId, hold.id),
-    ]);
-    for (const result of released) {
-        if (result.status === "fulfilled") continue;
+    try {
+        const db = drizzle(c.env.DB);
+        const reserved = hold.questBackup;
+        hold.questBackup = undefined;
+        await releaseWalletHold(db, userId, hold.id);
+        // Unbilled, so the backup's estimate goes back to its day's budget.
+        if (reserved)
+            await recordQuestBackupSpend(db, -reserved.amount, reserved.day);
+    } catch (error) {
         c.var.log.error("Wallet hold {holdId} not released: {error}", {
             holdId: hold.id,
-            error:
-                result.reason instanceof Error
-                    ? result.reason.message
-                    : String(result.reason),
+            error: error instanceof Error ? error.message : String(error),
         });
     }
 }

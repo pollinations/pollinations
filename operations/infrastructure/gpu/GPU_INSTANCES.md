@@ -1,24 +1,51 @@
 # GPU Instances
 
-Last updated: 2026-12-15
+Last updated: 2026-12-18
 
 ## Capacity Summary
 
 | Model | Workers | GPUs | Provider | Cost/hr | Status |
 |-------|---------|------|----------|---------|--------|
 | Flux (FP4) | 1 | RTX PRO 4000 Blackwell | Vast.ai + DeepInfra fallback | $0.230000/hr Vast fixed cost | **ACTIVE — one production GPU with metered spillover** |
-| Z-Image | 1 | RTX 5090 | Vast.ai | $0.540889/hr all-in | **ACTIVE — one production with Fal spillover** |
+| Z-Image | 1 | RTX 5090 | Vast.ai | $0.594056/hr all-in | **ACTIVE — one production with Fal spillover** |
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
-| DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | RTX 3060 + RTX 4070 | Vast.ai | $0.208981/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
-| MOSS-Image (`openmoss/moss-image`) | 1 | RTX 3090 | Vast.ai | $0.299630/hr all-in | **ACTIVE — 7-day trial from 2026-12-10, no fallback** |
-| ZONOS 3 Mini (`61140764`) | 1 | RTX 3060 | Vast.ai | $0.064444/hr all-in | Running (`polli-production-zonos3-mini`) |
+| DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | 2 × RTX 3060 | Vast.ai | $0.157537/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
+| MOSS-Image (`openmoss/moss-image`) | 1 | RTX 3090 | Vast.ai | $0.280593/hr all-in | **ACTIVE — tunnel backup, no second provider** |
+| ZONOS 3 Mini | 0 GPUs | CPU | Cloudflare Containers | Metered | Private `pollinations-zonos`, sleeps after 5 minutes idle, no GPU fallback |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-The seven running Vast workers cost **$1.493944/hr ($1,075.64 per 720 hours)**.
-The retired Oregon MOSS instance `65128172` is stopped and retains 100 GB
-at **$0.027778/hr ($20.00 per 720 hours)**. Total compute and storage cost
-**$1.521722/hr ($1,095.64 per 720 hours)**, excluding bandwidth and metered
-fallbacks.
+The six production Vast workers cost **$1.412185/hr ($1,016.77 per 720 hours)**,
+excluding bandwidth, Cloudflare Containers and metered fallbacks.
+
+### 2026-12-18 — Tunnel backups on all six Vast workers
+
+Gen can reach the same GPU through a second Cloudflare path if its tunnel fails.
+See [production routes](../../../gen.pollinations.ai/wrangler.toml) for the
+hostname pairs. A host failure or a
+broader Cloudflare outage can affect both paths.
+
+- Verified traffic on each replacement before draining and removing its
+  predecessor. At 23:40 UTC Gen recorded HTTP 204 for all six authenticated
+  backup probes. Fixed spend fell by $12.47 per 720 hours. Flux and Klein kept
+  their existing GPUs.
+- Each replacement delivered 16/16 images during a test tunnel cut and
+  recovery before production registration. The first backup image arrived
+  in 5.0–6.1 s. The first image over the restored tunnel arrived in 5.2–9.8 s.
+  All four passed authentication, image comparison, overload
+  recovery and a reboot with unchanged port mappings. Check the mapped
+  port against the Origin Rule after a stop/start or host change.
+- On the four replacements, keep `/root/onstart.sh` and `/root/fleet-start`
+  in sync. Both must start `/etc/gpu-backup/start`. The first Korean reboot
+  restored the model and tunnel but missed the proxy until we fixed the launcher.
+
+### 2026-12-16 — ZONOS 3 Mini on Cloudflare
+
+- Retire the Quebec RTX 3060 (`61140764`, machine `29155`) after production
+  speech and binding checks pass. This removes $0.064444/hr ($46.40 per 720 hours).
+- Cloudflare produced both Alloy MP3 and reference-voice PCM in production.
+  CI tests both formats inside the image before publishing it, then checks
+  the live service binding when Gen deploys. The image test does not check
+  Cloudflare placement.
 
 ### 2026-11-16 — DreamShaper Austria replacement
 
@@ -269,8 +296,19 @@ exists after the routing change deploys.
 
 | Worker | Vast instance | Machine / region | GPU | All-in rate | Status |
 |--------|---------------|------------------|-----|-------------|--------|
-| dreamshaper-vast-01 | 60915225 | 44854 / Austria, AT | RTX 3060 | $0.096204/hr | ACTIVE — named tunnel `dreamshaper-canary-51216212.myceli.ai` |
-| dreamshaper-vast-02 | 60143951 | 68274 / California, US | RTX 4070 | $0.112778/hr | ACTIVE — named tunnel `dreamshaper-isolated-60134609.pollinations.ai` |
+| dreamshaper-vast-01 | 66683550 | 15374 / Ontario, CA | RTX 3060 | $0.067815/hr | ACTIVE — `ds-west-r18b.myceli.ai` |
+| dreamshaper-vast-02 | 66681719 | 16357 / South Korea, KR | RTX 3060 | $0.089722/hr | ACTIVE — `ds-east-r18.myceli.ai` |
+
+The Korean worker replaced `60143951` after serving 420/420 requests
+at 210/min (p95 0.36–0.41 s). Ontario replaced `60915225` after an initial
+209/210 with p95 5.63 s and then 840/840 at p95 0.34–0.38 s across both
+routes, including a retest after reboot. A final remote check returned one
+503 in 105 requests. A run from Ontario through Cloudflare served 210/210
+at p95 0.41 s, with one 5.42 s response. Both workers use 35 GB disks.
+
+During the second drain (23:39:30–23:46 UTC), Tinybird recorded 1,693
+successful DreamShaper requests and five final 503s (0.29% of those
+responses). Neither route adds GPU capacity. The pool can still fill up.
 
 Config: `Lykon/dreamshaper-8` + fused `lcm-lora-sdv1-5`, `LCMScheduler`, TAESD
 tiny decoder, guidance 0.0, 3 steps, 512x512, `WORKERS=3`. Code in
@@ -334,22 +372,25 @@ Two traps that fail silently:
 
 | Worker | Vast instance | Machine / region | GPU | All-in rate | Status |
 |--------|---------------|------------------|-----|-------------|--------|
-| moss-vast-01 | 66043260 | 154837 / Czechia, CZ | RTX 3090 24 GB, 100 GB disk | $0.299630/hr | ACTIVE — label `moss-vast-01-production` |
+| moss-vast-01 | 66682549 | 65601 / Czechia, CZ | RTX 3090 24 GB, 70 GB disk | $0.280593/hr | ACTIVE — `moss-r18.myceli.ai` |
+
+Instance `66682549` replaced `66043260` and saved $13.71 per 720 hours.
+It served 21/21 square images (p95 3.17 s) and 35/35 mixed sizes (p95
+2.56 s). The first backup image arrived 5.3 s into the tunnel cut.
+The `moss` heartbeat pool uses a distinct hostname per worker on local
+port 10002. Queue limit 8, 2,097,152-pixel cap and $0.004/image are unchanged.
+
+**Previous replacement (2026-12-15)**
 
 On 2026-12-15, `66043260` replaced the Czech RTX 4090 `65299486` (machine
 `144763`). The fixed cost fell from $308.00 to $215.73 per 720 hours,
-saving **$92.27 in Vast credits per 30 days**. The earlier Oregon worker
-`65128172` remains stopped.
+saving **$92.27 in Vast credits per 30 days**. Vast instance `65128172` in Oregon
+and its disk were removed. Storage charges have ended.
 
 - [MOSS setup and benchmarks](moss/README.md) at `c1fddb1329` (#22926).
   INT8-ConvRot transformer, W4A8 GPTQ text encoder and unmerged 4-step LoRA.
   Queue limit 8 and 2,097,152-pixel cap.
-- The `moss` heartbeat pool uses `moss-3090-66043260.myceli.ai` via named
-  tunnel `836a22a0-40e2-4a94-9425-755ae76e01b3` to `http://localhost:10002`.
-  Give each additional GPU a distinct hostname so Gen can retry a 503.
-- No fallback. `fal-ai/moss-image` returned 410. Price $0.004/image.
-  Review the 7-day trial on 2026-12-17.
-- Vast onstart runs `if [ -x /root/onstart.sh ]; then /root/onstart.sh; fi`.
+- No alternate provider. `fal-ai/moss-image` returned 410.
 
 The canary passed direct and tunneled fixed-seed comparisons at 512², 1024²
 and 768×1152 (RMS 0), including after reboot. Four tunnel connections
@@ -376,7 +417,8 @@ post-cutover documentation PR.
 ## Provider: Vast.ai — Flux (RTX PRO 4000 Blackwell, FP4)
 
 One GPU instance is fronted by a named Cloudflare Tunnel. The gen worker first
-dispatches to the registered `flux` pool through `callSelfHostedServer`; retryable
+dispatches to the registered `flux` pool through `callSelfHostedServer`. Gen can
+retry a tunnel failure through the authenticated proxy on the same GPU. Eligible
 failures spill to the hidden `flux-deepinfra` fallback at $0.0005 per successful
 image.
 
@@ -548,12 +590,15 @@ balances requests across them.
 
 | Worker | Vast instance | Machine / region | Reliability | All-in rate | Status |
 |--------|---------------|------------------|-------------|-------------|--------|
-| zimage-vast-01 | 52731560 | 53578 / Florida, US | 0.998059 at qualification | $0.540889/hr | ACTIVE — production |
+| zimage-vast-01 | 66684848 | 41676 / Texas, US | 0.991694 at qualification | $0.594056/hr | ACTIVE — `zimage-r18c.myceli.ai` |
 
-The active Vast worker costs `$0.540889/hr`, or **$389.44 per 30-day month** in
-Vast credits. Instance `52731560` runs [Config D](zimage/README.md) with
-five slots. Its launcher `/root/run-zimage.sh` sets `QUEUE_LIMIT=5` after
-sourcing `.env.zimage`, which still contains the previous value of 3.
+The Texas worker uses 65 GB of disk. It replaced Florida `52731560`, which
+had no spare mapped port and 14 days remaining. Fixed cost rose by
+$38.28 per 720 hours before transfers.
+[Config D](zimage/README.md) runs with `COMPILE_TRANSFORMER=true` and
+`QUEUE_LIMIT=5`. At 44 mixed images/min the tunnel and backup each served
+44/44, with p95 of 2.21 s and 2.30 s respectively. The first backup
+image arrived in 5.5 s.
 
 **2026-12-14 — Config D rollout ([#22686](https://github.com/pollinations/pollinations/pull/22686))**
 
@@ -566,11 +611,7 @@ sourcing `.env.zimage`, which still contains the previous value of 3.
 - A six-request 512×512 burst admitted five and returned 503 in 82 ms to
   the sixth. Production telemetry confirmed a successful fal fallback with
   a single caller charge. The temporary SSH key was detached and access denied.
-- To roll back this deployment, run
-  `/workspace/zimage-rollout-22686-50109186/restore.sh` on this instance.
-  It restores the previous server and launcher from `backup/` and signals the
-  model under supervisor PID 75. If that PID has changed, restart the model
-  under the current supervisor. Verify queue 3, health and a tunnel render.
+- The rollback directory on the retired Florida instance is no longer available.
 
 **Replacement validation (2026-09-26):**
 
@@ -705,7 +746,8 @@ immediately after production verification.
 
 Production Klein runs on a dedicated Nevada RTX 3090. The gen Worker reaches
 port 8000 through a remotely managed Cloudflare Tunnel bound as the private
-`KLEIN_VPC` Workers VPC network; there is no public hostname or raw-IP route.
+`KLEIN_VPC` Workers VPC network. Gen can retry a VPC tunnel failure through
+the authenticated Cloudflare proxy on the same GPU.
 
 | Worker | Vast instance | Machine / region | GPU | Listed rate | Tunnel | Status |
 |--------|---------------|------------------|-----|-------------|--------|--------|
@@ -715,14 +757,22 @@ Instance `47353224` replaced network-defective instance `47259457` on
 2026-08-10. The host has Vast reliability `0.997827` and costs
 **$0.002222/hr**, or **$1.60 per 30-day month**, more than the retired slot.
 
-**Provisioning:** use `operations/infrastructure/gpu/klein/setup-vast.sh` with
-`pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel`. The model is public and does not
+On 2026-12-16, we upgraded `/workspace/klein-venv` on `47353224` to PyTorch
+2.14.1 with CUDA 12.6. The container still ships PyTorch 2.5.1 with CUDA 12.1.
+Use `/workspace/klein-venv/bin/python` to check the running versions. The
+previous environment is in `/workspace/klein-venv-before-23085` for rollback.
+Avoid rerunning `setup-vast.sh` on this container. Its base Python fails the
+CUDA check. Use the image below when reprovisioning.
+
+**Provisioning:** for a fresh canary, choose a host supporting CUDA 12.6 and run
+`operations/infrastructure/gpu/klein/setup-vast.sh` with
+`pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime`. The model is public and does not
 require `HF_TOKEN`. Pre-create a remotely managed tunnel with catch-all service
 `http://localhost:8000`, then pass only its scoped token to the Vast host.
 
 ```bash
 vastai create instance <OFFER> \
-  --image pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel \
+  --image pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime \
   --disk 60 --ssh --direct --label klein-vast-01 \
   --env '-p 8000:8000' --cancel-unavail
 vastai attach ssh <INSTANCE> "$(cat ~/.ssh/id_ed25519.pub)"
@@ -938,9 +988,9 @@ GPU workers send heartbeats to the gen worker registry:
 
 ## SSH Keys
 
-GPU worker SSH keys are stored in SOPS (`enter.pollinations.ai/secrets/{dev,staging,prod}.vars.json`).
-
-Extract for use: `sops -d enter.pollinations.ai/secrets/prod.vars.json | jq -r '.KEY_NAME' > /tmp/key && chmod 600 /tmp/key`
+The SSH keys below are in `enter.pollinations.ai/secrets/dev.vars.json`.
+Extract only the required key into a private temporary file and remove it
+after use. Keep SSH keys out of Enter's production Worker.
 
 | SOPS key | Provider | Instances |
 |----------|----------|-----------|

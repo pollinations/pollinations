@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { basename, extname } from "node:path";
 import test from "node:test";
 import {
     currentDashboards,
@@ -74,32 +75,98 @@ test("starts every linear time-series y-axis at zero", () => {
     assert.deepEqual(missing, []);
 });
 
-test("never reads internal Tinybird pipes, which Grafana's token cannot read", () => {
-    const pipesDir = new URL(
-        "../../../../enter.pollinations.ai/observability/pipes/",
-        import.meta.url,
-    );
-    // No internal pipes left means nothing to guard, not a broken deploy.
-    const pipes = (existsSync(pipesDir) ? readdirSync(pipesDir) : [])
-        .filter((file) => file.endsWith(".pipe"))
-        .map((file) => file.slice(0, -".pipe".length));
-    const dir = new URL("../provisioning/dashboards/", import.meta.url);
-    const reads = readdirSync(dir)
+test("Grafana has read-only grants for exactly the Tinybird sources its panels use", () => {
+    const dashboards = new URL("../provisioning/dashboards/", import.meta.url);
+    const sql = readdirSync(dashboards)
         .filter((file) => file.endsWith(".json"))
         .flatMap((file) =>
-            JSON.parse(readFileSync(new URL(file, dir), "utf8")).panels.flatMap(
-                (panel) =>
-                    (panel.targets ?? []).flatMap(({ rawSql = "" }) =>
-                        pipes
-                            .filter((pipe) =>
-                                new RegExp(`\\b${pipe}\\b`).test(rawSql),
-                            )
-                            .map(
-                                (pipe) =>
-                                    `${file}: ${panel.title} reads ${pipe}`,
-                            ),
-                    ),
+            JSON.parse(
+                readFileSync(new URL(file, dashboards), "utf8"),
+            ).panels.flatMap((panel) =>
+                (panel.targets ?? []).map((target) => target.rawSql),
             ),
+        )
+        .join("\n");
+
+    const project = new URL(
+        "../../../../enter.pollinations.ai/observability/",
+        import.meta.url,
+    );
+    for (const file of readdirSync(project, { recursive: true })) {
+        if (!/\.(pipe|datasource)$/.test(file)) continue;
+        const name = basename(file, extname(file));
+        const used = new RegExp(`\\b(?:FROM|JOIN)\\s+${name}\\b`, "i").test(
+            sql,
         );
-    assert.deepEqual(reads, []);
+        const grants = readFileSync(new URL(file, project), "utf8").matchAll(
+            /^TOKEN "?tinybird_grafana_read"? (.+)$/gm,
+        );
+        assert.deepEqual(
+            Array.from(grants, (match) => match[1]),
+            used ? ["READ"] : [],
+            file,
+        );
+    }
+});
+
+test("fallback panels count only final rescues and keep the two balances separate", () => {
+    const source = readFileSync(
+        new URL(
+            "../../../../enter.pollinations.ai/observability/materializations/model_fallback_daily_mv.pipe",
+            import.meta.url,
+        ),
+        "utf8",
+    );
+    assert.match(source, /\bAND is_final\b/);
+    assert.match(source, /\bok AND is_billed_usage\b/);
+    assert.match(source, /\bresolved_model_requested AS model\b/);
+    // App markup belongs to the app owner. It cannot cover a provider bill.
+    assert.match(source, /\bdev_price\b/);
+    assert.doesNotMatch(source, /\btotal_price\b/);
+
+    const dashboard = JSON.parse(
+        readFileSync(
+            new URL(
+                "../provisioning/dashboards/platform-usage-rebuild.json",
+                import.meta.url,
+            ),
+            "utf8",
+        ),
+    );
+    const queries = dashboard.panels
+        .flatMap((panel) => panel.targets ?? [])
+        .map((target) => target.rawSql ?? "")
+        .filter((sql) => sql.includes("FROM model_fallback_daily"));
+    assert.equal(queries.length, 2);
+    for (const sql of queries) {
+        assert.match(sql, /\$__dateFilter\(day\)/);
+        assert.match(
+            sql,
+            /sumMergeIf\(fallback_cost, funding_source = 'quest'\) AS quest_cost/,
+        );
+        assert.match(
+            sql,
+            /sumMergeIf\(fallback_cost, funding_source = 'paid'\) AS paid_cost/,
+        );
+    }
+});
+
+test("wallet panels never read partial user uploads, even for the activity cutoff", () => {
+    const dashboard = JSON.parse(
+        readFileSync(
+            new URL(
+                "../provisioning/dashboards/users-balances-rebuild.json",
+                import.meta.url,
+            ),
+            "utf8",
+        ),
+    );
+    for (const { id, title, targets } of dashboard.panels) {
+        for (const { rawSql = "" } of targets ?? []) {
+            assert.doesNotMatch(rawSql, /\bd1_user\b/i, title);
+            if ([1, 6, 7, 10].includes(id)) {
+                assert.match(rawSql, /\bcurrent_d1_user\b/, title);
+            }
+        }
+    }
 });

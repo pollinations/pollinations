@@ -29,6 +29,7 @@ const ERROR = "stream is missing [DONE]";
 // A model's last probe, broken, an hour ago; twice: the one before too.
 const broke = (extra) => ({
     lastAt: NOW - HOUR,
+    at: NOW - HOUR,
     status: "PROTOCOL",
     protocolError: ERROR,
     ...extra,
@@ -92,11 +93,23 @@ test("a broken stream is its owner's at the second in a row on the model's own a
     ]);
 });
 
+test("a failure from before these cards shipped never counts toward a ping", () => {
+    const name = "community/o/a";
+    const failure = { status: 502, modelUsed: name };
+    const pings = (s) =>
+        find({ catalog: [model(name)], schedule: { [name]: s } }).length;
+    // As saved then, with no `at`.
+    const old = { ...failure, lastAt: NOW - DAY, before: failure };
+    const first = recordProbe(old, { ...failure, timestamp: NOW - HOUR });
+    const second = recordProbe(first, { ...failure, timestamp: NOW });
+    assert.deepEqual([old, first, second].map(pings), [0, 0, 1]);
+});
+
 // A probe that failed with `status`, an hour ago; twice: the one before too.
 const failedTwice = (status, extra) => ({
     lastAt: NOW - HOUR,
     status,
-    before: { status },
+    before: { at: NOW - 25 * HOUR, status },
     ...extra,
 });
 
@@ -114,7 +127,9 @@ test("a server error, a timeout or an invalid answer twice in a row is its owner
             // Gen refused the probe: nothing of the model.
             "community/o/d": failedTwice(429),
             // Two different errors.
-            "community/o/e": failedTwice(503, { before: { status: 502 } }),
+            "community/o/e": failedTwice(503, {
+                before: { at: NOW - 25 * HOUR, status: 502 },
+            }),
         },
     });
     assert.deepEqual(

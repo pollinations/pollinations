@@ -21,6 +21,8 @@ export function nextProbeAt(previous) {
 export function recordProbe(previous, result) {
     return {
         lastAt: result.timestamp,
+        // Absent from records saved before owner failure cards: those never ping.
+        at: result.timestamp,
         failures:
             result.ok ||
             result.status === "ERR" ||
@@ -33,6 +35,7 @@ export function recordProbe(previous, result) {
         protocolError: result.protocolError,
         modelUsed: result.modelUsed,
         before: previous && {
+            at: previous.at,
             status: previous.status,
             protocolError: previous.protocolError,
             modelUsed: previous.modelUsed,

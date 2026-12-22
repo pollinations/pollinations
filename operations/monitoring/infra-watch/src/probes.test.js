@@ -172,6 +172,7 @@ test("a probe keeps the one before it, to tell two in a row", () => {
     assert.equal(first.before, undefined);
     const second = recordProbe(first, { timestamp: 1, ok: true, status: 200 });
     assert.deepEqual(second.before, {
+        at: 0,
         status: "PROTOCOL",
         protocolError: "stream is missing [DONE]",
         modelUsed: "community/o/fallback",

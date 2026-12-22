@@ -32,7 +32,6 @@ import {
     type ApiModelInfo,
     fetchModelCatalog,
     getModelPricesFromCatalog,
-    isModerationModel,
 } from "./model-catalog.ts";
 import {
     MODEL_FILTER_LABELS,
@@ -143,9 +142,7 @@ function categorizeModels(
             categorized.agent.push(model);
         } else {
             categorized.all.push(model);
-            categorized[isModerationModel(model) ? "safety" : model.type].push(
-                model,
-            );
+            categorized[model.type].push(model);
         }
     }
     return categorized;

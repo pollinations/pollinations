@@ -164,6 +164,7 @@ export function useKpiData(weeks = DEFAULT_WEEKS) {
                     googleSignups: row.google,
                     totalAccounts: row.total_accounts,
                     unbannedAccounts: row.unbanned_accounts,
+                    unheldAccounts: row.unheld_accounts,
                 }));
                 // WAU counts users we actually served. A 402 is an out-of-credit
                 // rejection — no provider ran, nothing was billed — so counting it

@@ -671,12 +671,12 @@ const TEXT_BASE_SERVICES = {
     "openai/gpt-6.3-astra": {
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
-        provider: "openai",
+        provider: "azure",
         publisher: "OpenAI",
         category: "text",
         addedDate: new Date("2026-12-11").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
+        paidOnly: false,
+        priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -2855,6 +2855,33 @@ const TEXT_BASE_SERVICES = {
         title: "Claude Sonnet 5.5",
         description:
             "Work through everyday coding tasks quickly, with tools and adaptive reasoning for longer jobs.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.
+        tools: true,
+        reasoning: true,
+        contextLength: 1000000,
+        isSpecialized: false,
+    },
+    "anthropic/claude-sonnet-5.6": {
+        supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoForcedTools,
+        aliases: [],
+        provider: "anthropic",
+        publisher: "Anthropic",
+        category: "text",
+        addedDate: new Date("2026-12-21").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Anthropic global standard rates; 5-minute cache writes.
+            promptTextTokens: perMillion(2),
+            promptCachedTokens: perMillion(0.1),
+            promptCacheWriteTokens: perMillion(2.5),
+            completionTextTokens: perMillion(10),
+        },
+        title: "Claude Sonnet 5.6",
+        description:
+            "Balance speed and intelligence on everyday coding and agentic work, with tools and adaptive reasoning.",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.
@@ -5188,7 +5215,7 @@ const TEXT_BASE_SERVICES = {
         aliases: ["qwen3guard-gen-8b", "qwen-safety"],
         provider: "ovhcloud",
         publisher: "Qwen",
-        category: "text",
+        category: "safety",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,

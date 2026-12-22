@@ -625,27 +625,46 @@ describe("Models dashboard filter choices", () => {
         expect(options("publisher", "publisher:gone")).toContain("Gone");
     });
 
-    it("keeps fixed choices visible and disables those that leave nothing", () => {
+    it("lists only what the models have, greyed out when other filters exclude it", () => {
         const query = "source:official status:healthy access:paid";
         expect(options("source", query)).toEqual(["Official", "(Community)"]);
-        expect(options("status", query)).toEqual([
-            "Healthy",
-            "(Degraded)",
-            "(Down)",
-            "(Low sample)",
-            "(No data)",
-        ]);
-        expect(options("access", "source:official")).toEqual([
-            "Quest",
-            "Paid",
-            "(Free)",
-        ]);
+        expect(options("status", query)).toEqual(["Healthy", "(Down)"]);
+        expect(options("access", "source:official")).toEqual(["Quest", "Paid"]);
         expect(options("status", "status:reliable")).toContain("Reliable");
         // Changing source drops the publisher, so it does not block the choice.
         expect(options("source", "source:official publisher:lab")).toEqual([
             "Official",
             "Community",
         ]);
+    });
+
+    it("greys out features that do not go with the chosen ones", () => {
+        const models = [
+            model({ capabilities: ["reasoning", "tool_calling"] }),
+            model({ capabilities: ["web_search"] }),
+            model({
+                name: "alice/fox",
+                community: true,
+                capabilities: ["code_execution"],
+            }),
+        ];
+        const features = (query: string, from = models) =>
+            catalogFilterOptions(
+                "capability",
+                from,
+                parseModelQuery(query),
+            ).map(({ label, disabled }) => (disabled ? `(${label})` : label));
+        expect(features("source:official capability:reasoning")).toEqual([
+            "Reasoning",
+            "Tool calling",
+            "(Web search)",
+        ]);
+        expect(features("source:community")).toEqual(["Code execution"]);
+        // Still removable in a category that has no features at all.
+        expect(features("capability:reasoning", [model()])).toEqual([
+            "Reasoning",
+        ]);
+        expect(features("", [])).toEqual([]);
     });
 
     it("matches the card health states including models without measurements", () => {

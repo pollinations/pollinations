@@ -1338,14 +1338,22 @@ describe("GenerationCoordinator", () => {
         );
     });
 
-    it.each([false, true])(
-        "resumes an interrupted HappyWan edit once across disconnect, rejoin and R2 replay (origin=%s)",
+    it.each([
+        ["Replicate", false],
+        ["Replicate", true],
+        ["fal", false],
+    ] as const)(
+        "resumes an interrupted %s job once across disconnect, rejoin and R2 replay (origin=%s)",
         { timeout: 15_000 },
-        async (origin) => {
+        async (provider, origin) => {
             const { key, userId } = await createTestApiKey({
                 user: { packBalance: 100 },
             });
             env.REPLICATE_API_TOKEN = "workers-test-only";
+            env.FAL_KEY = "workers-test-only";
+            const falJob =
+                "https://queue.fal.run/fal-ai/kling-video/requests/long";
+            let interrupted = false;
             if (origin) {
                 env.GENERATION_EXECUTION_ORIGIN = "https://gen.pollinations.ai";
                 onTestFinished(() => {
@@ -1399,7 +1407,33 @@ describe("GenerationCoordinator", () => {
                             },
                         });
                     }
-                    if (url.host === "replicate.delivery")
+                    if (url.host === "queue.fal.run") {
+                        calls.push(`${req.method} ${url.pathname}`);
+                        if (req.method === "POST")
+                            return Response.json({
+                                status_url: `${falJob}/status`,
+                                response_url: falJob,
+                            });
+                        // The first object may poll before it is interrupted.
+                        if (url.pathname.endsWith("/status"))
+                            return Response.json({
+                                status: interrupted
+                                    ? "COMPLETED"
+                                    : "IN_PROGRESS",
+                            });
+                        return Response.json(
+                            {
+                                video: {
+                                    url: "https://v3.fal.media/files/out.mp4",
+                                },
+                            },
+                            { headers: { "x-fal-billable-units": "3" } },
+                        );
+                    }
+                    if (
+                        url.host === "replicate.delivery" ||
+                        url.host === "v3.fal.media"
+                    )
                         return new Response(output, {
                             headers: {
                                 "content-type": "video/mp4",
@@ -1413,7 +1447,11 @@ describe("GenerationCoordinator", () => {
                     throw new Error(`Unexpected host ${url.host}`);
                 },
             );
-            const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?model=alibaba/happywan-prime&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4&seed=42`;
+            const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?${
+                provider === "fal"
+                    ? "model=kwaivgi/kling-v3.0-std"
+                    : "model=alibaba/happywan-prime&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4"
+            }&seed=42`;
             const request = (signal?: AbortSignal) =>
                 new Request(url, {
                     signal,
@@ -1468,12 +1506,24 @@ describe("GenerationCoordinator", () => {
                     release.resolve();
                 }
             } else {
-                // Interrupt polling. The joined caller reconnects to a fresh object.
+                // Interrupt polling once the job is saved. The joined caller
+                // reconnects to a fresh object.
+                await vi.waitFor(async () =>
+                    expect(
+                        await runInDurableObject(
+                            stub,
+                            async (_, state) =>
+                                (await state.storage.get<GenerationJob>("job"))
+                                    ?.providerJob,
+                        ),
+                    ).toBeDefined(),
+                );
                 await expect(
                     runInDurableObject(stub, (_, state) =>
                         state.abort("test interruption"),
                     ),
                 ).rejects.toThrow("test interruption");
+                interrupted = true;
                 const resumed = env.GENERATION_COORDINATOR.get(id);
                 await vi.waitFor(async () =>
                     expect(
@@ -1498,11 +1548,27 @@ describe("GenerationCoordinator", () => {
                 output,
             );
             await Promise.all(handoffs.map(waitOnExecutionContext));
-            expect(calls).toEqual([
-                "POST /v1/models/alibaba/happywan-prime/predictions",
-                "GET /v1/predictions/long-edit",
-                ...(origin ? ["GET /v1/predictions/long-edit"] : []),
-            ]);
+            if (provider === "fal") {
+                // One submission and one result read; status polls may repeat.
+                expect(calls[0]).toBe(
+                    "POST /fal-ai/kling-video/v3/standard/text-to-video",
+                );
+                expect(
+                    calls.filter((call) => call.startsWith("POST")),
+                ).toHaveLength(1);
+                expect(calls.at(-1)).toBe(
+                    "GET /fal-ai/kling-video/requests/long",
+                );
+                expect(
+                    calls.filter((call) => !call.endsWith("/status")),
+                ).toHaveLength(2);
+            } else {
+                expect(calls).toEqual([
+                    "POST /v1/models/alibaba/happywan-prime/predictions",
+                    "GET /v1/predictions/long-edit",
+                    ...(origin ? ["GET /v1/predictions/long-edit"] : []),
+                ]);
+            }
             const billed = tinybird.state.events.filter(
                 (event) => event.isBilledUsage,
             );

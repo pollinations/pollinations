@@ -45,6 +45,7 @@ import { SafetyFeatureSelector } from "./safety-feature-selector.tsx";
 import {
     type ActionState,
     type CommunityEndpointTestResponse,
+    canCheckPrompts,
     type EditableEndpoint,
     type EndpointFormState,
     type EndpointPayload,
@@ -990,9 +991,10 @@ export function CommunityEndpointDialog({
                             </ModelFormRow>
                         </div>
                     </AuthInfoCard>
-                    {!isEndpointAgent && (
+                    {!isEndpointAgent && canCheckPrompts(form.modality) && (
                         <AuthInfoCard>
                             <SafetyFeatureSelector
+                                hasFallbacks={form.fallbacks.length > 0}
                                 value={form.requiredSafetyFeatures}
                                 disabled={isSubmitting}
                                 onChange={(requiredSafetyFeatures) =>

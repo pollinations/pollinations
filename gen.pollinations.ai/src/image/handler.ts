@@ -333,6 +333,8 @@ async function generateMediaWithFallback(
     servedIndex: number;
 }> {
     const shouldFallback = (error: unknown, candidate: FallbackCandidate) => {
+        // A newer step owns the submitted job; this origin must not start another.
+        if (c.var.track?.detachedExecutionTracked) return false;
         if (
             candidate.definition?.provider === "azure" &&
             candidate.definition.publisher === "OpenAI"

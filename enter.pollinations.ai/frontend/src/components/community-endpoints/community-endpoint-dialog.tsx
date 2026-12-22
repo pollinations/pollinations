@@ -66,6 +66,7 @@ export function getCommunityEndpointSubmitDisabledReason({
     isEdit,
     isEndpointAgent,
     hasToken,
+    originChanged,
     needsTest,
     testState,
     testRequirementMet,
@@ -76,6 +77,7 @@ export function getCommunityEndpointSubmitDisabledReason({
     isEdit: boolean;
     isEndpointAgent: boolean;
     hasToken: boolean;
+    originChanged: boolean;
     needsTest: boolean;
     testState: ActionState;
     testRequirementMet: boolean;
@@ -95,6 +97,9 @@ export function getCommunityEndpointSubmitDisabledReason({
     }
     if (!isEndpointAgent && !isEdit && !hasToken) {
         return "Enter an API bearer token";
+    }
+    if (originChanged && !hasToken) {
+        return "Enter the API bearer token for the new endpoint";
     }
     if (needsTest && !testRequirementMet) {
         if (!hasToken) {
@@ -202,6 +207,12 @@ export function CommunityEndpointDialog({
     }, [open, endpointId, isEndpointAgent]);
 
     const hasToken = form.bearerToken.trim().length > 0;
+    // A saved token stays with the origin it was saved for.
+    const originChanged =
+        endpoint !== undefined &&
+        !isEndpointAgent &&
+        URL.parse(form.url)?.origin !==
+            URL.parse(endpointToForm(endpoint).url)?.origin;
     const tokenForRequest = { bearerToken: form.bearerToken.trim() };
     const canFetchModels =
         form.modality !== "text" || form.api === "chat_completions";
@@ -416,7 +427,7 @@ export function CommunityEndpointDialog({
         isEndpointAgent ||
         (needsTest
             ? testRequirementMet && (isEdit || hasToken)
-            : isEdit || hasToken);
+            : (isEdit && !originChanged) || hasToken);
     // A saved model's eligible targets are computed server-side with the same
     // rule the update endpoint validates against, so every id offered can be
     // saved. Creating a model has no id to ask about yet, so it falls back to
@@ -469,6 +480,7 @@ export function CommunityEndpointDialog({
                   isEdit,
                   isEndpointAgent,
                   hasToken,
+                  originChanged,
                   needsTest,
                   testState,
                   testRequirementMet,
@@ -747,7 +759,7 @@ export function CommunityEndpointDialog({
                                         label="API bearer token"
                                         help={
                                             isEdit
-                                                ? "Leave blank to keep the saved token. Enter a token to fetch models, test, or replace it."
+                                                ? "Leave blank to keep the saved token. Enter a token to fetch models, test, replace it, or move to another host."
                                                 : "Stored encrypted and sent as Authorization: Bearer to your endpoint."
                                         }
                                     >
@@ -767,7 +779,9 @@ export function CommunityEndpointDialog({
                                                 data-lpignore="true"
                                                 data-1p-ignore="true"
                                                 data-bwignore="true"
-                                                required={!isEdit}
+                                                required={
+                                                    !isEdit || originChanged
+                                                }
                                                 onChange={(e) =>
                                                     updateForm(
                                                         "bearerToken",

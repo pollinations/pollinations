@@ -41,7 +41,7 @@ export const ModelHealthSchema = z
     .object({
         status: z.enum(["healthy", "degraded", "down", "unknown"]).meta({
             description:
-                "Healthy above 95% success, degraded above 80% through 95%, down at 80% or below, unknown with fewer than 10 measured requests.",
+                "Healthy above 95% success, degraded above 80% through 95%, down at 80% or below, unknown with fewer than 10 measured requests. An agent whose base model is no longer available is down, with no measured requests.",
         }),
         success_rate: z.number().min(0).max(100).nullable().meta({
             description:

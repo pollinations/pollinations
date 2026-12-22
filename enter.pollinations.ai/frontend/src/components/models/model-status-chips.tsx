@@ -48,6 +48,11 @@ const healthStates = {
         dot: "bg-intent-danger-text",
         text: "text-intent-danger-text",
     },
+    lowSample: {
+        label: "Low sample",
+        dot: "bg-theme-text-muted/50",
+        text: "text-theme-text-muted",
+    },
     unknown: {
         label: "No data",
         dot: "bg-theme-text-muted/50",
@@ -84,24 +89,29 @@ const healthNumber = new Intl.NumberFormat("en", {
 /** A dot rather than a tag, so it is not mistaken for the balance chip. */
 export function ModelHealthStatus({
     health,
-    communityProxy,
+    community,
 }: {
     health: ModelHealth;
-    communityProxy: boolean;
+    /** Community models and agents share one health window. */
+    community: boolean;
 }) {
     const rate = health.success_rate;
-    const status = rate == null ? "unknown" : health.status;
-    const { label, dot, text } = healthStates[status];
-    const period = communityProxy ? "last 7 days" : "last 24 hours";
+    // Measured, but too few requests for the API to judge.
+    const lowSample = rate != null && health.status === "unknown";
+    const { label, dot, text } =
+        healthStates[
+            lowSample ? "lowSample" : rate == null ? "unknown" : health.status
+        ];
+    const period = community ? "last 7 days" : "last 24 hours";
+    const count = `${health.requests} ${community ? "eligible " : ""}${health.requests === 1 ? "request" : "requests"}`;
+    let sample = period;
+    if (community) sample = `last ${count} · up to 7 days`;
+    else if (lowSample) sample = `${count} · ${period}`;
     // The text already names the state; the tooltip adds only the rest.
     const facts =
-        rate == null || status === "unknown"
+        rate == null || health.requests === 0
             ? period
-            : `${healthNumber.format(rate)}% success · ${
-                  communityProxy
-                      ? `last ${health.requests} eligible requests · up to 7 days`
-                      : period
-              }`;
+            : `${healthNumber.format(rate)}% success · ${sample}`;
 
     return (
         <Tooltip

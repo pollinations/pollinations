@@ -1,15 +1,9 @@
 ## Safety
 
-There are two ways to use safety:
+- **Protect a request.** Add `safe` to check the prompt before the model runs. Bedrock Guardrails can block the prompt or replace personal data.
+- **Score text.** Call [`POST /v1/moderations`](https://gen.pollinations.ai/docs/tag/safety/POST/v1/moderations) to get safety scores without blocking anything. It uses Qwen3Guard by default. Set `"model": "guardrails"` to use Bedrock Guardrails instead.
 
-| | Protect a request | Score a text |
-| --- | --- | --- |
-| **Use it to** | Check a prompt before any model runs | Get safety scores for a text and decide what to do yourself |
-| **How** | Add `safe` to the request | Call [`POST /v1/moderations`](https://gen.pollinations.ai/docs/tag/safety/POST/v1/moderations) |
-| **Runs on** | Bedrock Guardrails, always | Qwen3Guard by default, or Bedrock Guardrails with `"model": "guardrails"` |
-| **What happens** | Blocks the prompt, or replaces personal data | Returns scores and blocks nothing |
-
-Scoring a text with Bedrock Guardrails covers harmful content only, at $0.15 per million characters.
+Scoring requires paid balance. Bedrock Guardrails scores harmful content only, at $0.15 per million characters.
 
 ### Protect a request
 

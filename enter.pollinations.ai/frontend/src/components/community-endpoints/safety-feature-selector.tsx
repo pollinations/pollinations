@@ -7,10 +7,12 @@ import { formatSafetyPrice, SAFETY_OPTIONS } from "../../lib/safety-options.ts";
 export function SafetyFeatureSelector({
     value,
     disabled = false,
+    hasFallbacks = false,
     onChange,
 }: {
     value: SafetyFeature[];
     disabled?: boolean;
+    hasFallbacks?: boolean;
     onChange: (value: SafetyFeature[]) => void;
 }) {
     function toggle(feature: SafetyFeature): void {
@@ -29,7 +31,7 @@ export function SafetyFeatureSelector({
                 <InfoTip
                     label="About safety checks"
                     tapEnabled
-                    text="Selected checks run on every text prompt, and callers can't turn them off. Callers pay the fee on top of the model price, even when a check blocks the prompt. You pay it on your own calls too. Embedding inputs and transcription prompts aren't checked."
+                    text="Callers can't turn these checks off. They pay even when a prompt is blocked. This includes your own requests."
                 />
             </div>
             <ul className="grid gap-x-6 sm:grid-cols-2">
@@ -60,7 +62,7 @@ export function SafetyFeatureSelector({
                         /M chars
                     </>
                 ) : (
-                    "No safety fee"
+                    "No checks selected"
                 )}
                 {" · "}
                 {/* A new tab keeps the unsaved form. */}
@@ -68,6 +70,11 @@ export function SafetyFeatureSelector({
                     See prices
                 </InlineLink>
             </p>
+            {hasFallbacks && (
+                <p className="text-sm text-theme-text-muted">
+                    Fallback models may add their own checks.
+                </p>
+            )}
         </div>
     );
 }

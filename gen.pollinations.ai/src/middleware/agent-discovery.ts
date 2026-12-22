@@ -17,6 +17,9 @@ export const AGENT_DISCOVERY_LINKS = [
     '</.well-known/ai-catalog.json>; rel="describedby"',
 ].join(", ");
 
+// Shared with the pollinations.ai worker so both negotiate Markdown the same way.
+export { acceptsMarkdown } from "@shared/http/accepts-markdown.ts";
+
 /**
  * Advertise the machine entry points on the landing and API reference pages.
  * Appends to an existing Link header, and only touches successful GET/HEAD

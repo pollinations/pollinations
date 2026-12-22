@@ -10,7 +10,11 @@ afterEach(() => {
     setOutputMode("human");
 });
 
-function run(args: string[], quests: unknown[]) {
+function run(
+    args: string[],
+    quests: readonly unknown[],
+    rewardResponse = () => Response.json({ rewards: [] }),
+) {
     setKeyOverride("sk_test");
     setOutputMode("json");
     const output: string[] = [];
@@ -18,13 +22,10 @@ function run(args: string[], quests: unknown[]) {
         output.push(String(value));
         return true;
     });
-    vi.stubGlobal(
-        "fetch",
-        async () =>
-            new Response(JSON.stringify({ quests }), {
-                status: 200,
-                headers: { "content-type": "application/json" },
-            }),
+    vi.stubGlobal("fetch", async (url: string) =>
+        url.endsWith("/quests/rewards")
+            ? rewardResponse()
+            : Response.json({ quests }),
     );
     return questsCommand
         .parseAsync(args, { from: "user" })
@@ -63,7 +64,7 @@ const QUESTS = [
         state: "completed",
         status: "completed",
     },
-];
+] as const;
 
 describe("quests claim state", () => {
     it("reports quests closed by others as closed, not claimed", async () => {
@@ -74,5 +75,131 @@ describe("quests claim state", () => {
             q_claimed: "claimed",
             q_closed: "closed",
         });
+    });
+});
+
+describe("quests human output", () => {
+    it("shows rewards as dollars with the balance icon", async () => {
+        setKeyOverride("sk_test");
+        setOutputMode("human");
+        const printed: string[] = [];
+        const capture = (value: unknown) => {
+            printed.push(String(value));
+            return true;
+        };
+        vi.spyOn(process.stdout, "write").mockImplementation(capture);
+        vi.spyOn(process.stderr, "write").mockImplementation(capture);
+        const claimable = (id: string) => ({
+            ...base,
+            id,
+            title: id,
+            state: "available",
+            reward: {
+                id: `r_${id}`,
+                questId: id,
+                title: "reward",
+                pollenAmount: 0.1,
+                balanceBucket: "tier",
+                earnedAt: "2026-10-01T00:00:00.000Z",
+                claimedAt: null,
+            },
+        });
+        const quests = [claimable("a"), claimable("b"), claimable("c")];
+        vi.stubGlobal("fetch", async (url: string) =>
+            Response.json(
+                url.endsWith("/quests/rewards")
+                    ? { rewards: quests.map((quest) => quest.reward) }
+                    : { quests },
+            ),
+        );
+
+        await questsCommand.parseAsync([], { from: "user" });
+
+        const out = printed.join("");
+        expect(out).toContain("3 reward(s) ready to claim (🌱 $0.3)");
+        expect(out).toContain("🌱 $0.1");
+        expect(out).not.toContain("tier");
+    });
+});
+
+describe("quests filters", () => {
+    it("--closed lists only quests completed by someone else", async () => {
+        const out = await run(["--closed"], QUESTS);
+        expect(out.map((q) => q.id)).toEqual(["q_closed"]);
+    });
+});
+
+it("counts older and repeated unclaimed rewards even when the newest was claimed", async () => {
+    setKeyOverride("sk_test");
+    const printed: string[] = [];
+    const capture = (value: unknown) => {
+        printed.push(String(value));
+        return true;
+    };
+    vi.spyOn(process.stdout, "write").mockImplementation(capture);
+    vi.spyOn(process.stderr, "write").mockImplementation(capture);
+    const latest = QUESTS[1].reward;
+    const quests = [QUESTS[1]];
+    const rewards = [
+        latest,
+        { ...latest, id: "old1", pollenAmount: 5, claimedAt: null },
+        { ...latest, id: "old2", pollenAmount: 5, claimedAt: null },
+    ];
+    vi.stubGlobal("fetch", async (url: string) =>
+        Response.json(
+            url.endsWith("/quests/rewards") ? { rewards } : { quests },
+        ),
+    );
+    await questsCommand.parseAsync(["--claimable"], { from: "user" });
+
+    const out = printed.join("");
+    expect(out).toContain("2 reward(s) ready to claim (🌱 $10)");
+    expect(out).toMatch(/claimable\s+setup\s+🌱 \$5 ×2\s+claimed/);
+});
+
+describe("repeat quest reward history", () => {
+    const quest = QUESTS[1];
+    const latest = quest.reward;
+    const older = [
+        { ...latest, id: "old1", pollenAmount: 5, claimedAt: null },
+        {
+            ...latest,
+            id: "old2",
+            pollenAmount: 2,
+            balanceBucket: "pack",
+            claimedAt: null,
+        },
+    ];
+
+    it("keeps the latest catalog reward and lists every pending reward in JSON", async () => {
+        const out = await run(["--claimable"], [quest], () =>
+            Response.json({ rewards: [latest, ...older] }),
+        );
+        expect(out).toEqual([
+            { ...quest, status: "claimable", claimableRewards: older },
+        ]);
+    });
+
+    it("does not infer a claimable reward from the catalog", async () => {
+        const available = { ...quest, reward: older[0] };
+        await expect(run(["--claimable"], [available])).resolves.toEqual([]);
+    });
+
+    it("reports a rewards endpoint failure instead of showing partial output", async () => {
+        const stderr = vi.spyOn(process.stderr, "write").mockReturnValue(true);
+        await expect(
+            run(
+                ["--claimable"],
+                [{ ...quest, reward: older[0] }],
+                () =>
+                    new Response("service temporarily unavailable", {
+                        status: 503,
+                    }),
+            ),
+        ).rejects.toThrow("exit 1");
+        expect(stderr).toHaveBeenCalledWith(
+            expect.stringContaining("Failed to fetch quests"),
+        );
+        expect(process.stdout.write).not.toHaveBeenCalled();
     });
 });

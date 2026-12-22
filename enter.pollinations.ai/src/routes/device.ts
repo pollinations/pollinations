@@ -1,13 +1,28 @@
+import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
+import { findClientKey, findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
+import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import {
+    expiryDaysToExpiresIn,
+    getGrantedOAuthScope,
+    parseScopeList,
+} from "@shared/auth/authorize-config.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
+import { getRealClientIp } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { getPublicOrigin } from "@shared/public-origin.ts";
+import {
+    hashRateLimitKey,
+    limit,
+    recordRateLimitRefusal,
+} from "@shared/rate-limit.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "../env.ts";
@@ -19,9 +34,13 @@ type AuthedContext = Context<{
     Variables: Env["Variables"] & AuthVariables;
 }>;
 
-const KV_TTL = 600; // 10 minutes
+const KV_MIN_TTL = 60;
 const DEVICE_CODE_LENGTH = 40;
+const POLL_INTERVAL_SECONDS = 10;
 const DEFAULT_EXPIRES_IN = 1800; // 30 minutes
+// This public route's answer about an app id is reused at one location, so a
+// flood naming one app costs D1 its insert only. Approval checks the app again.
+const CLIENT_CHECK_CACHE_SECONDS = 60;
 
 type DeviceStatus = "pending" | "approved" | "denied";
 
@@ -37,6 +56,32 @@ const ApproveDeviceSchema = z.object({
     expiresIn: apiKeyExpiresInSchema.nullish(),
     scope: z.string().optional(),
 });
+
+// A code request carries a client id, a few space-separated scope words and
+// optional key defaults (models, budget, expiry).
+// Anyone can send one, and each is stored until it expires, so a large body
+// would make a large row.
+const DEVICE_CODE_MAX_BODY_BYTES = 1024;
+// Clients stop polling when a code expires. Keep expired rows an hour longer
+// so a late poll still reads expired_token, then delete them in batches small
+// enough not to hold D1 for long.
+const EXPIRED_CODE_GRACE_SECONDS = 3600;
+const EXPIRED_CODE_BATCH = 500;
+const EXPIRED_CODE_MAX_BATCHES = 10;
+
+/** Delete device codes that expired over an hour ago. Runs from the cron. */
+export async function deleteExpiredDeviceCodes(db: D1Database) {
+    const cutoff = Math.floor(Date.now() / 1000) - EXPIRED_CODE_GRACE_SECONDS;
+    for (let batch = 0; batch < EXPIRED_CODE_MAX_BATCHES; batch++) {
+        const { meta } = await db
+            .prepare(
+                "DELETE FROM device_code WHERE id IN (SELECT id FROM device_code WHERE expires_at < ? LIMIT ?)",
+            )
+            .bind(cutoff, EXPIRED_CODE_BATCH)
+            .run();
+        if (meta.changes < EXPIRED_CODE_BATCH) return;
+    }
+}
 
 function isExpired(device: { expiresAt: Date }) {
     return device.expiresAt < new Date();
@@ -61,6 +106,41 @@ async function requirePendingDevice(
     return device;
 }
 
+/**
+ * Reject client ids that cannot be approved. Issuing a code for an unknown or
+ * revoked app key only fails later on the consent page with an opaque error,
+ * after the CLI has already told the user to approve it.
+ */
+async function isKnownDeviceClient(
+    c: Context<Env>,
+    clientId: string,
+): Promise<boolean> {
+    if (!clientId.startsWith("pk_")) return false;
+    const cache = await caches.open("device-clients");
+    const cacheKey = new Request(
+        new URL(
+            `/__device-client/${await defaultKeyHasher(clientId)}`,
+            c.req.url,
+        ),
+    );
+    const cached = await cache.match(cacheKey);
+    if (cached) return (await cached.text()) === "known";
+
+    // Better Auth's verifyApiKey would add two writes and a sweep per call.
+    const known = Boolean(await findClientKey(c.env, clientId));
+    c.executionCtx.waitUntil(
+        cache.put(
+            cacheKey,
+            new Response(known ? "known" : null, {
+                headers: {
+                    "Cache-Control": `max-age=${CLIENT_CHECK_CACHE_SECONDS}`,
+                },
+            }),
+        ),
+    );
+    return known;
+}
+
 /** Generate a cryptographically random alphanumeric string. */
 export function generateCode(length: number): string {
     const chars =
@@ -83,6 +163,10 @@ function generateUserCode(length: number): string {
  */
 export async function parseFormOrJsonBody<TEnv extends Env>(
     c: Context<TEnv>,
+    // Fields read as text whatever JSON type they arrive as: a list of
+    // strings as "a,b", anything else as its JSON ("10", "false", "{}"), so
+    // the caller rejects what it can't read instead of never seeing it.
+    textFields: readonly string[] = [],
 ): Promise<Record<string, string>> {
     const contentType = c.req.header("content-type") ?? "";
     const body = contentType.includes("form")
@@ -91,10 +175,84 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
     // Valid JSON can still be null, a primitive or an array: no fields.
     if (!body || typeof body !== "object" || Array.isArray(body)) return {};
     return Object.fromEntries(
-        Object.entries(body).filter(
-            (entry): entry is [string, string] => typeof entry[1] === "string",
-        ),
+        Object.entries(body).flatMap(([name, value]): [string, string][] => {
+            if (typeof value === "string") return [[name, value]];
+            if (value != null && textFields.includes(name))
+                return [
+                    [
+                        name,
+                        Array.isArray(value) &&
+                        value.length > 0 &&
+                        value.every((item) => typeof item === "string")
+                            ? value.join(",")
+                            : JSON.stringify(value),
+                    ],
+                ];
+            return [];
+        }),
     );
+}
+
+const MAX_DEVICE_MODELS = 50;
+// A model category or ID: registry IDs, aliases and community names all use
+// letters, digits, dots, underscores, colons, hyphens and slashes. The JSON
+// text of an object or array (see parseFormOrJsonBody) does not.
+const DEVICE_MODEL_PATTERN = /^[A-Za-z0-9._:/-]{1,200}$/;
+
+type DeviceKeyDefaults = {
+    models: string | null;
+    budget: number | null;
+    expiryDays: number | null;
+};
+
+/**
+ * The key defaults /authorize takes as query parameters: `models` (comma
+ * separated), `budget` (dollars) and `expiry` (days). The consent page
+ * pre-fills them, clamps the budget like a link, and the user can change them.
+ */
+export function parseDeviceKeyDefaults(
+    body: Record<string, string>,
+): DeviceKeyDefaults | { error: string } {
+    let models: string | null = null;
+    if (body.models) {
+        const list = body.models
+            .split(",")
+            .map((model) => model.trim())
+            .filter(Boolean);
+        if (
+            list.length > MAX_DEVICE_MODELS ||
+            !list.every((model) => DEVICE_MODEL_PATTERN.test(model))
+        )
+            return {
+                error: `models must be a comma-separated list of at most ${MAX_DEVICE_MODELS} model IDs or categories`,
+            };
+        models = list.length ? list.join(",") : null;
+    }
+    const readNumber = (
+        name: "budget" | "expiry",
+        isValid: (value: number) => boolean,
+    ) => {
+        const raw = body[name]?.trim();
+        if (!raw) return null;
+        const value = Number(raw);
+        return isValid(value) ? value : undefined;
+    };
+    const budget = readNumber(
+        "budget",
+        (dollars) => Number.isFinite(dollars) && dollars >= 0,
+    );
+    if (budget === undefined)
+        return { error: "budget must be a number of dollars, 0 or more" };
+    // Only lifetimes key creation accepts, so approving cannot fail later.
+    const expiryDays = readNumber(
+        "expiry",
+        (days) =>
+            apiKeyExpiresInSchema.safeParse(expiryDaysToExpiresIn(days))
+                .success,
+    );
+    if (expiryDays === undefined)
+        return { error: "expiry must be a positive number of days" };
+    return { models, budget, expiryDays };
 }
 
 /**
@@ -108,8 +266,59 @@ export async function parseFormOrJsonBody<TEnv extends Env>(
  * POST /token    — polled by the CLI to receive the minted API key
  */
 export const deviceRoutes = new Hono<Env>()
+    .use(
+        "/code",
+        bodyLimit({
+            maxSize: DEVICE_CODE_MAX_BODY_BYTES,
+            onError: (c) =>
+                c.json(
+                    {
+                        error: "invalid_request",
+                        error_description: `Request body must be at most ${DEVICE_CODE_MAX_BODY_BYTES} bytes`,
+                    },
+                    413,
+                ),
+        }),
+    )
     .post("/code", async (c) => {
-        const body = await parseFormOrJsonBody(c);
+        await limit(
+            c,
+            "ACTION_RATE_LIMITER",
+            `device-code:ip:${getRealClientIp(c)}`,
+            60,
+        );
+        const body = await parseFormOrJsonBody(c, [
+            "models",
+            "budget",
+            "expiry",
+        ]);
+        // Sign-ins arrive a few a minute. One app is capped far above that at
+        // each location before D1; index.ts caps the route as a whole.
+        await limit(
+            c,
+            "DEVICE_CODE_APP_RATE_LIMITER",
+            `app:${await hashRateLimitKey(body.client_id ?? "")}`,
+            60,
+        );
+        const keyDefaults = parseDeviceKeyDefaults(body);
+        if ("error" in keyDefaults) {
+            return c.json(
+                {
+                    error: "invalid_request",
+                    error_description: keyDefaults.error,
+                },
+                400,
+            );
+        }
+        if (body.client_id && !(await isKnownDeviceClient(c, body.client_id))) {
+            return c.json(
+                {
+                    error: "invalid_client",
+                    error_description: "Unknown or revoked client_id",
+                },
+                400,
+            );
+        }
 
         const deviceCode = generateCode(DEVICE_CODE_LENGTH);
         const userCode = generateUserCode(USER_CODE_LENGTH);
@@ -125,6 +334,7 @@ export const deviceRoutes = new Hono<Env>()
             expiresAt,
             clientId: body.client_id || null,
             scope: body.scope || null,
+            ...keyDefaults,
         });
         captureFromRequest(c, "device_code_issued", "", {
             flow_id: id,
@@ -138,7 +348,7 @@ export const deviceRoutes = new Hono<Env>()
             verification_uri: `${baseUrl}/device`,
             verification_uri_complete: `${baseUrl}/device?user_code=${userCode}`,
             expires_in: DEFAULT_EXPIRES_IN,
-            interval: 5,
+            interval: POLL_INTERVAL_SECONDS,
         });
     })
     .get("/info", async (c) => {
@@ -170,6 +380,9 @@ export const deviceRoutes = new Hono<Env>()
             status: device.status,
             scope: device.scope || "",
             clientId: device.clientId || null,
+            models: device.models ? device.models.split(",") : null,
+            budget: device.budget ?? null,
+            expiry: device.expiryDays ?? null,
         });
     })
     .post(
@@ -183,6 +396,45 @@ export const deviceRoutes = new Hono<Env>()
             const db = drizzle(c.env.DB, { schema });
             const device = await requirePendingDevice(db, body.userCode);
 
+            // The browser mints the key first. Check the key itself before
+            // handing it to the device, even when the browser omits scope.
+            const key = await findUsableApiKey(c.env, body.apiKey);
+            const code = parseMetadata(key?.metadata).deviceUserCode;
+            if (
+                !key ||
+                key.id !== body.apiKeyId ||
+                key.referenceId !== user.id ||
+                key.prefix !== "sk" ||
+                typeof code !== "string" ||
+                code.toUpperCase() !== device.userCode
+            ) {
+                throw new HTTPException(400, { message: "Invalid device key" });
+            }
+
+            // The device stores the public app key. The approved key stores
+            // the app's internal ID, verified at key creation.
+            if (device.clientId) {
+                const app = await findUsableApiKey(c.env, device.clientId);
+                if (app?.prefix !== "pk" || app.id !== key.byopClientKeyId) {
+                    throw new HTTPException(400, {
+                        message: "Invalid device app",
+                    });
+                }
+            } else if (key.byopClientKeyId) {
+                throw new HTTPException(400, { message: "Invalid device app" });
+            }
+
+            const requested = new Set(parseScopeList(device.scope));
+            const account = parseMetadata(key.permissions).account ?? [];
+            if (
+                !Array.isArray(account) ||
+                account.some((scope) => !requested.has(scope))
+            ) {
+                throw new HTTPException(400, {
+                    message: "Key exceeds requested device scope",
+                });
+            }
+            const granted = getGrantedOAuthScope(requested, account);
             // KV store and D1 update are independent — run concurrently
             await Promise.all([
                 c.env.KV.put(
@@ -193,9 +445,19 @@ export const deviceRoutes = new Hono<Env>()
                         expiresIn: body.expiresIn ?? null,
                         // Granted scope — may be narrower than what the row
                         // stored at issuance ("" = narrowed to zero)
-                        scope: body.scope ?? null,
+                        scope: granted ?? null,
                     }),
-                    { expirationTtl: KV_TTL },
+                    // Kept until the device code expires, so a CLI that
+                    // polls late still gets the key. KV's minimum is 60s.
+                    {
+                        expirationTtl: Math.max(
+                            KV_MIN_TTL,
+                            Math.ceil(
+                                (device.expiresAt.getTime() - Date.now()) /
+                                    1000,
+                            ),
+                        ),
+                    },
                 ),
                 db
                     .update(schema.deviceCode)
@@ -217,6 +479,7 @@ export const deviceRoutes = new Hono<Env>()
         "/deny",
         auth({ allowApiKey: false, allowSessionCookie: true }),
         async (c) => {
+            const user = c.var.auth.requireUser();
             const body = await parseFormOrJsonBody(c);
 
             if (!body.userCode) {
@@ -232,7 +495,7 @@ export const deviceRoutes = new Hono<Env>()
                 .update(schema.deviceCode)
                 .set({ status: "denied" satisfies DeviceStatus })
                 .where(eq(schema.deviceCode.id, device.id));
-            captureFromRequest(c, "device_denied", c.var.auth.user?.id ?? "", {
+            captureFromRequest(c, "device_denied", user.id, {
                 flow_id: device.id,
                 client_id: device.clientId ?? "",
             });
@@ -274,6 +537,33 @@ export async function exchangeDeviceCode(
             400,
         );
     }
+
+    // Bound lookups for invented codes by IP, and pace both token URLs by
+    // device code even if the client switches networks during authorization.
+    const slowDown = (binding: string) => {
+        recordRateLimitRefusal(c, binding);
+        return c.json({ error: "slow_down" }, 400, {
+            "Retry-After": String(POLL_INTERVAL_SECONDS),
+        });
+    };
+    const ipBudget = await c.env.DEVICE_POLL_IP_RATE_LIMITER?.limit({
+        key: `ip:${getRealClientIp(c)}`,
+    });
+    if (ipBudget?.success === false)
+        return slowDown("DEVICE_POLL_IP_RATE_LIMITER");
+    const codeBudget = await c.env.DEVICE_POLL_RATE_LIMITER?.limit({
+        key: await hashRateLimitKey(body.device_code),
+    });
+    if (codeBudget?.success === false)
+        return slowDown("DEVICE_POLL_RATE_LIMITER");
+    // All polls together, counted only when one is about to read D1, so a
+    // flood of invented codes from many addresses is bounded and a waiting
+    // login just polls again.
+    const routeBudget = await c.env.PUBLIC_ROUTE_RATE_LIMITER?.limit({
+        key: "device-token-lookup",
+    });
+    if (routeBudget?.success === false)
+        return slowDown("PUBLIC_ROUTE_RATE_LIMITER");
 
     const db = drizzle(c.env.DB, { schema });
     const device = await db.query.deviceCode.findFirst({
@@ -327,6 +617,8 @@ export async function exchangeDeviceCode(
                 scope?: string | null;
             } | null;
 
+            // KV may not show a fresh write from another location yet, so
+            // keep polling; the key now lives until the code expires.
             if (!stored) {
                 return c.json({ error: "authorization_pending" }, 400);
             }

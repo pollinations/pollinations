@@ -24,8 +24,24 @@ export const setOutputMode = (mode: OutputMode) => {
 
 export const getOutputMode = (): OutputMode => currentMode;
 
+/**
+ * A balance or budget for people to read: "$2.50", "-$0.30". Amounts under
+ * a cent keep two significant digits ("$0.004"), so a usable balance never
+ * shows as "$0.00".
+ */
+export const formatDollars = (amount: number) => {
+    const abs = Math.abs(amount);
+    // Below the 10 decimals shown, every digit would be stripped to "$0.".
+    if (abs < 1e-10) return "$0.00";
+    const decimals =
+        abs >= 0.01 ? 2 : Math.min(10, 1 - Math.floor(Math.log10(abs)));
+    const digits = abs.toFixed(decimals);
+    const text = decimals > 2 ? digits.replace(/0+$/, "") : digits;
+    return `${amount < 0 ? "-" : ""}$${text}`;
+};
+
 /** Print structured data — adapts to current output mode */
-export const printResult = (data: Record<string, unknown> | unknown[]) => {
+export const printResult = (data: object) => {
     if (currentMode === "json") {
         process.stdout.write(`${JSON.stringify(data, null, 2)}\n`);
         return;
@@ -86,7 +102,12 @@ export const printTable = (
                 // since the full colored string still prints to pipes.
                 // biome-ignore lint/suspicious/noControlCharactersInRegex: ANSI strip for safe slicing
                 const plain = cell.replace(/\u001b\[[0-9;]*m/g, "");
-                row[lastIdx] = `${plain.slice(0, lastMax - 1)}…`;
+                let end = 0;
+                for (const character of plain) {
+                    if (end + character.length >= lastMax) break;
+                    end += character.length;
+                }
+                row[lastIdx] = `${plain.slice(0, end)}…`;
             }
         }
     }

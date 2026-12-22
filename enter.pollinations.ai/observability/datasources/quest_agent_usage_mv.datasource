@@ -1,6 +1,6 @@
 DESCRIPTION >
     Successful agent and community model usage by caller and creator username,
-    from existing events. Sticky flags and the Paid Pollen sum avoid scanning
+    from existing events. Sticky flags and the paid credit sum avoid scanning
     generation history on each quest refresh.
 
 TOKEN tinybird_read READ

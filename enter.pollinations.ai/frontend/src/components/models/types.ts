@@ -3,6 +3,7 @@ import type {
     PricingDimension,
     PublicPriceInfo,
 } from "@shared/registry/public-pricing.ts";
+import type { SafetyFeature } from "@shared/schemas/safety.ts";
 
 export type ModelCategory =
     | "text"
@@ -11,7 +12,8 @@ export type ModelCategory =
     | "video"
     | "3d"
     | "embedding"
-    | "realtime";
+    | "realtime"
+    | "decision";
 
 export type ModelCapability =
     | "tool_calling"
@@ -65,6 +67,7 @@ export type ModelPrice = {
     community?: boolean;
     health?: ModelHealth;
     agent?: boolean;
+    verified?: boolean;
     baseModel?: string;
     perUserRpm?: number | null;
     displayName?: string;
@@ -78,6 +81,9 @@ export type ModelPrice = {
     capabilities: ModelCapability[];
     paidOnly?: boolean;
     free?: boolean;
+    freeGeneration?: boolean;
+    /** Prompt checks the model runs on every request. */
+    requiredSafety?: SafetyFeature[];
     alpha?: boolean;
     addedDate?: number;
     inputSortPrice?: number;

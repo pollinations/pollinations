@@ -1,4 +1,5 @@
 import {
+    Alert,
     BotIcon,
     Button,
     InlineLink,
@@ -8,7 +9,10 @@ import {
     XIcon,
 } from "@pollinations/ui";
 import { AuthModalLoading } from "@pollinations/ui/auth";
-import { CONSENT_PERMISSIONS } from "@shared/auth/authorize-config.ts";
+import {
+    CONSENT_PERMISSIONS,
+    type ConsentPermission,
+} from "@shared/auth/authorize-config.ts";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
@@ -17,7 +21,10 @@ import { authClient } from "../auth.ts";
 import { AppAttribution } from "../components/auth/app-attribution.tsx";
 import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
-import { accountPermissions } from "../components/keys/account-permissions-input.tsx";
+import {
+    accountPermissions,
+    keysPermissionWarning,
+} from "../components/keys/account-permissions-input.tsx";
 import { KeySubject } from "../components/keys/key-subject.tsx";
 import type { ApiKey } from "../components/keys/types.ts";
 import {
@@ -36,13 +43,14 @@ import {
     ReturnToApp,
 } from "../lib/return-to-app.tsx";
 import { updateApiKey } from "../lib/update-api-key.ts";
+import { pageTitle } from "../page-meta.ts";
 
 type GrantSearch = {
     id: string;
     /** The one model category, model ID or account permission the key was refused. */
     category?: ModelCategory;
     model?: string;
-    permission?: (typeof CONSENT_PERMISSIONS)[number];
+    permission?: ConsentPermission;
     /** The agent whose run was refused, with gen's signature over it. */
     agent?: string;
     sig?: string;
@@ -54,7 +62,7 @@ type GrantSearch = {
  * the 403s and chat replies gen returns when a key lacks it.
  */
 export const Route = createFileRoute("/grant")({
-    head: () => ({ meta: [{ title: "Allow access | pollinations.ai" }] }),
+    head: () => ({ meta: [{ title: pageTitle("/grant") }] }),
     validateSearch: (search: Record<string, unknown>): GrantSearch => ({
         id: typeof search.id === "string" ? search.id : "",
         category: MODEL_CATEGORY_ORDER.find((c) => c === search.category),
@@ -159,7 +167,7 @@ function GrantPage() {
     }, [userId, id, grant, agent, sig]);
 
     const displayName = (modelId: string) => {
-        const listing = catalog.find(
+        const listing = catalog?.find(
             (item) => getCatalogModelId(item) === modelId,
         );
         return listing ? getCatalogDisplayName(listing, modelId) : modelId;
@@ -208,6 +216,7 @@ function GrantPage() {
                 footnote="help"
                 title={title}
                 error="Couldn’t load this request. Check that you’re signed in as the key owner."
+                errorPaths={["/account/keys"]}
             />
         );
     }
@@ -263,7 +272,7 @@ function GrantPage() {
                     <Button
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={isGranting}
+                        loading={isGranting}
                         onClick={async () => {
                             setIsGranting(true);
                             setError(null);
@@ -333,10 +342,14 @@ function GrantPage() {
                     </Text>
                 </div>
             </Surface>
+            {permission === "keys" && (
+                <Alert intent="advisory">{keysPermissionWarning}</Alert>
+            )}
             {modelEntry && (
                 <Text size="sm">
-                    {category ? "These models" : "This model"} may spend Pollen
-                    when used. The key’s existing spending limit still applies.
+                    {category ? "These models" : "This model"} may spend from
+                    your balance when used. The key’s existing spending limit
+                    still applies.
                 </Text>
             )}
         </AuthFlowScreen>

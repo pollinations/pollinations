@@ -16,6 +16,7 @@ import {
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    updateModelQueryInput,
 } from "./model-query.ts";
 import type { ModelPrice } from "./types.ts";
 
@@ -90,10 +91,15 @@ export function useModelQuerySearch({
               ? replaceModelQueryFilterToken(search, draft.index, editing.token)
               : removeModelQueryFilterToken(search, draft.index);
     const query = draft ? cancelledDraft() : search.trim();
-    const visibleSearch =
+    const visibleText =
         value !== undefined && draft
             ? draft.value
             : getModelQueryVisibleSearch(search, tokens, draft);
+    // Keep the space while the user types the next word, as on the Models page.
+    const visibleSearch =
+        visibleText && localSearch.endsWith(" ")
+            ? `${visibleText} `
+            : visibleText;
     const parsed = parseModelQuery(query);
     const matches = (model: ModelPrice) => matchesModelQuery(model, parsed);
     const suggestions = getModelQuerySuggestions(
@@ -138,18 +144,7 @@ export function useModelQuerySearch({
     };
     const changeSearch = (value: string) => {
         setPendingRemoval(undefined);
-        const editable = value.trim().split(/\s+/).filter(Boolean);
-        const next = [
-            ...tokens.map(({ token }) => token),
-            ...(draft
-                ? [
-                      ...editable.slice(0, -1),
-                      `${draft.key}:${editable.at(-1) ?? ""}`,
-                  ]
-                : [value.trim()]),
-        ]
-            .filter(Boolean)
-            .join(" ");
+        const next = updateModelQueryInput(tokens, draft, value);
         const nextDraft =
             value.trim() === "" || value.endsWith(" ")
                 ? undefined
@@ -157,13 +152,16 @@ export function useModelQuerySearch({
         setSearch(next);
         setDraft(nextDraft);
         if (!nextDraft) setEditing(undefined);
-        // A filter draft is search UI, never a selected model ID. Cancelling
-        // or completing a filter must leave the parent's model untouched.
-        if (!draft && !nextDraft) {
+        // Once ":" starts a filter, its typed key is no longer part of the model ID.
+        // Subsequent edits to that draft leave the parent's model untouched.
+        if (!draft) {
+            const text = nextDraft
+                ? removeModelQueryFilterToken(next, nextDraft.index)
+                : next;
             onTextChange?.(
                 getModelQueryVisibleSearch(
-                    next,
-                    getModelQueryFilterTokens(next),
+                    text,
+                    getModelQueryFilterTokens(text),
                 ),
             );
         }

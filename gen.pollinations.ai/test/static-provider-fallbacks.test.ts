@@ -7,6 +7,7 @@ import { mergeFallbacks } from "@shared/registry/merge-fallbacks.ts";
 import { MODEL3D_SERVICES } from "@shared/registry/model3d.ts";
 import {
     calculateUsageBilling,
+    effectiveRates,
     getVisibleAudioModels,
     getVisibleImageModels,
     getVisibleTextModels,
@@ -14,7 +15,7 @@ import {
 } from "@shared/registry/registry.ts";
 import { TEXT_SERVICES } from "@shared/registry/text.ts";
 import { TEXT_FALLBACKS } from "@shared/registry/text-fallbacks.ts";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { findModelByName } from "../src/text/availableModels.ts";
 import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.ts";
 import { syncTextEnvironment } from "../src/text/environment.ts";
@@ -24,30 +25,356 @@ import {
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
 
+describe("Jev 1.16 pricing", () => {
+    it.each([
+        ["2026-12-31T23:59:59Z", 0.021],
+        ["2027-01-01T00:00:00Z", 0.042],
+    ] as const)(
+        "keeps the same customer rate on either route at %s",
+        (date, rate) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "typesafe/jev-1.16";
+            const primary = TEXT_SERVICES[model];
+            const fallback =
+                TEXT_SERVICES["typesafe/jev-1.16:openrouter:typesafe"];
+            const usage = {
+                promptTextTokens: 1_000_000,
+                completionTextTokens: 34,
+            };
+            try {
+                const direct = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: primary,
+                });
+                const failover = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: fallback,
+                    quotedBy: primary,
+                    output: { usage: { cost: rate } },
+                });
+                expect(direct.cost.totalCost).toBeCloseTo(rate, 12);
+                expect(direct.price.totalPrice).toBe(rate);
+                expect(failover.cost.totalCost).toBeCloseTo(rate * 1.055, 12);
+                expect(failover.price.totalPrice).toBe(rate);
+
+                // The OpenRouter receipt wins if its discount expires on a different day.
+                const discountedFailover = calculateUsageBilling({
+                    model,
+                    usage,
+                    servedBy: fallback,
+                    quotedBy: primary,
+                    output: { usage: { cost: 0.021 } },
+                });
+                expect(discountedFailover.cost.totalCost).toBeCloseTo(
+                    0.022155,
+                    12,
+                );
+                expect(discountedFailover.price.totalPrice).toBe(rate);
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
+});
+
+describe("Cloudflare Clef 2 decision route", () => {
+    it("registers a paid OpenRouter decision model without aliases", () => {
+        const model = TEXT_SERVICES["cloudflare/clef-2"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "openrouter",
+            paidOnly: true,
+            contextLength: 65536,
+            inputModalities: ["text", "image"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        const route = findModelByName("cloudflare/clef-2");
+        expect(route?.useSystemOneApi).toBe(true);
+        expect(route?.config()).toMatchObject({
+            model: "cloudflare/clef-2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["cloudflare"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+});
+
+describe("Drex Max v2 decision routes", () => {
+    it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
+        const model = TEXT_SERVICES["nace-ai/drex-max-v2"];
+        const fallback =
+            TEXT_SERVICES["nace-ai/drex-max-v2:openrouter:deepinfra"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "vercel",
+            paidOnly: true,
+            contextLength: 262144,
+            inputModalities: ["text", "image"],
+            fallbacks: ["nace-ai/drex-max-v2:openrouter:deepinfra"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            paidOnly: true,
+            aliases: [],
+        });
+        const primaryRoute = findModelByName("nace-ai/drex-max-v2");
+        const fallbackRoute = findModelByName(
+            "nace-ai/drex-max-v2:openrouter:deepinfra",
+        );
+        expect(primaryRoute?.useSystemOneApi).toBe(true);
+        expect(fallbackRoute?.useSystemOneApi).toBe(true);
+        expect(primaryRoute?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["nace-ai"] } },
+            },
+        });
+        expect(fallbackRoute?.config()).toMatchObject({
+            model: "nace-ai/drex-max-v2",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["deepinfra"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+        const billed = calculateUsageBilling({
+            model: "nace-ai/drex-max-v2",
+            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            servedBy: fallback,
+            quotedBy: model,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0000633, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.00004, 12);
+    });
+});
+
+describe("Liquid d1.3 Ultra decision routes", () => {
+    it("keeps Vercel primary, adds pinned OpenRouter fallback, and registers no aliases", () => {
+        const model = TEXT_SERVICES["liquid/d1.3-ultra"];
+        const fallback = TEXT_SERVICES["liquid/d1.3-ultra:openrouter"];
+        expect(model).toMatchObject({
+            aliases: [],
+            category: "decision",
+            provider: "vercel",
+            paidOnly: true,
+            contextLength: 65536,
+            inputModalities: ["text", "image"],
+            fallbacks: ["liquid/d1.3-ultra:openrouter"],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+            paidOnly: true,
+            aliases: [],
+        });
+        const primaryRoute = findModelByName("liquid/d1.3-ultra");
+        const fallbackRoute = findModelByName("liquid/d1.3-ultra:openrouter");
+        expect(primaryRoute?.useSystemOneApi).toBe(true);
+        expect(fallbackRoute?.useSystemOneApi).toBe(true);
+        expect(primaryRoute?.config()).toMatchObject({
+            model: "liquid/d1.3-ultra",
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["liquid"] } },
+            },
+        });
+        expect(fallbackRoute?.config()).toMatchObject({
+            model: "liquid/d1.3-ultra",
+            provider: "openrouter",
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: {
+                    only: ["liquid"],
+                    ignore: ["cloudflare"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+        const billed = calculateUsageBilling({
+            model: "liquid/d1.3-ultra",
+            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            servedBy: fallback,
+            quotedBy: model,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00004431, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.000042, 12);
+    });
+});
+
+describe.each([
+    { id: "baseten/bison-1", contextLength: 32768 },
+    { id: "baseten/groundhog-1", contextLength: 16384 },
+] as const)("$id decision routes", ({ id, contextLength }) => {
+    it("registers a paid-only canonical model and an OpenRouter fallback", () => {
+        const model = TEXT_SERVICES[id];
+        expect(model).toMatchObject({
+            provider: "vercel",
+            category: "decision",
+            paidOnly: true,
+            aliases: [],
+            inputModalities: ["text", "image"],
+            contextLength,
+            fallbacks: [`${id}:openrouter:baseten`],
+        });
+        expect(model.supportedEndpoints).toContain("/alpha/decisions");
+        const primary = findModelByName(id);
+        expect(primary?.useSystemOneApi).toBe(true);
+        expect(primary?.config()).toMatchObject({
+            model: id,
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/decisions",
+            decisionsProtocol: "openai",
+            requiresBase64ImageUrls: true,
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["baseten"] } },
+            },
+        });
+        const fallback = findModelByName(`${id}:openrouter:baseten`);
+        expect(fallback?.useSystemOneApi).toBe(true);
+        expect(fallback?.config()).toMatchObject({
+            model: id,
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: { only: ["baseten"], allow_fallbacks: false },
+            },
+        });
+    });
+});
+
+describe("HeyGen Decision 1 routes", () => {
+    it("routes the paid multimodal model through its pinned OpenRouter endpoint", () => {
+        const primary = TEXT_SERVICES["heygen/heygen-decision-1"];
+        expect(primary).toMatchObject({
+            category: "decision",
+            provider: "openrouter",
+            paidOnly: true,
+            aliases: [],
+            inputModalities: ["text", "image", "audio", "video"],
+        });
+        expect(primary).not.toHaveProperty("fallbacks");
+        expect(primary.supportedEndpoints).toContain("/alpha/decisions");
+        const route = findModelByName("heygen/heygen-decision-1");
+        expect(route?.useSystemOneApi).toBe(true);
+        expect(route?.config()).toMatchObject({
+            directEndpoint: "https://openrouter.ai/api/alpha/decisions",
+            defaultOptions: {
+                provider: { only: ["heygen"], allow_fallbacks: false },
+            },
+        });
+    });
+});
+
+describe("Solar Mini 4.5 OpenRouter route", () => {
+    it("registers the canonical model with no aliases, tools, and receipt billing", () => {
+        const model = TEXT_SERVICES["upstage/solar-mini-4-5"];
+        expect(model).toMatchObject({
+            provider: "openrouter",
+            category: "text",
+            publisher: "Upstage",
+            paidOnly: true,
+            aliases: [],
+            inputModalities: ["text"],
+            outputModalities: ["text"],
+            contextLength: 524288,
+            maxCompletionTokens: 131072,
+            tools: true,
+            reasoning: true,
+        });
+        expect(model.supportedParameters).toEqual(
+            expect.arrayContaining([
+                "tools",
+                "tool_choice",
+                "response_format",
+                "reasoning_effort",
+            ]),
+        );
+        expect(typeof model.billing?.resolveTotalCost).toBe("function");
+        expect(
+            findModelByName("upstage/solar-mini-4-5")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "upstage/solar-mini-4-5",
+            defaultOptions: {
+                provider: {
+                    only: ["upstage/zdr"],
+                    allow_fallbacks: false,
+                },
+            },
+        });
+    });
+    it.each([0.00003999, 0.0003999])(
+        "settles the provider receipt at %s plus the credit fee",
+        (providerCost) => {
+            const model = "upstage/solar-mini-4-5";
+            const result = calculateUsageBilling({
+                model,
+                servedBy: TEXT_SERVICES[model],
+                usage: { promptTextTokens: 3991, completionTextTokens: 2 },
+                output: { usage: { cost: providerCost } },
+            });
+            const expected = providerCost * 1.055;
+            expect(result.cost.totalCost).toBeCloseTo(expected, 12);
+            expect(result.price.totalPrice).toBeCloseTo(expected, 8);
+        },
+    );
+});
+
+describe("Inkling 2 Mini OpenRouter route", () => {
+    it("registers image inputs, tools and reasoning with canonical no-alias routing", () => {
+        const model = TEXT_SERVICES["thinkingmachines/inkling-2-mini"];
+        expect(model).toMatchObject({
+            provider: "openrouter",
+            paidOnly: true,
+            aliases: [],
+            category: "text",
+            inputModalities: ["text", "image"],
+            contextLength: 1048576,
+            tools: true,
+            reasoning: true,
+        });
+        expect(model.supportedParameters).toEqual(
+            expect.arrayContaining([
+                "tools",
+                "response_format",
+                "reasoning",
+                "include_reasoning",
+            ]),
+        );
+        expect(typeof model.billing?.resolveTotalCost).toBe("function");
+        expect(
+            findModelByName("thinkingmachines/inkling-2-mini")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "thinkingmachines/inkling-2-mini",
+            defaultOptions: { provider: { sort: "price" } },
+        });
+    });
+});
+
 const OPENROUTER_ROUTES = [
-    ["qwen/qwen3.8-27b:openrouter:reka-fp8", "qwen/qwen3.8-27b", "reka/fp8"],
-    [
-        "anthropic/claude-opus-4.7:openrouter:vertex-global",
-        "anthropic/claude-opus-4.7",
-        "google-vertex/global",
-    ],
-    [
-        "meta/llama-4-scout:openrouter:deepinfra-fp8-priority",
-        "meta-llama/llama-4-scout",
-        "deepinfra/fp8/priority",
-    ],
-    [
-        "meta/llama-4-scout:openrouter:novita-bf16",
-        "meta-llama/llama-4-scout",
-        "novita/bf16",
-    ],
+    ["mistralai/mistral-5-flash", "mistralai/mistral-5-flash", "mistral/zdr"],
+    ["mistralai/mistral-5-nano", "mistralai/mistral-5-nano", "mistral/zdr"],
     ["x-ai/grok-4.20:openrouter:xai-zdr", "x-ai/grok-4.20", "xai/zdr"],
     ["x-ai/grok-4.3:openrouter:xai-zdr", "x-ai/grok-4.3", "xai/zdr"],
-    [
-        "anthropic/claude-haiku-4.5:openrouter:vertex-global",
-        "anthropic/claude-haiku-4.5",
-        "google-vertex/global",
-    ],
     [
         "anthropic/claude-fable-5:openrouter:vertex-global",
         "anthropic/claude-fable-5",
@@ -59,19 +386,14 @@ const OPENROUTER_ROUTES = [
         "together",
     ],
     [
-        "moonshotai/kimi-k2.7-code:openrouter:streamlake",
+        "moonshotai/kimi-k2.7-code:openrouter:coreweave-int4",
         "moonshotai/kimi-k2.7-code",
-        "streamlake",
+        "coreweave/int4",
     ],
     [
-        "deepseek/deepseek-v4-pro:openrouter:streamlake",
-        "deepseek/deepseek-v4-pro-0813",
-        "streamlake",
-    ],
-    [
-        "nvidia/nemotron-3.5-lightning:openrouter:coreweave-bf16",
-        "nvidia/nemotron-3.5-lightning",
-        "coreweave/bf16",
+        "nvidia/nemotron-3.5-super-vl:openrouter:together",
+        "nvidia/nemotron-3.5-super-vl",
+        "together",
     ],
     [
         "google/gemini-3-flash-preview:openrouter:vertex-global",
@@ -86,6 +408,16 @@ const OPENROUTER_ROUTES = [
     [
         "google/gemini-3.8-flash:openrouter:vertex-global",
         "google/gemini-3.8-flash",
+        "google-vertex/global",
+    ],
+    [
+        "google/gemini-4-hydrogen:openrouter:vertex-global",
+        "google/gemini-4-hydrogen",
+        "google-vertex/global",
+    ],
+    [
+        "google/gemini-4-neon:openrouter:vertex-global",
+        "google/gemini-4-neon",
         "google-vertex/global",
     ],
     [
@@ -108,18 +440,6 @@ const OPENROUTER_ROUTES = [
         "google/gemini-3.1-pro-preview",
         "google-vertex/global",
     ],
-    [
-        "qwen/qwen3-vl-235b-a22b-thinking:openrouter:novita-bf16",
-        "qwen/qwen3-vl-235b-a22b-thinking",
-        "novita/bf16",
-    ],
-    ["z-ai/glm-5.3:openrouter:friendli", "z-ai/glm-5.3", "friendli"],
-    [
-        "qwen/qwen3-coder-next:openrouter:streamlake",
-        "qwen/qwen3-coder-next",
-        "streamlake",
-    ],
-    ["tencent/hy3:openrouter:phala", "tencent/hy3", "phala"],
 ] as const;
 
 function fallbackRoutes(fallbacks: Record<string, Record<string, unknown>>) {
@@ -161,17 +481,54 @@ function expectInheritedRoute(
         inputModalities: parent.inputModalities,
         outputModalities: parent.outputModalities,
     });
-    expect(route.paidOnly).toBe(parent.paidOnly);
+    // A backup may require paid credit behind a Quest model, never the reverse.
+    if (parent.paidOnly) expect(route.paidOnly).toBe(true);
     expect(route.fallbacks).toBeUndefined();
+    // Cached and cache-write tokens are quoted at input when unrated.
+    const quoted = effectiveRates(parent.cost ?? {});
     for (const usageType of Object.keys(route.cost ?? {})) {
         expect(
-            parent.cost,
+            quoted,
             `${routeId}.${usageType} needs a quoted ${parentId} rate`,
         ).toHaveProperty(usageType);
     }
 }
 
+describe("Qwen Image 3 backup pricing", () => {
+    it.each([
+        [2.25, 0.04],
+        [2.250001, 0.075],
+    ])(
+        "adds the OpenRouter fee once at %s megapixels",
+        (megapixels, outputRate) => {
+            const model = "qwen/qwen-image-3";
+            const billing = calculateUsageBilling({
+                model,
+                usage: { promptImageTokens: 2, completionImageTokens: 1 },
+                servedBy: IMAGE_SERVICES[`${model}:openrouter`],
+                quotedBy: IMAGE_SERVICES[model],
+                input: { megapixels },
+            });
+            expect(billing.cost.totalCost).toBeCloseTo(
+                (0.006 + outputRate) * 1.055,
+                12,
+            );
+            expect(billing.price.totalPrice).toBeCloseTo(
+                0.006 + outputRate,
+                12,
+            );
+        },
+    );
+});
+
 describe("static provider fallbacks", () => {
+    it("keeps HY3 on its primary without a same-gateway fallback", () => {
+        expect(TEXT_SERVICES["tencent/hy3"]).not.toHaveProperty("fallbacks");
+        expect(TEXT_SERVICES).not.toHaveProperty(
+            "tencent/hy3:openrouter:phala",
+        );
+    });
+
     it("uses current Worker bindings for AWS and DeepInfra fallback credentials", () => {
         try {
             syncTextEnvironment({
@@ -187,7 +544,7 @@ describe("static provider fallbacks", () => {
                 "aws-region": "eu-west-1",
             });
             expect(
-                findModelByName("z-ai/glm-5.3:deepinfra")?.config(),
+                findModelByName("xiaomi/mimo-v2.6-flash:deepinfra")?.config(),
             ).toMatchObject({
                 authKey: "not-a-secret-local-deepinfra-binding",
             });
@@ -197,17 +554,29 @@ describe("static provider fallbacks", () => {
     });
 
     it.each([
+        [
+            "anthropic/claude-haiku-4.5",
+            "claude-haiku-4-5-20251001",
+            "-v1:0",
+            64000,
+        ],
+        ["anthropic/claude-opus-4.6", "claude-opus-4-6", "-v1"],
+        ["anthropic/claude-opus-4.7", "claude-opus-4-7"],
         ["anthropic/claude-haiku-5.5", "claude-haiku-5-5"],
         ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"],
         ["anthropic/claude-opus-5.5", "claude-opus-5-5"],
+        ["anthropic/claude-opus-5.6", "claude-opus-5-6"],
         ["anthropic/claude-fable-5.1", "claude-fable-5-1"],
+        ["anthropic/claude-fable-5.2", "claude-fable-5-2"],
     ] as const)(
         "tries direct Anthropic before AWS for %s",
-        (model, upstream) => {
+        (model, upstream, suffix: string = "", maxTokens: number = 128000) => {
+            const fallbackName = `${model}:aws`;
             const primary: ModelDefinition = TEXT_SERVICES[model];
-            const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+            const fallback: ModelDefinition =
+                TEXT_SERVICES[fallbackName as keyof typeof TEXT_SERVICES];
             expect(primary.provider).toBe("anthropic");
-            expect(primary.fallbacks).toEqual([`${model}:aws`]);
+            expect(primary.fallbacks).toEqual([fallbackName]);
             expect(fallback).toMatchObject({
                 provider: "aws",
                 hidden: true,
@@ -229,102 +598,142 @@ describe("static provider fallbacks", () => {
                     quotedBy: primary,
                 });
                 expect(billing.price.totalPrice).toBeCloseTo(
-                    billing.cost.totalCost * 0.75,
+                    billing.cost.totalCost * primary.priceMultiplier,
                     12,
                 );
             }
             expect(findModelByName(model)?.config()).toMatchObject({
                 provider: "anthropic",
                 model: upstream,
-                defaultOptions: { max_tokens: 128000 },
+                defaultOptions: { max_tokens: maxTokens },
             });
-            expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            expect(findModelByName(fallbackName)?.config()).toMatchObject({
                 provider: "bedrock",
-                model: `global.anthropic.${upstream}`,
-                defaultOptions: { max_tokens: 128000 },
+                model: `global.anthropic.${upstream}${suffix}`,
+                defaultOptions: { max_tokens: maxTokens },
             });
-            expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
+            expect(getVisibleTextModels()).not.toContain(fallbackName);
         },
     );
 
-    it("tries direct DeepInfra before OpenRouter for GLM 5.3 at the primary's user price", () => {
-        const model = "z-ai/glm-5.3";
-        const route = `${model}:deepinfra`;
-        expect(TEXT_SERVICES[model].provider).toBe("fireworks");
-        expect(TEXT_SERVICES[model].fallbacks).toEqual([
-            route,
-            `${model}:openrouter:friendli`,
-        ]);
-        expect(TEXT_SERVICES[route]).toMatchObject({
-            provider: "deepinfra",
+    it("tries direct Anthropic before Bedrock for Claude Sonnet 5", () => {
+        const model = "anthropic/claude-sonnet-5";
+        const primary: ModelDefinition = TEXT_SERVICES[model];
+        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+        expect(primary.provider).toBe("anthropic");
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
+        expect(fallback).toMatchObject({
+            provider: "aws",
             hidden: true,
             fallbackOnly: true,
-            paidOnly: false,
             aliases: [],
         });
-        expect(findModelByName(route)?.config()).toMatchObject({
-            model: "zai-org/GLM-5.3",
-            directEndpoint:
-                "https://api.deepinfra.com/v1/openai/chat/completions",
+        expect(fallback.cost).toEqual(primary.cost);
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.anthropic.claude-sonnet-5",
             defaultOptions: { max_tokens: 64000 },
         });
-        expect(getVisibleTextModels()).not.toContain(route);
-        const usage = {
-            promptTextTokens: 1000,
-            promptCachedTokens: 2000,
-            completionTextTokens: 100,
-        };
-        const billing = calculateUsageBilling({
-            model,
-            usage,
-            servedBy: TEXT_SERVICES[route],
-            quotedBy: TEXT_SERVICES[model],
-        });
-        expect(billing.cost.totalCost).toBeCloseTo(0.0010625, 10);
-        expect(billing.price.totalPrice).toBeCloseTo(0.00236, 10);
-        const openRouterBilling = calculateUsageBilling({
-            model,
-            usage,
-            servedBy: TEXT_SERVICES[`${model}:openrouter:friendli`],
-            quotedBy: TEXT_SERVICES[model],
-        });
-        expect(openRouterBilling.cost.totalCost).toBeCloseTo(0.00224082, 10);
-        expect(openRouterBilling.price.totalPrice).toBeCloseTo(
-            billing.price.totalPrice,
-            10,
-        );
+        expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
     });
 
-    it("lets OpenRouter recover GLM Flash across independent providers", () => {
-        const model = "z-ai/glm-5.3-flash";
-        const route = `${model}:openrouter`;
-        expect(TEXT_SERVICES[model].provider).toBe("fireworks");
-        expect(TEXT_SERVICES[model].fallbacks).toEqual([route]);
-        expect(findModelByName(route)?.config()).toMatchObject({
-            provider: "openrouter",
+    it.each([
+        ["z-ai/glm-5.3", "b10-glm-5.3-pilot", "FW-GLM-5.3"],
+        ["z-ai/glm-5.3-flash", "b10-glm-5.3-flash-pilot", "FW-GLM-5.3-Flash"],
+        ["moonshotai/kimi-k3", "b10-kimi-k3-pilot", "FW-Kimi-K3"],
+    ] as const)(
+        "serves %s from Baseten on Azure with a Fireworks-on-Azure fallback",
+        (model, primaryDeployment, fallbackDeployment) => {
+            const route = `${model}:azure:fireworks` as const;
+            expect(TEXT_SERVICES[model]).toMatchObject({
+                provider: "azure",
+                paidOnly: false,
+                priceMultiplier: 0.75,
+                fallbacks: [route],
+            });
+            expect(TEXT_SERVICES[route]).toMatchObject({
+                provider: "azure",
+                hidden: true,
+                fallbackOnly: true,
+                paidOnly: false,
+            });
+            expect(JSON.stringify(findModelByName(model)?.config())).toContain(
+                `"${primaryDeployment}"`,
+            );
+            expect(JSON.stringify(findModelByName(route)?.config())).toContain(
+                `"${fallbackDeployment}"`,
+            );
+            expect(getVisibleTextModels()).not.toContain(route);
+            const service: ModelDefinition = TEXT_SERVICES[model];
+            const routeService: ModelDefinition = TEXT_SERVICES[route];
+            if (service.inputModalities?.includes("image")) {
+                expect(service.cost.promptImageTokens).toBeDefined();
+                expect(routeService.cost.promptImageTokens).toBeDefined();
+            }
+        },
+    );
+
+    it("bills GLM 5.3's Fireworks fallback at its Azure cost and the primary's price", () => {
+        const model = "z-ai/glm-5.3";
+        const billing = calculateUsageBilling({
             model,
-            defaultOptions: {
-                max_tokens: 64000,
-                provider: {
-                    only: [
-                        "together",
-                        "baseten/fp8",
-                        "modal/nvfp4",
-                        "crusoe/fp4",
-                        "friendli",
-                        "digitalocean",
-                        "parasail/fp4",
-                        "venice",
-                    ],
-                    allow_fallbacks: true,
-                },
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 2000,
+                completionTextTokens: 100,
             },
+            servedBy: TEXT_SERVICES[`${model}:azure:fireworks`],
+            quotedBy: TEXT_SERVICES[model],
         });
-        expect(TEXT_SERVICES[route].cost).toMatchObject({
-            promptTextTokens: (0.15 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.03 / 1_000_000) * 1.055,
-            completionTextTokens: (0.5 / 1_000_000) * 1.055,
+        expect(billing.cost.totalCost).toBeCloseTo(0.00295, 10);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00159, 10);
+    });
+
+    it("bills Kimi K3's image input tokens at the input rate on both Azure routes", () => {
+        const model = "moonshotai/kimi-k3";
+        const usage = {
+            promptTextTokens: 400,
+            promptImageTokens: 600,
+            completionTextTokens: 100,
+        };
+        for (const servedModel of [
+            model,
+            `${model}:azure:fireworks`,
+        ] as const) {
+            const billing = calculateUsageBilling({
+                model,
+                usage,
+                servedBy: TEXT_SERVICES[servedModel],
+                quotedBy: TEXT_SERVICES[model],
+            });
+            expect(billing.cost.totalCost).toBeCloseTo(0.0045, 10);
+            expect(billing.price.totalPrice).toBeCloseTo(0.003375, 10);
+        }
+    });
+
+    it("records MiMo V2.6 Flash's standard backup cost and keeps the Novita quote", () => {
+        const model = "xiaomi/mimo-v2.6-flash";
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy: TEXT_SERVICES[`${model}:deepinfra`],
+            quotedBy: TEXT_SERVICES[model],
         });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00016856, 12);
+        expect(billed.price.totalPrice).toBe(0.00016856);
+    });
+
+    it("keeps MiniMax M2.7 on its primary without a same-gateway fallback", () => {
+        expect(TEXT_SERVICES["minimax/minimax-m2.7"]).not.toHaveProperty(
+            "fallbacks",
+        );
+        expect(TEXT_SERVICES).not.toHaveProperty(
+            "minimax/minimax-m2.7:openrouter:minimax",
+        );
     });
 
     it.each(["qwen/qwen3.7-flash", "qwen/qwen3.8-flash", "qwen/qwen3.8-max"])(
@@ -354,45 +763,110 @@ describe("static provider fallbacks", () => {
         },
     );
 
-    it("keeps Mistral Large on Azure and bills its direct fallback at the public quote", () => {
+    it("keeps the Azure Kimi K2.6 quote on direct DeepInfra recovery", () => {
+        const model = "moonshotai/kimi-k2.6";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES["moonshotai/kimi-k2.6:deepinfra"];
+        expect(primary.fallbacks).toEqual(["moonshotai/kimi-k2.6:deepinfra"]);
+        expect(primary.priceMultiplier).toBe(1);
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 100,
+                promptCachedTokens: 20,
+                promptImageTokens: 10,
+                completionTextTokens: 30,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0001905, 12);
+        expect(billed.price.totalPrice).toBe(0.0002277);
+    });
+
+    it("keeps Mistral Large on Azure and bills its Bedrock fallback at the public quote", () => {
         const model = "mistralai/mistral-large-3";
         const primary = TEXT_SERVICES[model];
-        const fallback = TEXT_SERVICES[`${model}:mistral`];
+        const fallback = TEXT_SERVICES[`${model}:aws`];
         expect(primary.provider).toBe("azure");
-        expect(primary.fallbacks).toEqual([`${model}:mistral`]);
-        expect(fallback.provider).toBe("mistral");
-        expect(fallback.paidOnly).not.toBe(true);
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
+        expect(fallback.provider).toBe("aws");
+        expect(fallback.paidOnly).toBe(true);
         expect(findModelByName(model)?.config()).toMatchObject({
             "azure-resource-name": "myceli-prod-eastus",
             "azure-deployment-id": "Mistral-Large-3",
         });
-        expect(findModelByName(`${model}:mistral`)?.config()).toMatchObject({
-            "custom-host": "https://api.mistral.ai/v1",
-            model: "mistral-large-2512",
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "mistral.mistral-large-3-675b-instruct",
+            "aws-region": "us-east-1",
+            directEndpoint:
+                "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
         });
         const billed = calculateUsageBilling({
             model,
             usage: {
                 promptTextTokens: 1_000,
-                promptCachedTokens: 200,
                 completionTextTokens: 100,
             },
             servedBy: fallback,
             quotedBy: primary,
         });
-        const cost = 0.001 * 0.5 + 0.0002 * 0.05 + 0.0001 * 1.5;
+        const cost = 0.001 * 0.5 + 0.0001 * 1.5;
         expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
         expect(billed.price.totalPrice).toBeCloseTo(cost * 0.75, 8);
     });
 
-    it("preserves seeded requests on the direct Mistral fallback", async () => {
-        const route = findModelByName("mistralai/mistral-large-3:mistral");
+    it("tries direct Anthropic before Bedrock for Claude Opus 5", () => {
+        const model = "anthropic/claude-opus-5";
+        const primary: ModelDefinition = TEXT_SERVICES[model];
+        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+        expect(primary.provider).toBe("anthropic");
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
+        expect(fallback).toMatchObject({
+            provider: "aws",
+            hidden: true,
+            fallbackOnly: true,
+            aliases: [],
+        });
+        expect(fallback.cost).toEqual(primary.cost);
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.anthropic.claude-opus-5",
+            defaultOptions: { max_tokens: 128000 },
+        });
+        expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
+    });
+
+    it("preserves seeded requests on the Bedrock Mistral fallback", async () => {
+        const route = findModelByName("mistralai/mistral-large-3:aws");
         const options = { seed: 0, reasoning_effort: "high", temperature: 0.2 };
         const result = await route?.transform?.([], options);
-        expect(result?.options).toEqual({ random_seed: 0, temperature: 0.2 });
+        expect(result?.options).toEqual({ seed: 0, temperature: 0.2 });
         expect(options.seed).toBe(0);
         const unseeded = await route?.transform?.([], { temperature: 0.2 });
         expect(unseeded?.options).toEqual({ temperature: 0.2 });
+    });
+
+    it("tries direct Anthropic before Bedrock for Claude Sonnet 4.6", () => {
+        const model = "anthropic/claude-sonnet-4.6";
+        const primary: ModelDefinition = TEXT_SERVICES[model];
+        const fallback: ModelDefinition = TEXT_SERVICES[`${model}:aws`];
+        expect(primary.provider).toBe("anthropic");
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
+        expect(fallback).toMatchObject({
+            provider: "aws",
+            hidden: true,
+            fallbackOnly: true,
+            aliases: [],
+        });
+        expect(fallback.cost).toEqual(primary.cost);
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.anthropic.claude-sonnet-4-6",
+            defaultOptions: { max_tokens: 64000 },
+        });
+        expect(getVisibleTextModels()).not.toContain(`${model}:aws`);
     });
 
     it("keeps the Gemini quote while recording direct and OpenRouter costs", () => {
@@ -407,7 +881,7 @@ describe("static provider fallbacks", () => {
             const billed = calculateUsageBilling({
                 model: "google/gemini-3.1-pro-preview",
                 usage: {
-                    promptTextTokens: 200_000,
+                    promptTextTokens: 250_000,
                     completionTextTokens: 1_000,
                 },
                 servedBy: definition,
@@ -431,7 +905,7 @@ describe("static provider fallbacks", () => {
                               ],
                           },
             });
-            const directCost = 0.2 * 4 + 0.001 * 18 + 0.014;
+            const directCost = 0.25 * 4 + 0.001 * 18 + 0.014;
             const expectedCost =
                 definition.provider === "openrouter"
                     ? directCost * 1.055
@@ -442,45 +916,49 @@ describe("static provider fallbacks", () => {
         }
     });
 
-    it("uses the identical Sweden checkpoint as the GPT-5.3 Codex fallback", () => {
+    it("uses the independent OpenAI checkpoint as the GPT-5.3 Codex fallback", () => {
         const primary = TEXT_SERVICES["openai/gpt-5.3-codex"];
-        const fallback = TEXT_SERVICES["openai/gpt-5.3-codex:azure:sweden"];
+        const fallback = TEXT_SERVICES["openai/gpt-5.3-codex:openai"];
         expect(primary).toMatchObject({
             provider: "azure",
             aliases: [],
-            fallbacks: ["openai/gpt-5.3-codex:azure:sweden"],
+            fallbacks: ["openai/gpt-5.3-codex:openai"],
             priceMultiplier: 0.75,
             maxCompletionTokens: 128000,
         });
         expect(fallback).toMatchObject({
-            provider: "azure",
+            provider: "openai",
+            priceMultiplier: 1,
             fallbackOnly: true,
             hidden: true,
             aliases: [],
         });
         expect(primary).not.toHaveProperty("paidOnly", true);
-        expect(fallback.paidOnly).not.toBe(true);
-        expect(fallback.cost).toEqual(primary.cost);
+        expect(fallback.paidOnly).toBe(true);
+        expect(fallback.cost).toEqual({
+            promptTextTokens: 1.75 / 1_000_000,
+            promptCachedTokens: 0.175 / 1_000_000,
+            completionTextTokens: 14 / 1_000_000,
+        });
 
         const billing = calculateUsageBilling({
             model: "openai/gpt-5.3-codex",
             usage: {
                 promptTextTokens: 10,
                 promptCachedTokens: 4,
-                promptCacheWriteTokens: 2,
                 completionTextTokens: 5,
             },
             servedBy: fallback,
             quotedBy: primary,
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.0000917, 12);
-        expect(billing.price.totalPrice).toBe(0.00006877);
-        expect(billing.price.totalPrice).toBe(billing.servedPrice);
+        expect(billing.cost.totalCost).toBeCloseTo(0.0000882, 12);
+        expect(billing.price.totalPrice).toBe(0.00006615);
+        expect(billing.servedPrice).toBe(0.0000882);
     });
 
-    it("preserves the Astra quote while recording Data Zone costs", () => {
+    it("preserves the Astra quote while recording AWS costs", () => {
         const primary = TEXT_SERVICES["openai/gpt-6-astra"];
-        const fallback = TEXT_SERVICES["openai/gpt-6-astra:azure:datazone"];
+        const fallback = TEXT_SERVICES["openai/gpt-6-astra:aws"];
         expect(primary.cost).toEqual({
             promptTextTokens: 10 / 1_000_000,
             promptCachedTokens: 1 / 1_000_000,
@@ -488,16 +966,16 @@ describe("static provider fallbacks", () => {
             completionTextTokens: 50 / 1_000_000,
         });
         expect(fallback.cost).toEqual({
-            promptTextTokens: 11 / 1_000_000,
-            promptCachedTokens: 1.1 / 1_000_000,
-            promptCacheWriteTokens: 13.75 / 1_000_000,
-            completionTextTokens: 55 / 1_000_000,
+            promptTextTokens: 10 / 1_000_000,
+            promptCachedTokens: 1 / 1_000_000,
+            promptCacheWriteTokens: 12.5 / 1_000_000,
+            completionTextTokens: 50 / 1_000_000,
         });
         expect(fallback.costVariants?.long_context).toEqual({
-            promptTextTokens: 22 / 1_000_000,
-            promptCachedTokens: 2.2 / 1_000_000,
-            promptCacheWriteTokens: 27.5 / 1_000_000,
-            completionTextTokens: 82.5 / 1_000_000,
+            promptTextTokens: 20 / 1_000_000,
+            promptCachedTokens: 2 / 1_000_000,
+            promptCacheWriteTokens: 25 / 1_000_000,
+            completionTextTokens: 75 / 1_000_000,
         });
         expect(fallback.selectCostVariant).toBe(primary.selectCostVariant);
         expect(
@@ -511,69 +989,148 @@ describe("static provider fallbacks", () => {
             }),
         ).toBe("long_context");
         expect(fallback.priceMultiplier).toBe(1);
-        expect(fallback.paidOnly).not.toBe(true);
+        expect(primary.paidOnly).toBe(false);
+        expect(fallback.paidOnly).toBe(true);
         const billing = calculateUsageBilling({
             model: "openai/gpt-6-astra",
             usage: { promptTextTokens: 11, completionTextTokens: 5 },
             servedBy: fallback,
             quotedBy: primary,
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.000396, 12);
-        expect(billing.price.totalPrice).toBe(0.00036);
-        const model = findModelByName("openai/gpt-6-astra:azure:datazone");
+        expect(billing.cost.totalCost).toBeCloseTo(0.00036, 12);
+        expect(billing.price.totalPrice).toBe(0.00027);
+        const model = findModelByName("openai/gpt-6-astra:aws");
         expect(model?.useResponsesApi).toBe(true);
         expect(model?.config()).toMatchObject({
-            "azure-deployment-id": "gpt-6-astra-datazone",
-            "azure-resource-name": "myceli-prod-eastus",
+            provider: "bedrock",
+            model: "global.openai.gpt-6-astra",
+            serviceTier: "default",
             responsesEndpoint:
-                "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
         });
     });
 
+    it.each(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"] as const)(
+        "requires paid credit only on the AWS backup for %s",
+        (model) => {
+            expect(TEXT_SERVICES[model].paidOnly).toBe(false);
+            expect(TEXT_SERVICES[`${model}:aws`].paidOnly).toBe(true);
+        },
+    );
+
     it.each([
+        "openai/gpt-5.5",
+        "openai/gpt-6.1-terra",
         "openai/gpt-6-luna",
         "openai/gpt-6.1-sol",
         "openai/gpt-6-sol",
     ] as const)(
-        "keeps the same price and Quest access when %s falls back to OpenAI",
+        "keeps the original price but requires paid credit when %s falls back to AWS",
         (model) => {
             const primary = TEXT_SERVICES[model];
-            const fallback = TEXT_SERVICES[`${model}:openai`];
+            const fallback = TEXT_SERVICES[`${model}:aws`];
             expect(primary.provider).toBe("azure");
-            expect(primary.fallbacks).toEqual([`${model}:openai`]);
+            expect(primary.priceMultiplier).toBe(0.75);
+            expect(primary.fallbacks?.[0]).toBe(`${model}:aws`);
             expect(primary.paidOnly).toBe(false);
-            expect(fallback.provider).toBe("openai");
-            expect(fallback.paidOnly).toBe(false);
+            expect(fallback.provider).toBe("aws");
+            expect(fallback.paidOnly).toBe(true);
             expect(fallback.cost).toEqual(primary.cost);
             expect(fallback.costVariants).toEqual(primary.costVariants);
             expect(fallback.priceMultiplier).toBe(1);
-            expect(findModelByName(`${model}:openai`)?.config()).toMatchObject({
-                responsesEndpoint: "https://api.openai.com/v1/responses",
+            expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+                responsesEndpoint:
+                    "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
             });
         },
     );
 
-    it("uses Fal first for Grok Video Pro without changing prices or access", () => {
+    it.each([
+        ["openai/gpt-audio-mini", 0.00584],
+        ["openai/gpt-audio-1.5", 0.0195],
+    ] as const)(
+        "keeps the discounted audio quote on %s recovery",
+        (model, cost) => {
+            const primary = TEXT_SERVICES[model];
+            const fallback = TEXT_SERVICES[`${model}:openai`];
+            const billed = calculateUsageBilling({
+                model,
+                usage: {
+                    promptTextTokens: 1000,
+                    completionTextTokens: 100,
+                    promptAudioTokens: 100,
+                    completionAudioTokens: 200,
+                },
+                servedBy: fallback,
+                quotedBy: primary,
+            });
+            expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
+            expect(billed.price.totalPrice).toBeCloseTo(cost * 0.75, 12);
+            expect(primary.fallbacks).toEqual([`${model}:openai`]);
+            expect(fallback).toMatchObject({
+                provider: "openai",
+                hidden: true,
+                aliases: [],
+            });
+        },
+    );
+
+    it.each(["openai/gpt-audio-mini", "openai/gpt-audio-1.5"] as const)(
+        "preserves Azure-only voices instead of substituting them on %s fallback",
+        (model) => {
+            for (const voice of ["amuch", "dan"]) {
+                const request = { audio: { voice, format: "wav" } };
+                expect(
+                    textCapabilityError(TEXT_SERVICES[model], request),
+                ).toBeUndefined();
+                expect(
+                    supportsTextFallbackRequest(
+                        TEXT_SERVICES[`${model}:openai`],
+                        request,
+                    ),
+                ).toBe(false);
+                expect(
+                    supportsTextFallbackRequest(
+                        TEXT_SERVICES[`${model}:openai`],
+                        { voice },
+                    ),
+                ).toBe(false);
+            }
+            for (const request of [
+                {},
+                { audio: { voice: "alloy", format: "wav" } },
+            ]) {
+                expect(
+                    supportsTextFallbackRequest(
+                        TEXT_SERVICES[`${model}:openai`],
+                        request,
+                    ),
+                ).toBe(true);
+            }
+        },
+    );
+
+    it("uses Replicate's 720p rate for Grok Video Pro with independent Fal backup", () => {
         const primary = IMAGE_SERVICES["x-ai/grok-imagine-video"];
-        const fallback = IMAGE_SERVICES["x-ai/grok-imagine-video:openrouter"];
+        const fallback = IMAGE_SERVICES["x-ai/grok-imagine-video:fal"];
         expect(primary).toMatchObject({
-            provider: "fal",
+            provider: "replicate",
             paidOnly: true,
             priceMultiplier: 1,
             aliases: ["grok-imagine-video", "grok-video-pro"],
-            fallbacks: ["x-ai/grok-imagine-video:openrouter"],
-            cost: { promptImageTokens: 0.002, completionVideoSeconds: 0.07 },
+            fallbacks: ["x-ai/grok-imagine-video:fal"],
+            cost: { promptImageTokens: 0, completionVideoSeconds: 0.07 },
         });
-        expect(fallback.provider).toBe("openrouter");
+        expect(fallback.provider).toBe("fal");
         expect(fallback.cost).toEqual({
-            promptImageTokens: 0.002 * 1.055,
-            completionVideoSeconds: 0.07 * 1.055,
+            promptImageTokens: 0.002,
+            completionVideoSeconds: 0.07,
         });
         expect(IMAGE_SERVICES).not.toHaveProperty(
-            "x-ai/grok-imagine-video:fal",
+            "x-ai/grok-imagine-video:openrouter",
         );
         expect(IMAGE_SERVICES["x-ai/grok-imagine-video-1.5"]).toMatchObject({
-            provider: "openrouter",
+            provider: "xai",
             fallbacks: ["x-ai/grok-imagine-video-1.5:fal"],
         });
         const lite = IMAGE_SERVICES["x-ai/grok-imagine-video-1.5-lite"];
@@ -591,6 +1148,27 @@ describe("static provider fallbacks", () => {
         });
     });
 
+    it("keeps anthropic/claude-haiku-5.5's public quote when its backup multiplier is 1", () => {
+        const model = "anthropic/claude-haiku-5.5";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES["anthropic/claude-haiku-5.5:aws"];
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 100,
+                promptCachedTokens: 20,
+                promptCacheWriteTokens: 10,
+                completionTextTokens: 30,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(fallback.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(0.75);
+        expect(billed.cost.totalCost).toBeCloseTo(2.645e-5, 12);
+        expect(billed.price.totalPrice).toBe(1.984e-5);
+    });
+
     it("keeps same-provider routes distinct and ordered under a suffixed public ID", () => {
         const parentId = "google/gemini-2.5-flash-lite:search";
         const parent: ModelDefinition = {
@@ -604,8 +1182,14 @@ describe("static provider fallbacks", () => {
             { [parentId]: parent },
             {
                 [parentId]: {
-                    [studioId]: { provider: "openrouter" },
-                    [vertexId]: { provider: "openrouter" },
+                    [studioId]: {
+                        provider: "openrouter",
+                        paidOnly: parent.paidOnly,
+                    },
+                    [vertexId]: {
+                        provider: "openrouter",
+                        paidOnly: parent.paidOnly,
+                    },
                 },
             },
         );
@@ -623,40 +1207,31 @@ describe("static provider fallbacks", () => {
         expect(parent.fallbacks).toBeUndefined();
     });
 
-    it("keeps D1 paid-only and charges its public quote on Vercel fallback", () => {
-        const primary = TEXT_SERVICES["liquid/d1"];
-        const fallback = TEXT_SERVICES["liquid/d1:vercel"];
-        expect(primary.fallbacks).toEqual(["liquid/d1:vercel"]);
-        expect(fallback).toMatchObject({
-            provider: "vercel",
-            paidOnly: true,
-            hidden: true,
-            fallbackOnly: true,
-            aliases: [],
-        });
-        expect(findModelByName("liquid/d1:vercel")?.config()).toMatchObject({
-            model: "liquid/d1",
-            provider: "openai",
-            directEndpoint:
-                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-        });
-        const billing = calculateUsageBilling({
-            model: "liquid/d1",
-            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+    it("keeps anthropic/claude-sonnet-5.5's public quote when its backup multiplier is 1", () => {
+        const model = "anthropic/claude-sonnet-5.5";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES["anthropic/claude-sonnet-5.5:aws"];
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 100,
+                promptCachedTokens: 20,
+                promptCacheWriteTokens: 10,
+                completionTextTokens: 30,
+            },
             servedBy: fallback,
             quotedBy: primary,
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.00002, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.0000211, 8);
+        expect(fallback.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(0.75);
+        expect(billed.cost.totalCost).toBeCloseTo(0.000527, 12);
+        expect(billed.price.totalPrice).toBe(0.00039525);
     });
 
-    it("charges Decider's Vercel price on its OpenRouter fallback", () => {
-        const primary = TEXT_SERVICES["perplexity/pplx-decider-v1.1-27b"];
-        const fallback =
-            TEXT_SERVICES["perplexity/pplx-decider-v1.1-27b:openrouter"];
-        expect(primary.fallbacks).toEqual([
-            "perplexity/pplx-decider-v1.1-27b:openrouter",
-        ]);
+    it("keeps d1.2 paid-only and charges its public quote on OpenRouter fallback", () => {
+        const primary = TEXT_SERVICES["liquid/d1.2"];
+        const fallback = TEXT_SERVICES["liquid/d1.2:openrouter"];
+        expect(primary.fallbacks).toEqual(["liquid/d1.2:openrouter"]);
         expect(fallback).toMatchObject({
             provider: "openrouter",
             paidOnly: true,
@@ -665,24 +1240,19 @@ describe("static provider fallbacks", () => {
             aliases: [],
         });
         expect(
-            findModelByName("perplexity/pplx-decider-v1.1-27b")?.config(),
+            findModelByName("liquid/d1.2:openrouter")?.config(),
         ).toMatchObject({
-            model: "perplexity/pplx-decider-v1.1-27b",
-            directEndpoint:
-                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-        });
-        expect(
-            findModelByName(
-                "perplexity/pplx-decider-v1.1-27b:openrouter",
-            )?.config(),
-        ).toMatchObject({
-            model: "perplexity/pplx-decider-v1.1-27b",
+            model: "liquid/d1.2",
             provider: "openrouter",
             directEndpoint: "https://openrouter.ai/api/alpha/decisions",
         });
         const billing = calculateUsageBilling({
-            model: "perplexity/pplx-decider-v1.1-27b",
-            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            model: "liquid/d1.2",
+            usage: {
+                promptTextTokens: 600,
+                promptCachedTokens: 400,
+                completionTextTokens: 0,
+            },
             servedBy: fallback,
             quotedBy: primary,
         });
@@ -690,11 +1260,52 @@ describe("static provider fallbacks", () => {
         expect(billing.price.totalPrice).toBeCloseTo(0.00002, 12);
     });
 
-    it("charges Microsoft Decision-1's Vercel price on its OpenRouter fallback", () => {
+    it("charges Decider's Vercel price on its direct Perplexity fallback", () => {
+        const primary = TEXT_SERVICES["perplexity/pplx-decider-v1.3"];
+        const fallback =
+            TEXT_SERVICES["perplexity/pplx-decider-v1.3:perplexity"];
+        expect(primary.fallbacks).toEqual([
+            "perplexity/pplx-decider-v1.3:perplexity",
+        ]);
+        expect(fallback).toMatchObject({
+            provider: "perplexity",
+            paidOnly: true,
+            hidden: true,
+            fallbackOnly: true,
+            aliases: [],
+        });
+        expect(
+            findModelByName("perplexity/pplx-decider-v1.3")?.config(),
+        ).toMatchObject({
+            model: "perplexity/pplx-decider-v1.3",
+            directEndpoint:
+                "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
+        });
+        expect(
+            findModelByName(
+                "perplexity/pplx-decider-v1.3:perplexity",
+            )?.config(),
+        ).toMatchObject({
+            model: "pplx-decider-v1.3",
+            provider: "openai",
+            directEndpoint: "https://api.perplexity.ai/v1/decisions",
+        });
+        const billing = calculateUsageBilling({
+            model: "perplexity/pplx-decider-v1.3",
+            usage: { promptTextTokens: 1000, completionTextTokens: 0 },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.00002, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00002, 12);
+    });
+
+    it("charges Microsoft Decision-1's Azure rate on its Vercel and OpenRouter fallbacks", () => {
         const primary = TEXT_SERVICES["microsoft/microsoft-decision-1"];
         const fallback =
             TEXT_SERVICES["microsoft/microsoft-decision-1:openrouter"];
         expect(primary.fallbacks).toEqual([
+            "microsoft/microsoft-decision-1:vercel",
             "microsoft/microsoft-decision-1:openrouter",
         ]);
         expect(fallback).toMatchObject({
@@ -706,6 +1317,14 @@ describe("static provider fallbacks", () => {
         });
         expect(
             findModelByName("microsoft/microsoft-decision-1")?.config(),
+        ).toMatchObject({
+            model: "decision-1",
+            directEndpoint:
+                "https://myceli-prod-eastus.cognitiveservices.azure.com/providers/microsoft/v1/systemone",
+            directAuthHeader: "api-key",
+        });
+        expect(
+            findModelByName("microsoft/microsoft-decision-1:vercel")?.config(),
         ).toMatchObject({
             model: "microsoft/microsoft-decision-1",
             directEndpoint:
@@ -727,18 +1346,42 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.00004431, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.000042, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.0000315, 12);
     });
 
-    it("quotes OpenAI's context tiers while accounting for OpenRouter's flat fallback cost", () => {
+    it("keeps anthropic/claude-opus-5.5's public quote when its backup multiplier is 1", () => {
+        const model = "anthropic/claude-opus-5.5";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES["anthropic/claude-opus-5.5:aws"];
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 100,
+                promptCachedTokens: 20,
+                promptCacheWriteTokens: 10,
+                completionTextTokens: 30,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(fallback.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(1);
+        expect(billed.cost.totalCost).toBeCloseTo(0.001054, 12);
+        expect(billed.price.totalPrice).toBe(0.001054);
+    });
+
+    it("quotes Foundry's context tiers while accounting for each Luna Decisions fallback", () => {
         const primary = TEXT_SERVICES["openai/gpt-6-luna-decisions"];
         const fallback =
             TEXT_SERVICES["openai/gpt-6-luna-decisions:openrouter"];
         expect(primary).toMatchObject({
-            provider: "openai",
-            paidOnly: true,
+            provider: "azure",
+            paidOnly: false,
             aliases: [],
-            fallbacks: ["openai/gpt-6-luna-decisions:openrouter"],
+            fallbacks: [
+                "openai/gpt-6-luna-decisions:openai",
+                "openai/gpt-6-luna-decisions:openrouter",
+            ],
         });
         expect(fallback).toMatchObject({
             provider: "openrouter",
@@ -749,6 +1392,15 @@ describe("static provider fallbacks", () => {
         });
         expect(
             findModelByName("openai/gpt-6-luna-decisions")?.config(),
+        ).toMatchObject({
+            model: "gpt-6-luna",
+            directEndpoint:
+                "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/decisions",
+            directAuthHeader: "api-key",
+            decisionsProtocol: "openai",
+        });
+        expect(
+            findModelByName("openai/gpt-6-luna-decisions:openai")?.config(),
         ).toMatchObject({
             model: "gpt-6-luna",
             directEndpoint: "https://api.openai.com/v1/decisions",
@@ -764,9 +1416,10 @@ describe("static provider fallbacks", () => {
             1000, 272_000, 272_001, 900_000, 900_001,
         ]) {
             const usage = { promptTextTokens, completionTextTokens: 0 };
-            const quote =
+            const primaryCost =
                 (promptTextTokens * (promptTextTokens > 272_000 ? 0.2 : 0.1)) /
                 1_000_000;
+            const quote = primaryCost * 0.75;
             const direct = calculateUsageBilling({
                 model: "openai/gpt-6-luna-decisions",
                 usage,
@@ -779,14 +1432,90 @@ describe("static provider fallbacks", () => {
                 servedBy: fallback,
                 quotedBy: primary,
             });
-            expect(direct.cost.totalCost).toBeCloseTo(quote, 12);
+            expect(direct.cost.totalCost).toBeCloseTo(primaryCost, 12);
             expect(direct.price.totalPrice).toBeCloseTo(quote, 8);
+            const viaOpenAI = calculateUsageBilling({
+                model: "openai/gpt-6-luna-decisions",
+                usage,
+                servedBy: TEXT_SERVICES["openai/gpt-6-luna-decisions:openai"],
+                quotedBy: primary,
+            });
+            expect(viaOpenAI.cost.totalCost).toBeCloseTo(primaryCost, 12);
+            expect(viaOpenAI.price.totalPrice).toBeCloseTo(quote, 8);
             expect(viaOpenRouter.cost.totalCost).toBeCloseTo(
                 (promptTextTokens * 0.1055) / 1_000_000,
                 12,
             );
             expect(viaOpenRouter.price.totalPrice).toBeCloseTo(quote, 8);
         }
+    });
+
+    it("keeps the Fireworks quote when Vercel serves MiniMax M3.1 Flash", () => {
+        const model = "minimax/minimax-m3.1-flash";
+        const fallbackId = `${model}:vercel:inference-net` as const;
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[fallbackId];
+
+        expect(primary).toMatchObject({
+            provider: "fireworks",
+            paidOnly: true,
+            fallbacks: [fallbackId],
+        });
+        expect(fallback).toMatchObject({
+            provider: "vercel",
+            fallbackOnly: true,
+            fallbackOnStatuses: [429],
+        });
+        expect(findModelByName(fallbackId)?.config()).toMatchObject({
+            model,
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["inference-net"] } },
+            },
+        });
+
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.000151, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.000213, 12);
+    });
+
+    it("keeps the paid Azure GPT-5 Nano quote when OpenRouter serves it", () => {
+        const model = "openai/gpt-5-nano";
+        const route = `${model}:openrouter:azure`;
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+        expect(primary).toMatchObject({
+            paidOnly: true,
+            priceMultiplier: 1,
+            fallbacks: [route],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            paidOnly: true,
+            priceMultiplier: 1,
+            hidden: true,
+            fallbackOnly: true,
+        });
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00009706, 12);
+        expect(billed.price.totalPrice).toBe(0.000091);
     });
 
     it("prices Claude Haiku 5.5 on AWS exactly as on Anthropic, including the long-context tier", () => {
@@ -817,6 +1546,70 @@ describe("static provider fallbacks", () => {
             });
             expect(billing.cost.totalCost).toBeCloseTo(expected, 9);
         }
+    });
+
+    it("keeps the Azure gpt-5.4-nano quote when OpenAI serves it", () => {
+        const model = "openai/gpt-5.4-nano";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.4-nano:openai",
+        ]);
+        expect(TEXT_SERVICES["openai/gpt-5.4-nano:openai"]).toMatchObject({
+            provider: "openai",
+            priceMultiplier: 1,
+            hidden: true,
+        });
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                "promptTextTokens": 1000,
+                "promptCachedTokens": 200,
+                "completionTextTokens": 100,
+            },
+            servedBy: TEXT_SERVICES["openai/gpt-5.4-nano:openai"],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.000329, 12);
+        expect(billed.price.totalPrice).toBe(0.00024675);
+    });
+
+    it("keeps Jev's lower Vercel quote when OpenRouter serves it", () => {
+        const model = "typesafe/jev-1.14";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            `${model}:openrouter:typesafe`,
+        ]);
+        const billed = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 10000, completionTextTokens: 100 },
+            servedBy: TEXT_SERVICES[`${model}:openrouter:typesafe`],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0004431, 12);
+        expect(billed.price.totalPrice).toBe(0.00042);
+    });
+
+    it("keeps the Azure gpt-5.6-sol quote when AWS serves it", () => {
+        const model = "openai/gpt-5.6-sol";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.6-sol:aws",
+        ]);
+        expect(TEXT_SERVICES["openai/gpt-5.6-sol:aws"]).toMatchObject({
+            provider: "aws",
+            priceMultiplier: 1,
+            hidden: true,
+        });
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                "promptTextTokens": 1000,
+                "promptCachedTokens": 200,
+                "completionTextTokens": 100,
+                "promptCacheWriteTokens": 50,
+            },
+            servedBy: TEXT_SERVICES["openai/gpt-5.6-sol:aws"],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00633, 12);
+        expect(billed.price.totalPrice).toBe(0.0047475);
     });
 
     it("prices Muse Wonder on Vercel at base rates and quotes the OpenRouter primary with its fee", () => {
@@ -860,98 +1653,265 @@ describe("static provider fallbacks", () => {
         ).toBe(true);
     });
 
-    it("prices Step 5 Preview on Vercel at base rates and supports tool calls on that fallback", () => {
-        const primary = TEXT_SERVICES["stepfun/step-5-preview"];
-        const fallback = TEXT_SERVICES["stepfun/step-5-preview:vercel"];
+    it("quotes Muse Ember 1.1 at Vercel list rates and absorbs the OpenRouter fee on fallback", () => {
+        const primary = TEXT_SERVICES["meta/muse-ember-1.1"];
+        const fallback = TEXT_SERVICES["meta/muse-ember-1.1:openrouter"];
         expect(primary).toMatchObject({
-            provider: "openrouter",
-            paidOnly: true,
-            aliases: [],
-            fallbacks: ["stepfun/step-5-preview:vercel"],
-        });
-        expect(fallback).toMatchObject({
             provider: "vercel",
             paidOnly: true,
+            priceMultiplier: 1,
+            aliases: [],
+            fallbacks: ["meta/muse-ember-1.1:openrouter"],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
             hidden: true,
             fallbackOnly: true,
             aliases: [],
             tools: true,
         });
-        expect(
-            findModelByName("stepfun/step-5-preview")?.config(),
-        ).toMatchObject({
-            provider: "openrouter",
-            model: "stepfun/step-5-preview",
+        expect(findModelByName("meta/muse-ember-1.1")?.config()).toMatchObject({
+            model: "meta/muse-ember-1.1",
         });
         expect(
-            findModelByName("stepfun/step-5-preview:vercel")?.config(),
-        ).toMatchObject({ model: "stepfun/step-5-preview" });
+            findModelByName("meta/muse-ember-1.1:openrouter")?.config(),
+        ).toMatchObject({
+            provider: "openrouter",
+            model: "meta/muse-ember-1.1",
+        });
         const billing = calculateUsageBilling({
-            model: "stepfun/step-5-preview",
+            model: "meta/muse-ember-1.1",
             usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
             servedBy: fallback,
             quotedBy: primary,
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.0037, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.0039035, 12);
+        // OpenRouter list rates plus its 5.5% credit fee ($0.07385 in,
+        // $0.36925 out per 1M) set the cost; the Vercel quote ($0.07 in,
+        // $0.35 out) sets the price.
+        expect(billing.cost.totalCost).toBeCloseTo(0.0004431, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00042, 12);
+    });
+
+    it("keeps the Azure gpt-5.6-luna quote when AWS serves it", () => {
+        const model = "openai/gpt-5.6-luna";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.6-luna:aws",
+            "openai/gpt-5.6-luna:openai",
+        ]);
+        expect(TEXT_SERVICES["openai/gpt-5.6-luna:aws"]).toMatchObject({
+            provider: "aws",
+            priceMultiplier: 1,
+            hidden: true,
+        });
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                "promptTextTokens": 1000,
+                "promptCachedTokens": 200,
+                "completionTextTokens": 100,
+                "promptCacheWriteTokens": 50,
+            },
+            servedBy: TEXT_SERVICES["openai/gpt-5.6-luna:aws"],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0003365, 12);
+        expect(billed.price.totalPrice).toBe(0.00025238);
+    });
+
+    it("serves the Step 5 Preview ID as an alias of Step 5", () => {
+        expect(TEXT_SERVICES["stepfun/step-5"]).toMatchObject({
+            provider: "vercel",
+            aliases: ["stepfun/step-5-preview"],
+            fallbacks: ["stepfun/step-5:openrouter"],
+            tools: true,
+        });
+        expect(Object.hasOwn(TEXT_SERVICES, "stepfun/step-5-preview")).toBe(
+            false,
+        );
         expect(
-            supportsTextFallbackRequest(fallback, {
-                messages: [{ role: "user", content: "hi" }],
-                tools: [{ type: "function", function: { name: "lookup" } }],
+            Object.hasOwn(TEXT_SERVICES, "stepfun/step-5-preview:vercel"),
+        ).toBe(false);
+    });
+
+    it("keeps the Azure gpt-5.4 quote when global AWS serves it", () => {
+        const model = "openai/gpt-5.4";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.4:aws",
+            "openai/gpt-5.4:openai",
+        ]);
+        expect(TEXT_SERVICES["openai/gpt-5.4:aws"]).toMatchObject({
+            provider: "aws",
+            priceMultiplier: 1,
+            hidden: true,
+        });
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                "promptTextTokens": 1000,
+                "promptCachedTokens": 200,
+                "completionTextTokens": 100,
+            },
+            servedBy: TEXT_SERVICES["openai/gpt-5.4:aws"],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00405, 12);
+        expect(billed.price.totalPrice).toBe(0.0030375);
+    });
+
+    it.each([
+        ["openai/gpt-5.4", "gpt-5.4-2026-03-05", 0.00405],
+        ["openai/gpt-6-sol", "gpt-6-sol", 0.00304],
+    ] as const)("uses direct OpenAI last for %s", (model, upstream, cost) => {
+        const fallbackId = `${model}:openai` as const;
+        const quotedBy = TEXT_SERVICES[model];
+        const servedBy = TEXT_SERVICES[fallbackId];
+        expect(quotedBy.fallbacks).toEqual([`${model}:aws`, fallbackId]);
+        expect(servedBy).toMatchObject({
+            provider: "openai",
+            priceMultiplier: 1,
+            paidOnly: true,
+            hidden: true,
+            fallbackOnly: true,
+        });
+        expect(findModelByName(fallbackId)?.useResponsesApi).toBe(true);
+        expect(
+            resolveDirectResponsesTarget(fallbackId, {
+                model,
+                input: "Hi",
+                stream: false,
+                store: false,
+                safe: undefined,
             }),
+        ).toMatchObject({
+            endpoint: "https://api.openai.com/v1/responses",
+            model: upstream,
+            serviceTier: "default",
+        });
+        expect(
+            supportsTextFallbackRequest(servedBy, { max_tokens: 128_000 }),
         ).toBe(true);
+        expect(
+            supportsTextFallbackRequest(servedBy, { max_tokens: 900_000 }),
+        ).toBe(false);
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy,
+            quotedBy,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(cost * 0.75, 12);
+    });
+
+    it.each([
+        { logprobs: true },
+        { top_logprobs: 3 },
+        { include: ["message.output_text.logprobs"] },
+        { verbosity: "high" },
+        { prompt_cache_options: { mode: "explicit" } },
+        {
+            input: [
+                {
+                    content: [
+                        { prompt_cache_breakpoint: { mode: "explicit" } },
+                    ],
+                },
+            ],
+        },
+        { messages: [{ content: [{ cache_control: { type: "ephemeral" } }] }] },
+    ])("preserves GPT-5.4 provider eligibility for %j", (request) => {
+        for (const model of ["openai/gpt-5.4", "openai/gpt-5.4:aws"] as const) {
+            expect(
+                supportsTextFallbackRequest(TEXT_SERVICES[model], request),
+            ).toBe(true);
+        }
+        expect(
+            supportsTextFallbackRequest(
+                TEXT_SERVICES["openai/gpt-5.4:openai"],
+                request,
+            ),
+        ).toBe(false);
+    });
+
+    it("falls back from Step 3.7 Flash on Novita to StepFun on Vercel at the same rates", () => {
+        const primary = TEXT_SERVICES["stepfun/step-3.7-flash"];
+        const fallback = TEXT_SERVICES["stepfun/step-3.7-flash:vercel"];
+        expect(primary).toMatchObject({
+            provider: "novita",
+            fallbacks: ["stepfun/step-3.7-flash:vercel"],
+        });
+        expect(fallback).toMatchObject({
+            provider: "vercel",
+            hidden: true,
+            fallbackOnly: true,
+        });
+        expect(
+            findModelByName("stepfun/step-3.7-flash:vercel")?.config(),
+        ).toMatchObject({
+            model: "stepfun/step-3.7-flash",
+            responsesEndpoint: undefined,
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["stepfun"] } },
+            },
+        });
+        const usage = {
+            promptTextTokens: 1000,
+            promptCachedTokens: 1000,
+            completionTextTokens: 1000,
+        };
+        const served = calculateUsageBilling({
+            model: "stepfun/step-3.7-flash",
+            usage,
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(served.cost.totalCost).toBeCloseTo(0.00139, 12);
+        expect(served.price.totalPrice).toBeCloseTo(0.00139, 12);
         expect(
             supportsTextFallbackRequest(fallback, {
                 messages: [
                     {
-                        role: "assistant",
-                        tool_calls: [
+                        role: "user",
+                        content: [
                             {
-                                id: "call_1",
-                                type: "function",
-                                function: { name: "lookup", arguments: "{}" },
+                                type: "image_url",
+                                image_url: { url: "https://example.com/a.png" },
                             },
                         ],
                     },
-                    { role: "tool", tool_call_id: "call_1", content: "found" },
                 ],
-            }),
-        ).toBe(true);
-        expect(
-            supportsTextFallbackRequest(fallback, {
-                messages: [{ role: "user", content: "hi" }],
+                tools: [{ type: "function", function: { name: "lookup" } }],
             }),
         ).toBe(true);
     });
 
-    it.each([
-        ["deepseek/deepseek-v4.1-flash", 0.000546],
-        ["deepseek/deepseek-v4.1-flash:fireworks", 0.000546],
-    ] as const)(
-        "bills DeepSeek V4.1 Flash at the Azure quote when %s serves",
-        (route, cost) => {
-            const billing = calculateUsageBilling({
-                model: "deepseek/deepseek-v4.1-flash",
-                servedBy: TEXT_SERVICES[route],
-                quotedBy: TEXT_SERVICES["deepseek/deepseek-v4.1-flash"],
-                usage: {
-                    promptTextTokens: 1000,
-                    promptCachedTokens: 1000,
-                    completionTextTokens: 100,
-                    completionReasoningTokens: 100,
-                },
-            });
-            expect(billing.cost.totalCost).toBeCloseTo(cost, 12);
-            expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
-        },
-    );
-
-    it("updates StreamLake's DeepSeek Pro cost without changing the caller's quote", () => {
+    it("bills Azure DeepSeek Flash 1017 image tokens at its input rate", () => {
+        const model = "deepseek/deepseek-v4.1-flash-1017";
         const billing = calculateUsageBilling({
-            model: "deepseek/deepseek-v4-pro",
-            servedBy:
-                TEXT_SERVICES["deepseek/deepseek-v4-pro:openrouter:streamlake"],
-            quotedBy: TEXT_SERVICES["deepseek/deepseek-v4-pro"],
+            model,
+            servedBy: TEXT_SERVICES[model],
+            quotedBy: TEXT_SERVICES[model],
+            usage: {
+                promptTextTokens: 63,
+                promptImageTokens: 184,
+                completionTextTokens: 2,
+                completionReasoningTokens: 79,
+            },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.0001713, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.00008565, 12);
+    });
+
+    it("records DeepSeek Flash 1017's Fireworks fallback at its Fireworks cost and the unchanged primary quote", () => {
+        const model = "deepseek/deepseek-v4.1-flash-1017";
+        const billing = calculateUsageBilling({
+            model,
+            servedBy: TEXT_SERVICES[`${model}:fireworks`],
+            quotedBy: TEXT_SERVICES[model],
             usage: {
                 promptTextTokens: 1000,
                 promptCachedTokens: 1000,
@@ -959,32 +1919,58 @@ describe("static provider fallbacks", () => {
                 completionReasoningTokens: 100,
             },
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.00113729, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.00201231, 8);
+        expect(billing.cost.totalCost).toBeCloseTo(0.000546, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.000273, 8);
     });
 
-    it("keeps the Kimi K3 quote when DeepInfra serves cached and reasoning tokens", () => {
-        const primary = TEXT_SERVICES["moonshotai/kimi-k3"];
-        const fallback = TEXT_SERVICES["moonshotai/kimi-k3:deepinfra"];
-        const billing = calculateUsageBilling({
-            model: "moonshotai/kimi-k3",
+    it("keeps the Azure gpt-5.4-mini quote when OpenAI serves it", () => {
+        const model = "openai/gpt-5.4-mini";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.4-mini:openai",
+        ]);
+        expect(TEXT_SERVICES["openai/gpt-5.4-mini:openai"]).toMatchObject({
+            provider: "openai",
+            priceMultiplier: 1,
+            hidden: true,
+        });
+        const billed = calculateUsageBilling({
+            model,
             usage: {
-                promptTextTokens: 1000,
-                promptCachedTokens: 1000,
-                completionTextTokens: 100,
-                completionReasoningTokens: 100,
+                "promptTextTokens": 1000,
+                "promptCachedTokens": 200,
+                "completionTextTokens": 100,
             },
-            servedBy: fallback,
-            quotedBy: primary,
+            servedBy: TEXT_SERVICES["openai/gpt-5.4-mini:openai"],
+            quotedBy: TEXT_SERVICES[model],
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.005985, 12);
-        expect(billing.price.totalPrice).toBeCloseTo(0.0063, 8);
-        expect(
-            findModelByName("moonshotai/kimi-k3:deepinfra")?.config(),
-        ).toMatchObject({
-            "custom-host": "https://api.deepinfra.com/v1/openai",
-            model: "moonshotai/Kimi-K3",
+        expect(billed.cost.totalCost).toBeCloseTo(0.001215, 12);
+        expect(billed.price.totalPrice).toBe(0.00091125);
+    });
+
+    it("keeps the Azure gpt-5.6-terra quote when AWS serves it", () => {
+        const model = "openai/gpt-5.6-terra";
+        expect(TEXT_SERVICES[model].fallbacks).toEqual([
+            "openai/gpt-5.6-terra:aws",
+            "openai/gpt-5.6-terra:openai",
+        ]);
+        expect(TEXT_SERVICES["openai/gpt-5.6-terra:aws"]).toMatchObject({
+            provider: "aws",
+            priceMultiplier: 1,
+            hidden: true,
         });
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                "promptTextTokens": 1000,
+                "promptCachedTokens": 200,
+                "completionTextTokens": 100,
+                "promptCacheWriteTokens": 50,
+            },
+            servedBy: TEXT_SERVICES["openai/gpt-5.6-terra:aws"],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.003365, 12);
+        expect(billed.price.totalPrice).toBe(0.00252375);
     });
 
     it("keeps the MiniMax M3 quote when DeepInfra serves cached and reasoning tokens", () => {
@@ -1010,6 +1996,42 @@ describe("static provider fallbacks", () => {
             model: "MiniMaxAI/MiniMax-M3",
         });
     });
+
+    it.each([
+        [{ usage: { payg_credits_charged: 0.0001 } }, 0.0001],
+        [{ usage: { payg_credits_charged: 0 } }, 0],
+        [
+            {
+                streamEvents: [
+                    { usage: { payg_credits_charged: 0.00005 } },
+                    { payg_usage: { payg_credits_charged: 0.0001 } },
+                    { payg_credits_charged: 0.0001 },
+                ],
+            },
+            0.0001,
+        ],
+        [{}, 0.001365],
+        [{ usage: { payg_credits_charged: -1 } }, 0.001365],
+        [{ usage: { payg_credits_charged: "0.0001" } }, 0.001365],
+        [{ usage: { payg_credits_charged: Number.NaN } }, 0.001365],
+        [
+            { usage: { payg_credits_charged: Number.POSITIVE_INFINITY } },
+            0.001365,
+        ],
+    ])(
+        "settles Lightning v2.1 from a valid final receipt: %j",
+        (output, expected) => {
+            const model = "inferenceport-ai/lightning-text-v2.1";
+            const billed = calculateUsageBilling({
+                model,
+                output,
+                usage: { promptTextTokens: 1819, completionTextTokens: 1 },
+                servedBy: TEXT_SERVICES[model],
+            });
+            expect(billed.cost.totalCost).toBeCloseTo(expected, 12);
+            expect(billed.price.totalPrice).toBe(expected);
+        },
+    );
 
     it("registers exact text routes as fallback-only inherited models", () => {
         for (const [parent, routes] of Object.entries(
@@ -1066,57 +2088,117 @@ describe("static provider fallbacks", () => {
         }
     });
 
+    it("records MiMo V2.6 Pro's discounted backup cost and keeps the Novita quote", () => {
+        const model = "xiaomi/mimo-v2.6-pro";
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 1000,
+                promptCachedTokens: 200,
+                completionTextTokens: 100,
+            },
+            servedBy: TEXT_SERVICES[`${model}:deepinfra`],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.000465948, 12);
+        expect(billed.price.totalPrice).toBe(0.00052272);
+    });
+
+    it("charges SiliconFlow's reported cache hits at its full input rate", () => {
+        const model = "qwen/qwen3-coder-30b-a3b-instruct";
+        const billed = calculateUsageBilling({
+            model,
+            usage: {
+                promptTextTokens: 252,
+                promptCachedTokens: 32,
+                completionTextTokens: 6,
+            },
+            servedBy: TEXT_SERVICES[model],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00002156 * 1.055, 12);
+        expect(billed.price.totalPrice).toBe(0.00002275);
+    });
+
+    it("keeps the cheaper coder quote when Bedrock serves it", () => {
+        const model = "qwen/qwen3-coder-30b-a3b-instruct";
+        const billed = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 100 },
+            servedBy: TEXT_SERVICES[`${model}:aws`],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.00021, 12);
+        expect(billed.price.totalPrice).toBeCloseTo(0.00010339, 12);
+    });
+
     it("keeps exact provider route costs", () => {
         expect(TEXT_SERVICES["openai/gpt-4o-mini"].cost).toMatchObject({
+            promptTextTokens: 0.15 / 1_000_000,
+            promptCachedTokens: 0.075 / 1_000_000,
+            completionTextTokens: 0.6 / 1_000_000,
+        });
+        expect(TEXT_SERVICES["openai/gpt-4o-mini"].fallbacks).toEqual([
+            "openai/gpt-4o-mini:openrouter:openai",
+        ]);
+        expect(
+            TEXT_SERVICES["openai/gpt-4o-mini:openrouter:openai"].cost,
+        ).toMatchObject({
             promptTextTokens: (0.15 / 1_000_000) * 1.055,
             promptCachedTokens: (0.075 / 1_000_000) * 1.055,
             completionTextTokens: (0.6 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["x-ai/grok-4.6"].fallbacks).toEqual([
-            "x-ai/grok-4.6:azure:sweden",
-            "x-ai/grok-4.6:xai",
+            "x-ai/grok-4.6:aws",
         ]);
-        expect(TEXT_SERVICES["x-ai/grok-4.6:azure:sweden"].cost).toEqual(
-            TEXT_SERVICES["x-ai/grok-4.6"].cost,
-        );
-        expect(
-            TEXT_SERVICES["deepseek/deepseek-v4-flash:deepinfra"].cost,
-        ).toMatchObject({
-            promptTextTokens: 0.06 / 1_000_000,
-            promptCachedTokens: 0.015 / 1_000_000,
-            completionTextTokens: 0.18 / 1_000_000,
-        });
+        expect(TEXT_SERVICES["x-ai/grok-4.6:aws"].priceMultiplier).toBe(1);
+
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.039 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.0039 / 1_000_000) * 1.055,
-            promptImageTokens: (0.039 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.039 / 1_000_000) * 1.055,
+            promptTextTokens: (0.06 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.01632 / 1_000_000) * 1.055,
+            promptImageTokens: (0.06 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.06 / 1_000_000) * 1.055,
             completionTextTokens: (1.25 / 1_000_000) * 1.055,
         });
+        expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(
+            "fallbacks",
+        );
+        expect(TEXT_SERVICES).not.toHaveProperty(
+            "qwen/qwen3.8-27b:openrouter:reka-fp8",
+        );
+        expect(TEXT_SERVICES["meta/muse-spark-open"].cost).toMatchObject({
+            promptTextTokens: 1.25 / 1_000_000,
+            promptCachedTokens: 0.15 / 1_000_000,
+            completionTextTokens: 4.25 / 1_000_000,
+        });
         expect(
-            TEXT_SERVICES["qwen/qwen3.8-27b:openrouter:reka-fp8"].cost,
+            TEXT_SERVICES["meta/muse-spark-open:vercel:baseten"].cost,
         ).toMatchObject({
-            promptTextTokens: (0.04 / 1_000_000) * 1.055,
+            promptTextTokens: 1.25 / 1_000_000,
+            promptCachedTokens: 0.15 / 1_000_000,
+            completionTextTokens: 4.25 / 1_000_000,
+        });
+        expect(
+            TEXT_SERVICES["nvidia/nemotron-3.5-super-vl"].cost,
+        ).toMatchObject({
+            promptTextTokens: 0.15 / 1_000_000,
+            promptCachedTokens: 0.02 / 1_000_000,
+            completionTextTokens: 0.5 / 1_000_000,
+        });
+        expect(
+            TEXT_SERVICES["nvidia/nemotron-3.5-super-vl:openrouter:together"]
+                .cost,
+        ).toMatchObject({
+            promptTextTokens: (0.15 / 1_000_000) * 1.055,
             promptCachedTokens: (0.02 / 1_000_000) * 1.055,
-            promptImageTokens: (0.04 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.04 / 1_000_000) * 1.055,
-            completionTextTokens: (2.2 / 1_000_000) * 1.055,
+            completionTextTokens: (0.5 / 1_000_000) * 1.055,
         });
         expect(
-            TEXT_SERVICES[
-                "nvidia/nemotron-3.5-lightning:openrouter:coreweave-bf16"
-            ].cost,
+            TEXT_SERVICES["meta/llama-4-scout:deepinfra:priority"].cost,
         ).toMatchObject({
-            promptTextTokens: (0.07 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.04 / 1_000_000) * 1.055,
-            completionTextTokens: (0.2 / 1_000_000) * 1.055,
-        });
-        expect(
-            TEXT_SERVICES["meta/llama-4-scout:openrouter:novita-bf16"].cost,
-        ).toMatchObject({
-            promptTextTokens: (0.18 / 1_000_000) * 1.055,
-            promptImageTokens: (0.18 / 1_000_000) * 1.055,
-            completionTextTokens: (0.59 / 1_000_000) * 1.055,
+            promptTextTokens: 0.15 / 1_000_000,
+            promptImageTokens: 0.15 / 1_000_000,
+            completionTextTokens: 0.45 / 1_000_000,
         });
         expect(
             TEXT_SERVICES["google/gemini-3.7-flash:openrouter:vertex-global"]
@@ -1132,17 +2214,115 @@ describe("static provider fallbacks", () => {
             promptCacheWriteTokens: (0.3 / 1_000_000) * 1.055,
         });
         expect(
-            TEXT_SERVICES["moonshotai/kimi-k2.7-code:openrouter:streamlake"]
+            TEXT_SERVICES["moonshotai/kimi-k2.7-code:openrouter:coreweave-int4"]
                 .cost,
         ).toMatchObject({
-            promptCacheWriteTokens: (0.7125 / 1_000_000) * 1.055,
+            promptCacheWriteTokens: (0.6 / 1_000_000) * 1.055,
         });
         expect(MODEL3D_SERVICES["microsoft/trellis-2:fal"].cost).toEqual({
             completionImageTokens: 0.25,
         });
     });
 
-    it("prices Gemini 4 Argon at Vertex list and records OpenRouter's fee on the fallback", () => {
+    it("keeps the Carbon quote and records the OpenRouter receipt including Exa", () => {
+        const model = "google/gemini-4-carbon";
+        const route = "google/gemini-4-carbon:openrouter:ai-studio";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+        expect(primary).toMatchObject({
+            provider: "google",
+            paidOnly: true,
+            priceMultiplier: 1,
+            aliases: [],
+            fallbacks: [route],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            fallbackOnly: true,
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: {
+                usage: {
+                    cost: 0.019,
+                    server_tool_use_details: { web_search_requests: 1 },
+                },
+            },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.019 * 1.055, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.038, 12);
+    });
+
+    it("keeps the Gemini 4 Hydrogen Vertex quote when OpenRouter Vertex global serves the fallback", () => {
+        const model = "google/gemini-4-hydrogen";
+        const route = "google/gemini-4-hydrogen:openrouter:vertex-global";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+
+        expect(primary).toMatchObject({
+            provider: "google",
+            paidOnly: true,
+            priceMultiplier: 1,
+            fallbacks: [route],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+        });
+        expect(fallback.cost).toMatchObject({
+            promptTextTokens: (1.5 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.075 / 1_000_000) * 1.055,
+            completionTextTokens: (7.5 / 1_000_000) * 1.055,
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: { usage: { cost: 0.009 } },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.009 * 1.055, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.009, 12);
+    });
+
+    it("keeps the Gemini 4 Neon Vertex quote when OpenRouter Vertex global serves the fallback", () => {
+        const model = "google/gemini-4-neon";
+        const route = "google/gemini-4-neon:openrouter:vertex-global";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+
+        expect(primary).toMatchObject({
+            provider: "google",
+            paidOnly: true,
+            priceMultiplier: 1,
+            fallbacks: [route],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            hidden: true,
+            fallbackOnly: true,
+        });
+        expect(fallback.cost).toMatchObject({
+            promptTextTokens: (3 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.15 / 1_000_000) * 1.055,
+            completionTextTokens: (15 / 1_000_000) * 1.055,
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: { usage: { cost: 0.018 } },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.018 * 1.055, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.018, 12);
+    });
+
+    it("keeps the Vertex quote while recording Gemini 4 Argon backup promotional costs", () => {
         const primary = TEXT_SERVICES["google/gemini-4-argon"];
         const fallback =
             TEXT_SERVICES["google/gemini-4-argon:openrouter:ai-studio"];
@@ -1154,9 +2334,9 @@ describe("static provider fallbacks", () => {
             fallbacks: ["google/gemini-4-argon:openrouter:ai-studio"],
         });
         expect(fallback.cost).toMatchObject({
-            promptTextTokens: (4 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.2 / 1_000_000) * 1.055,
-            completionTextTokens: (20 / 1_000_000) * 1.055,
+            promptTextTokens: (2 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.1 / 1_000_000) * 1.055,
+            completionTextTokens: (10 / 1_000_000) * 1.055,
         });
         const billing = calculateUsageBilling({
             model: "google/gemini-4-argon",
@@ -1164,8 +2344,22 @@ describe("static provider fallbacks", () => {
             servedBy: fallback,
             quotedBy: primary,
         });
-        expect(billing.cost.totalCost).toBeCloseTo(0.02532, 12);
+        expect(billing.cost.totalCost).toBeCloseTo(0.01266, 12);
         expect(billing.price.totalPrice).toBeCloseTo(0.024, 12);
+        const cacheWrite = calculateUsageBilling({
+            model: "google/gemini-4-argon",
+            usage: { promptCacheWriteTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: {
+                usage: { prompt_tokens_details: { cache_write_tokens: 1000 } },
+            },
+        });
+        expect(cacheWrite.cost.totalCost).toBeCloseTo(
+            (0.002 + 0.0001875) * 1.055,
+            12,
+        );
+        expect(cacheWrite.price.totalPrice).toBeCloseTo(0.004, 12);
         expect(
             findModelByName(
                 "google/gemini-4-argon:openrouter:ai-studio",
@@ -1182,52 +2376,52 @@ describe("static provider fallbacks", () => {
         });
     });
 
-    it.each([
-        "meta/llama-4-scout:openrouter:deepinfra-fp8-priority",
-        "meta/llama-4-scout:openrouter:novita-bf16",
-    ] as const)("preserves Scout capabilities through %s", (fallback) => {
-        const primary = TEXT_SERVICES["meta/llama-4-scout"];
-        const route = TEXT_SERVICES[fallback];
-        expect(primary).toMatchObject({
-            tools: false,
-            contextLength: 131072,
-            paidOnly: true,
-            priceMultiplier: 1,
-        });
-        expect(primary.cost.promptTextTokens).toBe(0.1 / 1_000_000);
-        expect(
-            supportsTextFallbackRequest(route, {
-                messages: [{ role: "user", content: "Hello" }],
-                stream: true,
-                max_tokens: 128,
-            }),
-        ).toBe(true);
-        expect(supportsTextFallbackRequest(route, { max_tokens: 16384 })).toBe(
-            true,
-        );
-        for (const field of [
-            "max_tokens",
-            "max_completion_tokens",
-            "max_output_tokens",
-        ]) {
-            expect(supportsTextFallbackRequest(route, { [field]: 16385 })).toBe(
-                false,
-            );
-        }
-        const images = (count: number) => ({
-            messages: [
-                {
-                    role: "user",
-                    content: Array.from({ length: count }, () => ({
-                        type: "image_url",
-                        image_url: { url: "https://example.com/image.png" },
-                    })),
-                },
-            ],
-        });
-        expect(supportsTextFallbackRequest(route, images(10))).toBe(true);
-        expect(supportsTextFallbackRequest(route, images(11))).toBe(false);
-    });
+    it.each(["meta/llama-4-scout:deepinfra:priority"] as const)(
+        "preserves Scout capabilities through %s",
+        (fallback) => {
+            const primary = TEXT_SERVICES["meta/llama-4-scout"];
+            const route = TEXT_SERVICES[fallback];
+            expect(primary).toMatchObject({
+                tools: false,
+                contextLength: 131072,
+                paidOnly: true,
+                priceMultiplier: 1,
+            });
+            expect(primary.cost.promptTextTokens).toBe(0.1 / 1_000_000);
+            expect(
+                supportsTextFallbackRequest(route, {
+                    messages: [{ role: "user", content: "Hello" }],
+                    stream: true,
+                    max_tokens: 128,
+                }),
+            ).toBe(true);
+            expect(
+                supportsTextFallbackRequest(route, { max_tokens: 16384 }),
+            ).toBe(true);
+            for (const field of [
+                "max_tokens",
+                "max_completion_tokens",
+                "max_output_tokens",
+            ]) {
+                expect(
+                    supportsTextFallbackRequest(route, { [field]: 16385 }),
+                ).toBe(false);
+            }
+            const images = (count: number) => ({
+                messages: [
+                    {
+                        role: "user",
+                        content: Array.from({ length: count }, () => ({
+                            type: "image_url",
+                            image_url: { url: "https://example.com/image.png" },
+                        })),
+                    },
+                ],
+            });
+            expect(supportsTextFallbackRequest(route, images(10))).toBe(true);
+            expect(supportsTextFallbackRequest(route, images(11))).toBe(false);
+        },
+    );
 
     it.each([
         { tools: [{ type: "function", function: { name: "weather" } }] },
@@ -1292,7 +2486,7 @@ describe("static provider fallbacks", () => {
             ).toMatch(/does not support/);
             expect(
                 supportsTextFallbackRequest(
-                    TEXT_SERVICES["meta/llama-4-scout:openrouter:novita-bf16"],
+                    TEXT_SERVICES["meta/llama-4-scout:deepinfra:priority"],
                     request,
                 ),
             ).toBe(false);
@@ -1341,11 +2535,11 @@ describe("static provider fallbacks", () => {
             ],
         },
     ])(
-        "allows defaults and large payloads through Novita (case %#)",
+        "allows defaults and large payloads through DeepInfra priority (case %#)",
         (request) => {
             expect(
                 supportsTextFallbackRequest(
-                    TEXT_SERVICES["meta/llama-4-scout:openrouter:novita-bf16"],
+                    TEXT_SERVICES["meta/llama-4-scout:deepinfra:priority"],
                     request,
                 ),
             ).toBe(true);
@@ -1381,6 +2575,60 @@ describe("static provider fallbacks", () => {
             expect(textCapabilityError(sonar, request)).toBeUndefined();
         }
     });
+
+    it("rejects audio output on text-only models but allows audio models", () => {
+        const text = TEXT_SERVICES["openai/gpt-5.4-nano"];
+        expect(
+            textCapabilityError(text, { modalities: ["text"] }),
+        ).toBeUndefined();
+        expect(
+            textCapabilityError(text, { modalities: ["text", "audio"] }),
+        ).toMatch(/does not support audio output/);
+        expect(
+            textCapabilityError(text, { audio: { voice: "alloy" } }),
+        ).toMatch(/does not support audio output/);
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-audio-mini"], {
+                modalities: ["text", "audio"],
+            }),
+        ).toBeUndefined();
+    });
+
+    it.each([
+        [{ usage: { payg_credits_charged: 0.0001 } }, 0.0001],
+        [{ usage: { payg_credits_charged: 0 } }, 0],
+        [
+            {
+                streamEvents: [
+                    { usage: { payg_credits_charged: 0.00005 } },
+                    { payg_usage: { payg_credits_charged: 0.0001 } },
+                    { payg_credits_charged: 0.0001 },
+                ],
+            },
+            0.0001,
+        ],
+        [{}, 0.001365],
+        [{ usage: { payg_credits_charged: -1 } }, 0.001365],
+        [{ usage: { payg_credits_charged: "0.0001" } }, 0.001365],
+        [{ usage: { payg_credits_charged: Number.NaN } }, 0.001365],
+        [
+            { usage: { payg_credits_charged: Number.POSITIVE_INFINITY } },
+            0.001365,
+        ],
+    ])(
+        "settles Lightning v2 from a valid final receipt: %j",
+        (output, expected) => {
+            const model = "inferenceport-ai/lightning-text-v2";
+            const billed = calculateUsageBilling({
+                model,
+                output,
+                usage: { promptTextTokens: 1819, completionTextTokens: 1 },
+                servedBy: TEXT_SERVICES[model],
+            });
+            expect(billed.cost.totalCost).toBeCloseTo(expected, 12);
+            expect(billed.price.totalPrice).toBe(expected);
+        },
+    );
 
     it("rejects image input only for models without image input", () => {
         const chat = {
@@ -1431,6 +2679,80 @@ describe("static provider fallbacks", () => {
         ).toBeUndefined();
     });
 
+    it("ignores image-shaped tool schemas when checking input modality", () => {
+        const request = {
+            messages: [{ role: "user", content: "Draft a reply" }],
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "draft_reply",
+                        parameters: {
+                            type: "object",
+                            properties: {
+                                parts: { type: "array" },
+                            },
+                            examples: [
+                                {
+                                    parts: [
+                                        {
+                                            type: "image_url",
+                                            image_url:
+                                                "https://example.com/a.png",
+                                        },
+                                    ],
+                                },
+                            ],
+                        },
+                    },
+                },
+            ],
+            response_format: {
+                type: "json_schema",
+                json_schema: {
+                    name: "reply",
+                    schema: {
+                        type: "object",
+                        examples: [
+                            {
+                                type: "input_file",
+                                file_data: "data:application/pdf;base64,AA==",
+                            },
+                        ],
+                    },
+                },
+            },
+        };
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], request),
+        ).toBeUndefined();
+    });
+
+    it("still rejects images returned by a Responses tool call", () => {
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], {
+                input: [
+                    {
+                        type: "function_call",
+                        call_id: "call_1",
+                        name: "lookup",
+                        arguments: "{}",
+                    },
+                    {
+                        type: "function_call_output",
+                        call_id: "call_1",
+                        output: [
+                            {
+                                type: "input_image",
+                                image_url: "https://example.com/a.png",
+                            },
+                        ],
+                    },
+                ],
+            }),
+        ).toBe("This model does not support image input");
+    });
+
     it("rejects PDF file parts only for models without image input", () => {
         const pdf = "data:application/pdf;base64,JVBERi0x";
         const chat = {
@@ -1478,6 +2800,190 @@ describe("static provider fallbacks", () => {
         }
     });
 
+    it("rejects video input only for models without video input", () => {
+        const chat = {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        { type: "text", text: "What happens in this clip?" },
+                        {
+                            type: "video_url",
+                            video_url: {
+                                url: "https://example.com/clip.mp4",
+                            },
+                        },
+                    ],
+                },
+            ],
+        };
+        const responses = {
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_video",
+                            video_url: "https://example.com/clip.mp4",
+                        },
+                    ],
+                },
+            ],
+        };
+        for (const request of [chat, responses]) {
+            expect(
+                textCapabilityError(
+                    TEXT_SERVICES["openai/gpt-oss-20b"],
+                    request,
+                ),
+            ).toBe("This model does not support video input");
+            expect(
+                textCapabilityError(
+                    TEXT_SERVICES["inclusionai/ling-3.0-flash-vl"],
+                    request,
+                ),
+            ).toBeUndefined();
+            expect(
+                supportsTextFallbackRequest(
+                    TEXT_SERVICES["openai/gpt-oss-20b"],
+                    request,
+                ),
+            ).toBe(false);
+            expect(
+                supportsTextFallbackRequest(
+                    TEXT_SERVICES["inclusionai/ling-3.0-flash-vl"],
+                    request,
+                ),
+            ).toBe(true);
+        }
+    });
+
+    it("rejects audio input only for models without audio input", () => {
+        const chat = {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_audio",
+                            input_audio: { data: "AQID", format: "mp3" },
+                        },
+                    ],
+                },
+            ],
+        };
+        const responses = {
+            input: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "input_audio",
+                            input_audio: { data: "AQID", format: "mp3" },
+                        },
+                    ],
+                },
+            ],
+        };
+        const audioUrl = {
+            messages: [
+                {
+                    role: "user",
+                    content: [
+                        {
+                            type: "audio_url",
+                            audio_url: { url: "https://example.com/a.mp3" },
+                        },
+                    ],
+                },
+            ],
+        };
+        const definitions: Record<string, ModelDefinition> = TEXT_SERVICES;
+        for (const request of [chat, responses, audioUrl]) {
+            for (const model of [
+                "openai/gpt-oss-20b",
+                "inclusionai/ling-3.0-flash-vl",
+            ]) {
+                expect(textCapabilityError(definitions[model], request)).toBe(
+                    "This model does not support audio input",
+                );
+                expect(
+                    supportsTextFallbackRequest(definitions[model], request),
+                ).toBe(false);
+            }
+            expect(
+                textCapabilityError(
+                    definitions["openai/gpt-audio-mini"],
+                    request,
+                ),
+            ).toBeUndefined();
+            expect(
+                supportsTextFallbackRequest(
+                    definitions["openai/gpt-audio-mini"],
+                    request,
+                ),
+            ).toBe(true);
+        }
+    });
+
+    it("ignores media part names inside tool schemas", () => {
+        const request = {
+            messages: [{ role: "user", content: "Describe the clip tool." }],
+            tools: [
+                {
+                    type: "function",
+                    function: {
+                        name: "describe",
+                        parameters: {
+                            type: "object",
+                            examples: [
+                                { type: "video_url" },
+                                { type: "input_audio" },
+                            ],
+                        },
+                    },
+                },
+            ],
+        };
+        expect(
+            textCapabilityError(TEXT_SERVICES["openai/gpt-oss-20b"], request),
+        ).toBeUndefined();
+    });
+
+    it("enforces the declared reference-video limit", () => {
+        const request = (count: number) => ({
+            messages: [
+                {
+                    role: "user",
+                    content: Array.from({ length: count }, (_, index) => ({
+                        type: "video_url",
+                        video_url: {
+                            url: `https://example.com/clip-${index}.mp4`,
+                        },
+                    })),
+                },
+            ],
+        });
+        const model = TEXT_SERVICES["google/gemini-3.8-flash"];
+        expect(model.maxReferenceVideos).toBe(10);
+        expect(textCapabilityError(model, request(10))).toBeUndefined();
+        expect(textCapabilityError(model, request(11))).toBe(
+            "This model supports at most 10 reference videos",
+        );
+    });
+
+    it("keeps Qwen VL's direct quote when OpenRouter serves it", () => {
+        const model = "qwen/qwen3-vl-30b-a3b-instruct";
+        const billed = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 226, completionTextTokens: 7 },
+            servedBy: TEXT_SERVICES[`${model}:openrouter:deepinfra`],
+            quotedBy: TEXT_SERVICES[model],
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(0.0000381 * 1.055, 12);
+        expect(billed.price.totalPrice).toBe(0.0000381);
+    });
+
     it("falls back from direct Novita to Novita through Vercel at the same cost", () => {
         const primary = "inclusionai/ling-3.1-flash";
         const route = `${primary}:vercel:novita`;
@@ -1510,11 +3016,10 @@ describe("static provider fallbacks", () => {
         expect(billed.price.totalPrice).toBeCloseTo(quoted, 12);
     });
 
-    it("tries Scout priority before Novita in both API formats", () => {
+    it("uses direct Scout priority recovery with adapted Responses", () => {
         const primary = "meta/llama-4-scout";
-        const priority = `${primary}:openrouter:deepinfra-fp8-priority`;
-        const novita = `${primary}:openrouter:novita-bf16`;
-        expect(TEXT_SERVICES[primary].fallbacks).toEqual([priority, novita]);
+        const priority = `${primary}:deepinfra:priority`;
+        expect(TEXT_SERVICES[primary].fallbacks).toEqual([priority]);
         expect(findModelByName(primary)?.config()).toMatchObject({
             model: "meta/llama-4-scout",
             directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
@@ -1533,46 +3038,20 @@ describe("static provider fallbacks", () => {
             endpoint: "https://ai-gateway.vercel.sh/v1/responses",
             defaults: { providerOptions: { gateway: { only: ["deepinfra"] } } },
         });
-        expect(resolveDirectResponsesTarget(priority, request)).toMatchObject({
-            endpoint: "https://openrouter.ai/api/v1/responses",
-            defaults: {
-                provider: {
-                    only: ["deepinfra/fp8/priority"],
-                    allow_fallbacks: false,
-                },
-            },
-        });
-        expect(resolveDirectResponsesTarget(novita, request)).toMatchObject({
-            endpoint: "https://openrouter.ai/api/v1/responses",
-            defaults: {
-                provider: { only: ["novita/bf16"], allow_fallbacks: false },
-            },
+        expect(resolveDirectResponsesTarget(priority, request)).toBeNull();
+        expect(findModelByName(priority)?.config()).toMatchObject({
+            directEndpoint:
+                "https://api.deepinfra.com/v1/openai/chat/completions",
+            defaultOptions: { service_tier: "priority", max_tokens: 16384 },
         });
     });
 
     it("binds fallback-only text ids to their exact provider routes", () => {
-        expect(
-            findModelByName("x-ai/grok-4.6:azure:sweden")?.config(),
-        ).toMatchObject({
-            provider: "openai",
-            model: "grok-4.6",
-            directAuthHeader: "api-key",
+        expect(findModelByName("x-ai/grok-4.6:aws")?.config()).toMatchObject({
+            provider: "bedrock",
             directEndpoint:
-                "https://myceli-prod-swedencentral.cognitiveservices.azure.com/openai/deployments/grok-4.6/chat/completions?api-version=2024-12-01-preview",
-            responsesEndpoint:
-                "https://myceli-prod-swedencentral.openai.azure.com/openai/v1/responses",
-            responsesAuthHeader: "api-key",
-        });
-        expect(findModelByName("x-ai/grok-4.6:xai")?.config()).toMatchObject({
-            provider: "openai",
-            directEndpoint: "https://api.x.ai/v1/chat/completions",
-            model: "grok-4.6",
-        });
-        expect(
-            findModelByName("deepseek/deepseek-v4-flash:deepinfra")?.config(),
-        ).toMatchObject({
-            "custom-host": "https://api.deepinfra.com/v1/openai",
-            model: "deepseek-ai/DeepSeek-V4-Flash-0731",
+                "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/chat/completions",
+            model: "global.xai.grok-4.6",
         });
         expect(
             findModelByName("xiaomi/mimo-v2.6-flash:deepinfra")?.config(),
@@ -1630,27 +3109,24 @@ describe("static provider fallbacks", () => {
         expect(
             findModelByName("mistralai/mistral-large-4")?.config(),
         ).toMatchObject({
-            "custom-host": "https://api.mistral.ai/v1",
-            model: "mistral-large-4",
+            provider: "azure-openai",
+            "azure-deployment-id": "mistral-large-4-latest",
         });
         expect(
-            findModelByName("mistralai/mistral-large-4:vercel")?.config(),
+            findModelByName("mistralai/mistral-large-4:mistral")?.config(),
         ).toMatchObject({
-            provider: "openai",
-            model: "mistral/mistral-large-4",
-            defaultOptions: {
-                providerOptions: { gateway: { only: ["mistral"] } },
-            },
+            model: "mistral-large-4",
+            directEndpoint: "https://api.mistral.ai/v1/chat/completions",
+            useMistralChatFormat: true,
         });
-        for (const [unit, cost] of Object.entries(
-            TEXT_SERVICES["mistralai/mistral-large-4"].cost,
-        )) {
-            expect(
-                TEXT_SERVICES["mistralai/mistral-large-4:vercel"].cost[
-                    unit as keyof (typeof TEXT_SERVICES)["mistralai/mistral-large-4"]["cost"]
-                ],
-            ).toBeCloseTo(cost, 15);
-        }
+        expect(TEXT_SERVICES["mistralai/mistral-large-4"]).toMatchObject({
+            paidOnly: false,
+            priceMultiplier: 0.75,
+            fallbacks: ["mistralai/mistral-large-4:mistral"],
+        });
+        expect(
+            TEXT_SERVICES["mistralai/mistral-large-4:mistral"],
+        ).toMatchObject({ provider: "mistral", fallbackOnly: true });
         for (const [unit, cost] of Object.entries(
             TEXT_SERVICES["mistralai/mistral-small-4"].cost,
         )) {
@@ -1672,4 +3148,82 @@ describe("static provider fallbacks", () => {
             });
         }
     });
+});
+
+it.each([199999, 200000, 200001])(
+    "records Grok 4.3 backup's inclusive long-context cost at %s tokens, retaining the primary quote",
+    (total) => {
+        const model = "x-ai/grok-4.3";
+        const servedBy = TEXT_SERVICES[`${model}:openrouter:xai-zdr`];
+        expect(servedBy.priceMultiplier).toBe(1);
+        const usage = {
+            promptTextTokens: total - 1000,
+            promptImageTokens: 500,
+            promptCachedTokens: 500,
+            completionTextTokens: 10,
+        };
+        const billed = calculateUsageBilling({
+            model,
+            usage,
+            servedBy,
+            quotedBy: TEXT_SERVICES[model],
+        });
+        const base = ((total - 500) * 1.25 + 500 * 0.2 + 10 * 2.5) / 1e6;
+        expect(billed.cost.totalCost).toBeCloseTo(
+            base * 1.055 * (total >= 200000 ? 2 : 1),
+            12,
+        );
+        expect(billed.price.totalPrice).toBeCloseTo(base * 0.75, 8);
+    },
+);
+
+it.each([272000, 272001])(
+    "prices Luna Decisions cache categories without double counting at %s input tokens",
+    (total) => {
+        const model = "openai/gpt-6-luna-decisions";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[`${model}:openrouter`];
+        const usage = {
+            promptTextTokens: total - 3000,
+            promptCachedTokens: 2000,
+            promptCacheWriteTokens: 1000,
+        };
+        const expected =
+            (((total - 3000) * 0.1 + 2000 * 0.01 + 1000 * 0.125) / 1e6) *
+            (total > 272000 ? 2 : 1);
+        for (const servedBy of [primary, fallback]) {
+            const billed = calculateUsageBilling({
+                model,
+                usage,
+                servedBy,
+                quotedBy: primary,
+            });
+            expect(billed.price.totalPrice).toBeCloseTo(expected * 0.75, 8);
+            if (servedBy === fallback)
+                expect(billed.cost.totalCost).toBeCloseTo(
+                    ((total - 3000) * 0.1 * 1.055) / 1e6,
+                    12,
+                );
+        }
+    },
+);
+
+it("charges Sonar's public search price when Vercel serves a throttled request", () => {
+    const model = "perplexity/sonar";
+    const route = "perplexity/sonar:vercel";
+    expect(TEXT_SERVICES[model].fallbacks).toEqual([route]);
+    const bill = calculateUsageBilling({
+        model,
+        usage: { promptTextTokens: 20, completionTextTokens: 10 },
+        servedBy: TEXT_SERVICES[route],
+        quotedBy: TEXT_SERVICES[model],
+        output: {
+            usage: {
+                cost: 0.00503,
+                server_tool_use_details: { web_search_requests: 1 },
+            },
+        },
+    });
+    expect(bill.cost.totalCost).toBeCloseTo(0.00503, 10);
+    expect(bill.price.totalPrice).toBeCloseTo(0.00253, 10);
 });

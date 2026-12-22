@@ -14,15 +14,15 @@ describe("enter /.well-known/api-catalog cross-service redirect", () => {
         );
     });
 
-    test("maps staging.enter to staging.gen (no self-redirect)", async () => {
+    test("maps enter.pollinations.dev to gen.pollinations.dev (no self-redirect)", async () => {
         const response = await SELF.fetch(
-            "https://staging.enter.pollinations.ai/.well-known/api-catalog",
+            "https://enter.pollinations.dev/.well-known/api-catalog",
             { redirect: "manual" },
         );
 
         expect(response.status).toBe(308);
         expect(response.headers.get("Location")).toBe(
-            "https://staging.gen.pollinations.ai/.well-known/api-catalog",
+            "https://gen.pollinations.dev/.well-known/api-catalog",
         );
     });
 
@@ -35,6 +35,23 @@ describe("enter /.well-known/api-catalog cross-service redirect", () => {
         expect(response.status).toBe(308);
         expect(response.headers.get("Location")).toBe(
             "https://dev.gen.pollinations.ai/.well-known/api-catalog",
+        );
+    });
+});
+
+describe("enter /api/generate legacy redirect", () => {
+    test("sends local hosts to production gen, not back to themselves", async () => {
+        const response = await SELF.fetch(
+            "http://localhost:3000/api/generate/v1/models?a=1",
+            { redirect: "manual" },
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("Location")).toBe(
+            "https://gen.pollinations.ai/v1/models?a=1",
+        );
+        expect(response.headers.get("Link")).toBe(
+            '<https://gen.pollinations.ai>; rel="successor-version"',
         );
     });
 });

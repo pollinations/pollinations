@@ -14,6 +14,8 @@ concurrency:
 
 jobs:
   sync:
+    if: github.repository == 'pollinations/pollinations' && github.ref == 'refs/heads/main'
+    environment: tinybird-traffic
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -30,13 +32,16 @@ jobs:
           permission-administration: read
 
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
           node-version: "24"
+          check-latest: true
 
       - name: Sync traffic
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
-          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_SYNC_TOKEN }}
-        run: node operations/github/sync-traffic-to-tinybird.mjs
+          TINYBIRD_SYNC_TOKEN: ${{ secrets.TINYBIRD_TRAFFIC_APPEND_TOKEN }}
+        run: node operations/data-sync/github-traffic-to-tinybird.mjs

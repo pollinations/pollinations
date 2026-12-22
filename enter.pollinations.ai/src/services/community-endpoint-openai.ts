@@ -606,7 +606,6 @@ async function testCommunityImageEdits(
     const formData = new FormData();
     formData.append("model", model);
     formData.append("prompt", "Add a small blue dot to the image.");
-    formData.append("n", "1");
     formData.append("size", "1024x1024");
     formData.append("quality", "medium");
     formData.append(

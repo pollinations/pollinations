@@ -1,19 +1,17 @@
 import { UpstreamError } from "@shared/error.ts";
+import type { Usage } from "@shared/registry/registry.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
-import {
-    resolveGrokAspectRatio,
-    resolveGrokDuration,
-} from "./openRouterVideoModel.ts";
+import { videoBody } from "../utils/videoBody.ts";
+import { resolveGrokAspectRatio } from "./openRouterVideoModel.ts";
 
 const logOps = debug("pollinations:xai-video:ops");
 
 const XAI_VIDEO_URL = "https://api.x.ai/v1/videos";
-const XAI_UPSTREAM_MODEL = "grok-imagine-video-1.5-lite";
 const POLL_INTERVAL_MS = 3000;
 const POLL_TIMEOUT_MS = 3 * 60 * 1000;
 
@@ -24,12 +22,14 @@ interface XaiVideoStatus {
         duration?: number;
         respect_moderation?: boolean;
     };
+    usage?: { cost_in_usd_ticks?: number };
     error?: { code?: string; message?: string };
 }
 
 async function pollXaiVideo(
     requestId: string,
     apiKey: string,
+    requestedUsage: Usage,
 ): Promise<XaiVideoStatus> {
     const url = `${XAI_VIDEO_URL}/${requestId}`;
     const deadline = Date.now() + POLL_TIMEOUT_MS;
@@ -55,10 +55,16 @@ async function pollXaiVideo(
             response.status < 500
         ) {
             const body = await response.text();
+            // xAI renders the requested duration before moderating it.
+            const charged = chargedModerationRejection(body);
             throw UpstreamError.fromProvider(response.status, {
-                message: `xAI video poll failed: ${body}`,
+                message: charged
+                    ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."
+                    : `xAI video poll failed: ${body}`,
+                errorCode: charged ? "content_policy_violation" : undefined,
                 responseBody: body,
                 requestUrl: new URL(url),
+                billedUsage: charged ? requestedUsage : undefined,
             });
         }
         await sleep(Math.min(POLL_INTERVAL_MS, deadline - Date.now()));
@@ -70,14 +76,32 @@ async function pollXaiVideo(
     });
 }
 
+// xAI rejects some rendered videos on the poll itself, as a 4xx that
+// reports the charge but no duration.
+function chargedModerationRejection(body: string): boolean {
+    try {
+        const result = JSON.parse(body) as {
+            code?: string;
+            usage?: { cost_in_usd_ticks?: number };
+        };
+        return (
+            result.code === "imagine:content-moderated" &&
+            (result.usage?.cost_in_usd_ticks ?? 0) > 0
+        );
+    } catch {
+        return false;
+    }
+}
+
 /**
- * xAI direct video API for Grok Imagine Video 1.5 Lite. Requests are
+ * xAI direct video API for Grok Imagine Video 1.5 and 1.5 Lite. Requests are
  * asynchronous: submit, poll the request id, then download the temporary URL.
  */
 export async function callXaiVideoAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+    upstreamModel: string,
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("XAI_API_KEY");
     if (!apiKey) {
         throw UpstreamError.fromProvider(500, {
@@ -85,10 +109,10 @@ export async function callXaiVideoAPI(
         });
     }
 
-    const duration = resolveGrokDuration(safeParams.duration);
+    const duration = safeParams.duration ?? 5;
     const startFrame = safeParams.image?.[0];
     const requestBody: Record<string, unknown> = {
-        model: XAI_UPSTREAM_MODEL,
+        model: upstreamModel,
         prompt,
         duration,
         resolution: safeParams.resolution ?? "720p",
@@ -121,14 +145,34 @@ export async function callXaiVideoAPI(
         });
     }
 
-    const completed = await pollXaiVideo(submitted.request_id, apiKey);
+    const completed = await pollXaiVideo(submitted.request_id, apiKey, {
+        ...(startFrame ? { promptImageTokens: 1 } : {}),
+        completionVideoSeconds: duration,
+    });
     const video = completed.video;
+    // Bill the duration xAI reports for the finished video.
+    const billedSeconds =
+        Number.isFinite(video?.duration) && (video?.duration as number) > 0
+            ? (video?.duration as number)
+            : duration;
+    const usage = {
+        ...(startFrame ? { promptImageTokens: 1 } : {}),
+        completionVideoSeconds: billedSeconds,
+    };
     if (video?.respect_moderation === false) {
+        // xAI renders before it moderates and reports what it charged. Bill
+        // only what xAI reports, never the requested duration.
+        const charged =
+            (completed.usage?.cost_in_usd_ticks ?? 0) > 0 &&
+            billedSeconds === video.duration;
         throw UpstreamError.fromProvider(400, {
-            message: "xAI filtered the generated video by moderation",
+            message: charged
+                ? "xAI filtered the generated video by moderation. The video was rejected after it was generated, so this request was charged."
+                : "xAI filtered the generated video by moderation",
             errorCode: "content_policy_violation",
             responseBody: JSON.stringify(completed),
             requestUrl: new URL(submitUrl),
+            billedUsage: charged ? usage : undefined,
         });
     }
     if (!video?.url) {
@@ -142,28 +186,17 @@ export async function callXaiVideoAPI(
     const downloadResponse = await fetchUpstream(video.url, {
         errorLabel: "Failed to download xAI video",
     });
-    const buffer = Buffer.from(await downloadResponse.arrayBuffer());
-    // Bill the duration xAI reports for the finished video.
-    const billedSeconds =
-        Number.isFinite(video.duration) && (video.duration as number) > 0
-            ? (video.duration as number)
-            : duration;
 
     logOps("xAI video generation complete", {
         duration: billedSeconds,
-        bufferSize: buffer.length,
     });
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(downloadResponse),
         durationSeconds: billedSeconds,
         trackingData: {
             actualModel: safeParams.model,
-            usage: {
-                ...(startFrame ? { promptImageTokens: 1 } : {}),
-                completionVideoSeconds: billedSeconds,
-            },
+            usage,
         },
     };
 }

@@ -7,18 +7,18 @@ export function GoogleSignInButton({
     isSigningIn = false,
     disabled,
     ...props
-}: Omit<ButtonProps<"button">, "as" | "children"> & {
+}: Omit<ButtonProps<"button">, "as" | "children" | "loading"> & {
     isSigningIn?: boolean;
 }) {
     return (
         <ProviderSignInButton
             {...props}
-            disabled={disabled || isSigningIn}
-            aria-busy={isSigningIn}
+            disabled={disabled}
+            loading={isSigningIn}
             icon={
                 <GoogleIcon
                     aria-hidden="true"
-                    className="polli:h-5 polli:w-5 polli:shrink-0"
+                    className="polli-logo-disc polli:h-5 polli:w-5 polli:shrink-0"
                 />
             }
         >

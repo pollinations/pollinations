@@ -108,12 +108,35 @@ export function createBedrockNativeConfig(
     };
 }
 
+export function createBedrockResponsesConfig(model: string): ProviderConfig {
+    const region = textEnvironmentValue("AWS_REGION") || "us-east-1";
+    return createBedrockNativeConfig({
+        model,
+        responsesEndpoint: `https://bedrock-runtime.${region}.amazonaws.com/openai/v1/responses`,
+        responsesStreamUpstream: true,
+        serviceTier: "default",
+        supportsMaxCompletionTokens: true,
+        supportsStreamOptions: true,
+    });
+}
+
+/** Keep Chat controls on the native Chat endpoint; Responses remains available. */
+export function createBedrockChatConfig(model: string): ProviderConfig {
+    const config = createBedrockResponsesConfig(model);
+    const endpoint = new URL(config.responsesEndpoint as string);
+    endpoint.pathname = "/openai/v1/chat/completions";
+    return { ...config, directEndpoint: endpoint.href };
+}
+
 export function createFireworksModelConfig(
     overrides: ModelOverride = {},
+    keyName:
+        | "FIREWORKS_NEO_API_KEY"
+        | "FIREWORKS_API_KEY_2" = "FIREWORKS_NEO_API_KEY",
 ): ProviderConfig {
     return createOpenAICompatibleConfig(
         "https://api.fireworks.ai/inference/v1",
-        textEnvironmentValue("FIREWORKS_NEO_API_KEY"),
+        textEnvironmentValue(keyName),
         {
             responsesEndpoint:
                 "https://api.fireworks.ai/inference/v1/responses",
@@ -132,13 +155,23 @@ export function createDeepInfraModelConfig(
     );
 }
 
+export function createInceptionModelConfig(model: string): ProviderConfig {
+    return {
+        provider: "openai",
+        model,
+        directEndpoint: "https://api.inceptionlabs.ai/v1/chat/completions",
+        authKey: textEnvironmentValue("INCEPTION_API_KEY"),
+        supportsMaxCompletionTokens: true,
+    };
+}
+
 export function createInferencePortModelConfig(
     overrides: ModelOverride = {},
 ): ProviderConfig {
     return createOpenAICompatibleConfig(
         "https://api.inferenceport.ai/v1",
         textEnvironmentValue("INFERENCEPORT_API_KEY"),
-        overrides,
+        { supportsReasoningHistory: false, ...overrides },
     );
 }
 
@@ -148,7 +181,7 @@ export function createMistralModelConfig(
     return createOpenAICompatibleConfig(
         "https://api.mistral.ai/v1",
         textEnvironmentValue("MISTRAL_API_KEY"),
-        overrides,
+        { supportsReasoningHistory: false, ...overrides },
     );
 }
 
@@ -195,6 +228,7 @@ export function createVercelAIGatewayModelConfig(
         textEnvironmentValue("AI_GATEWAY_API_KEY"),
         {
             responsesEndpoint: "https://ai-gateway.vercel.sh/v1/responses",
+            aiSdkFinishReasons: true,
             ...overrides,
         },
     );
@@ -207,15 +241,24 @@ export function createVercelAIGatewayModelConfig(
  * of the returned search results.
  */
 export function createPerplexityAgentConfig(
-    model: string,
+    route: "perplexity" | "vercel",
     webSearch: unknown = {},
 ): ProviderConfig {
+    const viaVercel = route === "vercel";
     return createOpenAICompatibleConfig(
-        "https://api.perplexity.ai",
-        textEnvironmentValue("PERPLEXITY_API_KEY"),
+        viaVercel
+            ? "https://ai-gateway.vercel.sh"
+            : "https://api.perplexity.ai",
+        textEnvironmentValue(
+            viaVercel ? "AI_GATEWAY_API_KEY" : "PERPLEXITY_API_KEY",
+        ),
         {
-            model,
-            responsesEndpoint: "https://api.perplexity.ai/v1/agent",
+            model: "perplexity/sonar",
+            responsesEndpoint: viaVercel
+                ? "https://ai-gateway.vercel.sh/v4/ai/language-model"
+                : "https://api.perplexity.ai/v1/agent",
+            vercelSonar: viaVercel,
+            responsesStreamUpstream: viaVercel,
             responsesDefaults: {
                 instructions:
                     "Cite sources inline with bracketed numbers that match the search result IDs, like [1][2].",

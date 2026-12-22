@@ -6,6 +6,7 @@ import {
     type Category,
     derivePrice,
     getCostSheetsForModel,
+    hasAdditionalBilling,
     isFallbackPricingAllowed,
     isFlatRateModel,
     isVisibleModelDefinition,
@@ -15,6 +16,7 @@ import {
     type ModelInputModality,
     type ModelOutputModality,
     type PriceDefinition,
+    withImageInputRate,
 } from "./registry/registry.ts";
 import {
     OPENAI_CHAT_USAGE_PATHS,
@@ -116,6 +118,7 @@ export const CommunityEndpointAdvertisedSchema = z
     .object({
         capabilities: z
             .array(z.enum(COMMUNITY_ENDPOINT_CAPABILITIES))
+            .max(COMMUNITY_ENDPOINT_CAPABILITIES.length)
             .optional(),
         contextLength: z
             .number()
@@ -554,7 +557,7 @@ export function staticFallbackRejection(
         return `cannot serve this model's ${primary.modality} requests`;
     }
     if (
-        target.billing ||
+        hasAdditionalBilling(target) ||
         target.priceUnits ||
         isFlatRateModel(target) !==
             (primary.modality === "image" && primary.imagePricing === "request")
@@ -562,17 +565,35 @@ export function staticFallbackRejection(
         return "counts usage in units this model's prices do not cover";
     }
     if (!isCommunityFallbackBalanceAllowed(primary, target)) {
-        return "accepts only Paid Pollen, which this model does not require";
+        return "accepts only the paid balance, which this model does not require";
     }
     const quoted = communityPriceDefinition(
         primary.prices,
         primary.modality,
         primary.imagePricing,
     );
+    // The target bills unrated image tokens at its text rate. It only sees
+    // them when the primary accepts images (and so, per the check above, the
+    // target too); gen rejects image input to a text-only model.
+    const targetRates = (rates: PriceDefinition) =>
+        inputs.includes("image") ? withImageInputRate(rates) : rates;
+    const fixedPrices = target.billing?.priceFromUsage;
+    if (
+        typeof fixedPrices === "object" &&
+        !isFallbackPricingAllowed(quoted, targetRates(fixedPrices))
+    )
+        return "costs more than this model";
     // Neither below what Pollinations pays nor below the model's own price.
-    const multiplier = Math.max(target.priceMultiplier, 1);
+    const multiplier = Math.max(
+        target.priceMultiplier,
+        ...Object.values(target.priceMultiplierVariants ?? {}),
+        1,
+    );
     return getCostSheetsForModel(target).every((cost) =>
-        isFallbackPricingAllowed(quoted, derivePrice(cost, multiplier)),
+        isFallbackPricingAllowed(
+            quoted,
+            targetRates(derivePrice(cost, multiplier)),
+        ),
     )
         ? null
         : "costs more than this model";
@@ -669,7 +690,7 @@ export const ProxyListingPayloadSchema = z
         bearerTokenCiphertext: z.string().min(1),
         // Media listings have no text API and do not need a data migration.
         api: CommunityEndpointApiSchema.nullable().default(null),
-        // Owner-set: callers may only spend Paid Pollen on this model.
+        // Owner-set: callers may only spend paid balance on this model.
         paidOnly: z.boolean(),
         modality: z.enum(COMMUNITY_ENDPOINT_MODALITIES),
         imagePricing: z.enum(COMMUNITY_ENDPOINT_IMAGE_PRICING_MODES),
@@ -783,15 +804,18 @@ export const EndpointAgentListingPayloadSchema = z
         inputModalities: z
             .array(z.enum(MODEL_INPUT_MODALITIES))
             .min(1)
+            .max(MODEL_INPUT_MODALITIES.length)
             .optional()
             .describe("Input types accepted by the agent. Defaults to text."),
         outputModalities: z
             .array(z.enum(MODEL_OUTPUT_MODALITIES))
             .min(1)
+            .max(MODEL_OUTPUT_MODALITIES.length)
             .optional()
             .describe("Output types produced by the agent. Defaults to text."),
         capabilities: z
             .array(z.enum(ENDPOINT_AGENT_CAPABILITIES))
+            .max(ENDPOINT_AGENT_CAPABILITIES.length)
             .optional()
             .describe(
                 "Traits the agent supports through its public endpoint, such as tools it runs itself. Defaults to none.",
@@ -936,8 +960,7 @@ type CommunityEndpointRuntimeBase = {
     visibility: CommunityEndpointVisibility;
     requiredSafetyFeatures?: SafetyFeature[];
     paidOnly: boolean;
-    // Exact gateway-side cap per Pollinations user. Null delegates capacity
-    // limits to the upstream, whose 429 then remains a model failure.
+    // Publisher's per-user cap. The shared free-model limit applies separately.
     perUserRpm: number | null;
     // Model ids tried in order when this endpoint's upstream fails.
     // A target's own list is never followed: the owner declares the full order.

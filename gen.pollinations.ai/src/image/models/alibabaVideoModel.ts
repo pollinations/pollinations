@@ -1,5 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import type { ImageParams } from "../params.ts";
 import {
     callAlibabaMedia,
@@ -7,22 +7,13 @@ import {
 } from "../utils/alibabaClient.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 export async function callAlibabaVideo(
     prompt: string,
     params: ImageParams,
     version: "2.6" | "3.0",
-): Promise<VideoGenerationResult> {
-    const requestedDuration = params.duration ?? 5;
-    const duration =
-        version === "2.6"
-            ? [5, 10, 15].reduce((best, value) =>
-                  Math.abs(value - requestedDuration) <
-                  Math.abs(best - requestedDuration)
-                      ? value
-                      : best,
-              )
-            : requestedDuration;
+): Promise<StreamedVideoGenerationResult> {
     const frames = params.image ?? [];
     const references = [
         ...(params.reference_images ?? []).map((url) => ({
@@ -44,7 +35,8 @@ export async function callAlibabaVideo(
         });
     }
     const ratio =
-        version === "2.6" && ["16:9", "9:16"].includes(params.aspectRatio ?? "")
+        params.aspectRatio &&
+        (version === "3.0" || ["16:9", "9:16"].includes(params.aspectRatio))
             ? params.aspectRatio
             : closestRatioLogSpace(
                   params.width,
@@ -68,8 +60,20 @@ export async function callAlibabaVideo(
                   },
                   parameters: {
                       resolution: (params.resolution ?? "480p").toUpperCase(),
-                      ratio: frames.length ? "adaptive" : ratio,
-                      duration,
+                      // Input media keeps its own shape unless the caller
+                      // asked for one; Alibaba's default is also "adaptive".
+                      ratio:
+                          frames.length ||
+                          (references.length &&
+                              !params.aspectRatio &&
+                              !params.dimensionsExplicit)
+                              ? "adaptive"
+                              : ratio,
+                      // -1 lets an edit keep its source length and an
+                      // extension pick its own; Alibaba reports what it made.
+                      duration:
+                          params.duration ??
+                          (params.reference_videos?.length ? -1 : 5),
                       audio: params.audio ?? true,
                       seed: params.seed,
                       prompt_extend: true,
@@ -89,7 +93,7 @@ export async function callAlibabaVideo(
                                 size:
                                     ratio === "9:16" ? "720*1280" : "1280*720",
                             }),
-                      duration,
+                      duration: params.duration ?? 5,
                       seed: params.seed,
                       prompt_extend: true,
                       watermark: false,
@@ -118,7 +122,7 @@ export async function callAlibabaVideo(
         errorLabel: "Failed to download Alibaba video",
     });
     return {
-        buffer: Buffer.from(await video.arrayBuffer()),
+        ...videoBody(video),
         mimeType: video.headers.get("content-type") || "video/mp4",
         durationSeconds: outputSeconds,
         trackingData: {

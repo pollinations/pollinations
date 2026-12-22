@@ -1,6 +1,6 @@
 import { UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
-import type { ModelDefinition } from "@shared/registry/registry.ts";
+import { chatCompletionChoiceError } from "@shared/http/chat-completion-error.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -20,12 +20,13 @@ import {
 } from "../fallback.ts";
 import { fixWavHeader } from "../routes/audio.js";
 import type { GenerateTextRequestQueryParams } from "../schemas/text.ts";
-import { enforceModelRateLimit } from "../utils/model-rate-limit.ts";
+import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { createPromptAgentResponsesClient } from "./agents/client.ts";
 import { createCodeAgentResponsesClient } from "./agents/code-client.ts";
 import {
     publicChatChoices,
     publicChatStream,
+    publicUsage,
     withoutPayg,
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
@@ -44,6 +45,8 @@ import { generateTextPortkey } from "./generateTextPortkey.js";
 import {
     getChatRequestData,
     getSimpleTextRequestData,
+    withoutAudioParams,
+    withoutCallerMetadata,
 } from "./requestUtils.js";
 import type {
     ChatCompletion,
@@ -56,29 +59,6 @@ type TextContext = Context<Env>;
 
 function generatePollinationsId(): string {
     return `pllns_${crypto.randomUUID().replaceAll("-", "")}`;
-}
-
-function prepareRequestParameters(
-    requestParams: RequestData,
-    modelDefinition: ModelDefinition,
-): RequestData {
-    const isAudioModel =
-        modelDefinition.outputModalities?.includes("audio") ?? false;
-    if (!isAudioModel) return requestParams;
-
-    const voice = requestParams.voice || requestParams.audio?.voice || "alloy";
-    const audioFormat = requestParams.stream ? "pcm16" : "mp3";
-
-    return {
-        ...requestParams,
-        modalities: requestParams.modalities || ["text", "audio"],
-        audio: requestParams.audio
-            ? {
-                  ...requestParams.audio,
-                  format: requestParams.audio.format || audioFormat,
-              }
-            : { voice, format: audioFormat },
-    };
 }
 
 /**
@@ -97,21 +77,28 @@ async function gatewayContext(
     const candidateRequest = candidate.entry
         ? { ...requestData, model: candidate.id }
         : requestData;
+    // Agent metadata is part of the agent contract; static and proxy providers
+    // reject the field.
+    const providerRequest =
+        communityEndpoint && communityEndpoint.type !== "proxy"
+            ? candidateRequest
+            : withoutCallerMetadata(candidateRequest);
     // Paired by fallbackCandidates: a community endpoint always arrives with the
     // definition that prices it. Anything else is a static model, whose provider
     // config the gateway resolves from the model id.
     if (!communityEndpoint || !definition) {
-        return withGatewayContext(c, candidateRequest);
+        return withGatewayContext(c, providerRequest);
     }
     const context = await communityEndpointGatewayContext({
         endpoint: communityEndpoint,
         modelDefinition: definition,
-        requestData: candidateRequest,
+        requestData: providerRequest,
         secret: c.env.BETTER_AUTH_SECRET,
         portkeyGatewayUrl: c.env.PORTKEY_GATEWAY_URL,
         userApiKey: c.var.auth?.apiKey?.rawKey || "",
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
+        parentRun: c.var.auth?.agentRun,
     });
     if (
         communityEndpoint.type !== "prompt_agent" &&
@@ -153,15 +140,33 @@ export async function generateChatAttempt(
     const buffered =
         requestData.stream === true &&
         candidate.definition?.supportsStreaming === false;
-    const attemptData = buffered
+    let attemptData = buffered
         ? { ...requestData, stream: false }
         : requestData;
+    // models that cannot speak reject `modalities`/`audio` even when the
+    // caller only asks for the default text modality.
+    if (!candidate.definition?.outputModalities?.includes("audio")) {
+        attemptData = withoutAudioParams(attemptData);
+    }
     const result = await generateTextPortkey(
         attemptData.messages,
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
-    if (!attemptData.stream) requireChatCompletionUsage(result);
+    // An empty answer is returned as the provider sent it and billed from
+    // the usage it reported, like any other answer. A provider error finish
+    // stays an error, so the next route can answer.
+    if (!attemptData.stream) {
+        requireChatCompletionUsage(result);
+        const finishError = chatCompletionChoiceError(result);
+        if (finishError) {
+            throw new UpstreamError(502, {
+                message: finishError,
+                requestUrl: result.upstreamRequestUrl,
+                responseBody: JSON.stringify(publicChatCompletion(result)),
+            });
+        }
+    }
     return buffered ? completionToChatStream(result) : result;
 }
 
@@ -210,43 +215,13 @@ function usageHeaders(
     return headers;
 }
 
-// Provider billing fields stay internal. InferencePort's `payg_*` fields hold
-// its ledger entry, including our account balance.
-function isPrivateUsageKey(key: string): boolean {
-    return (
-        key === "cost" ||
-        key === "search_context_size" ||
-        key.startsWith("payg_")
-    );
-}
-
-function publicCompletionUsage(
-    usage: ChatCompletion["usage"],
-): ChatCompletion["usage"] {
-    if (!usage || !Object.keys(usage).some(isPrivateUsageKey)) return usage;
-    return Object.fromEntries(
-        Object.entries(usage).filter(([key]) => !isPrivateUsageKey(key)),
-    ) as ChatCompletion["usage"];
-}
-
-function publicChatCompletion(
-    completion: ChatCompletion,
-    isVercel: boolean,
-): ChatCompletion {
-    const usage = publicCompletionUsage(completion.usage);
+function publicChatCompletion(completion: ChatCompletion): ChatCompletion {
     // InferencePort also attaches its `payg_*` ledger to the top level of
     // non-streaming responses; the stream path strips it in public.ts.
-    const hasPaygTopLevel = Object.keys(completion).some((key) =>
-        key.startsWith("payg_"),
-    );
-    if (!isVercel && !hasPaygTopLevel && usage === completion.usage)
-        return completion;
     const publicCompletion = withoutPayg({
         ...completion,
-        usage,
-        choices: isVercel
-            ? publicChatChoices(completion.choices)
-            : completion.choices,
+        usage: publicUsage(completion.usage),
+        choices: publicChatChoices(completion.choices),
     });
     if (completion.fallbackTarget !== undefined) {
         Object.defineProperty(publicCompletion, "fallbackTarget", {
@@ -410,9 +385,10 @@ async function generateTextResponse(
             candidates,
             (attempt) => generateChatAttempt(c, requestData, attempt),
             c.var.track?.attempts,
-            (attempt) => enforceModelRateLimit(c, attempt),
+            (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", completion.upstreamRequestUrl);
+        c.set("upstreamRequestId", completion.upstreamRequestId);
         completion.id = completion.id || generatePollinationsId();
         // Keep the internal "config.targets[N]" marker stable for response
         // headers and cached tracking data. Non-enumerable so JSON.stringify /
@@ -422,21 +398,14 @@ async function generateTextResponse(
         // The successful candidate always carries the canonical registry id,
         // including aliases, community models, and fallback targets.
         const servedModelId = candidate.id || undefined;
-        const isVercel = candidate.definition?.provider === "vercel";
-        // InferencePort ends its streams with a PAYG ledger chunk.
-        const filtersStream =
-            isVercel || candidate.definition?.provider === "inferenceport";
         if (requestData.stream) {
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
             ).tee();
-            completion.responseStream = filtersStream
-                ? publicChatStream(clientBody)
-                : clientBody;
+            completion.responseStream = publicChatStream(clientBody);
             const response = sendTextStreamResponse(completion, servedModelId);
             c.var.track?.overrideResponseTracking(
                 new Response(trackingBody, { headers: response.headers }),
@@ -446,7 +415,7 @@ async function generateTextResponse(
         // Provider-reported cost is read post-response in track (clamp-and-alert
         // in the registry) — malformed/absent cost never fails the request.
         const trackingResponse = sendOpenAIResponse(completion, servedModelId);
-        const publicCompletion = publicChatCompletion(completion, isVercel);
+        const publicCompletion = publicChatCompletion(completion);
         if (contentResponse) {
             c.var.track?.overrideResponseTracking(trackingResponse.clone());
             return sendTextContentResponse(
@@ -473,11 +442,7 @@ export async function handleTextContentLocal(
     c: TextContext,
     body: CreateChatCompletionRequest,
 ): Promise<Response> {
-    const requestData = prepareRequestParameters(
-        getChatRequestData(body),
-        c.var.model.definition,
-    );
-    return generateTextResponse(c, requestData, true);
+    return generateTextResponse(c, getChatRequestData(body), true);
 }
 
 export async function handleSimpleTextLocal(
@@ -486,9 +451,9 @@ export async function handleSimpleTextLocal(
     model: string,
     query: GenerateTextRequestQueryParams,
 ): Promise<Response> {
-    const requestData = prepareRequestParameters(
+    return generateTextResponse(
+        c,
         getSimpleTextRequestData(prompt, model, query),
-        c.var.model.definition,
+        true,
     );
-    return generateTextResponse(c, requestData, true);
 }

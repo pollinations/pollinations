@@ -5,16 +5,19 @@ import {
     Button,
     type ButtonAppearance,
     type ButtonProps,
+    type NoRawBusyProps,
 } from "../primitives/Button.tsx";
 import { ExternalLinkIcon } from "../primitives/icons/index.tsx";
 
-type ExternalLinkButtonBaseProps = {
+type ExternalLinkButtonBaseProps = NoRawBusyProps & {
     size?: "sm" | "md" | "lg";
     appearance?: ButtonAppearance;
     intent?: ButtonProps["intent"];
     /** Set false for another Pollinations property that should behave as product navigation. */
     external?: boolean;
     showIcon?: boolean;
+    /** Opening the page: same as Button's `loading`. */
+    loading?: boolean;
     /** Leading icon, rendered before the label. */
     icon?: ReactNode;
     className?: string;
@@ -23,10 +26,16 @@ type ExternalLinkButtonBaseProps = {
 
 type ExternalLinkButtonAnchorProps = ExternalLinkButtonBaseProps & {
     href: string;
-} & Omit<ComponentPropsWithoutRef<"a">, "children" | "className" | "href">;
+} & Omit<
+        ComponentPropsWithoutRef<"a">,
+        "children" | "className" | "href" | "aria-busy" | "aria-disabled"
+    >;
 
 type ExternalLinkButtonNativeButtonProps = ExternalLinkButtonBaseProps &
-    Omit<ComponentPropsWithoutRef<"button">, "children" | "className">;
+    Omit<
+        ComponentPropsWithoutRef<"button">,
+        "children" | "className" | "aria-busy" | "aria-disabled"
+    >;
 
 export type ExternalLinkButtonProps =
     | ExternalLinkButtonAnchorProps

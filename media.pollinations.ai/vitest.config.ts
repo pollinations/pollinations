@@ -22,6 +22,23 @@ export default defineConfig(async () => {
                     bindings: {
                         TEST_MIGRATIONS: migrations,
                     },
+                    // Each test answers Enter's key check itself; see mockAuth.
+                    workers: [
+                        {
+                            name: "test-library-receipts",
+                            compatibilityDate: "2025-11-12",
+                            modules: true,
+                            script: `import {WorkerEntrypoint} from "cloudflare:workers";
+                            export default class extends WorkerEntrypoint { list() { return []; } removals() { return []; } remove() {} }`,
+                        },
+                    ],
+                    serviceBindings: {
+                        LIBRARY_RECEIPTS: "test-library-receipts",
+                        ENTER: () =>
+                            new Response("Enter is not mocked", {
+                                status: 500,
+                            }),
+                    },
                 },
             }),
         ],
@@ -31,6 +48,9 @@ export default defineConfig(async () => {
             },
         },
         test: {
+            // Vitest's console interception can deadlock the Workers pool when a
+            // handler logs during a file's last RPC (cloudflare/workers-sdk#15719).
+            disableConsoleIntercept: true,
             setupFiles: ["./test/setup/apply-migrations.ts"],
         },
     };

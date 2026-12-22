@@ -128,15 +128,17 @@ export const claudeCode: HarnessAdapter = {
         if (!commandExists("claude", ctx.env)) {
             throw new Error(`Claude Code was not found. ${INSTALL}`);
         }
-        const model = options.model ?? DEFAULT_MODEL;
-        await fetchHarnessModels(model);
+        const { model } = await fetchHarnessModels(
+            options.model ?? DEFAULT_MODEL,
+        );
         const apiKey = await resolveHarnessKey(
+            ctx,
             {
                 id: ID,
                 label: LABEL,
                 existingKey: readEnv(ctx).ANTHROPIC_AUTH_TOKEN || null,
             },
-            { browser: options.browser },
+            options,
         );
         return configure(ctx, apiKey, model);
     },

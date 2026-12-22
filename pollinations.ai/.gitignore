@@ -1,5 +1,6 @@
 # Dependencies
 node_modules
+/.vite/
 .pnp
 .pnp.js
 

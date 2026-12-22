@@ -1,7 +1,10 @@
-import { collectUpstreamHeaders } from "@shared/error.ts";
+import { collectUpstreamHeaders, upstreamRequestId } from "@shared/error.ts";
+import { extractProviderErrorMessage } from "@shared/http/chat-completion-error.ts";
 import debug from "debug";
 import { createParser } from "eventsource-parser";
-import { apiErrorStatus } from "./errors.ts";
+import { bedrockCredentials, signBedrockHeaders } from "./auth/bedrock.js";
+import { classifyTextApiError, textProviderRejection } from "./errors.ts";
+import { withoutGatewayOptions } from "./requestUtils.js";
 import { prepareMessages } from "./textGenerationUtils.js";
 import type {
     ChatCompletion,
@@ -25,12 +28,16 @@ const DONE_EVENT_PATTERN = /data:\s*\[DONE\]/;
 export function withUpstreamRequestUrl(
     completion: ChatCompletion,
     requestUrl: URL,
+    requestId?: string,
 ): ChatCompletion {
+    const hidden = { enumerable: false, configurable: true, writable: true };
     Object.defineProperty(completion, "upstreamRequestUrl", {
         value: requestUrl,
-        enumerable: false,
-        configurable: true,
-        writable: true,
+        ...hidden,
+    });
+    Object.defineProperty(completion, "upstreamRequestId", {
+        value: requestId,
+        ...hidden,
     });
     return completion;
 }
@@ -108,6 +115,34 @@ function normalizeMistralContent(
     }
 }
 
+/** Replay reasoning as Mistral's thinking chunk, the reverse of normalizeMistralContent. */
+export function withMistralThinking(messages: ChatMessage[]): ChatMessage[] {
+    return messages.map((message) => {
+        const { reasoning_content: reasoning, ...rest } = message;
+        if (
+            message.role !== "assistant" ||
+            typeof reasoning !== "string" ||
+            !reasoning
+        )
+            return message;
+        const content = Array.isArray(rest.content)
+            ? rest.content
+            : rest.content
+              ? [{ type: "text", text: rest.content }]
+              : [];
+        return {
+            ...rest,
+            content: [
+                {
+                    type: "thinking",
+                    thinking: [{ type: "text", text: reasoning }],
+                },
+                ...content,
+            ],
+        };
+    });
+}
+
 function removeReasoning(completion: Pick<ChatCompletion, "choices">): void {
     for (const choice of completion.choices ?? []) {
         for (const message of [choice.message, choice.delta]) {
@@ -116,6 +151,16 @@ function removeReasoning(completion: Pick<ChatCompletion, "choices">): void {
             delete message.reasoning_content;
             delete message.reasoning_details;
         }
+    }
+}
+
+// Vercel AI Gateway passes the AI SDK's "content-filter" through, for example
+// when Gemini blocks a prompt or answer. Callers and Gen's own checks read
+// OpenAI's "content_filter".
+function openAIContentFilterReason(completion: ChatCompletion) {
+    for (const choice of completion.choices ?? []) {
+        if (choice.finish_reason === "content-filter")
+            choice.finish_reason = "content_filter";
     }
 }
 
@@ -130,6 +175,15 @@ function transformStreamCompletions(
         new TransformStream({
             start(controller) {
                 parser = createParser({
+                    // Keep keepalive comments and reconnect hints on the wire.
+                    onRetry(milliseconds) {
+                        controller.enqueue(
+                            encoder.encode(`retry: ${milliseconds}\n\n`),
+                        );
+                    },
+                    onComment(comment) {
+                        controller.enqueue(encoder.encode(`: ${comment}\n\n`));
+                    },
                     onEvent(event) {
                         let data = event.data;
                         if (data.trim() !== "[DONE]") {
@@ -163,22 +217,6 @@ function transformStreamCompletions(
     );
 }
 
-function extractErrorMessage(details: unknown): string | null {
-    if (typeof details === "string") return details.trim() || null;
-    if (!details || typeof details !== "object") return null;
-
-    const error = (details as { error?: unknown }).error;
-    if (error && typeof error === "object") {
-        const message = (error as { message?: unknown }).message;
-        if (typeof message === "string" && message.trim()) {
-            return message;
-        }
-    }
-
-    const message = (details as { message?: unknown }).message;
-    return typeof message === "string" && message.trim() ? message : null;
-}
-
 /**
  * Some OpenAI-compatible gateways return an upstream rate limit inside an
  * otherwise successful completion. Normalize explicit rate limits and input/
@@ -197,12 +235,12 @@ function responseBodyError(
         if (
             embedded.code !== 429 &&
             embedded.status !== 429 &&
-            apiErrorStatus(details, 502) >= 500
+            classifyTextApiError(details, 502).status === 502
         )
             continue;
 
         return {
-            message: extractErrorMessage(details) ?? undefined,
+            message: extractProviderErrorMessage(details) ?? undefined,
             status:
                 typeof embedded.status === "number"
                     ? embedded.status
@@ -214,6 +252,120 @@ function responseBodyError(
     }
 }
 
+function assertCompletionOk(
+    completion: ChatCompletion,
+    responseBody: string,
+    response: Response,
+    modelName: string,
+    requestUrl: URL,
+): void {
+    const responseError = responseBodyError(completion);
+    if (!responseError) return;
+    const details =
+        typeof responseError === "string"
+            ? { message: responseError }
+            : responseError;
+    const error = new Error(
+        details.message || "Text generation failed",
+    ) as ServiceError;
+    const upstreamStatus =
+        typeof details.status === "number"
+            ? details.status
+            : typeof details.code === "number" &&
+                details.code >= 400 &&
+                details.code <= 599
+              ? details.code
+              : undefined;
+    error.upstreamStatus = upstreamStatus;
+    error.details = details.details ?? details;
+    error.responseBody = responseBody;
+    error.model = modelName;
+    error.requestUrl = requestUrl;
+    error.upstreamHeaders = collectUpstreamHeaders(response.headers);
+    throw Object.assign(
+        error,
+        textProviderRejection(details.details) ??
+            classifyTextApiError(details, upstreamStatus ?? 502),
+    );
+}
+
+/** Catch an opening error while fallback is still possible; replay every byte. */
+async function checkStreamStart(
+    body: ReadableStream<Uint8Array>,
+    response: Response,
+    modelName: string,
+    requestUrl: URL,
+): Promise<ReadableStream<Uint8Array>> {
+    if (!response.headers.get("content-type")?.includes("text/event-stream"))
+        return body;
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    const chunks: Uint8Array[] = [];
+    let bytes = 0;
+    let firstEventSeen = false;
+    let heartbeatSeen = false;
+    let ended = false;
+    const parser = createParser({
+        // Keepalives must reach the caller without waiting for model output.
+        onComment() {
+            heartbeatSeen = true;
+        },
+        onEvent(event) {
+            if (firstEventSeen || heartbeatSeen) return;
+            firstEventSeen = true;
+            const completion = parseJsonSafe(event.data);
+            if (completion && typeof completion === "object") {
+                assertCompletionOk(
+                    completion as ChatCompletion,
+                    event.data,
+                    response,
+                    modelName,
+                    requestUrl,
+                );
+            }
+        },
+    });
+    try {
+        // Bound lookahead for a missing separator or an oversized first event.
+        while (!firstEventSeen && !heartbeatSeen && bytes < 64 * 1024) {
+            const { value, done } = await reader.read();
+            if (done) {
+                ended = true;
+                parser.feed(`${decoder.decode()}\n\n`);
+                break;
+            }
+            chunks.push(value);
+            bytes += value.byteLength;
+            parser.feed(decoder.decode(value, { stream: true }));
+        }
+    } catch (error) {
+        void reader.cancel().catch(() => {});
+        reader.releaseLock();
+        throw withUpstreamContext(error, requestUrl);
+    }
+    return new ReadableStream({
+        start(controller) {
+            for (const chunk of chunks) controller.enqueue(chunk);
+            if (ended) {
+                reader.releaseLock();
+                controller.close();
+            }
+        },
+        async pull(controller) {
+            const { value, done } = await reader.read();
+            if (done) {
+                reader.releaseLock();
+                controller.close();
+            } else controller.enqueue(value);
+        },
+        cancel(reason) {
+            const cancelled = reader.cancel(reason);
+            reader.releaseLock();
+            return cancelled;
+        },
+    });
+}
+
 function createApiError(
     response: Response,
     responseBody: string,
@@ -222,18 +374,17 @@ function createApiError(
     requestUrl: URL,
 ): ServiceError {
     const statusMessage = `${response.status} ${response.statusText}`;
-    const detailMessage = extractErrorMessage(details);
+    const detailMessage = extractProviderErrorMessage(details);
     const error = new Error(
         detailMessage ? `${statusMessage}: ${detailMessage}` : statusMessage,
     ) as ServiceError;
-    error.status = apiErrorStatus(details, response.status);
     error.upstreamStatus = response.status;
     error.details = details;
     error.responseBody = responseBody;
     error.model = modelName;
     error.requestUrl = requestUrl;
     error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-    return error;
+    return Object.assign(error, classifyTextApiError(details, response.status));
 }
 
 function parseJsonSafe(text: string): unknown {
@@ -270,9 +421,11 @@ export async function genericOpenAIClient(
         (options.reasoning as { exclude?: boolean } | undefined)?.exclude ===
             true;
     const normalizeContent = options.modelConfig?.useMistralChatFormat === true;
+    const aiSdkFinishReasons = options.modelConfig?.aiSdkFinishReasons === true;
     const transformCompletion = (completion: ChatCompletion) => {
         if (normalizeContent) normalizeMistralContent(completion);
         if (hideReasoning) removeReasoning(completion);
+        if (aiSdkFinishReasons) openAIContentFilterReason(completion);
     };
     let requestUrl: URL | undefined;
 
@@ -295,17 +448,9 @@ export async function genericOpenAIClient(
         const preparedMessages = prepareMessages(messages);
         const {
             key: _key,
-            additionalHeaders: _additionalHeaders,
             jsonMode: _jsonMode,
-            modelConfig: _modelConfig,
-            modelDef: _modelDef,
-            normalizeFinishReasonAtTokenLimit:
-                _normalizeFinishReasonAtTokenLimit,
-            portkeyGatewayUrl: _portkeyGatewayUrl,
-            requestedModel: _requestedModel,
-            userApiKey: _userApiKey,
             ...cleanedOptions
-        } = options;
+        } = withoutGatewayOptions(options);
         const requestBody = cleanNullAndUndefined({
             model: modelName,
             messages: preparedMessages,
@@ -344,7 +489,7 @@ export async function genericOpenAIClient(
                 : endpoint;
         requestUrl = new URL(endpointUrl);
 
-        const headers = {
+        let headers: Record<string, string> = {
             "Content-Type": "application/json",
             ...additionalHeaders,
         };
@@ -353,11 +498,31 @@ export async function genericOpenAIClient(
 
         let response: Response;
         try {
+            const body = JSON.stringify(requestBody);
+            if (
+                options.modelConfig?.provider === "bedrock" &&
+                typeof options.modelConfig.directEndpoint === "string"
+            ) {
+                const credentials = bedrockCredentials(options.modelConfig);
+                if (!credentials) {
+                    const error = new Error(
+                        "Bedrock credentials are not configured",
+                    ) as ServiceError;
+                    error.status = 500;
+                    throw error;
+                }
+                headers = await signBedrockHeaders(
+                    requestUrl,
+                    body,
+                    headers,
+                    credentials,
+                );
+            }
             response = await fetcher(endpointUrl, {
                 method: "POST",
                 redirect: "manual",
                 headers,
-                body: JSON.stringify(requestBody),
+                body,
             });
         } catch (thrown: unknown) {
             throw withUpstreamContext(thrown, requestUrl);
@@ -395,13 +560,19 @@ export async function genericOpenAIClient(
                     requestUrl,
                 );
             }
+            const checkedBody = await checkStreamStart(
+                response.body,
+                response,
+                modelName,
+                requestUrl,
+            );
             const streamToReturn = ensureOpenAISseDone(
-                hideReasoning || normalizeContent
+                hideReasoning || normalizeContent || aiSdkFinishReasons
                     ? transformStreamCompletions(
-                          response.body,
+                          checkedBody,
                           transformCompletion,
                       )
-                    : response.body,
+                    : checkedBody,
             );
             return withUpstreamRequestUrl(
                 {
@@ -420,6 +591,7 @@ export async function genericOpenAIClient(
                     ],
                 },
                 requestUrl,
+                upstreamRequestId(response.headers),
             );
         }
 
@@ -436,32 +608,7 @@ export async function genericOpenAIClient(
             throw error;
         }
         transformCompletion(data);
-        const responseError = responseBodyError(data);
-        if (responseError) {
-            const errorDetails =
-                typeof responseError === "string"
-                    ? { message: responseError }
-                    : responseError;
-            const error = new Error(
-                errorDetails.message || "Text generation failed",
-            ) as ServiceError;
-            const upstreamStatus =
-                typeof errorDetails.status === "number"
-                    ? errorDetails.status
-                    : typeof errorDetails.code === "number" &&
-                        errorDetails.code >= 400 &&
-                        errorDetails.code <= 599
-                      ? errorDetails.code
-                      : undefined;
-            error.status = apiErrorStatus(errorDetails, upstreamStatus ?? 502);
-            error.upstreamStatus = upstreamStatus;
-            error.details = errorDetails.details ?? errorDetails;
-            error.responseBody = responseBody;
-            error.model = modelName;
-            error.requestUrl = requestUrl;
-            error.upstreamHeaders = collectUpstreamHeaders(response.headers);
-            throw error;
-        }
+        assertCompletionOk(data, responseBody, response, modelName, requestUrl);
         log(
             `[${requestId}] Completed in ${Date.now() - startTime}ms, model: ${data.model || modelName}`,
         );
@@ -477,13 +624,16 @@ export async function genericOpenAIClient(
                     if (message.tool_calls === null) delete message.tool_calls;
                     formattedChoice.message = message;
                 }
-                // Some providers report "stop" even when they returned a tool
-                // call. Keep the compatibility fix without dropping choices.
-                if (formattedChoice.message?.tool_calls?.length) {
+                // Some providers report "stop" (or no reason) even when they
+                // returned a tool call. Keep "length" so truncation stays visible.
+                if (
+                    (formattedChoice.finish_reason ?? "stop") === "stop" &&
+                    formattedChoice.message?.tool_calls?.length
+                ) {
                     formattedChoice.finish_reason = "tool_calls";
                 }
                 if (
-                    _normalizeFinishReasonAtTokenLimit &&
+                    options.normalizeFinishReasonAtTokenLimit &&
                     formattedChoice.finish_reason === "stop" &&
                     typeof options.max_tokens === "number" &&
                     typeof data.usage?.completion_tokens === "number" &&
@@ -503,6 +653,7 @@ export async function genericOpenAIClient(
                 choices,
             },
             requestUrl,
+            upstreamRequestId(response.headers),
         );
     } catch (thrown: unknown) {
         const error = toServiceError(thrown);

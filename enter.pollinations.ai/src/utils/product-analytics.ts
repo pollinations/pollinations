@@ -9,16 +9,17 @@ export type ProductEvent =
     | "checkout_started"
     | "auto_top_up_enabled"
     | "auto_top_up_disabled"
-    // Sign-in is two server-side counts, so the drop-off is measured without
-    // any browser identifier: started when GitHub or Google is requested,
-    // completed when the session exists. flow_id is only the device_code row
-    // id, never a code, token or email.
+    // Sign-in starts when GitHub or Google is requested and completes
+    // when the session exists. Neither event carries a browser identifier.
     | "sign_in_started"
     // The provider sent the user back with a code, so they reached it and
     // approved. Starts that never reach this are lost on the provider's side;
     // returns that never reach sign_in_completed are lost on ours. Connect
     // callbacks land here too; subtract link_completed for the same provider.
     | "sign_in_returned"
+    // A counted return that went to the error page instead, with Better
+    // Auth's reason. Connect callbacks land here too.
+    | "sign_in_failed"
     | "sign_in_completed"
     // A user row was created, so this sign-in was also a signup. Counting it
     // separates new from returning without joining the daily d1_user snapshot.
@@ -30,7 +31,9 @@ export type ProductEvent =
     | "device_token_issued"
     | "polli_harness_on"
     | "link_started"
-    | "link_completed";
+    | "link_completed"
+    // The connected identity already belongs to another Pollinations account.
+    | "link_conflict";
 
 // Signups and fulfilled payments are not recorded here: join d1_user and
 // stripe_event instead.
@@ -45,6 +48,8 @@ export async function captureProductEvent(
     properties: {
         page?: string;
         pack_key?: string;
+        // Device row ID or, on callback returns and failures only, an
+        // opaque tag for one OAuth attempt. Never a code, state or token.
         flow_id?: string;
         client_id?: string;
         key_id?: string;
@@ -57,6 +62,10 @@ export async function captureProductEvent(
         amount_usd?: number;
         // github, google or discord on sign-in, signup and link events.
         provider?: string;
+        // signup_completed only: the private email domain (signup-domains).
+        email_domain?: string;
+        // sign_in_failed only: Better Auth's error code.
+        reason?: string;
     } = {},
 ): Promise<void> {
     try {

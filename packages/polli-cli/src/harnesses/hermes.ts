@@ -56,7 +56,9 @@ const files = (ctx: HarnessContext) => [
 // parseDocument keeps comments and untouched entries intact on rewrite.
 const loadYaml = (path: string) => {
     const doc = parseDocument(readTextIfExists(path) ?? "");
-    if (doc.errors.length) throw doc.errors[0];
+    // Parser errors quote the file, which can hold an API key.
+    if (doc.errors.length)
+        throw new Error(`Cannot parse ${path}; leaving it unchanged.`);
     if (doc.contents === null) doc.contents = doc.createNode({}) as never;
     return doc;
 };
@@ -231,7 +233,7 @@ const hermesInstalled = (ctx: HarnessContext) =>
         join(hermesHome(ctx), "bin", "hermes"),
     ]);
 
-export const hermes: HarnessAdapter = {
+export const hermes = {
     id: ID,
     label: LABEL,
     description: "Configure Hermes Agent to use Pollinations",
@@ -244,15 +246,17 @@ export const hermes: HarnessAdapter = {
                 `Hermes Agent was not found. Install it first: ${INSTALL_HINT}`,
             );
         }
-        const model = options.model ?? DEFAULT_MODEL;
-        await fetchHarnessModels(model);
+        const { model } = await fetchHarnessModels(
+            options.model ?? DEFAULT_MODEL,
+        );
         const apiKey = await resolveHarnessKey(
+            ctx,
             { id: ID, label: LABEL, existingKey: readKey(ctx) },
-            { browser: options.browser },
+            options,
         );
         return configureHermes(ctx, { apiKey, model });
     },
 
     off: disableHermes,
     status: result,
-};
+} satisfies HarnessAdapter;

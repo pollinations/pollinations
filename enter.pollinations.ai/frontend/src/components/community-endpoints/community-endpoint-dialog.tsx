@@ -20,6 +20,7 @@ import {
 } from "@pollinations/ui";
 import { AuthInfoCard } from "@pollinations/ui/auth";
 import { MAX_FALLBACK_TARGETS } from "@shared/community-endpoints.ts";
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import type { ModelInputModality } from "@shared/registry/registry.ts";
 import type { FormEvent, ReactNode } from "react";
 import { useEffect, useState } from "react";
@@ -44,6 +45,7 @@ import { SafetyFeatureSelector } from "./safety-feature-selector.tsx";
 import {
     type ActionState,
     type CommunityEndpointTestResponse,
+    canCheckPrompts,
     type EditableEndpoint,
     type EndpointFormState,
     type EndpointPayload,
@@ -205,7 +207,7 @@ export function CommunityEndpointDialog({
         form.modality !== "text" || form.api === "chat_completions";
 
     function updateForm(key: keyof EndpointFormState, value: string): void {
-        setForm((current) => nextFormState(current, key, value));
+        setForm((current) => nextFormState(current, key, value, isEdit));
         if (
             key === "modality" ||
             key === "name" ||
@@ -479,7 +481,7 @@ export function CommunityEndpointDialog({
             icon={<BeakerIcon />}
             type="submit"
             intent="commit"
-            className="disabled:opacity-50"
+            loading={isSubmitting}
             disabled={!canSubmit}
         >
             {isSubmitting
@@ -557,7 +559,7 @@ export function CommunityEndpointDialog({
                                         {" "}
                                         <InlineLink
                                             href={genDocsUrl(
-                                                "#tag/publish-a-model",
+                                                "/tag/publish-a-model",
                                             )}
                                         >
                                             Read the guide
@@ -796,12 +798,14 @@ export function CommunityEndpointDialog({
                                                         size="sm"
                                                         intent="info"
                                                         className="shrink-0 text-sm"
+                                                        loading={
+                                                            modelListState.status ===
+                                                            "loading"
+                                                        }
                                                         disabled={
                                                             !hasToken ||
                                                             form.url.trim() ===
-                                                                "" ||
-                                                            modelListState.status ===
-                                                                "loading"
+                                                                ""
                                                         }
                                                         onClick={() =>
                                                             void handleFetchModels()
@@ -879,10 +883,9 @@ export function CommunityEndpointDialog({
                                         type="button"
                                         intent="info"
                                         onClick={() => void handleTest()}
+                                        loading={testState.status === "loading"}
                                         disabled={
-                                            !hasToken ||
-                                            form.url.trim() === "" ||
-                                            testState.status === "loading"
+                                            !hasToken || form.url.trim() === ""
                                         }
                                     >
                                         {testState.status === "loading"
@@ -921,14 +924,14 @@ export function CommunityEndpointDialog({
                         <div className="space-y-3">
                             {isShared && (
                                 <ModelFormRow
-                                    label="Accepted Pollen"
+                                    label="Accepted balance"
                                     help={
                                         form.paidOnly
-                                            ? "Paid only: callers must spend Paid Pollen. Use this when your upstream bills per use, so free Quest Pollen cannot cover the price."
-                                            : "Any Pollen: callers can pay with Quest or Paid Pollen."
+                                            ? "Only the paid balance qualifies. At zero price, callers need a positive paid balance. Generation deducts no credit, but safety fees and shared limits still apply."
+                                            : "Callers can use their Quest or paid balance. At zero price, either balance must be positive."
                                     }
                                 >
-                                    <ButtonGroup aria-label="Accepted Pollen">
+                                    <ButtonGroup aria-label="Accepted balance">
                                         <TabButton
                                             active={!form.paidOnly}
                                             onClick={() =>
@@ -943,7 +946,7 @@ export function CommunityEndpointDialog({
                                             {!form.paidOnly && (
                                                 <CheckIcon className="h-3.5 w-3.5" />
                                             )}
-                                            Any Pollen
+                                            Any
                                         </TabButton>
                                         <TabButton
                                             active={form.paidOnly}
@@ -966,14 +969,14 @@ export function CommunityEndpointDialog({
                             )}
                             <ModelFormRow
                                 label="Per-user RPM"
-                                help="Optional. Maximum requests each Pollinations user can send per minute. Decimals are supported (0.5 = one request every 2 minutes). Leave blank for no Pollinations-side limit."
+                                help={`Set a per-account limit for this model. ${FREE_MODEL_LIMITS} Lower limits still apply.`}
                             >
                                 <Input
                                     name="community-per-user-rpm"
                                     aria-label="Per-user RPM value"
                                     type="number"
                                     step="any"
-                                    placeholder="No limit"
+                                    placeholder="Optional"
                                     disabled={isSubmitting}
                                     value={form.perUserRpm}
                                     onChange={(event) =>
@@ -988,9 +991,10 @@ export function CommunityEndpointDialog({
                             </ModelFormRow>
                         </div>
                     </AuthInfoCard>
-                    {!isEndpointAgent && (
+                    {!isEndpointAgent && canCheckPrompts(form.modality) && (
                         <AuthInfoCard>
                             <SafetyFeatureSelector
+                                hasFallbacks={form.fallbacks.length > 0}
                                 value={form.requiredSafetyFeatures}
                                 disabled={isSubmitting}
                                 onChange={(requiredSafetyFeatures) =>
@@ -1018,6 +1022,7 @@ export function CommunityEndpointDialog({
                                             trigger={(open) => (
                                                 <Button
                                                     type="button"
+                                                    intent="neutral"
                                                     aria-label={`Fallback model ${index + 1}: ${selected || "None"}`}
                                                     className="w-full min-w-0 self-stretch justify-between gap-2"
                                                 >
@@ -1064,7 +1069,7 @@ export function CommunityEndpointDialog({
                                                                 className={
                                                                     modelId ===
                                                                     selected
-                                                                        ? "bg-theme-bg-active text-theme-text-strong"
+                                                                        ? "bg-theme-fill text-theme-on-fill"
                                                                         : undefined
                                                                 }
                                                                 onClick={() => {

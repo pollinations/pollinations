@@ -21,6 +21,27 @@ export function toUpstreamError(
     });
 }
 
+/**
+ * A failure after the provider reported a charge still bills that charge,
+ * so tracking settles it instead of releasing the hold at $0.
+ */
+export function chargedError(
+    err: unknown,
+    providerBilling: { units: number; unitCost: number } | undefined,
+): UpstreamError {
+    const error = toUpstreamError(err);
+    if (!providerBilling?.units || error.billedUsage) return error;
+    return new UpstreamError(error.status, {
+        message: error.message,
+        cause: err,
+        upstreamStatus: error.upstreamStatus,
+        responseBody: error.responseBody,
+        errorCode: error.errorCode,
+        billedUsage: { completionImageTokens: 1 },
+        billedPricingInput: { providerBilling },
+    });
+}
+
 export function requireImages(params: Model3dParams, modelLabel: string): void {
     if (params.image.length === 0) {
         throw UpstreamError.fromProvider(400, {
@@ -45,4 +66,17 @@ export async function downloadMesh(url: string): Promise<Buffer> {
         });
     }
     return Buffer.from(await response.arrayBuffer());
+}
+
+export function assertGlb(buffer: Buffer): void {
+    if (
+        buffer.length < 20 ||
+        buffer.toString("ascii", 0, 4) !== "glTF" ||
+        buffer.readUInt32LE(4) !== 2 ||
+        buffer.readUInt32LE(8) !== buffer.length
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: "3D provider returned an invalid GLB file",
+        });
+    }
 }

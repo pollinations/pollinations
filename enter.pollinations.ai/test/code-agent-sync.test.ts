@@ -1,14 +1,36 @@
-import { env } from "cloudflare:test";
+import { createExecutionContext, env } from "cloudflare:test";
 import { runtimeModule, sdkModules } from "virtual:code-agent-sdk";
+import { signAgentRunToken } from "@shared/auth/agent-run-token.ts";
 import { CODE_AGENT_BASE_URL_PLACEHOLDER } from "@shared/community-endpoints.ts";
 import { communityEndpoint } from "@shared/db/better-auth.ts";
-import { createTestUser } from "@shared/test/fixtures/index.ts";
+import {
+    createTestApiKey,
+    createTestUser,
+} from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "../src/index.ts";
 import { adminRoutes } from "../src/routes/admin.ts";
-import { publicAgentSyncRoutes } from "../src/routes/agents.ts";
 
 afterEach(() => vi.unstubAllGlobals());
+
+const bindings = {
+    ...env,
+    ENVIRONMENT: "test",
+    CLOUDFLARE_ACCOUNT_ID: "test-account",
+    CODE_AGENT_DEPLOY_API_TOKEN: "test-deploy-token",
+    CODE_AGENT_DISPATCH_NAMESPACE: "test-code-agents",
+};
+
+const sync = (id: string, key?: string, workerEnv = bindings) =>
+    worker.fetch(
+        new Request(`http://localhost:3000/api/account/agents/${id}/sync`, {
+            method: "POST",
+            headers: key ? { Authorization: `Bearer ${key}` } : {},
+        }),
+        workerEnv,
+        createExecutionContext(),
+    );
 
 describe("code agent sync", () => {
     it.each(["Same description", "Updated description"])(
@@ -17,11 +39,14 @@ describe("code agent sync", () => {
             const id = crypto.randomUUID();
             const commit = "a".repeat(40);
             const repository = "https://github.com/example/agent";
+            const { key, userId } = await createTestApiKey({
+                accountPermissions: ["keys"],
+            });
             await drizzle(env.DB)
                 .insert(communityEndpoint)
                 .values({
                     id,
-                    ownerUserId: await createTestUser(),
+                    ownerUserId: userId,
                     name: "agent",
                     title: "agent",
                     description: "Same description",
@@ -32,6 +57,7 @@ describe("code agent sync", () => {
                         repository,
                         deployedCommitSha: commit,
                     }),
+                    updatedAt: new Date(Date.now() - 60_000),
                 });
 
             const calls: string[] = [];
@@ -64,18 +90,7 @@ describe("code agent sync", () => {
                 return Response.json({ success: true });
             });
 
-            const bindings = {
-                ...env,
-                ENVIRONMENT: "test",
-                CLOUDFLARE_ACCOUNT_ID: "test-account",
-                CODE_AGENT_DEPLOY_API_TOKEN: "test-deploy-token",
-                CODE_AGENT_DISPATCH_NAMESPACE: "test-code-agents",
-            };
-            const response = await publicAgentSyncRoutes.request(
-                `/${id}/sync`,
-                { method: "POST" },
-                bindings,
-            );
+            const response = await sync(id, key);
             expect(response.status).toBe(200);
             expect(await response.json()).toEqual({
                 updated: true,
@@ -93,15 +108,108 @@ describe("code agent sync", () => {
                 ).toBe(source);
             }
 
-            const throttled = await publicAgentSyncRoutes.request(
-                `/${id}/sync`,
-                { method: "POST" },
-                bindings,
-            );
+            const throttled = await sync(id, key);
             expect(throttled.status).toBe(429);
             expect(calls).toHaveLength(4);
         },
     );
+
+    it("deploys once when one agent is synced concurrently", async () => {
+        const id = crypto.randomUUID();
+        const commit = "c".repeat(40);
+        const { key, userId } = await createTestApiKey({
+            accountPermissions: ["keys"],
+        });
+        await drizzle(env.DB)
+            .insert(communityEndpoint)
+            .values({
+                id,
+                ownerUserId: userId,
+                name: "agent",
+                title: "agent",
+                type: "code_agent",
+                baseUrl: CODE_AGENT_BASE_URL_PLACEHOLDER,
+                upstreamModel: id,
+                payload: JSON.stringify({
+                    repository: "https://github.com/example/agent",
+                    deployedCommitSha: commit,
+                }),
+                updatedAt: new Date(Date.now() - 60_000),
+            });
+
+        let deploys = 0;
+        vi.stubGlobal("fetch", async (input) => {
+            const url = String(input);
+            if (url.endsWith("/commits/HEAD")) {
+                return Response.json({ sha: commit });
+            }
+            if (url.startsWith("https://api.github.com/")) {
+                return Response.json({
+                    name: "agent",
+                    full_name: "example/agent",
+                    description: null,
+                    private: false,
+                });
+            }
+            if (url.startsWith("https://raw.githubusercontent.com/")) {
+                return new Response("export default () => new Response('a');");
+            }
+            deploys++;
+            return Response.json({ success: true });
+        });
+
+        const responses = await Promise.all(
+            Array.from({ length: 5 }, () => sync(id, key)),
+        );
+        expect(responses.map((response) => response.status).sort()).toEqual([
+            200, 429, 429, 429, 429,
+        ]);
+        expect(deploys).toBe(1);
+    });
+
+    it("checks ownership and account:keys before the shared sync limit", async () => {
+        const id = crypto.randomUUID();
+        const owner = await createTestApiKey({ accountPermissions: ["keys"] });
+        const unscoped = await createTestApiKey({ userId: owner.userId });
+        const other = await createTestApiKey({ accountPermissions: ["keys"] });
+        await drizzle(env.DB)
+            .insert(communityEndpoint)
+            .values({
+                id,
+                ownerUserId: owner.userId,
+                name: "agent",
+                title: "agent",
+                type: "code_agent",
+                baseUrl: CODE_AGENT_BASE_URL_PLACEHOLDER,
+                upstreamModel: id,
+                payload: JSON.stringify({
+                    repository: "https://github.com/example/agent",
+                    deployedCommitSha: "d".repeat(40),
+                }),
+                updatedAt: new Date(Date.now() - 60_000),
+            });
+        const runToken = await signAgentRunToken({
+            secret: env.BETTER_AUTH_SECRET,
+            parentApiKeyId: owner.id,
+            parentRequestId: crypto.randomUUID(),
+            managedAgentId: id,
+        });
+        const limit = vi.fn(async ({ key }: { key: string }) => ({
+            success: key !== "agent-sync:all",
+        }));
+        const flooded = { ...bindings, ACTION_RATE_LIMITER: { limit } };
+        vi.stubGlobal("fetch", vi.fn());
+
+        expect((await sync(id, undefined, flooded)).status).toBe(401);
+        expect((await sync(id, unscoped.key, flooded)).status).toBe(403);
+        expect((await sync(id, runToken, flooded)).status).toBe(403);
+        expect((await sync(id, other.key, flooded)).status).toBe(404);
+        expect(limit).not.toHaveBeenCalledWith({ key: "agent-sync:all" });
+        const response = await sync(id, owner.key, flooded);
+        expect(response.status).toBe(429);
+        expect(response.headers.get("Retry-After")).toBe("60");
+        expect(fetch).not.toHaveBeenCalled();
+    });
 });
 
 describe("admin code agent redeploy", () => {

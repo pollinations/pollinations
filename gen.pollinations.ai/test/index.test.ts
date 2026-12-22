@@ -32,6 +32,7 @@ function envWithEnter(
             fetch: async () => new Response("Not Found", { status: 404 }),
         } as unknown as Fetcher,
         ENTER: { fetch } as unknown as Fetcher,
+        TINYBIRD_GEN_STATS_READ_TOKEN: env.TINYBIRD_GEN_STATS_READ_TOKEN,
         ENVIRONMENT: "test",
         LOG_LEVEL: "debug",
         LOG_FORMAT: "text",
@@ -72,6 +73,14 @@ async function optionsWorker(
 }
 
 describe("gen worker routing", () => {
+    it("redirects the old Connect script URL to the pinned CDN bundle", async () => {
+        const response = await fetchWorker("/connect.js");
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toBe(
+            "https://cdn.jsdelivr.net/npm/@pollinations/ui@0.1.0-alpha.41/dist/connect.js",
+        );
+    });
+
     it("returns 401 for unauthenticated generation cache misses", async () => {
         const ctx = createExecutionContext();
         const response = await worker.fetch(
@@ -90,7 +99,7 @@ describe("gen worker routing", () => {
             error: {
                 code: "UNAUTHORIZED",
                 message:
-                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys",
+                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys. From a terminal, run `npx @pollinations/cli auth login --no-browser` and have the user approve the link it prints",
             },
         });
         await waitOnExecutionContext(ctx);
@@ -117,10 +126,84 @@ describe("gen worker routing", () => {
             error: {
                 code: "UNAUTHORIZED",
                 message:
-                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys",
+                    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys. From a terminal, run `npx @pollinations/cli auth login --no-browser` and have the user approve the link it prints",
             },
         });
         await waitOnExecutionContext(ctx);
+    });
+
+    it("lists registered GPU workers only with the GPU token", async () => {
+        const gpuAuth = { authorization: `Bearer ${env.PLN_GPU_TOKEN}` };
+        const registered = await fetchWorker("/register", env, {
+            method: "POST",
+            headers: { ...gpuAuth, "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", type: "flux" }),
+        });
+        expect(registered.status).toBe(200);
+
+        const anonymous = await fetchWorker("/register", env);
+        expect(anonymous.status).toBe(401);
+        await expect(anonymous.json()).resolves.toEqual({
+            success: false,
+            message: "Unauthorized",
+        });
+
+        const listed = await fetchWorker("/register", env, {
+            headers: gpuAuth,
+        });
+        expect(listed.status).toBe(200);
+        await expect(listed.json()).resolves.toContainEqual(
+            expect.objectContaining({
+                type: "flux",
+                url: "https://worker.test",
+            }),
+        );
+    });
+
+    it("rejects incomplete or mistyped tunnel health reports", async () => {
+        const report = {
+            url: "https://dreamshaper-backend.test",
+            type: "sana",
+            directUrl: "https://dreamshaper-backup.test",
+        };
+        for (const body of [
+            report,
+            { ...report, tunnelHealthy: "false" },
+            { ...report, type: "unknown", tunnelHealthy: false },
+            { ...report, directUrl: 42, tunnelHealthy: false },
+        ]) {
+            const response = await fetchWorker("/register", env, {
+                method: "POST",
+                headers: {
+                    authorization: `Bearer ${env.PLN_GPU_TOKEN}`,
+                    "content-type": "application/json",
+                },
+                body: JSON.stringify(body),
+            });
+            expect(response.status).toBe(400);
+        }
+    });
+
+    it("accepts either GPU token during a rotation", async () => {
+        const rotating = { ...env, PLN_GPU_TOKEN: "new-token, old-token, " };
+        const status = async (token: string) =>
+            (
+                await fetchWorker("/register", rotating, {
+                    headers: { authorization: `Bearer ${token}` },
+                })
+            ).status;
+
+        expect(await status("new-token")).toBe(200);
+        expect(await status("old-token")).toBe(200);
+        expect(await status("new-token, old-token")).toBe(401);
+        expect(await status(env.PLN_GPU_TOKEN)).toBe(401);
+
+        const blank = await fetchWorker("/register", rotating, {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body: JSON.stringify({ url: "https://worker.test", token: " " }),
+        });
+        expect(blank.status).toBe(401);
     });
 
     it("accepts a 28 MiB inline-image chat body before authentication", async () => {
@@ -149,7 +232,7 @@ describe("gen worker routing", () => {
         expect(response.status).toBe(401);
     });
 
-    it("reports the 32 MiB limit for oversized chat bodies", async () => {
+    it("reports the compact-body limit for oversized chat bodies", async () => {
         const body = JSON.stringify({
             model: "openai/gpt-5-nano",
             messages: [{ role: "user", content: "A".repeat(33 * 1024 * 1024) }],
@@ -165,8 +248,55 @@ describe("gen worker routing", () => {
 
         expect(response.status).toBe(413);
         await expect(response.json()).resolves.toMatchObject({
-            error: { message: "Request body exceeds the 32 MiB limit" },
+            error: {
+                message: expect.stringContaining(
+                    "Request body exceeds the 16 MiB limit after media offload.",
+                ),
+            },
         });
+    });
+
+    // These routes read the body before authentication, so an anonymous
+    // caller must not be able to make the isolate buffer an oversized one.
+    // Each refusal says what to do instead.
+    it.for([
+        ["/v1/audio/voice-changer", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/voice-isolator", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/audio/speech", 1024 * 1024, "polli upload"],
+        ["/v1/audio/speech/with-timestamps", 1024 * 1024, "polli upload"],
+        ["/alpha/audio/stem-separation", 51 * 1024 * 1024, "compress the file"],
+        ["/v1/images/edits", 32 * 1024 * 1024, "polli upload"],
+        ["/v1/images/generations", 32 * 1024 * 1024, "polli upload"],
+        ["/3d/cube", 1024 * 1024, "polli upload"],
+        ["/register", 64 * 1024, "Send only the url and type fields"],
+    ] as const)(
+        "refuses an oversized anonymous body on %s",
+        async ([path, limit, hint]) => {
+            const post = (length: number) =>
+                fetchWorker(path, env, {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        "Content-Length": String(length),
+                    },
+                    body: "{",
+                });
+
+            expect((await post(limit)).status).not.toBe(413);
+            const refused = await post(limit + 1);
+            expect(refused.status).toBe(413);
+            expect(await refused.text()).toContain(hint);
+        },
+    );
+
+    it("refuses an oversized upload streamed without Content-Length", async () => {
+        const response = await fetchWorker("/v1/images/edits", env, {
+            method: "POST",
+            headers: { "Content-Type": "multipart/form-data; boundary=x" },
+            body: new Blob([new Uint8Array(32 * 1024 * 1024 + 1)]).stream(),
+        });
+
+        expect(response.status).toBe(413);
     });
 
     it("serves root metadata for social previews", async () => {
@@ -177,13 +307,32 @@ describe("gen worker routing", () => {
         expect(response.headers.get("X-Robots-Tag")).toBeNull();
 
         const html = await response.text();
-        expect(html).toContain("<title>Docs | pollinations.ai</title>");
+        expect(html).toContain(
+            "<title>AI API Docs for Images, Text, Video and Audio | pollinations.ai</title>",
+        );
         expect(html).toContain('http-equiv="refresh" content="0;url=/docs"');
         expect(html).toContain(
             'property="og:image" content="https://staging.gen.pollinations.ai/og-image.png"',
         );
         expect(html).toContain('rel="manifest" href="/manifest.webmanifest"');
     });
+
+    it.each(["/", "/docs", "/docs/llm.txt", "/llms.txt", "/sitemap.xml"])(
+        "excludes staging %s from indexing while keeping production indexable",
+        async (path) => {
+            for (const environment of ["staging", "production"] as const) {
+                const response = await fetchWorker(path, {
+                    ...envWithEnter(),
+                    ENVIRONMENT: environment,
+                });
+
+                expect(response.status).toBe(200);
+                expect(response.headers.get("X-Robots-Tag")).toBe(
+                    environment === "staging" ? "noindex, nofollow" : null,
+                );
+            }
+        },
+    );
 
     it("serves gen's icons after the routes", async () => {
         // Like Cloudflare's asset server: 405 for methods other than GET/HEAD.
@@ -207,6 +356,27 @@ describe("gen worker routing", () => {
         expect(post.status).toBe(404);
     });
 
+    it("answers 405 with Allow for a known path called with the wrong method", async () => {
+        for (const [path, method, allow] of [
+            ["/v1/chat/completions", "GET", "POST"],
+            ["/v1/images/generations", "DELETE", "POST"],
+            ["/v1/models", "POST", "GET, HEAD"],
+            ["/image/a%20cat", "POST", "GET, HEAD"],
+        ]) {
+            const response = await fetchWorker(path, envWithEnter(), {
+                method,
+            });
+            expect(response.status, `${method} ${path}`).toBe(405);
+            expect(response.headers.get("Allow")).toBe(allow);
+            const body = (await response.json()) as {
+                error: { code: string };
+            };
+            expect(body.error.code).toBe("METHOD_NOT_ALLOWED");
+        }
+
+        expect((await fetchWorker("/v1/no-such-endpoint")).status).toBe(404);
+    });
+
     it("serves the docs web app manifest", async () => {
         const response = await fetchWorker("/manifest.webmanifest");
 
@@ -222,7 +392,7 @@ describe("gen worker routing", () => {
             icons: { src: string; purpose?: string }[];
         };
         expect(manifest).toMatchObject({
-            name: "Docs | pollinations.ai",
+            name: "AI API Docs for Images, Text, Video and Audio | pollinations.ai",
             short_name: "Docs",
             start_url: "/docs",
         });
@@ -297,7 +467,7 @@ describe("gen worker routing", () => {
         );
     });
 
-    it("serves a minimal sitemap for the public pages", async () => {
+    it("lists the docs home and every docs section in the sitemap", async () => {
         const response = await fetchWorker("/sitemap.xml");
 
         expect(response.status).toBe(200);
@@ -315,10 +485,13 @@ describe("gen worker routing", () => {
         const locs = [...body.matchAll(/<loc>([^<]+)<\/loc>/g)].map(
             (match) => match[1],
         );
-        expect(locs).toEqual([
-            "https://staging.gen.pollinations.ai/",
-            "https://staging.gen.pollinations.ai/docs",
-        ]);
+        expect(locs[0]).toBe("https://staging.gen.pollinations.ai/docs");
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/pollinations-pay",
+        );
+        expect(locs).toContain(
+            "https://staging.gen.pollinations.ai/docs/tag/image",
+        );
     });
 
     it("serves llms-full.txt with the full guide and CLI skill in one file", async () => {
@@ -339,6 +512,33 @@ describe("gen worker routing", () => {
         expect(await llms.text()).toContain("/llms-full.txt");
     });
 
+    it.each([
+        ["https://gen.pollinations.ai", "https://enter.pollinations.ai"],
+        ["https://gen.pollinations.dev", "https://enter.pollinations.dev"],
+        [
+            "https://dev.gen.pollinations.ai",
+            "https://dev.enter.pollinations.ai",
+        ],
+    ])(
+        "keeps agent index account links on the same tier as %s",
+        async (origin, enterOrigin) => {
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(`${origin}/llms.txt`),
+                envWithEnter(),
+                ctx,
+            );
+            await waitOnExecutionContext(ctx);
+            expect(response.status).toBe(200);
+            const body = await response.text();
+            expect(body).toContain(
+                `[Create a secret key](${enterOrigin}/keys)`,
+            );
+            expect(body).toContain(`[Balance](${enterOrigin}/pollen)`);
+            expect(body).toContain(`[OpenAPI schema](${origin}/openapi.json)`);
+        },
+    );
+
     it("serves an agent index with reachable plain-text CLI and API guides", async () => {
         const index = await fetchWorker("/llms.txt");
         expect(index.status).toBe(200);
@@ -350,7 +550,7 @@ describe("gen worker routing", () => {
             "/docs/polli-skill.md",
             "/docs/polli-tasks.md",
             "/docs/llm.txt",
-            "/docs/llm.txt?section=byop",
+            "/docs/llm.txt?section=pollinations-pay",
             "/docs/llm.txt?section=publish-an-agent",
             "/docs/llm.txt?section=publish-a-model",
             "/docs/llm.txt?section=sandboxes",
@@ -398,7 +598,7 @@ describe("gen worker routing", () => {
         const [polli, apiSkill, byopSkill] = body.skills;
         expect(polli.description).toMatch(/^Generate images/);
         expect(apiSkill.description).toMatch(/without installing/);
-        expect(byopSkill.description).toMatch(/Bring Your Own Pollen/);
+        expect(byopSkill.description).toMatch(/Pollinations Pay/);
         expect(
             body.skills.find((skill) => skill.name === "pollinations-sdk")
                 ?.description,
@@ -447,6 +647,22 @@ describe("gen worker routing", () => {
         ]) {
             expect(llms).toContain(`/.well-known/agent-skills/${path}`);
         }
+    });
+
+    it("points agents at a first call that needs no account", async () => {
+        // The published skill promised a keyless image on gen.pollinations.ai.
+        // A fresh prompt there needs a key, so an agent following the skill
+        // got a 401 on its first call. These documents must point at the Free
+        // API Classic route, which answers without one.
+        const classicRoute = "https://image.pollinations.ai/prompt/";
+        const llms = await (await fetchWorker("/llms.txt")).text();
+        expect(llms).toContain(classicRoute);
+        const skill = await fetchWorker(
+            "/.well-known/agent-skills/pollinations-api/SKILL.md",
+        );
+        expect(await skill.text()).toContain(classicRoute);
+        const quickStart = await (await fetchWorker("/docs/llm.txt")).text();
+        expect(quickStart).toContain(classicRoute);
     });
 
     it("publishes an RFC 9727 API catalog and links it from llms.txt", async () => {
@@ -503,6 +719,34 @@ describe("gen worker routing", () => {
         expect(agentHome.headers.get("Vary")).toBe("Accept");
         expect(await agentHome.text()).toMatch(/^# Pollinations\n/);
 
+        const caseInsensitive = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "Text/Markdown" },
+        });
+        expect(caseInsensitive.headers.get("Content-Type")).toBe(
+            "text/markdown; charset=utf-8",
+        );
+
+        const rejectedMarkdown = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/html, text/markdown;q=0" },
+        });
+        expect(rejectedMarkdown.headers.get("Content-Type")).toContain(
+            "text/html",
+        );
+
+        const htmlPreferred = await fetchWorker("/", envWithEnter(), {
+            headers: { Accept: "text/markdown;q=0.1, text/html;q=0.9" },
+        });
+        expect(htmlPreferred.headers.get("Content-Type")).toContain(
+            "text/html",
+        );
+
+        const markdownPreferred = await fetchWorker("/docs", envWithEnter(), {
+            headers: { Accept: "text/markdown;q=0.9, text/html;q=0.1" },
+        });
+        expect(markdownPreferred.headers.get("Content-Type")).toBe(
+            "text/markdown; charset=utf-8",
+        );
+
         const browserHome = await fetchWorker("/", envWithEnter(), {
             headers: { Accept: "text/html,application/xhtml+xml,*/*;q=0.8" },
         });
@@ -531,6 +775,35 @@ describe("gen worker routing", () => {
             "https://staging.gen.pollinations.ai/api/account/keys?limit=10",
         );
         expect(response.headers.get("X-Robots-Tag")).toBe("noindex, nofollow");
+    });
+
+    it("keeps account paths inside /account", async () => {
+        let proxiedUrl: string | undefined;
+        const env = envWithEnter(async (request) => {
+            proxiedUrl = new Request(request).url;
+            return new Response("enter");
+        });
+
+        for (const path of [
+            "/account/%2e%2e/x402/keys",
+            "/account/%2E%2E/x402/keys",
+            "/account/.%2e/x402/keys",
+            "/account/../x402/keys",
+        ]) {
+            // Cloudflare passes the path as sent; new Request() would resolve
+            // the dot segments before the worker sees them.
+            const request = new Request(
+                "https://staging.gen.pollinations.ai/account/x",
+            );
+            Object.defineProperty(request, "url", {
+                value: `https://staging.gen.pollinations.ai${path}`,
+            });
+            const ctx = createExecutionContext();
+            const response = await worker.fetch(request, env, ctx);
+            await waitOnExecutionContext(ctx);
+            expect(response.status, path).toBe(404);
+        }
+        expect(proxiedUrl).toBeUndefined();
     });
 
     it("forwards account root to enter unchanged", async () => {
@@ -625,25 +898,14 @@ describe("gen worker routing", () => {
         expect(models.every((m) => m.category === "video")).toBe(true);
     });
 
-    it("lists DreamShaper with the sana alias and flat per-image pricing", async () => {
+    it("keeps the hidden DreamShaper out of /image/models", async () => {
         const response = await fetchWorker("/image/models", envWithEnter());
 
         expect(response.status).toBe(200);
-        const models = (await response.json()) as {
-            name: string;
-            aliases?: string[];
-            pricing: Record<string, string>;
-        }[];
-        expect(
-            models.find((model) => model.name === "lykon/dreamshaper-8-lcm"),
-        ).toMatchObject({
-            name: "lykon/dreamshaper-8-lcm",
-            aliases: ["sana", "dreamshaper"],
-            pricing: {
-                completionImageTokens: "0.0001",
-                currency: "pollen",
-            },
-        });
+        const models = (await response.json()) as { name: string }[];
+        expect(models.map((model) => model.name)).not.toContain(
+            "lykon/dreamshaper-8-lcm",
+        );
     });
 
     it("lists Recraft vector with aliases, modalities, and flat pricing", async () => {
@@ -738,6 +1000,32 @@ describe("gen worker routing", () => {
             envWithEnter(),
         );
         expect(await retrieved.json()).toMatchObject({ paid_only: true });
+    });
+
+    it("marks flat-rate billing on the OpenAI-compatible model list", async () => {
+        const response = await fetchWorker("/v1/models", envWithEnter());
+        const models = (await response.json()) as {
+            data: { id: string; flat_rate?: boolean }[];
+        };
+        // Flat-rate services bill per request, not per token; the richer
+        // `/models` listing already exposes this and callers picking between
+        // per-token and per-request pricing need it on this endpoint too.
+        const flatRateModel = models.data.find(
+            (model) => model.id === "google/lyria-3.5",
+        );
+        expect(flatRateModel?.flat_rate).toBe(true);
+        // Token-billed models omit the flag entirely.
+        const tokenModel = models.data.find(
+            (model) => model.id === "openai/gpt-5-nano",
+        );
+        expect(tokenModel).toBeDefined();
+        expect(tokenModel).not.toHaveProperty("flat_rate");
+
+        const retrieved = await fetchWorker(
+            "/v1/models/google/lyria-3.5",
+            envWithEnter(),
+        );
+        expect(await retrieved.json()).toMatchObject({ flat_rate: true });
     });
 
     it.each(["/models", "/audio/models"] as const)(
@@ -853,23 +1141,18 @@ describe("gen worker routing", () => {
         ]);
     });
 
-    it("publishes Sonar as the only Perplexity model", async () => {
+    it("publishes a single canonical Perplexity Sonar model", async () => {
         const response = await fetchWorker("/text/models", envWithEnter());
 
         expect(response.status).toBe(200);
         const models = (await response.json()) as {
             name: string;
             title?: string;
-            description?: string;
         }[];
 
         expect(
-            models.find((model) => model.name === "perplexity/sonar"),
-        ).toMatchObject({
-            title: "Perplexity Sonar Fast Search",
-            description:
-                "Quick web searches with cited answers; keeps it brief",
-        });
+            models.find((model) => model.name === "perplexity/sonar")?.title,
+        ).toBe("Sonar Fast Search");
         // Sonar Pro and Reasoning Pro retired into aliases of Sonar. Other
         // Perplexity models, such as decision models, may use the prefix.
         expect(
@@ -993,7 +1276,11 @@ describe("model status", () => {
             expect(url.pathname).toBe("/v0/pipes/model_route_health.json");
             expect(url.searchParams.get("minutes")).toBe("15");
             expect(url.searchParams.get("traffic")).toBe(traffic);
-            expect(init.cf).toEqual({ cacheTtl: 60, cacheEverything: true });
+            expect(url.searchParams.has("token")).toBe(false);
+            expect(init.cf).toEqual({
+                cacheEverything: true,
+                cacheTtlByStatus: { "200-299": 60, "300-599": -1 },
+            });
         },
     );
 
@@ -1029,6 +1316,65 @@ describe("model status", () => {
         expect(await response.json()).toEqual({ error: "upstream exploded" });
     });
 
+    it("proxies allowlisted public stats pipes with only their declared params", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(Response.json({ data: [{ app: "a" }] }));
+
+        const response = await fetchWorker(
+            "/stats/app_top_weekly?limit=5&token=x&offset=9",
+        );
+        expect(response.status).toBe(200);
+        expect(response.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
+        );
+        expect(await response.json()).toEqual({ data: [{ app: "a" }] });
+
+        const [url, init] = upstream.mock.calls[0] as [URL, { cf?: unknown }];
+        expect(url.pathname).toBe("/v0/pipes/app_top_weekly.json");
+        expect(url.searchParams.get("limit")).toBe("5");
+        expect(url.searchParams.get("offset")).toBeNull();
+        expect(url.searchParams.has("token")).toBe(false);
+        expect(init).toMatchObject({
+            headers: {
+                Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,
+            },
+            redirect: "manual",
+        });
+        expect(init.cf).toEqual({
+            cacheEverything: true,
+            cacheTtlByStatus: { "200-299": 300, "300-599": -1 },
+        });
+    });
+
+    it.each([
+        "app_top_weekly?limit=abc",
+        "app_top_weekly?limit=0",
+        "app_top_weekly?limit=256",
+        "weekly_health_stats?weeks_back=13",
+        "weekly_health_stats?start_date=invalid",
+        "weekly_health_stats?start_date=2026-13-45",
+        "weekly_health_stats?start_date=2026-02-30",
+        "app_directory_public?limit=-1",
+    ])(
+        "rejects invalid values before contacting Tinybird: %s",
+        async (path) => {
+            const upstream = vi.spyOn(globalThis, "fetch");
+            const response = await fetchWorker(`/stats/${path}`);
+            expect(response.status).toBe(400);
+            expect(upstream).not.toHaveBeenCalled();
+        },
+    );
+
+    it("rejects pipes outside the public stats allowlist", async () => {
+        const upstream = vi.spyOn(globalThis, "fetch");
+        for (const pipe of ["generation_event_v2", "constructor", "toString"]) {
+            const response = await fetchWorker(`/stats/${pipe}`);
+            expect(response.status).toBe(404);
+        }
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
     it("serves the 7-day model usage stats the dashboard prices models with", async () => {
         await env.KV.delete("model-stats-v3");
         const stats = { data: [{ model: "test", avg_cost_usd: 0.001 }] };
@@ -1042,9 +1388,51 @@ describe("model status", () => {
             "public, max-age=300",
         );
         expect(await response.json()).toEqual(stats);
-        expect(String(upstream.mock.calls[0]?.[0])).toContain(
-            "/v0/pipes/public_model_stats.json",
+        const url = new URL(String(upstream.mock.calls[0]?.[0]));
+        expect(url.pathname).toBe("/v0/pipes/public_model_stats.json");
+        expect(url.searchParams.get("limit")).toBe("5000");
+        expect(url.searchParams.has("token")).toBe(false);
+        expect(upstream.mock.calls[0]?.[1]).toMatchObject({
+            headers: {
+                Authorization: `Bearer ${env.TINYBIRD_GEN_STATS_READ_TOKEN}`,
+            },
+            redirect: "manual",
+        });
+    });
+
+    it("skips Tinybird when the stats credential is missing", async () => {
+        await env.KV.delete("model-stats-v3");
+        const upstream = vi.spyOn(globalThis, "fetch");
+        const response = await fetchWorker("/models/stats", {
+            ...envWithEnter(),
+            KV: env.KV,
+            TINYBIRD_GEN_STATS_READ_TOKEN: "",
+        });
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(await response.json()).toEqual({ data: [] });
+        expect(upstream).not.toHaveBeenCalled();
+    });
+
+    it("retries model usage stats after a failed read instead of caching it", async () => {
+        await env.KV.delete("model-stats-v3");
+        // A successful empty result is still cacheable.
+        const stats = { data: [], rows: 0 };
+        vi.spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response(null, { status: 429 }))
+            .mockResolvedValueOnce(Response.json(stats));
+
+        const bindings = { ...envWithEnter(), KV: env.KV };
+
+        const failed = await fetchWorker("/models/stats", bindings);
+        expect(failed.headers.get("Cache-Control")).toBe("no-store");
+        expect(await failed.json()).toEqual({ data: [] });
+        expect(await env.KV.get("model-stats-v3")).toBeNull();
+
+        const retried = await fetchWorker("/models/stats", bindings);
+        expect(retried.headers.get("Cache-Control")).toBe(
+            "public, max-age=300",
         );
+        expect(await retried.json()).toEqual(stats);
     });
 });
 
@@ -1968,6 +2356,91 @@ fixtureTest(
         await waitOnExecutionContext(ctx);
         expect(calls).toEqual(
             expect.arrayContaining([referenceAudioUrl, uploadUrl, composeUrl]),
+        );
+    },
+);
+
+fixtureTest(
+    "ends a music model list on the first compose failure after a paid reference upload",
+    async ({ paidApiKey }) => {
+        const calls: string[] = [];
+        const events: Record<string, unknown>[] = [];
+        const referenceAudioUrl =
+            "https://cdn.example.com/test-music-reference";
+        const uploadUrl = "https://api.elevenlabs.io/v1/music/upload";
+        const composeUrl = "https://api.elevenlabs.io/v1/music";
+
+        vi.spyOn(globalThis, "fetch").mockImplementation(
+            async (input, init) => {
+                const request = new Request(input, init);
+                calls.push(request.url);
+                if (request.url === referenceAudioUrl) {
+                    return new Response(new Uint8Array([73, 68, 51, 4]), {
+                        headers: { "Content-Type": "audio/mpeg" },
+                    });
+                }
+                if (request.url === uploadUrl) {
+                    return Response.json({
+                        song_id: "reference-song",
+                        composition_plan: {
+                            chunks: [{ duration_ms: 20_000 }],
+                        },
+                    });
+                }
+                if (request.url === composeUrl) {
+                    return new Response("upstream busy", { status: 503 });
+                }
+                if (request.url.startsWith("http://localhost:7181/v0/events")) {
+                    for (const line of (await request.text()).split("\n")) {
+                        if (line) events.push(JSON.parse(line));
+                    }
+                    return Response.json({});
+                }
+                if (
+                    request.url.startsWith(
+                        "https://api.europe-west2.gcp.tinybird.co/v0/pipes/public_model_stats.json",
+                    ) ||
+                    request.url.startsWith("http://localhost:7181/")
+                ) {
+                    return Response.json({ data: [] });
+                }
+                throw new Error(`Unexpected fetch: ${request.url}`);
+            },
+        );
+
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://staging.gen.pollinations.ai/v1/audio/speech", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${paidApiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: "elevenlabs/music-v2,elevenlabs/music-v2",
+                    input: "warm indie disco",
+                    duration: 30,
+                    reference_audio: referenceAudioUrl,
+                }),
+            }),
+            withInlineGenerationCoordinator({
+                ...env,
+                ELEVENLABS_API_KEY: "test-eleven-key",
+            } as unknown as CloudflareBindings),
+            ctx,
+        );
+
+        expect(response.status).toBe(503);
+        await response.text();
+        await waitOnExecutionContext(ctx);
+        // The second list entry would pay for another upload nobody is billed for.
+        expect(calls.filter((url) => url === uploadUrl)).toHaveLength(1);
+        expect(calls.filter((url) => url === composeUrl)).toHaveLength(1);
+        expect(events).toContainEqual(
+            expect.objectContaining({
+                isBilledUsage: true,
+                tokenCountPromptAudioSeconds: 20,
+            }),
         );
     },
 );
@@ -3082,7 +3555,7 @@ fixtureTest(
 
 fixtureTest(
     "routes GPT Transcribe through Azure with duration usage",
-    async ({ apiKey }) => {
+    async ({ paidApiKey: apiKey }) => {
         const endpoint =
             "https://myceli-prod-swedencentral.openai.azure.com/openai/deployments/test-gpt-transcribe/audio/transcriptions?api-version=2025-04-01-preview";
         const calls: string[] = [];

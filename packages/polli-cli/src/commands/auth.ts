@@ -1,8 +1,10 @@
 import { Command, Option } from "commander";
 import { ApiError, gen } from "../lib/api.js";
 import {
+    authTarget,
     clearCredentials,
     ENTER_URL,
+    envApiKey,
     LOGIN_CLIENT_ID,
     resolveApiKey,
     saveCredentials,
@@ -10,6 +12,7 @@ import {
 import {
     ExitSignal,
     fail,
+    formatDollars,
     getOutputMode,
     printError,
     printInfo,
@@ -26,7 +29,14 @@ type LoginOptions = {
 
 interface ProfileResponse {
     githubUsername?: string | null;
+    // Returned only for keys with account:profile, which device login grants.
+    name?: string | null;
     image?: string | null;
+}
+
+// Accounts without a linked GitHub (e.g. Google sign-in) still have a name.
+function profileName(profile: ProfileResponse): string {
+    return profile.githubUsername ?? profile.name ?? "unknown";
 }
 
 interface BalanceResponse {
@@ -51,30 +61,50 @@ interface DeviceTokenResponse {
 async function pollForToken(
     deviceCode: string,
     interval: number,
-    expiresIn: number,
+    deadline: number,
 ): Promise<DeviceTokenResponse> {
-    const deadline = Date.now() + expiresIn * 1000;
-    const pollMs = Math.max(interval, 5) * 1000;
+    let pollMs = Math.max(interval, 5) * 1000;
 
-    while (Date.now() < deadline) {
+    while (Date.now() + pollMs < deadline) {
         await new Promise((r) => setTimeout(r, pollMs));
 
-        const res = await fetch(`${ENTER_URL}/api/device/token`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-                device_code: deviceCode,
-                grant_type: "urn:ietf:params:oauth:grant-type:device_code",
-            }),
-        });
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) break;
 
-        const body = (await res.json()) as DeviceTokenResponse;
-        if (res.ok && body.access_token) return body;
-        if (
-            body.error === "authorization_pending" ||
-            body.error === "slow_down"
-        )
+        // Bound each request (including its body) by the code's remaining
+        // lifetime. RFC 8628 §3.5 calls for slower polling after a timeout.
+        const controller = new AbortController();
+        const timeout = setTimeout(
+            () => controller.abort(),
+            Math.min(15_000, remaining),
+        );
+        let body: DeviceTokenResponse;
+        try {
+            const res = await fetch(`${ENTER_URL}/api/device/token`, {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({
+                    device_code: deviceCode,
+                    grant_type: "urn:ietf:params:oauth:grant-type:device_code",
+                }),
+                signal: controller.signal,
+            });
+            body = (await res.json()) as DeviceTokenResponse;
+            if (res.ok && body.access_token) return body;
+        } catch (error) {
+            if (!controller.signal.aborted && !(error instanceof TypeError)) {
+                throw error;
+            }
+            pollMs *= 2;
             continue;
+        } finally {
+            clearTimeout(timeout);
+        }
+        if (body.error === "slow_down") {
+            pollMs += 5_000;
+            continue;
+        }
+        if (body.error === "authorization_pending") continue;
         return body;
     }
 
@@ -82,14 +112,15 @@ async function pollForToken(
 }
 
 function storeKey(key: string): void {
-    const keyType = key.startsWith("sk_") ? "sk" : "pk";
-    saveCredentials({ apiKey: key, keyType });
+    saveCredentials({ apiKey: key });
 }
 
 function assertApiKey(key: string): string {
     const trimmed = key.trim();
-    if (!trimmed.startsWith("pk_") && !trimmed.startsWith("sk_")) {
-        printError("Invalid key format. Must start with pk_ or sk_");
+    if (!trimmed.startsWith("sk_")) {
+        printError(
+            "Invalid key format. Must start with sk_; pk_ App Keys only identify an app",
+        );
         throw new ExitSignal(1);
     }
     return trimmed;
@@ -146,7 +177,7 @@ async function fetchProfileLabel(key: string): Promise<string | null> {
         apiKey: key,
     }).catch(() => null);
     if (!profile) return null;
-    return `Logged in as ${profile.githubUsername ?? "unknown"}`;
+    return `Logged in as ${profileName(profile)}`;
 }
 
 /** Run the browser device flow, store the resulting key, and return it. */
@@ -160,7 +191,7 @@ export async function loginWithDeviceFlow(
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
             client_id: LOGIN_CLIENT_ID,
-            scope: "generate profile usage keys machines",
+            scope: "generate profile usage machines",
         }),
     }).catch((err) => {
         printError(
@@ -169,7 +200,7 @@ export async function loginWithDeviceFlow(
         printInfo(
             "Fallback: printf '%s' '<your-key>' | polli auth login --with-token",
         );
-        printInfo("Get your key at: https://enter.pollinations.ai/keys");
+        printInfo(`Get your key at: ${ENTER_URL}/keys`);
         throw new ExitSignal(1);
     });
 
@@ -181,6 +212,7 @@ export async function loginWithDeviceFlow(
     }
 
     const deviceResp = (await res.json()) as DeviceCodeResponse;
+    const deadline = Date.now() + deviceResp.expires_in * 1000;
 
     const url = deviceResp.verification_uri_complete;
     process.stderr.write(
@@ -198,7 +230,7 @@ export async function loginWithDeviceFlow(
     const tokenResp = await pollForToken(
         deviceResp.device_code,
         deviceResp.interval,
-        deviceResp.expires_in,
+        deadline,
     );
 
     if (!tokenResp.access_token) {
@@ -236,7 +268,7 @@ const login = new Command("login")
     .addOption(
         new Option(
             "--token <key>",
-            "API key (pk_ or sk_) for direct auth",
+            "Secret API key (sk_) for direct auth",
         ).hideHelp(),
     )
     .option("--with-token", "Read an existing API key from stdin")
@@ -258,49 +290,85 @@ const logout = new Command("logout")
     .action(() => {
         clearCredentials();
         printSuccess("Logged out. Credentials cleared.");
+        const envKey = Boolean(envApiKey());
+        if (envKey)
+            printInfo("POLLINATIONS_API_KEY is still set and stays in use.");
         printInfo(flavor.logout);
+        if (getOutputMode() === "json") {
+            // The environment key still authenticates after the stored key is
+            // gone, so an accurate result reports whether the caller remains
+            // logged in.
+            printResult({ authenticated: envKey, cleared: true });
+        }
     });
 
 export async function showAuthStatus(): Promise<void> {
     const key = resolveApiKey();
     if (!key) {
         printResult({
+            ...authTarget,
             authenticated: false,
             message: "Not logged in. Run: polli auth login",
         });
-        return;
+        throw new ExitSignal(1);
     }
 
     const masked = `${key.slice(0, 5)}...${key.slice(-6)}`;
 
+    const rejectedKey = (error: unknown) =>
+        error instanceof ApiError && error.status === 401 ? error : null;
     const [profile, balance] = await Promise.all([
         gen<ProfileResponse>("/account/profile", { apiKey: key }).catch(
-            () => null,
+            rejectedKey,
         ),
         gen<BalanceResponse>("/account/balance", { apiKey: key }).catch(
-            () => null,
+            rejectedKey,
         ),
     ]);
 
-    if (!profile) {
+    if (profile instanceof ApiError || balance instanceof ApiError) {
         printResult({
-            authenticated: true,
+            ...authTarget,
+            authenticated: false,
             key: masked,
-            status: "Key stored but could not reach API",
+            status: "API key rejected. Run: polli auth login",
         });
-        return;
+        throw new ExitSignal(1);
+    }
+
+    if (!profile && !balance) {
+        printResult({
+            ...authTarget,
+            authenticated: null,
+            key: masked,
+            status: "Could not verify API key. Retry later.",
+        });
+        throw new ExitSignal(1);
     }
 
     // `balance` is a budgeted key's remaining budget, not the wallet; the
     // wallet is in `accountBalance` (needs account:usage). Unbudgeted keys
     // see the wallet total in `balance`, so only list it when it differs.
     const wallet = balance?.accountBalance?.total;
+    const keyBudget =
+        balance?.balance !== wallet ? balance?.balance : undefined;
+    // Scripts keep the `pollen` field; people read dollars.
+    const human = getOutputMode() === "human";
     printResult({
+        ...authTarget,
         authenticated: true,
         key: masked,
-        name: profile.githubUsername ?? "unknown",
-        pollen: wallet ?? "unknown",
-        key_budget: balance?.balance !== wallet ? balance?.balance : undefined,
+        name: profile ? profileName(profile) : undefined,
+        ...(human
+            ? {
+                  balance:
+                      wallet === undefined ? "unknown" : formatDollars(wallet),
+                  key_budget:
+                      keyBudget === undefined
+                          ? undefined
+                          : formatDollars(keyBudget),
+              }
+            : { pollen: wallet ?? "unknown", key_budget: keyBudget }),
     });
 }
 

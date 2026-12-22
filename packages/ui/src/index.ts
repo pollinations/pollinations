@@ -11,6 +11,11 @@ export {
 export { Alert, type AlertProps } from "./compositions/Alert.tsx";
 export { AppBrand, type AppBrandProps } from "./compositions/AppBrand.tsx";
 export { AppHeader, type AppHeaderProps } from "./compositions/AppHeader.tsx";
+export {
+    AudioInput,
+    type AudioInputProps,
+} from "./compositions/AudioInput.tsx";
+export { AudioRecorder, VideoRecorder } from "./compositions/AudioRecorder.tsx";
 export { Callout, type CalloutProps } from "./compositions/Callout.tsx";
 export {
     ChatConversation,
@@ -52,6 +57,7 @@ export {
 export {
     CopyButton,
     type CopyButtonProps,
+    CopyStateIcon,
 } from "./compositions/CopyButton.tsx";
 export { CopyField, type CopyFieldProps } from "./compositions/CopyField.tsx";
 export {
@@ -89,22 +95,44 @@ export {
     type MultiSelectProps,
 } from "./compositions/MultiSelect.tsx";
 export { NavItem, type NavItemProps } from "./compositions/NavItem.tsx";
+export { NoMatches, type NoMatchesProps } from "./compositions/NoMatches.tsx";
+export {
+    OUTAGE_MESSAGE,
+    OutageNotice,
+    type OutageNoticeProps,
+} from "./compositions/OutageNotice.tsx";
 export {
     PeriodPicker,
     type PeriodPickerProps,
 } from "./compositions/PeriodPicker.tsx";
+export {
+    SearchInput,
+    type SearchInputProps,
+} from "./compositions/SearchInput.tsx";
 export { Section, type SectionProps } from "./compositions/Section.tsx";
 export {
     SocialCount,
     type SocialCountProps,
 } from "./compositions/SocialCount.tsx";
+export {
+    SortMenu,
+    type SortMenuProps,
+    type SortOption,
+} from "./compositions/SortMenu.tsx";
 export { StatCard, type StatCardProps } from "./compositions/StatCard.tsx";
 export {
     ToolCallDetails,
     type ToolCallDetailsProps,
     type ToolCallStatus,
 } from "./compositions/ToolCallDetails.tsx";
+export { UploadedFileTile } from "./compositions/UploadedMedia.tsx";
+export { VideoPlayer } from "./compositions/VideoPlayer.tsx";
+export { setColorMode, useColorMode } from "./hooks/use-color-mode.ts";
+export { useOnline } from "./hooks/use-online.ts";
+export { useScrollLock } from "./hooks/use-scroll-lock.ts";
 export { cn } from "./lib/cn-app.ts";
+export { formatCount } from "./lib/format-count.ts";
+export { matchesSearch } from "./lib/matches-search.ts";
 export {
     currentPeriod,
     getPeriodBucketKeys,
@@ -115,7 +143,6 @@ export {
     periodFromDate,
     periodToWindow,
 } from "./lib/period.ts";
-export { useScrollLock } from "./lib/use-scroll-lock.ts";
 export { BrandMark, type BrandMarkProps } from "./primitives/BrandMark.tsx";
 export {
     Button,
@@ -128,11 +155,7 @@ export {
 } from "./primitives/ButtonGroup.tsx";
 export { ChevronIcon } from "./primitives/ChevronIcon.tsx";
 export { Chip } from "./primitives/Chip.tsx";
-export {
-    ColorModeToggle,
-    setColorMode,
-    useColorMode,
-} from "./primitives/ColorModeToggle.tsx";
+export { ColorModeToggle } from "./primitives/ColorModeToggle.tsx";
 export {
     Dialog,
     DialogBody,
@@ -166,6 +189,11 @@ export * from "./primitives/icons/index.tsx";
 export { LiveDot } from "./primitives/LiveDot.tsx";
 export { LoadingStatus } from "./primitives/LoadingStatus.tsx";
 export { ScrollArea, type ScrollAreaProps } from "./primitives/ScrollArea.tsx";
+export {
+    SegmentedControl,
+    type SegmentedControlOption,
+    type SegmentedControlProps,
+} from "./primitives/SegmentedControl.tsx";
 export { Skeleton, type SkeletonProps } from "./primitives/Skeleton.tsx";
 export { Slider, type SliderProps } from "./primitives/Slider.tsx";
 export {

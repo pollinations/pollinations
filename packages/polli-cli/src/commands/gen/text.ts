@@ -16,11 +16,11 @@ import {
 } from "../../lib/output.js";
 import { prepareOutputPath } from "../../lib/output-file.js";
 import { readStdin } from "../../lib/stdin.js";
-import { streamSSE } from "../../lib/stream.js";
+import { streamSSE, throwIfFailed } from "../../lib/stream.js";
 
 interface ChatResponse {
     choices: Array<{
-        message: { content: string };
+        message: { content: string | null; refusal?: string | null };
         finish_reason?: string | null;
     }>;
     model: string;
@@ -44,7 +44,7 @@ export function createTextCommand() {
         .option("--json-response", "Force model to return JSON object")
         .option(
             "--reasoning <effort>",
-            "Reasoning effort for reasoning models: none|minimal|low|medium|high|xhigh",
+            "Reasoning effort for reasoning models: none|minimal|low|medium|high|xhigh|max",
         )
         .option(
             "--image <url...>",
@@ -167,7 +167,7 @@ export function createTextCommand() {
             if (useStream) body.stream = true;
 
             // Before the paid request, so a bad --output folder costs nothing.
-            if (opts.output) prepareOutputPath(opts.output);
+            if (opts.output !== undefined) prepareOutputPath(opts.output);
             if (isHuman && !useStream) printInfo("Generating...");
 
             const warnIfTruncated = (reason?: string | null) => {
@@ -217,10 +217,12 @@ export function createTextCommand() {
                 }
 
                 const data = (await res.json()) as ChatResponse;
-                const content = data.choices[0]?.message?.content ?? "";
+                throwIfFailed(data);
+                const message = data.choices[0]?.message;
+                const content = message?.content || message?.refusal || "";
                 warnIfTruncated(data.choices[0]?.finish_reason);
 
-                if (opts.output) {
+                if (opts.output !== undefined) {
                     writeFileSync(opts.output, content, "utf-8");
                     if (getOutputMode() === "json") {
                         printMeta({

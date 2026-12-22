@@ -3,6 +3,7 @@ import {
     Await,
     createFileRoute,
     redirect,
+    useNavigate,
     useRouter,
 } from "@tanstack/react-router";
 import { useDeferredValue, useState } from "react";
@@ -16,38 +17,57 @@ import {
     type CreateApiKey,
     type CreateApiKeyResponse,
 } from "../components/keys";
-import {
-    LoadError,
-    PageLoading,
-} from "../components/layout/dashboard-loading.tsx";
+import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { createKeyWithPermissions } from "../lib/create-api-key.ts";
 import { updateApiKey } from "../lib/update-api-key.ts";
-import { Route as DashboardRoute } from "./_dashboard.tsx";
 
 export const Route = createFileRoute("/_dashboard/keys")({
+    // Secret is the default tab; App is named in the address.
+    validateSearch: (search: Record<string, unknown>): { tab?: "app" } => ({
+        tab: search.tab === "app" ? "app" : undefined,
+    }),
     beforeLoad: ({ context, location }) => {
-        if (!context.user) {
+        if (!context.user && !context.sessionUnavailable) {
             throw redirect({
                 to: "/sign-in",
                 search: { next: location.href },
             });
         }
+        // App keys had their own card, #app-keys.
+        if (location.hash === "app-keys") {
+            throw redirect({
+                to: "/keys",
+                search: { tab: "app" },
+                replace: true,
+            });
+        }
     },
+    loader: ({ context }) => ({
+        apiKeys: context.user
+            ? accountClient.keys
+                  .$get()
+                  .then(async (r) =>
+                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
+                  )
+                  .catch(() => null)
+            : Promise.resolve([] as ApiKey[]),
+        user: context.user,
+    }),
     component: KeysPage,
 });
 
 function KeysPage() {
     const router = useRouter();
-    const { apiKeys, user } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { apiKeys, user } = useDeferredValue(Route.useLoaderData());
 
     async function refreshKeys(): Promise<ApiKey[] | null | undefined> {
         await router.invalidate({
-            filter: (match) => match.routeId === DashboardRoute.id,
+            filter: (match) => match.routeId === Route.id,
             sync: true,
         });
-        // The dashboard returns this promise without awaiting it.
+        // The loader returns this promise without awaiting it.
         return await router.state.matches.find(
-            (match) => match.routeId === DashboardRoute.id,
+            (match) => match.routeId === Route.id,
         )?.loaderData?.apiKeys;
     }
 
@@ -69,7 +89,8 @@ function KeysPage() {
             },
         });
 
-        await refreshKeys();
+        // The key is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
         return {
             id: created.id,
             key: created.key,
@@ -82,7 +103,19 @@ function KeysPage() {
             param: { id },
         });
         if (!response.ok) throw new Error(await readError(response));
-        await refreshKeys();
+        // Deleted either way: don't hold the dialog for the refresh.
+        void refreshKeys().catch(() => {});
+    }
+
+    async function handleRotateApiKey(id: string): Promise<string> {
+        const response = await accountClient.keys[":id"].rotate.$post({
+            param: { id },
+        });
+        if (!response.ok) throw new Error(await readError(response));
+        const { key } = await response.json();
+        // The new value is shown only once: hand it over even if the refresh fails.
+        void refreshKeys().catch(() => {});
+        return key;
     }
 
     async function handleUpdateApiKey(
@@ -93,21 +126,21 @@ function KeysPage() {
         await refreshKeys();
     }
 
+    const actions = {
+        onCreate: handleCreateApiKey,
+        onUpdate: handleUpdateApiKey,
+        onDelete: handleDeleteApiKey,
+        onRotate: handleRotateApiKey,
+        onRefresh: refreshKeys,
+        onRetry: refreshKeys,
+    };
     return (
         <Await
             promise={apiKeys}
-            fallback={<PageLoading titles={["Secrets", "Apps"]} />}
+            fallback={<KeysContent apiKeys={undefined} {...actions} />}
         >
             {(keys) => (
-                <KeysContent
-                    key={user?.id}
-                    apiKeys={keys}
-                    onCreate={handleCreateApiKey}
-                    onUpdate={handleUpdateApiKey}
-                    onDelete={handleDeleteApiKey}
-                    onRefresh={refreshKeys}
-                    onRetry={refreshKeys}
-                />
+                <KeysContent key={user?.id} apiKeys={keys} {...actions} />
             )}
         </Await>
     );
@@ -118,36 +151,44 @@ function KeysContent({
     onRetry,
     ...actions
 }: Omit<ApiKeyManagerProps, "apiKeys"> & {
-    apiKeys: ApiKey[] | null;
+    /** Undefined while loading, null when it failed. */
+    apiKeys: ApiKey[] | null | undefined;
     onRetry: () => Promise<unknown>;
 }) {
+    const tab = Route.useSearch().tab ?? "secret";
+    const navigate = useNavigate({ from: "/keys" });
     const [lastKeys, setLastKeys] = useState(apiKeys);
     // A failed refresh must not unmount the dialog holding a newly created secret.
     if (apiKeys !== null && apiKeys !== lastKeys) setLastKeys(apiKeys);
-    const keys = apiKeys ?? lastKeys;
+    const keys = apiKeys === null ? lastKeys : apiKeys;
 
     if (keys === null) {
         return (
-            <>
-                {["Secrets", "Apps"].map((title) => (
-                    <Section key={title} title={title}>
-                        <LoadError onRetry={onRetry}>
-                            Couldn’t load keys.
-                        </LoadError>
-                    </Section>
-                ))}
-            </>
+            <Section title="Keys">
+                <LoadError onRetry={onRetry} paths={["/account/keys"]}>
+                    Couldn’t load keys.
+                </LoadError>
+            </Section>
         );
     }
 
     return (
         <>
             {apiKeys === null && (
-                <LoadError onRetry={onRetry}>
+                <LoadError onRetry={onRetry} paths={["/account/keys"]}>
                     Couldn’t refresh keys. Showing the last loaded list.
                 </LoadError>
             )}
-            <ApiKeyList apiKeys={keys} {...actions} />
+            <ApiKeyList
+                apiKeys={keys}
+                tab={tab}
+                onTabChange={(next) =>
+                    void navigate({
+                        search: { tab: next === "secret" ? undefined : next },
+                    })
+                }
+                {...actions}
+            />
         </>
     );
 }

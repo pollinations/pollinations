@@ -1,4 +1,5 @@
-import os, sys, io, base64, logging, torch, time, threading, warnings, asyncio, aiohttp
+import os, io, base64, logging, torch, time, threading, warnings, asyncio
+from tunnel_heartbeat import post_heartbeat, report_tunnel
 from fastapi import FastAPI, HTTPException, Header, Depends
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
@@ -67,6 +68,7 @@ def clamp_dims(w, h):
 
 
 pipe = None
+# During a rotation PLN_GPU_TOKEN holds two comma-separated tokens: send the first, accept either.
 BACKEND_TOKEN = os.getenv("PLN_GPU_TOKEN")
 
 
@@ -93,25 +95,14 @@ async def send_heartbeat():
         if not public_ip:
             return
         url = f"http://{public_ip}:{int(os.getenv('PORT', '8766'))}"
-    register_url = os.getenv("REGISTER_URL", "https://gen.pollinations.ai/register")
-    # Pool key is "sana", not "dreamshaper": /register rejects unknown types, so
-    # keeping the old key lets this worker join the pool before the gen routing
-    # change deploys. See VALID_TYPES in gen's availableServers.ts.
-    service_type = os.getenv("SERVICE_TYPE", "sana")
-    token = os.getenv("PLN_GPU_TOKEN", "")
-    headers = {"Authorization": f"Bearer {token}"} if token else {}
-    try:
-        async with aiohttp.ClientSession() as session:
-            async with session.post(register_url, json={"url": url, "type": service_type}, headers=headers) as resp:
-                if resp.status == 200:
-                    logger.info("Heartbeat sent: %s", url)
-                else:
-                    logger.error("Heartbeat failed: %s", resp.status)
-    except Exception as e:
-        logger.error("Heartbeat error: %s", e)
+    await post_heartbeat(url, os.getenv("SERVICE_TYPE", "sana"))
 
 
 async def periodic_heartbeat():
+    if os.getenv("HEARTBEAT_ENABLED", "true").lower() not in ("1", "true", "yes"):
+        return
+    if os.getenv("GPU_DIRECT_URL"):
+        return await report_tunnel()
     while True:
         try:
             await send_heartbeat()
@@ -151,14 +142,10 @@ async def lifespan(app: FastAPI):
     logger.info("Loaded in %.1fs (scheduler=%s, vae=%s)", time.time() - t0,
                 pipe.scheduler.__class__.__name__, pipe.vae.__class__.__name__)
 
-    heartbeat_task = None
-    try:
-        await send_heartbeat()
-        heartbeat_task = asyncio.create_task(periodic_heartbeat())
-        app.state.heartbeat_task = heartbeat_task
-        logger.info("Heartbeat started")
-    except Exception as e:
-        logger.error("Heartbeat init error: %s", e)
+    # The loop owns the first attempt too, so a startup network failure retries.
+    heartbeat_task = asyncio.create_task(periodic_heartbeat())
+    app.state.heartbeat_task = heartbeat_task
+    logger.info("Heartbeat started")
 
     try:
         yield
@@ -175,7 +162,7 @@ app = FastAPI(title="DreamShaper-8 LCM", lifespan=lifespan)
 
 
 def verify_backend_token(x_backend_token: str = Header(None, alias="x-backend-token")):
-    if x_backend_token != BACKEND_TOKEN:
+    if not x_backend_token or x_backend_token not in [t.strip() for t in BACKEND_TOKEN.split(",")]:
         logger.warning("Invalid or missing backend token")
         raise HTTPException(status_code=403, detail="Unauthorized")
     return True
@@ -189,6 +176,13 @@ def generation_slot():
         yield
     finally:
         generation_slots.release()
+
+
+if os.getenv("GPU_DIRECT_URL"):
+    @app.post("/generate/health", status_code=204, include_in_schema=False)
+    async def backup_health(_auth=Depends(verify_backend_token)):
+        if pipe is None:
+            raise HTTPException(status_code=503, detail="Model not loaded")
 
 
 @app.post("/generate")
@@ -214,7 +208,7 @@ def generate(request: ImageRequest, _auth: bool = Depends(verify_backend_token))
                                           "prompt": request.prompts[0]}])
         except torch.cuda.OutOfMemoryError as e:
             logger.error("OOM: %s", e)
-            sys.exit(1)
+            os._exit(1)
 
 
 @app.get("/health")
@@ -236,7 +230,8 @@ if __name__ == "__main__":
     # lock, so both the GPU work and the Python overhead actually overlap.
     # The model is only ~3 GB of the card's 24 GB, so several copies fit.
     workers = int(os.getenv("WORKERS", "1"))
+    host = "127.0.0.1" if os.getenv("GPU_DIRECT_URL") else "0.0.0.0"
     if workers > 1:
-        uvicorn.run("server:app", host="0.0.0.0", port=port, workers=workers)
+        uvicorn.run("server:app", host=host, port=port, workers=workers)
     else:
-        uvicorn.run(app, host="0.0.0.0", port=port)
+        uvicorn.run(app, host=host, port=port)

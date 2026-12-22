@@ -308,10 +308,9 @@ export async function processAutoTopUpForUser(
                 {},
                 { idempotencyKey: `${idempotencyKey}:pay` },
             );
-        } catch (error) {
+        } catch {
             console.warn("[auto-top-up] invoice payment left pending", {
                 invoiceId: finalized.id,
-                error: error instanceof Error ? error.message : String(error),
             });
         }
 
@@ -387,6 +386,7 @@ export async function creditAutoTopUpInvoice(
                     ${POLLEN_BILLING_PRECISION}
                 ),
                 last_pack_pollen = ?,
+                quest_pollen_restricted = 0,
                 low_balance_notified_at = NULL
                 WHERE id = ?
                     AND EXISTS (
@@ -583,11 +583,10 @@ async function reconcileStalePendingAttempt(
             );
             return "failed";
         }
-    } catch (error) {
+    } catch {
         console.warn("[auto-top-up] stale pending reconciliation failed", {
             attemptId: attempt.id,
             invoiceId: attempt.stripeInvoiceId,
-            error: error instanceof Error ? error.message : String(error),
         });
     }
 
@@ -764,11 +763,8 @@ async function cleanupFailedAutoTopUpInvoice(
         const stripe = createStripeClient(env);
         const invoice = await stripe.invoices.retrieve(invoiceId);
         await cleanupRetrievedAutoTopUpInvoice(stripe, invoice);
-    } catch (error) {
-        console.warn(
-            `[auto-top-up] failed to cleanup invoice ${invoiceId}:`,
-            error instanceof Error ? error.message : String(error),
-        );
+    } catch {
+        console.warn("[auto-top-up] invoice cleanup failed", { invoiceId });
     }
 }
 

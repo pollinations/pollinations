@@ -10,10 +10,12 @@ import {
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
+import { resolveModelDefinition } from "@/middleware/model.ts";
 import {
     callDirectResponses,
     type DirectResponsesTarget,
     resolveDirectResponsesTarget,
+    responsesTargetFromConfig,
 } from "@/text/responses/client.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
 import {
@@ -29,6 +31,7 @@ import {
     isResponsesFailure,
     normalizeResponsesTerminalEvent,
 } from "@/text/responses/tracking.ts";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 
 const encoder = new TextEncoder();
 
@@ -58,75 +61,339 @@ function authorizedTarget(
 }
 
 describe("direct Responses transport", () => {
-    it("rejects invalid image URLs on Nex Mini before calling the provider", async () => {
-        const directRequest = request({
-            model: "nex-agi/nex-n2.5-mini",
-            input: [
-                null,
-                { role: "user", content: { invalid: true } },
-                {
-                    role: "user",
-                    content: [
-                        null,
-                        {
-                            type: "input_image",
-                            image_url: "http://127.0.0.1/image.png",
-                        },
-                    ],
-                },
-            ],
+    it("signs the exact Responses payload for Bedrock without bearer authentication", async () => {
+        const target = responsesTargetFromConfig("global.openai.gpt-6-luna", {
+            provider: "bedrock",
+            responsesEndpoint:
+                "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+            "aws-access-key-id": "test-access-key",
+            "aws-secret-access-key": "test-secret-key",
+            "aws-region": "us-east-1",
+            serviceTier: "default",
         });
-        const target = resolveDirectResponsesTarget(
-            directRequest.model,
-            directRequest,
-        );
-        if (!target) throw new Error("expected direct Nex target");
+        if (!target) throw new Error("expected Bedrock target");
+        expect(target.authConfigured).toBe(true);
+        await callDirectResponses(request(), target, async (url, init) => {
+            expect(url).toBe(target.endpoint);
+            expect(init?.redirect).toBe("manual");
+            const headers = new Headers(init?.headers);
+            expect(headers.get("authorization")).toMatch(
+                /^AWS4-HMAC-SHA256 Credential=test-access-key\/\d{8}\/us-east-1\/bedrock\/aws4_request,/,
+            );
+            const digest = await crypto.subtle.digest(
+                "SHA-256",
+                encoder.encode(String(init?.body)),
+            );
+            expect(headers.get("x-amz-content-sha256")).toBe(
+                Array.from(new Uint8Array(digest), (byte) =>
+                    byte.toString(16).padStart(2, "0"),
+                ).join(""),
+            );
+            expect(headers.get("api-key")).toBeNull();
+            expect(JSON.parse(String(init?.body))).toMatchObject({
+                model: "global.openai.gpt-6-luna",
+                service_tier: "default",
+                store: false,
+            });
+            return Response.json({});
+        });
+    });
 
+    it("rejects incomplete AWS credentials before sending a Responses request", async () => {
+        const target = responsesTargetFromConfig("global.openai.gpt-6-luna", {
+            provider: "bedrock",
+            responsesEndpoint:
+                "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+            "aws-access-key-id": "test-access-key",
+            "aws-region": "us-east-1",
+        });
+        if (!target) throw new Error("expected Bedrock target");
+        const fetcher = vi.fn();
         await expect(
-            callDirectResponses(directRequest, {
-                ...target,
-                authConfigured: true,
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
+            callDirectResponses(request(), target, fetcher),
+        ).rejects.toMatchObject({ status: 500 });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        ["openai/gpt-5.4", "max", "xhigh"],
+        ["openai/gpt-5.4-nano", "max", "xhigh"],
+        ["openai/gpt-5.4-mini", "max", "xhigh"],
+        ["openai/gpt-5.4-mini:openai", "max", "xhigh"],
+        ["openai/gpt-5.5", "max", "xhigh"],
+        ["openai/gpt-5.5:aws", "max", "xhigh"],
+        ["openai/gpt-5.5", "minimal", "low"],
+        ["openai/gpt-5.5:aws", "minimal", "low"],
+        ["openai/gpt-5.3-codex", "max", "xhigh"],
+        ["openai/gpt-6-astra", "none", "low"],
+        ["openai/gpt-6.1-sol", "none", "low"],
+        ["openai/gpt-5-nano", "max", "high"],
+        ["openai/gpt-5-nano:openrouter:azure", "max", "high"],
+        ["openai/gpt-6-sol", "none", "none"],
+        ["openai/gpt-6-sol", "minimal", "low"],
+        ["openai/gpt-6-astra:aws", "none", "none"],
+        ["openai/gpt-6-astra:aws", "minimal", "low"],
+        ["openai/gpt-5.3-codex:openai", "minimal", "low"],
+        ["openai/gpt-oss-20b", "minimal", "minimal"],
+        ...[
+            "openai/gpt-6.2-astra",
+            "openai/gpt-6.2-astra:aws",
+            "openai/gpt-6.2-astra:openai",
+            "openai/gpt-6.2-sol",
+            "openai/gpt-6.2-sol:aws",
+            "openai/gpt-6.2-sol:openai",
+        ].flatMap((model) => [
+            [model, "none", "low"],
+            [model, "minimal", "low"],
+            [model, "high", "high"],
+        ]),
+    ])(
+        "forwards native Responses effort for %s from %s to %s",
+        (model, supplied, expected) => {
+            const input = request({
+                model,
+                reasoning: { effort: supplied, summary: "auto" },
+            });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected direct target");
+            expect(
+                buildDirectResponsesRequestBody(input, target),
+            ).toMatchObject({
+                reasoning: { effort: expected, summary: "auto" },
+            });
+            expect(input.reasoning?.effort).toBe(supplied);
+        },
+    );
+
+    it("pins the GPT-5 Nano Responses fallback to OpenRouter Azure Standard", () => {
+        const input = request({
+            model: "openai/gpt-5-nano:openrouter:azure",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected direct OpenRouter target");
+        expect(target.endpoint).toBe("https://openrouter.ai/api/v1/responses");
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "openai/gpt-5-nano-2025-08-07",
+            service_tier: "default",
+            provider: { only: ["azure"], allow_fallbacks: false },
+            store: false,
+        });
+    });
+    it("isolates GLM 5.2 team credentials and pins recovery to Z.ai", () => {
+        vi.stubEnv("DEEPINFRA_TEAM_API_KEY", "test-team");
+        vi.stubEnv("DEEPINFRA_API_KEY", "test-existing");
+        try {
+            const input = request({ model: "z-ai/glm-5.2" });
+            const primary = resolveDirectResponsesTarget(input.model, input);
+            const existing = resolveDirectResponsesTarget(
+                "openai/gpt-oss-20b",
+                input,
+            );
+            const fallback = resolveDirectResponsesTarget(
+                "z-ai/glm-5.2:openrouter:z-ai-fp8",
+                input,
+            );
+            expect(primary?.model).toBe("zai-org/GLM-5.2");
+            expect(primary?.headers.Authorization === "Bearer test-team").toBe(
+                true,
+            );
+            expect(
+                existing?.headers.Authorization === "Bearer test-existing",
+            ).toBe(true);
+            expect(fallback?.endpoint).toBe(
+                "https://openrouter.ai/api/v1/responses",
+            );
+            expect(fallback?.defaults.provider).toMatchObject({
+                only: ["z-ai/fp8"],
+                allow_fallbacks: false,
+            });
+
+            vi.stubEnv("DEEPINFRA_TEAM_API_KEY", undefined);
+            expect(
+                resolveDirectResponsesTarget(input.model, input)
+                    ?.authConfigured,
+            ).toBe(false);
+        } finally {
+            vi.unstubAllEnvs();
+        }
+    });
+    it("keeps GPT-4o Mini on its quoted Standard tier for native Responses", () => {
+        const input = request({
+            model: "openai/gpt-4o-mini",
+            service_tier: "priority",
+        });
+        const primary = resolveDirectResponsesTarget(input.model, input);
+        if (!primary) throw new Error("expected direct OpenAI target");
+        expect(primary.endpoint).toBe("https://api.openai.com/v1/responses");
+        expect(buildDirectResponsesRequestBody(input, primary)).toMatchObject({
+            model: "gpt-4o-mini",
+            service_tier: "default",
+            store: false,
+        });
+        const fallback = resolveDirectResponsesTarget(
+            "openai/gpt-4o-mini:openrouter:openai",
+            input,
+        );
+        expect(fallback?.endpoint).toBe(
+            "https://openrouter.ai/api/v1/responses",
+        );
+        expect(fallback?.defaults.provider).toEqual({
+            only: ["openai"],
+            ignore: ["cloudflare"],
+            allow_fallbacks: false,
+        });
+    });
+    it("keeps gpt-6-astra recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-6-astra:aws",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected AWS Responses target");
+        expect(target.endpoint).toBe(
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+        );
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "global.openai.gpt-6-astra",
+            service_tier: "default",
+            store: false,
         });
     });
 
-    it("rejects invalid image URLs on Nex Pro before calling the provider", async () => {
-        const directRequest = request({
-            model: "nex-agi/nex-n2.5-pro",
-            input: [
-                null,
-                { role: "user", content: { invalid: true } },
-                {
-                    role: "user",
-                    content: [
-                        null,
-                        {
-                            type: "input_image",
-                            image_url: "http://127.0.0.1/image.png",
-                        },
-                    ],
-                },
-            ],
+    it("drops a caller's processing tier on unpinned native Responses routes", () => {
+        const input = request({
+            model: "minimax/minimax-m3",
+            service_tier: "priority",
         });
-        const target = resolveDirectResponsesTarget(
-            directRequest.model,
-            directRequest,
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected direct Fireworks target");
+        expect(target.endpoint).toBe(
+            "https://api.fireworks.ai/inference/v1/responses",
         );
-        if (!target) throw new Error("expected direct Nex target");
+        expect(
+            buildDirectResponsesRequestBody(input, target),
+        ).not.toHaveProperty("service_tier");
+    });
 
-        await expect(
-            callDirectResponses(directRequest, {
-                ...target,
-                authConfigured: true,
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            errorCode: "invalid_image_url",
+    it("keeps gpt-5.4-nano recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.4-nano:openai",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected direct OpenAI target");
+        expect(target.endpoint).toBe("https://api.openai.com/v1/responses");
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "gpt-5.4-nano-2026-03-17",
+            service_tier: "default",
+            store: false,
         });
     });
+
+    it("keeps gpt-5.6-sol recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.6-sol:aws",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected AWS Responses target");
+        expect(target.endpoint).toBe(
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+        );
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "global.openai.gpt-5.6-sol",
+            service_tier: "default",
+            store: false,
+        });
+    });
+
+    it.each([
+        [
+            { message: "Your input exceeds the context window of this model." },
+            400,
+            "context_length_exceeded",
+            false,
+        ],
+        [
+            {
+                message:
+                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            },
+            // A stream failure carries no provider status: keep its fallback.
+            502,
+            undefined,
+            true,
+        ],
+        [
+            { message: "Too many tokens, please wait before trying again." },
+            503,
+            "provider_rate_limit",
+            true,
+        ],
+    ] as const)(
+        "classifies a buffered provider error before deciding fallback: %j",
+        async (providerError, status, code, retryable) => {
+            const input = request();
+            const event = JSON.stringify({ type: "error", ...providerError });
+            const error = await callDirectResponses(
+                input,
+                { ...authorizedTarget(input), streamUpstream: true },
+                async () => new Response(`data: ${event}\n\n`),
+            ).catch((thrown) => thrown);
+            expect(error.status).toBe(status);
+            expect(error.errorCode).toBe(code);
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
+
+    it("rejects a limit below the route minimum before calling the provider", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                { ...authorizedTarget(input), minOutputTokens: 16 },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [400, 400, "output_token_limit_exceeded", false],
+        [429, 502, undefined, true],
+        [500, 500, undefined, true],
+    ] as const)(
+        "types a provider %s output-limit rejection only as a 400",
+        async (providerStatus, status, code, retryable) => {
+            const input = request({ max_output_tokens: 1 });
+            const error = await callDirectResponses(
+                input,
+                authorizedTarget(input),
+                async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message:
+                                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+                            },
+                        },
+                        { status: providerStatus },
+                    ),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({
+                status,
+                upstreamStatus: providerStatus,
+            });
+            expect(error.errorCode).toBe(code);
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
 
     it("preserves the complete raw provider error envelope", async () => {
         const directRequest = request();
@@ -150,6 +417,63 @@ describe("direct Responses transport", () => {
             status: 502,
             upstreamStatus: 429,
             responseBody: body,
+        });
+    });
+
+    it("keeps an Azure prompt refusal terminal while preserving its upstream status", async () => {
+        const input = request();
+        await expect(
+            callDirectResponses(input, authorizedTarget(input), async () =>
+                Response.json(
+                    { error: { code: "content_filter" } },
+                    { status: 400 },
+                ),
+            ),
+        ).rejects.toMatchObject({ status: 422, upstreamStatus: 400 });
+    });
+
+    it.each(["openai/gpt-5.6-luna:aws", "openai/gpt-5.6-luna:openai"])(
+        "checks the output cap before sending to %s",
+        async (model) => {
+            const input = request({ model, stream: true });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected a direct Responses target");
+            const fetcher = vi.fn(
+                async () => new Response("data: [DONE]\\n\\n"),
+            );
+            const send = (limit: number) =>
+                callDirectResponses(
+                    { ...input, max_output_tokens: limit },
+                    { ...target, aws: undefined, authConfigured: true },
+                    fetcher,
+                );
+            for (const limit of [1, 15]) {
+                await expect(send(limit)).rejects.toMatchObject({
+                    status: 400,
+                    upstreamStatus: undefined,
+                    message: expect.stringContaining("at least 16"),
+                });
+            }
+            expect(fetcher).not.toHaveBeenCalled();
+            await send(16);
+            expect(fetcher).toHaveBeenCalledOnce();
+        },
+    );
+
+    it("keeps gpt-5.6-luna recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.6-luna:aws",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected AWS Responses target");
+        expect(target.endpoint).toBe(
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+        );
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "global.openai.gpt-5.6-luna",
+            service_tier: "default",
+            store: false,
         });
     });
 
@@ -196,6 +520,23 @@ describe("direct Responses transport", () => {
         ).toThrow();
     });
 
+    it("keeps gpt-5.4 recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.4:aws",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected global AWS target");
+        expect(target.endpoint).toBe(
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+        );
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "global.openai.gpt-5.4",
+            service_tier: "default",
+            store: false,
+        });
+    });
+
     it("rejects hosted tools without adapting or dropping them", () => {
         expect(() =>
             CreateResponseRequestSchema.parse({
@@ -204,6 +545,21 @@ describe("direct Responses transport", () => {
                 tools: [{ type: "web_search_preview" }],
             }),
         ).toThrow();
+    });
+
+    it("keeps gpt-5.4-mini recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.4-mini:openai",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected direct OpenAI target");
+        expect(target.endpoint).toBe("https://api.openai.com/v1/responses");
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "gpt-5.4-mini-2026-03-17",
+            service_tier: "default",
+            store: false,
+        });
     });
 
     it("accepts harmless stateless include and truncation options", () => {
@@ -217,6 +573,23 @@ describe("direct Responses transport", () => {
         ).toMatchObject({
             include: ["message.output_text.logprobs"],
             truncation: "auto",
+        });
+    });
+
+    it("keeps gpt-5.6-terra recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.6-terra:aws",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected AWS Responses target");
+        expect(target.endpoint).toBe(
+            "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
+        );
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "global.openai.gpt-5.6-terra",
+            service_tier: "default",
+            store: false,
         });
     });
 
@@ -252,6 +625,21 @@ describe("direct Responses transport", () => {
         ).toThrow(/Stored response items/);
     });
 
+    it("keeps gpt-5.3-codex recovery on Standard in native Responses", () => {
+        const input = request({
+            model: "openai/gpt-5.3-codex:openai",
+            service_tier: "priority",
+        });
+        const target = resolveDirectResponsesTarget(input.model, input);
+        if (!target) throw new Error("expected direct OpenAI target");
+        expect(target.endpoint).toBe("https://api.openai.com/v1/responses");
+        expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
+            model: "gpt-5.3-codex",
+            service_tier: "default",
+            store: false,
+        });
+    });
+
     it("resolves only explicit direct Responses targets", () => {
         expect(resolveDirectResponsesTarget("qwen-large", request())).toEqual(
             expect.objectContaining({
@@ -260,7 +648,11 @@ describe("direct Responses transport", () => {
                 model: "qwen/qwen3.7-plus",
                 defaults: expect.objectContaining({
                     max_output_tokens: 64000,
-                    provider: { sort: "price" },
+                    provider: {
+                        only: ["Alibaba"],
+                        ignore: ["alibaba/us-east-1"],
+                        allow_fallbacks: false,
+                    },
                 }),
             }),
         );
@@ -323,7 +715,11 @@ describe("direct Responses transport", () => {
                     store: false,
                     max_output_tokens: 64000,
                     max_tool_calls: 4,
-                    provider: { sort: "price" },
+                    provider: {
+                        only: ["Alibaba"],
+                        ignore: ["alibaba/us-east-1"],
+                        allow_fallbacks: false,
+                    },
                     tools: [
                         {
                             type: "function",
@@ -461,6 +857,51 @@ describe("direct Responses transport", () => {
         expect(output).not.toContain("[DONE]");
     });
 
+    it("ends a stream at an output item gen would reject as history", async () => {
+        const done = (item: unknown) =>
+            `event: response.output_item.done\ndata: ${JSON.stringify({
+                type: "response.output_item.done",
+                item,
+            })}\n\n`;
+        const call = {
+            type: "function_call",
+            call_id: "call_1",
+            name: "web_search",
+            arguments: "{}",
+        };
+        const result = {
+            type: "function_call_output",
+            call_id: "call_1",
+            output: "found",
+        };
+        for (const bad of [
+            // An MCP tool result passed through as an object, not text.
+            {
+                ...result,
+                output: { isError: true, content: [{ type: "text" }] },
+            },
+            // A second result for a call that already has one.
+            result,
+        ]) {
+            const source = new Response(done(call) + done(result) + done(bad))
+                .body as ReadableStream<Uint8Array<ArrayBuffer>>;
+            const output = await new Response(
+                requireResponsesStreamUsage(source),
+            ).text();
+            expect(output.split("response.output_item.done")).toHaveLength(
+                // Two valid items, each named in its event and data lines.
+                5,
+            );
+            expect(output).toContain('"code":"invalid_output_item"');
+        }
+        const empty = new Response(
+            "event: response.output_item.done\ndata: null\n\n",
+        ).body as ReadableStream<Uint8Array<ArrayBuffer>>;
+        expect(
+            await new Response(requireResponsesStreamUsage(empty)).text(),
+        ).toContain('"code":"invalid_output_item"');
+    });
+
     it("accepts response.failed with null usage as an unbillable outcome", () => {
         const validator = createResponsesStreamUsageValidator();
         const failed = {
@@ -558,5 +999,86 @@ it.each([
                 message: expect.stringContaining(message),
             },
         });
+    },
+);
+
+it.each([
+    ["z-ai/glm-5.3", "FW-GLM-5.3"],
+    ["z-ai/glm-5.3-flash", "FW-GLM-5.3-Flash"],
+    ["moonshotai/kimi-k3", "FW-Kimi-K3"],
+])(
+    "serves %s requests the Chat adapter cannot express on its native fallback",
+    async (model, deployment) => {
+        const upstream: { url: string; body: Record<string, unknown> }[] = [];
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input, init) => {
+                const request = new Request(input, init);
+                upstream.push({
+                    url: request.url,
+                    body: await request.json(),
+                });
+                const response = {
+                    id: "resp_test",
+                    object: "response",
+                    model: deployment,
+                    status: "completed",
+                    output: [],
+                    usage: {
+                        input_tokens: 3,
+                        output_tokens: 2,
+                        total_tokens: 5,
+                    },
+                };
+                // The Azure route always streams upstream.
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            });
+        try {
+            const resolved = await resolveModelDefinition(
+                model,
+                "generate.text",
+                env,
+                undefined,
+                "/v1/responses",
+            );
+            const app = new Hono<Env>();
+            app.use("*", async (c, next) => {
+                c.set("model", resolved);
+                await next();
+            });
+            app.post(
+                "/v1/responses",
+                validator("json", CreateResponseRequestSchema),
+                generateCreateResponse,
+            );
+            const response = await app.request(
+                "/v1/responses",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        input: "Hello",
+                        truncation: "auto",
+                    }),
+                },
+                env,
+            );
+            expect(response.status, await response.clone().text()).toBe(200);
+            expect(upstream).toEqual([
+                {
+                    url: "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    body: expect.objectContaining({
+                        model: deployment,
+                        truncation: "auto",
+                    }),
+                },
+            ]);
+        } finally {
+            fetchSpy.mockRestore();
+        }
     },
 );

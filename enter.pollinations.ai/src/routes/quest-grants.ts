@@ -23,7 +23,7 @@ const grantRewardsSchema = z.object({
         .regex(/^[a-z0-9][a-z0-9_-]{0,99}$/),
     title: z.string().trim().min(1).max(200),
     pollenAmount: z.number().positive().max(MAX_REWARD_AMOUNT),
-    // "pack" grants paid pollen, the only bucket paid-only requests can spend.
+    // "pack" grants paid credit, the only bucket paid-only requests can spend.
     balanceBucket: z.enum(["tier", "pack"]).default("tier"),
     sourceUrl: z
         .url()
@@ -44,26 +44,17 @@ export const questGrantAdminRoutes = new Hono<Env>().post(
             ...new Set(input.githubUsernames.map((name) => name.toLowerCase())),
         ];
         const db = drizzle(c.env.DB, { schema });
+        const login = sql<string>`lower(${schema.user.githubUsername})`;
         const users = await db
             .select({
                 id: schema.user.id,
                 githubId: schema.user.githubId,
-                githubUsername: schema.user.githubUsername,
+                login,
             })
             .from(schema.user)
-            .where(
-                inArray(
-                    sql<string>`lower(${schema.user.githubUsername})`,
-                    requested,
-                ),
-            );
-        const usersByLogin = new Map(
-            users.flatMap((user) =>
-                user.githubUsername
-                    ? [[user.githubUsername.toLowerCase(), user] as const]
-                    : [],
-            ),
-        );
+            // A unique index keeps one account per login.
+            .where(inArray(login, requested));
+        const usersByLogin = new Map(users.map((user) => [user.login, user]));
         const matched = requested.flatMap((login) => {
             const user = usersByLogin.get(login);
             return user ? [user] : [];

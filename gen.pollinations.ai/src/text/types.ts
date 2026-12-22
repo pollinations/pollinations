@@ -2,7 +2,7 @@
  * Shared types for the text generation service.
  */
 
-import type { UpstreamHeaders } from "@shared/error.ts";
+import type { OverrideErrorCode, UpstreamHeaders } from "@shared/error.ts";
 
 /** OpenAI-style chat message. */
 export interface ChatMessage {
@@ -17,13 +17,26 @@ export interface ChatMessage {
     [key: string]: unknown;
 }
 
-/** Options bag threaded through transforms and generation functions. */
-export interface TransformOptions {
-    model?: string;
-    metadata?: Record<string, string> | null;
+/** The part of a tool call that carries Gemini's thought signature. */
+export type ToolCall = { function?: { thought_signature?: unknown } };
+
+/** Trusted settings that must never cross the Chat JSON boundary. */
+export interface GatewayOptions {
     modelDef?: unknown;
     modelConfig?: Record<string, unknown>;
     requestedModel?: string;
+    additionalHeaders?: Record<string, string>;
+    userApiKey?: string;
+    portkeyGatewayUrl?: string;
+    /** Internal transport for managed prompt-agent Responses execution. */
+    responsesFetcher?: typeof fetch;
+    normalizeFinishReasonAtTokenLimit?: boolean;
+}
+
+/** Options bag threaded through transforms and generation functions. */
+export interface TransformOptions extends GatewayOptions {
+    model?: string;
+    metadata?: Record<string, string> | null;
     stream?: boolean;
     temperature?: number;
     top_p?: number;
@@ -37,11 +50,6 @@ export interface TransformOptions {
     tools?: unknown[];
     tool_choice?: unknown;
     parallel_tool_calls?: boolean;
-    additionalHeaders?: Record<string, string>;
-    userApiKey?: string;
-    portkeyGatewayUrl?: string;
-    /** Internal transport for managed prompt-agent Responses execution. */
-    responsesFetcher?: typeof fetch;
     jsonMode?: boolean;
     voice?: string;
     reasoning_effort?: string;
@@ -50,7 +58,6 @@ export interface TransformOptions {
     };
     modalities?: string[];
     audio?: Record<string, unknown>;
-    normalizeFinishReasonAtTokenLimit?: boolean;
     stream_options?: Record<string, unknown>;
     [key: string]: unknown;
 }
@@ -100,6 +107,8 @@ export interface ChatCompletion {
     fallbackTarget?: string;
     /** Internal URL of the gateway request that produced this completion. */
     upstreamRequestUrl?: URL;
+    /** The provider's own ID for that request. */
+    upstreamRequestId?: string;
     [key: string]: unknown;
 }
 
@@ -113,7 +122,7 @@ export interface ServiceError extends Error {
      * Stable, machine-readable error code (mirrors `UpstreamError.errorCode`),
      * propagated into the response envelope by the text error funnel.
      */
-    errorCode?: string;
+    errorCode?: OverrideErrorCode;
     details?: unknown;
     /** Original provider response, retained independently of parsed routing details. */
     responseBody?: string;

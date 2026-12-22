@@ -1,13 +1,13 @@
 import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { calculateUsageBilling } from "@shared/registry/registry.ts";
-import { afterEach, assert, describe, expect, it, vi } from "vitest";
-import { type FallbackAttempt, withModelFallback } from "../../src/fallback.ts";
-import { createAndReturnVideo } from "../../src/image/createAndReturnVideos.ts";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
+    callOpenRouterFlux31VideoAPI,
     callOpenRouterGrokVideoAPI,
+    callOpenRouterSeedanceAPI,
 } from "../../src/image/models/openRouterVideoModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
@@ -82,6 +82,179 @@ afterEach(() => {
     vi.restoreAllMocks();
 });
 
+describe("OpenRouter Seedance 2.5 Flash", () => {
+    it("routes multimodal references and audio and settles on provider cost", async () => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 0.5);
+        const result = await callOpenRouterSeedanceAPI("animate the scene", {
+            ...baseParams,
+            model: "bytedance/seedance-2.5-flash:openrouter",
+            duration: 8,
+            resolution: "720p",
+            aspectRatio: "9:16",
+            audio: true,
+            reference_images: ["https://example.com/reference.png"],
+            reference_videos: ["https://example.com/reference.mp4"],
+            reference_audios: ["https://example.com/reference.mp3"],
+        });
+        expect(requests[0]).toEqual({
+            model: "bytedance/seedance-2.5-flash",
+            prompt: "animate the scene",
+            resolution: "720p",
+            duration: 8,
+            generate_audio: true,
+            seed: 42,
+            aspect_ratio: "9:16",
+            provider: { only: ["seed"], allow_fallbacks: false },
+            input_references: [
+                {
+                    type: "image_url",
+                    image_url: { url: "https://example.com/reference.png" },
+                },
+                {
+                    type: "video_url",
+                    video_url: { url: "https://example.com/reference.mp4" },
+                },
+                {
+                    type: "audio_url",
+                    audio_url: { url: "https://example.com/reference.mp3" },
+                },
+            ],
+        });
+        expect(result.durationSeconds).toBe(8);
+        expect(result.trackingData).toEqual({
+            actualModel: "bytedance/seedance-2.5-flash:openrouter",
+            usage: { completionVideoSeconds: 8 },
+            providerBilling: { units: 0.5, unitCost: 1.055 },
+        });
+    });
+});
+
+it.each([
+    ["edit", -1],
+    ["extend", 4],
+] as const)(
+    "passes Seedance 2.6 task_type=%s to the Seed provider",
+    async (task, duration) => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 1.7);
+        await callOpenRouterSeedanceAPI("Change the reference clip", {
+            ...baseParams,
+            model: "bytedance/seedance-2.6:openrouter",
+            resolution: "720p",
+            duration: 4,
+            task_type: task,
+            reference_videos: ["https://example.com/source.mp4"],
+        });
+        expect(requests[0]).toMatchObject({
+            model: "bytedance/seedance-2.6",
+            duration,
+            provider: {
+                only: ["seed"],
+                allow_fallbacks: false,
+                options: {
+                    seed: { parameters: { omni_reference_task_type: task } },
+                },
+            },
+            input_references: [
+                {
+                    type: "video_url",
+                    video_url: { url: "https://example.com/source.mp4" },
+                },
+            ],
+        });
+        expect(requests[0]).not.toHaveProperty("aspect_ratio");
+    },
+);
+
+describe("OpenRouter Seedance 2.5 Flash edits", () => {
+    const params: ImageParams = {
+        ...baseParams,
+        model: "bytedance/seedance-2.5-flash:openrouter",
+        dimensionsExplicit: false,
+        duration: undefined,
+        reference_videos: ["https://example.com/source.mp4"],
+    };
+
+    it("lets ByteDance keep the source shape when the caller sets none", async () => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 0.4);
+        const result = await callOpenRouterSeedanceAPI(
+            "Edit @Video1: make the sky red",
+            params,
+        );
+        expect(requests[0]).toMatchObject({ duration: -1 });
+        expect(requests[0]).not.toHaveProperty("aspect_ratio");
+        expect(result.trackingData).toEqual({
+            actualModel: "bytedance/seedance-2.5-flash:openrouter",
+            usage: {},
+            providerBilling: { units: 0.4, unitCost: 1.055 },
+        });
+    });
+
+    it.each(["reference", "edit", "extend"] as const)(
+        "rejects task_type=%s, which OpenRouter cannot select",
+        async (task_type) => {
+            setOpenRouterEnv();
+            const fetch = vi.spyOn(globalThis, "fetch");
+            await expect(
+                callOpenRouterSeedanceAPI("Edit @Video1", {
+                    ...params,
+                    task_type,
+                }),
+            ).rejects.toMatchObject({ status: 400 });
+            expect(fetch).not.toHaveBeenCalled();
+        },
+    );
+});
+
+describe("OpenRouter FLUX 3.1 Video", () => {
+    it("pins the high tier on Black Forest Labs and bills OpenRouter's cost", async () => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        mockHappyHorseSuccess(requests, 0.3);
+        const result = await callOpenRouterFlux31VideoAPI("the dog runs", {
+            ...baseParams,
+            model: "black-forest-labs/flux-3.1-video:openrouter",
+            image: ["https://example.com/start.png"],
+        });
+        expect(requests[0]).toEqual({
+            model: "black-forest-labs/flux-3-1-video",
+            prompt: "the dog runs",
+            resolution: "720p",
+            quality: "high",
+            duration: 5,
+            provider: { only: ["black-forest-labs"], allow_fallbacks: false },
+            frame_images: [
+                {
+                    type: "image_url",
+                    image_url: { url: "https://example.com/start.png" },
+                    frame_type: "first_frame",
+                },
+            ],
+        });
+        expect(result.trackingData).toEqual({
+            actualModel: "black-forest-labs/flux-3.1-video:openrouter",
+            usage: { completionVideoSeconds: 5 },
+            providerBilling: { units: 0.3, unitCost: 1.055 },
+        });
+    });
+
+    it("rejects a completed job without a reported cost", async () => {
+        setOpenRouterEnv();
+        mockHappyHorseSuccess([]);
+        await expect(
+            callOpenRouterFlux31VideoAPI("scene", {
+                ...baseParams,
+                model: "black-forest-labs/flux-3.1-video:openrouter",
+            }),
+        ).rejects.toMatchObject({ status: 502 });
+    });
+});
+
 describe("openRouterVideoModel", () => {
     it("sends HeyGen Video 1 at 480p by default and falls back to requested seconds when cost is absent", async () => {
         setOpenRouterEnv();
@@ -103,7 +276,7 @@ describe("openRouterVideoModel", () => {
             seed: 42,
         });
         expect(result.trackingData).toEqual({
-            actualModel: "heygen/heygen-video-1",
+            actualModel: "heygen/heygen-video-1:openrouter",
             usage: { completionVideoSeconds: 7 },
         });
     });
@@ -119,14 +292,14 @@ describe("openRouterVideoModel", () => {
         });
 
         expect(result.trackingData).toEqual({
-            actualModel: "heygen/heygen-video-1",
+            actualModel: "heygen/heygen-video-1:openrouter",
             usage: { completionVideoSeconds: 7 },
             providerBilling: { units: 0.06, unitCost: 1.055 },
         });
         const billing = calculateUsageBilling({
             model: "heygen/heygen-video-1",
             usage: result.trackingData.usage,
-            servedBy: IMAGE_SERVICES["heygen/heygen-video-1"],
+            servedBy: IMAGE_SERVICES["heygen/heygen-video-1:openrouter"],
             input: {
                 resolution: "480p",
                 providerBilling: result.trackingData.providerBilling,
@@ -163,18 +336,29 @@ describe("openRouterVideoModel", () => {
         });
     });
 
-    it("rejects a HeyGen Video 1 duration outside 5 to 15 seconds", async () => {
+    it("bills a short HappyHorse clip from OpenRouter's reported cost", async () => {
         setOpenRouterEnv();
-        const fetchSpy = vi.spyOn(globalThis, "fetch");
+        // OpenRouter bills 5 seconds for a 3-second clip.
+        mockHappyHorseSuccess([], 0.494);
 
-        await expect(
-            callHeyGenVideoAPI("a paper boat", {
-                ...baseParams,
-                model: "heygen/heygen-video-1",
-                duration: 4,
-            }),
-        ).rejects.toMatchObject({ status: 400 });
-        expect(fetchSpy).not.toHaveBeenCalled();
+        const result = await callHappyHorseAPI("a paper boat", {
+            ...baseParams,
+            duration: 3,
+        });
+
+        expect(result.trackingData).toEqual({
+            actualModel: "alibaba/happyhorse-1.1",
+            usage: { completionVideoSeconds: 3 },
+            providerBilling: { units: 0.494, unitCost: 1.055 },
+        });
+        const billing = calculateUsageBilling({
+            model: "alibaba/happyhorse-1.1",
+            usage: result.trackingData.usage,
+            servedBy: IMAGE_SERVICES["alibaba/happyhorse-1.1"],
+            input: { providerBilling: result.trackingData.providerBilling },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.52117, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.52117, 8);
     });
 
     it("maps the HappyHorse image to a first-frame request", async () => {
@@ -372,93 +556,12 @@ function mockGrokFetch(requests: Record<string, unknown>[]) {
 }
 
 describe("OpenRouter Grok Video Pro", () => {
-    it("falls back from a Fal 503 to the same model on OpenRouter", async () => {
-        syncImageEnv(
-            {
-                FAL_KEY: "test-fal-key",
-                OPENROUTER_API_KEY: "openrouter-test-key",
-            } as CloudflareBindings,
-            ["FAL_KEY", "OPENROUTER_API_KEY"],
-        );
-        const requests: Record<string, unknown>[] = [];
-        mockGrokFetch(requests).mockImplementationOnce(async (url) => {
-            expect(url).toBe(
-                "https://queue.fal.run/xai/grok-imagine-video/image-to-video",
-            );
-            return Response.json(
-                { error: "temporarily unavailable" },
-                { status: 503 },
-            );
-        });
-        const candidates = [
-            "x-ai/grok-imagine-video",
-            ...IMAGE_SERVICES["x-ai/grok-imagine-video"].fallbacks,
-        ].map((id) => ({
-            id: id as ImageParams["model"],
-            definition: IMAGE_SERVICES[id as keyof typeof IMAGE_SERVICES],
-        }));
-        const attempts: FallbackAttempt[] = [];
-        const { result, index, candidate } = await withModelFallback(
-            candidates,
-            ({ id }) =>
-                createAndReturnVideo("move", {
-                    ...baseParams,
-                    model: id,
-                    duration: 15,
-                    image: ["https://example.com/start.png"],
-                }),
-            attempts,
-        );
-        expect(index).toBe(1);
-        expect(candidate.definition.provider).toBe("openrouter");
-        expect(attempts.map(({ settled }) => settled)).toEqual([false, true]);
-        expect(result.trackingData).toEqual({
-            actualModel: "x-ai/grok-imagine-video:openrouter",
-            usage: { promptImageTokens: 1, completionVideoSeconds: 15 },
-        });
-        expect(requests[0].model).toBe("x-ai/grok-imagine-video");
-    });
-
-    it("submits the exact 720p route and honors an explicit aspect ratio", async () => {
-        setOpenRouterEnv();
-        const requests: Record<string, unknown>[] = [];
-        mockGrokFetch(requests);
-
-        const result = await createAndReturnVideo("a calm ocean at sunrise", {
-            ...baseParams,
-            model: "x-ai/grok-imagine-video:openrouter",
-            dimensionsExplicit: false,
-            width: 1024,
-            height: 1024,
-            aspectRatio: "16:9",
-        });
-
-        expect(requests).toEqual([
-            {
-                model: "x-ai/grok-imagine-video",
-                prompt: "a calm ocean at sunrise",
-                resolution: "720p",
-                duration: 5,
-                aspect_ratio: "16:9",
-            },
-        ]);
-        expect(result).toMatchObject({
-            buffer: Buffer.from([0, 0, 0, 24]),
-            mimeType: "video/mp4",
-            durationSeconds: 5,
-            trackingData: {
-                actualModel: "x-ai/grok-imagine-video:openrouter",
-                usage: { completionVideoSeconds: 5 },
-            },
-        });
-    });
-
     it.each([
         [undefined, "720p"],
         ["480p", "480p"],
         ["1080p", "1080p"],
     ] as const)(
-        "routes 1.5 resolution %s as %s",
+        "routes 1.5 Lite resolution %s as %s",
         async (resolution, expectedResolution) => {
             setOpenRouterEnv();
             const requests: Record<string, unknown>[] = [];
@@ -468,17 +571,17 @@ describe("OpenRouter Grok Video Pro", () => {
                 "a calm ocean at sunrise",
                 {
                     ...baseParams,
-                    model: "x-ai/grok-imagine-video-1.5",
+                    model: "x-ai/grok-imagine-video-1.5-lite:openrouter",
                     resolution,
                 },
             );
 
             expect(requests[0]).toMatchObject({
-                model: "x-ai/grok-imagine-video-1.5",
+                model: "x-ai/grok-imagine-video-1.5-lite",
                 resolution: expectedResolution,
             });
             expect(result.trackingData?.actualModel).toBe(
-                "x-ai/grok-imagine-video-1.5",
+                "x-ai/grok-imagine-video-1.5-lite:openrouter",
             );
         },
     );
@@ -504,8 +607,10 @@ describe("OpenRouter Grok Video Pro", () => {
     });
 
     it.each([
-        ["x-ai/grok-imagine-video", "x-ai/grok-imagine-video"],
-        ["x-ai/grok-imagine-video-1.5", "x-ai/grok-imagine-video-1.5"],
+        [
+            "x-ai/grok-imagine-video-1.5-lite:openrouter",
+            "x-ai/grok-imagine-video-1.5-lite",
+        ],
     ] as const)("%s forwards one start frame", async (model, upstreamModel) => {
         setOpenRouterEnv();
         const requests: Record<string, unknown>[] = [];
@@ -545,61 +650,7 @@ describe("OpenRouter Grok Video Pro", () => {
         });
     });
 
-    it("keeps the existing 1-15 second duration clamping", async () => {
-        setOpenRouterEnv();
-        const requests: Record<string, unknown>[] = [];
-        mockGrokFetch(requests);
-
-        const result = await callOpenRouterGrokVideoAPI(
-            "a calm ocean at sunrise",
-            {
-                ...baseParams,
-                model: "x-ai/grok-imagine-video",
-                duration: 99,
-            },
-        );
-
-        expect(requests[0].duration).toBe(15);
-        expect(result.durationSeconds).toBe(15);
-    });
-
-    it("accepts a base Grok fallback that completes after three minutes", async () => {
-        vi.useFakeTimers();
-        setOpenRouterEnv();
-        const startedAt = Date.now();
-        const requests: Record<string, unknown>[] = [];
-        const fetchMock = mockGrokFetch(requests);
-        const completedFetch = fetchMock.getMockImplementation();
-        assert(completedFetch);
-        fetchMock.mockImplementation(async (url, init) => {
-            if (
-                url.toString() === GROK_POLL_URL &&
-                Date.now() - startedAt < 195_000
-            ) {
-                return Response.json({ status: "pending" });
-            }
-            return completedFetch(url, init);
-        });
-
-        const resultPromise = createAndReturnVideo("animate this frame", {
-            ...baseParams,
-            model: "x-ai/grok-imagine-video:openrouter",
-            duration: 15,
-            image: ["https://example.com/start.png"],
-        });
-        await vi.advanceTimersByTimeAsync(195_000);
-        const result = await resultPromise;
-        expect(result.trackingData).toEqual({
-            actualModel: "x-ai/grok-imagine-video:openrouter",
-            usage: { promptImageTokens: 1, completionVideoSeconds: 15 },
-        });
-        expect(requests).toHaveLength(1);
-    });
-
-    it.each([
-        ["x-ai/grok-imagine-video:openrouter", 5],
-        ["x-ai/grok-imagine-video-1.5", 3],
-    ] as const)(
+    it.each([["x-ai/grok-imagine-video-1.5-lite:openrouter", 3]] as const)(
         "enforces a %s timeout of %i minutes",
         async (model, minutes) => {
             vi.useFakeTimers();
@@ -644,21 +695,76 @@ describe("OpenRouter Grok Video Pro", () => {
             expect(pollAttempts).toBe(minutes * 2);
         },
     );
+});
 
-    it.each([0.5, 4.5, 15.5])(
-        "rejects non-integer duration %s before submitting a job",
-        async (duration) => {
-            setOpenRouterEnv();
-            const fetchSpy = vi.spyOn(globalThis, "fetch");
+// OpenRouter bills grok video by its own receipt (usage.cost on the completed
+// poll): a documented 5-second minimum per clip and 1080p output for a
+// requested 720p. The happyhorse and heygen handlers in this module thread
+// that receipt into providerBilling (units x 1.055 credit fee) so settlement
+// follows the provider; the grok-lite handler discarded it and settled the
+// REQUESTED duration at the registry's fixed per-second sheet instead.
+describe("grok video 1.5 lite:openrouter settles on the provider receipt", () => {
+    it("threads the poll's reported usage.cost into providerBilling", async () => {
+        setOpenRouterEnv();
+        const requests: Record<string, unknown>[] = [];
+        // mockGrokFetch's completed poll reports usage.cost: 0.35.
+        mockGrokFetch(requests);
 
-            await expect(
-                callOpenRouterGrokVideoAPI("a calm ocean at sunrise", {
-                    ...baseParams,
-                    model: "x-ai/grok-imagine-video",
-                    duration,
-                }),
-            ).rejects.toMatchObject({ status: 400 });
-            expect(fetchSpy).not.toHaveBeenCalled();
-        },
-    );
+        const result = await callOpenRouterGrokVideoAPI("a calm ocean", {
+            ...baseParams,
+            model: "x-ai/grok-imagine-video-1.5-lite:openrouter",
+            duration: 1, // the requested-duration sheet would bill 1 x $0.0317
+            // while OpenRouter's receipt for the same request is $0.35.
+            resolution: "720p",
+        });
+
+        expect(result.trackingData?.providerBilling).toEqual({
+            units: 0.35,
+            unitCost: 1.055,
+        });
+    });
+
+    it("rejects an invalid reported cost instead of settling a bogus receipt", async () => {
+        setOpenRouterEnv();
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            const href = typeof url === "string" ? url : url.toString();
+            if (href === SUBMIT_URL && init?.method === "POST") {
+                return new Response(
+                    JSON.stringify({
+                        id: "job-grok-test",
+                        polling_url: GROK_POLL_URL,
+                        status: "pending",
+                    }),
+                    { status: 200 },
+                );
+            }
+            if (href === GROK_POLL_URL) {
+                return new Response(
+                    JSON.stringify({
+                        id: "job-grok-test",
+                        polling_url: GROK_POLL_URL,
+                        status: "completed",
+                        unsigned_urls: [GROK_VIDEO_URL],
+                        usage: { cost: -1 },
+                    }),
+                    { status: 200 },
+                );
+            }
+            if (href === GROK_VIDEO_URL) {
+                return new Response(new Uint8Array([0, 0, 0, 24]), {
+                    status: 200,
+                    headers: { "Content-Type": "video/mp4" },
+                });
+            }
+            return new Response("unexpected URL", { status: 404 });
+        });
+
+        await expect(
+            callOpenRouterGrokVideoAPI("a calm ocean", {
+                ...baseParams,
+                model: "x-ai/grok-imagine-video-1.5-lite:openrouter",
+                duration: 5,
+            }),
+        ).rejects.toThrow(/invalid Grok Video billing cost/i);
+    });
 });

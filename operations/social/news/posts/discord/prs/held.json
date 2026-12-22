@@ -18,7 +18,6 @@
       "merge_sha": "e6492731053c6ad068a79a407899e52effde3d96",
       "merged_at": "2026-12-22T14:32:52Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
     },
@@ -26,7 +25,6 @@
       "merge_sha": "87514c8f99f387dec880a4aaaa70a2ba0fa6f4e0",
       "merged_at": "2026-12-22T14:54:06Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/kpi",
         "deploy-cloudflare-production.yml:deploy-enter"
       ]
     }

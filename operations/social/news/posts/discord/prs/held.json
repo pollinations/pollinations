@@ -11,8 +11,7 @@
       "merge_sha": "24b6cd9fdfdf137ab61d6ebf9556c8ac55c6889e",
       "merged_at": "2026-12-22T09:18:15Z",
       "required": [
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-portkey-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-gen"
       ]
     }
   },

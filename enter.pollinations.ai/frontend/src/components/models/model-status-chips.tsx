@@ -48,6 +48,11 @@ const healthStates = {
         dot: "bg-intent-danger-text",
         text: "text-intent-danger-text",
     },
+    lowSample: {
+        label: "Low sample",
+        dot: "bg-theme-text-muted/50",
+        text: "text-theme-text-muted",
+    },
     unknown: {
         label: "No data",
         dot: "bg-theme-text-muted/50",
@@ -90,18 +95,22 @@ export function ModelHealthStatus({
     communityProxy: boolean;
 }) {
     const rate = health.success_rate;
-    const status = rate == null ? "unknown" : health.status;
-    const { label, dot, text } = healthStates[status];
+    // Measured, but too few requests for the API to judge.
+    const lowSample = rate != null && health.status === "unknown";
+    const { label, dot, text } =
+        healthStates[
+            lowSample ? "lowSample" : rate == null ? "unknown" : health.status
+        ];
     const period = communityProxy ? "last 7 days" : "last 24 hours";
+    const count = `${health.requests} ${communityProxy ? "eligible " : ""}${health.requests === 1 ? "request" : "requests"}`;
+    let sample = period;
+    if (communityProxy) sample = `last ${count} · up to 7 days`;
+    else if (lowSample) sample = `${count} · ${period}`;
     // The text already names the state; the tooltip adds only the rest.
     const facts =
-        rate == null || status === "unknown"
+        rate == null
             ? period
-            : `${healthNumber.format(rate)}% success · ${
-                  communityProxy
-                      ? `last ${health.requests} eligible requests · up to 7 days`
-                      : period
-              }`;
+            : `${healthNumber.format(rate)}% success · ${sample}`;
 
     return (
         <Tooltip

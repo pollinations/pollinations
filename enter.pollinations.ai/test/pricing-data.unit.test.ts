@@ -65,6 +65,7 @@ const getCatalogModelPrices = () =>
 test("health indicators show the current reliability sample", () => {
     const indicator = (
         status: "healthy" | "degraded" | "down" | "unknown",
+        requests: number,
         communityProxy = true,
     ) =>
         renderToStaticMarkup(
@@ -72,30 +73,42 @@ test("health indicators show the current reliability sample", () => {
                 communityProxy,
                 health: {
                     status,
-                    requests: status === "unknown" ? 0 : 12,
-                    success_rate: status === "unknown" ? null : 90,
+                    requests,
+                    success_rate: requests === 0 ? null : 90,
                 },
             }),
         );
-    for (const [status, label] of [
+    for (const [status, requests, label] of [
         [
             "healthy",
+            12,
             "Healthy · 90% success · last 12 eligible requests · up to 7 days",
         ],
         [
             "degraded",
+            12,
             "Degraded · 90% success · last 12 eligible requests · up to 7 days",
         ],
         [
             "down",
+            12,
             "Down · 90% success · last 12 eligible requests · up to 7 days",
         ],
-        ["unknown", "No data · last 7 days"],
+        // Too few requests to judge, but what was measured still shows.
+        [
+            "unknown",
+            1,
+            "Low sample · 90% success · last 1 eligible request · up to 7 days",
+        ],
+        ["unknown", 0, "No data · last 7 days"],
     ] as const) {
-        expect(indicator(status)).toContain(`aria-label="${label}"`);
+        expect(indicator(status, requests)).toContain(`aria-label="${label}"`);
     }
-    expect(indicator("degraded", false)).toContain(
+    expect(indicator("degraded", 12, false)).toContain(
         'aria-label="Degraded · 90% success · last 24 hours"',
+    );
+    expect(indicator("unknown", 4, false)).toContain(
+        'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
     );
 });
 

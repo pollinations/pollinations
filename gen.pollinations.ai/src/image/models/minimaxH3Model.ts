@@ -112,7 +112,7 @@ async function callFalH3API(
         {
             endpoint,
             input: body,
-            timeoutMs: remainingTime(deadline, title),
+            timeoutMs: H3_TIMEOUT_MS,
         },
         apiKey,
     ).catch((error) => {

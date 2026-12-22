@@ -76,10 +76,9 @@ export async function runFalJobResponse(
 ): Promise<Response> {
     const job = providerJob.getStore();
     const started = Date.now();
-    const deadline = Math.min(
-        (job?.admittedAt ?? started) + MAX_WAIT_MS,
-        started + (opts.timeoutMs ?? MAX_WAIT_MS),
-    );
+    // Counted from admission, so a resumed job keeps its original deadline.
+    const deadline =
+        (job?.admittedAt ?? started) + (opts.timeoutMs ?? MAX_WAIT_MS);
     // A rejoin after a generation step's cutoff polls the saved job instead
     // of paying for a second one.
     let queued = job?.id ? (JSON.parse(job.id) as FalQueueJob) : undefined;
@@ -99,16 +98,28 @@ export async function runFalJobResponse(
         await job?.onSubmitted(JSON.stringify(queued));
     }
 
-    // Fal still runs and bills a job we stop polling, so reads retry and the
-    // job is never submitted again. Fast image jobs finish within seconds.
+    // Fal still runs and bills a job we stop polling, so status reads retry
+    // until the deadline and the job is never submitted again. Fal reports a
+    // failed job as COMPLETED; its result read then returns the error, which
+    // is why that read retries only twice. Fast image jobs finish in seconds.
     while (true) {
         await sleep(Date.now() - started < 10_000 ? 1000 : 5000);
-        const polled = await falRead(apiKey, deadline, queued.status_url);
+        const polled = await falFetch(
+            apiKey,
+            deadline,
+            { method: "GET", url: queued.status_url },
+            Number.POSITIVE_INFINITY,
+        );
         const { status, error } = (await polled
             .json()
             .catch(() => ({}))) as FalQueueStatusResponse;
         if (status === "COMPLETED") {
-            return falRead(apiKey, deadline, queued.response_url);
+            return falFetch(
+                apiKey,
+                deadline,
+                { method: "GET", url: queued.response_url },
+                2,
+            );
         }
         if (status !== "IN_QUEUE" && status !== "IN_PROGRESS") {
             throw new FalError(
@@ -137,19 +148,6 @@ export function extractFalModelMesh(
     return modelMesh;
 }
 
-async function falRead(apiKey: string, deadline: number, url: string) {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            return await falFetch(apiKey, deadline, { method: "GET", url });
-        } catch (error) {
-            const transient =
-                !(error instanceof FalError) || error.status === 502;
-            if (!transient || attempt >= 2) throw error;
-            await sleep(1000);
-        }
-    }
-}
-
 async function falFetch(
     apiKey: string,
     deadline: number,
@@ -158,36 +156,44 @@ async function falFetch(
         url: string;
         body?: Record<string, unknown>;
     },
+    retries = 0,
 ): Promise<Response> {
     const headers: Record<string, string> = {
         Authorization: `Key ${apiKey}`,
     };
     if (args.body) headers["Content-Type"] = "application/json";
 
-    const remaining = deadline - Date.now();
-    if (remaining <= 0) throw new FalError("fal.ai job timed out", 504);
-    const response = await fetch(args.url, {
-        method: args.method,
-        headers,
-        body: args.body ? JSON.stringify(args.body) : undefined,
-        signal: AbortSignal.timeout(remaining),
-    });
-
-    if (!response.ok) {
-        const text = await response.text().catch(() => "<no body>");
+    for (let attempt = 0; ; attempt++) {
+        const remaining = deadline - Date.now();
+        if (remaining <= 0) throw new FalError("fal.ai job timed out", 504);
+        const response = await fetch(args.url, {
+            method: args.method,
+            headers,
+            body: args.body ? JSON.stringify(args.body) : undefined,
+            signal: AbortSignal.timeout(remaining),
+        }).catch((error: unknown) => error as Error);
+        if (response instanceof Response && response.ok) return response;
+        // Only reads retry: a network error, rate limit or server error.
+        const transient =
+            !(response instanceof Response) ||
+            response.status === 429 ||
+            response.status >= 500;
+        if (transient && attempt < retries) {
+            await sleep(1000);
+            continue;
+        }
+        if (!(response instanceof Response)) {
+            throw new FalError(
+                `fal.ai ${args.method} ${args.url} failed: ${response.message}`,
+                Date.now() >= deadline ? 504 : 502,
+            );
+        }
+        // The raw body stays parseable for the content-policy checks.
+        const text = await response.text().catch(() => "");
         throw new FalError(
-            `fal.ai ${args.method} ${args.url} failed (HTTP ${response.status}): ${text}`,
-            classifyFalHttpStatus(response.status),
+            text || `fal.ai ${args.method} failed (HTTP ${response.status})`,
+            response.status,
             text,
         );
     }
-    return response;
-}
-
-export function classifyFalHttpStatus(httpStatus: number): number {
-    // 429 → 429 so clients can back off. 400/422 → pass through (input
-    // validation). Other 4xx and all 5xx → 502 (our config / upstream outage).
-    if (httpStatus === 429) return 429;
-    if (httpStatus === 400 || httpStatus === 422) return httpStatus;
-    return 502;
 }

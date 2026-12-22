@@ -6,8 +6,8 @@ import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts"
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
+import { fetchFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
-import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { videoBody } from "../utils/videoBody.ts";
 
 const FLUX_MAX_MODEL = "black-forest-labs/flux-3-max";
@@ -97,9 +97,10 @@ async function runFluxVideoJob(
         });
     }
 
-    const videoResponse = await fetchUpstream(result.video.url, {
-        errorLabel: `Failed to download ${label} output`,
-    });
+    const videoResponse = await fetchFalVideo(
+        result.video.url,
+        `Failed to download ${label} output`,
+    );
 
     return {
         ...videoBody(videoResponse),

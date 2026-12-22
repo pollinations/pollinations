@@ -196,11 +196,13 @@ describe("runFalJob", () => {
         expect(saved).toHaveLength(1);
     });
 
-    it("retries a failed status read and fails a FAILED job", async () => {
+    it("retries failed status reads and fails a FAILED job", async () => {
         vi.useFakeTimers();
         const statuses = [
-            new Response("bad gateway", { status: 502 }),
-            Response.json({ status: "FAILED", error: "model crashed" }),
+            () => Promise.reject(new TypeError("Network connection lost.")),
+            () => new Response("slow down", { status: 429 }),
+            () => new Response("bad gateway", { status: 502 }),
+            () => Response.json({ status: "FAILED", error: "model crashed" }),
         ];
         const fetchSpy = vi
             .spyOn(globalThis, "fetch")
@@ -210,7 +212,7 @@ describe("runFalJob", () => {
                           status_url: "https://queue.fal.run/status",
                           response_url: "https://queue.fal.run/result",
                       })
-                    : (statuses.shift() as Response),
+                    : (statuses.shift()?.() as Response),
             );
 
         const result = runFalJob({ endpoint: "fal-ai/triposr", input: {} });
@@ -219,9 +221,33 @@ describe("runFalJob", () => {
             status: 502,
             message: "model crashed",
         });
-        await vi.advanceTimersByTimeAsync(2000);
+        await vi.advanceTimersByTimeAsync(4000);
         await failed;
-        expect(fetchSpy).toHaveBeenCalledTimes(3);
+        expect(fetchSpy).toHaveBeenCalledTimes(5);
+    });
+
+    it("times out at the caller's deadline with 504", async () => {
+        vi.useFakeTimers();
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+            String(input) === "https://queue.fal.run/fal-ai/triposr"
+                ? Response.json({
+                      status_url: "https://queue.fal.run/status",
+                      response_url: "https://queue.fal.run/result",
+                  })
+                : Response.json({ status: "IN_PROGRESS" }),
+        );
+
+        const result = runFalJob({
+            endpoint: "fal-ai/triposr",
+            input: {},
+            timeoutMs: 3000,
+        });
+        const failed = expect(result).rejects.toMatchObject({
+            name: "FalError",
+            status: 504,
+        });
+        await vi.advanceTimersByTimeAsync(4000);
+        await failed;
     });
 
     it("keeps polling a slow job without submitting it again", async () => {
@@ -278,7 +304,7 @@ describe("runFalJob", () => {
         ).rejects.toMatchObject({ name: "FalError", status: 429 });
     });
 
-    it("maps server errors to 502", async () => {
+    it("keeps the provider's server error status", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
             new Response(JSON.stringify({ detail: "Server error" }), {
                 status: 500,
@@ -287,6 +313,6 @@ describe("runFalJob", () => {
 
         await expect(
             runFalJob({ endpoint: "fal-ai/triposr", input: {} }),
-        ).rejects.toMatchObject({ name: "FalError", status: 502 });
+        ).rejects.toMatchObject({ name: "FalError", status: 500 });
     });
 });

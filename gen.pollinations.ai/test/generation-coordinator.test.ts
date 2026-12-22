@@ -1506,7 +1506,18 @@ describe("GenerationCoordinator", () => {
                     release.resolve();
                 }
             } else {
-                // Interrupt polling. The joined caller reconnects to a fresh object.
+                // Interrupt polling once the job is saved. The joined caller
+                // reconnects to a fresh object.
+                await vi.waitFor(async () =>
+                    expect(
+                        await runInDurableObject(
+                            stub,
+                            async (_, state) =>
+                                (await state.storage.get<GenerationJob>("job"))
+                                    ?.providerJob,
+                        ),
+                    ).toBeDefined(),
+                );
                 await expect(
                     runInDurableObject(stub, (_, state) =>
                         state.abort("test interruption"),

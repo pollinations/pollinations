@@ -89,6 +89,8 @@ interface CloudflareBindings {
     BEDROCK_SENSITIVE_GUARDRAIL_VERSION?: string;
     BEDROCK_SHIELD_INLINE?: "on";
     BEDROCK_SENSITIVE_MESSAGE_CACHE?: "on";
+    TERMS_FILTER?: "log" | "block";
+    TERMS_CHECK_URL?: string;
     AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY: string;
     AZURE_MYCELI_PROD_API_KEY: string;
     AZURE_MYCELI_PROD_EASTUS_B_API_KEY: string;

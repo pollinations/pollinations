@@ -39,6 +39,7 @@ import {
 } from "../utils/safety-scan-billing.ts";
 import type { WalletHold } from "../utils/wallet-hold.ts";
 import { getRequiredSafetyFeatures } from "./model.ts";
+import { refuseBannedPrompt } from "./terms-filter.ts";
 
 type SafetyContext = Context<Env>;
 type ChatBody = CreateChatCompletionRequest & Record<string, unknown>;
@@ -80,6 +81,7 @@ export async function applySafetyToInput(
     safe?: SafeValue,
 ): Promise<SafetyInput> {
     const prepared = prepareSafetyInput(input, safe);
+    await refuseBannedPrompt(c, prepared.texts);
     const safeTexts = await checkSafetyTexts(c, prepared.texts, prepared.safe);
     return prepared.rebuild(safeTexts);
 }

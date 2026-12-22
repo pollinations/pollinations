@@ -38,6 +38,12 @@ Time window is controlled by the `minutes` parameter (default 60).
 NODE model_route_health_stats
 SQL >
     %
+    -- Share one sample for p50 and p95 at each timing grain.
+    WITH if(
+        GROUPING(model_used) = 1,
+        quantilesIf(0.5, 0.95)(response_time, response_status >= 200 AND response_status < 300),
+        quantilesIf(0.5, 0.95)(attempt_response_time, response_status >= 200 AND response_status < 300)
+    ) AS latency
     SELECT
         resolved_model_requested as model,
         event_type,
@@ -112,16 +118,9 @@ SQL >
         ) as last_error_at,
         -- Route latency excludes earlier attempts. Historical rows without
         -- attempt timing are omitted instead of assigning request latency.
-        round(if(
-            GROUPING(model_used) = 1,
-            quantileIf(0.5)(response_time, response_status >= 200 AND response_status < 300),
-            quantileIf(0.5)(attempt_response_time, response_status >= 200 AND response_status < 300)
-        ), 0) as latency_p50_ms,
-        round(if(
-            GROUPING(model_used) = 1,
-            quantileIf(0.95)(response_time, response_status >= 200 AND response_status < 300),
-            quantileIf(0.95)(attempt_response_time, response_status >= 200 AND response_status < 300)
-        ), 0) as latency_p95_ms,
+        -- Keep the nullable response types exposed by quantileIf.
+        toNullable(round(latency[1], 0)) as latency_p50_ms,
+        toNullable(round(latency[2], 0)) as latency_p95_ms,
         round(if(
             GROUPING(model_used) = 1,
             avgIf(response_time, response_status >= 200 AND response_status < 300),

@@ -6,7 +6,11 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
-import { typedContentRefusal } from "@shared/error.ts";
+import {
+    extractUpstreamMessage,
+    getDefaultErrorMessage,
+    typedContentRefusal,
+} from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -285,6 +289,30 @@ function isRouteRejection(error: unknown): boolean {
     );
 }
 
+const NO_REASON = /^(?:400)?\s*(?:bad request|provider returned error)?\.?$/i;
+
+/**
+ * A route's 400 that gives no reason at all. Anything else, including provider
+ * detail nested under OpenRouter's generic message, may name a caller mistake.
+ */
+function isUnexplainedRouteRejection(error: unknown): boolean {
+    if (!isRouteRejection(error)) return false;
+    const { errorCode, message, responseBody } = error as UpstreamFailure & {
+        errorCode?: string;
+        message: string;
+    };
+    if (errorCode) return false;
+    const body = typeof responseBody === "string" ? responseBody.trim() : "";
+    const reason = (body ? extractUpstreamMessage(body) : message).trim();
+    if (reason !== getDefaultErrorMessage(400) && !NO_REASON.test(reason))
+        return false;
+    try {
+        return !JSON.parse(body).error?.metadata?.raw;
+    } catch {
+        return true;
+    }
+}
+
 /**
  * One model to generate with. The minimal shape every modality needs, so the
  * seam below does not depend on how any one handler reaches its provider.
@@ -515,7 +543,16 @@ export async function withModelFallback<
     // skipped does the first refusal answer.
     if (failure) {
         failure.settled = true;
-        throw withFirstFailure(failure.error, first);
+        const error = withFirstFailure(failure.error, first);
+        // The requested model's provider broke, so an internal route's
+        // unexplained 400 does not make this the caller's mistake.
+        if (
+            failure !== first &&
+            failure.candidate.definition?.fallbackOnly &&
+            isUnexplainedRouteRejection(failure.error)
+        )
+            Object.assign(error as Error, { status: 502 });
+        throw error;
     }
     if (refusal) {
         skippedModels.get(refusal as object)?.();

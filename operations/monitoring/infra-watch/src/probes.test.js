@@ -9,6 +9,7 @@ import {
     nextImageOperation,
     nextProbeAt,
     parseChatStream,
+    probe,
     recordProbe,
     textProbeResult,
 } from "./probes.js";
@@ -171,6 +172,7 @@ test("a probe keeps the one before it, to tell two in a row", () => {
     assert.equal(first.before, undefined);
     const second = recordProbe(first, { timestamp: 1, ok: true, status: 200 });
     assert.deepEqual(second.before, {
+        at: 0,
         status: "PROTOCOL",
         protocolError: "stream is missing [DONE]",
         modelUsed: "community/o/fallback",
@@ -369,7 +371,7 @@ test("edits use a complete 512px RGB PNG and a cache-busted edit instruction", (
     assert.equal(png.subarray(-8, -4).toString(), "IEND");
 });
 
-test("a fallback's image is still a success", () => {
+test("a fallback's image is still a success, and says which model answered", () => {
     const image = imageProbeRequest(model, "marker", "edit").body.image.split(
         ",",
     )[1];
@@ -382,6 +384,7 @@ test("a fallback's image is still a success", () => {
             body,
         );
         assert.equal(result.ok, true);
+        assert.equal(result.modelUsed, served);
     }
 });
 
@@ -452,4 +455,31 @@ test("a fallback's success resets the backoff, like a direct one", () => {
         recordProbe(previous, { ...answer, timestamp: HOUR }).failures,
         0,
     );
+});
+
+test("a body that fails to read keeps the status and the model that answered", async (t) => {
+    const broken = () =>
+        new ReadableStream({ start: (c) => c.error(new Error("reset")) });
+    for (const [status, expected] of [
+        [429, 429],
+        [200, "ERR"],
+    ]) {
+        t.mock.method(
+            globalThis,
+            "fetch",
+            async () =>
+                new Response(broken(), {
+                    status,
+                    headers: { "x-model-used": "community/o/fallback" },
+                }),
+        );
+        const result = await probe("https://gen.test", "key", {
+            name: "community/o/model",
+            category: "text",
+        });
+        t.mock.restoreAll();
+        assert.equal(result.ok, false);
+        assert.equal(result.status, expected);
+        assert.equal(result.modelUsed, "community/o/fallback");
+    }
 });

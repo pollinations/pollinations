@@ -566,6 +566,7 @@ describe("static provider fallbacks", () => {
         ["anthropic/claude-sonnet-5.5", "claude-sonnet-5-5"],
         ["anthropic/claude-opus-5.5", "claude-opus-5-5"],
         ["anthropic/claude-opus-5.6", "claude-opus-5-6"],
+        ["anthropic/claude-sonnet-5.6", "claude-sonnet-5-6"],
         ["anthropic/claude-fable-5.1", "claude-fable-5-1"],
         ["anthropic/claude-fable-5.2", "claude-fable-5-2"],
     ] as const)(
@@ -1008,6 +1009,30 @@ describe("static provider fallbacks", () => {
             responsesEndpoint:
                 "https://bedrock-runtime.us-east-1.amazonaws.com/openai/v1/responses",
         });
+    });
+
+    it("keeps the Azure GPT-6.3 Astra quote on Bedrock Global", () => {
+        const model = "openai/gpt-6.3-astra";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES["openai/gpt-6.3-astra:aws"];
+        expect(primary.fallbacks).toEqual([`${model}:aws`]);
+        expect(primary.paidOnly).toBe(false);
+        expect(fallback.paidOnly).toBe(true);
+        expect(findModelByName(model)?.config().responsesEndpoint).toBe(
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/v1/responses",
+        );
+        expect(findModelByName(`${model}:aws`)?.config()).toMatchObject({
+            provider: "bedrock",
+            model: "global.openai.gpt-6.3-astra",
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 100 },
+            servedBy: fallback,
+            quotedBy: primary,
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.012, 10);
+        expect(billing.price.totalPrice).toBeCloseTo(0.009, 10);
     });
 
     it.each(["openai/gpt-6.2-astra", "openai/gpt-6.2-sol"] as const)(

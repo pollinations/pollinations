@@ -83,7 +83,7 @@ const IMAGE_UNIT = "promptImageTokens";
 const OUTPUT_CAP_PARAMETERS = ["max_tokens", "max_completion_tokens"] as const;
 // Responses requests name their answer limit differently.
 const OUTPUT_LIMITS = [...OUTPUT_CAP_PARAMETERS, "max_output_tokens"] as const;
-const SIZED_CATEGORIES = new Set(["text", "decision"]);
+const SIZED_CATEGORIES = new Set(["text", "decision", "safety"]);
 const IMAGE_PARTS = new Set(["image_url", "input_image"]);
 // Audio, video and files bill by length, which their bytes show only when
 // sent inline. One sent by link or file id may fill the context window.
@@ -132,7 +132,7 @@ function priceSheets(definition: ModelDefinition) {
 }
 
 /**
- * What a text or decision attempt is expected to bill, sized from
+ * What a text, decision or safety attempt is expected to bill, sized from
  * the request alone, at the customer price. Charges its size cannot show
  * make it `{ atLeast }`. Undefined only when the model bills nothing by the
  * token. An estimate that stops abuse, not a ceiling: unusually dense input

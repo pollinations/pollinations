@@ -104,10 +104,10 @@ async function login(app: (typeof apps)[number], enterCookie: string) {
 }
 
 test("all three apps confirm the account and keep sign-out independent", async ({
-    googleSessionToken: sessionToken,
+    sessionToken,
     mocks,
 }) => {
-    // This is the isolated cloudflare:test database and its mocked Google user.
+    // This is the isolated cloudflare:test database and its mocked GitHub user.
     expect(env.ENVIRONMENT).toBe("test");
     const enterCookie = `better-auth.session_token=${sessionToken}`;
     const initial = await SELF.fetch(`${ENTER}/api/auth/get-session`, {
@@ -341,7 +341,8 @@ test("all three apps confirm the account and keep sign-out independent", async (
     }
     await drizzle(env.DB, { schema })
         .update(schema.user)
-        .set({ banned: true })
+        // The role decides on the next recheck. Banning deletes the sessions.
+        .set({ role: "user" })
         .where(
             and(
                 eq(schema.user.id, user.id),
@@ -359,7 +360,7 @@ test("all three apps confirm the account and keep sign-out independent", async (
 }, 30000);
 
 test("non-admin identities cannot create any dashboard session", async ({
-    googleSessionToken: sessionToken,
+    sessionToken,
 }) => {
     for (const app of apps) {
         const response = await login(

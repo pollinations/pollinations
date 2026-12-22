@@ -1,21 +1,36 @@
 # GPU Instances
 
-Last updated: 2026-12-18
+Last updated: 2026-12-22
 
 ## Capacity Summary
 
 | Model | Workers | GPUs | Provider | Cost/hr | Status |
 |-------|---------|------|----------|---------|--------|
 | Flux (FP4) | 1 | RTX PRO 4000 Blackwell | Vast.ai + DeepInfra fallback | $0.230000/hr Vast fixed cost | **ACTIVE — one production GPU with metered spillover** |
-| Z-Image | 1 | RTX 5090 | Vast.ai | $0.594056/hr all-in | **ACTIVE — one production with Fal spillover** |
+| Z-Image | 1 | RTX 5090 | Vast.ai | $0.696759/hr all-in | **ACTIVE — one production with Fal spillover, no tunnel backup yet** |
 | Klein 4B | 1 | RTX 3090 | Vast.ai | $0.150000/hr all-in | **ACTIVE — Vast production** |
 | DreamShaper 8 LCM (`dreamshaper`, alias `sana`) | 2 | 2 × RTX 3060 | Vast.ai | $0.157537/hr all-in | **ACTIVE — two production GPUs, bounded queues** |
 | MOSS-Image (`openmoss/moss-image`) | 1 | RTX 3090 | Vast.ai | $0.280593/hr all-in | **ACTIVE — tunnel backup, no second provider** |
 | ZONOS 3 Mini | 0 GPUs | CPU | Cloudflare Containers | Metered | Private `pollinations-zonos`, sleeps after 5 minutes idle, no GPU fallback |
 | LTX-2 + ACE-Step | 0 active routes | GH200 (historical) | Lambda Labs | Verify provider account | **RETIRED from production** |
 
-The six production Vast workers cost **$1.412185/hr ($1,016.77 per 720 hours)**,
+The six production Vast workers cost **$1.514889/hr ($1,090.72 per 720 hours)**,
 excluding bandwidth, Cloudflare Containers and metered fallbacks.
+
+### 2026-12-22 — Z-Image Nevada replacement
+
+The Texas host of `66684848` went offline at 13:25 UTC, which took down its
+tunnel and backup route together. Nevada `67334682` took over the same
+`zimage-r18c.myceli.ai` tunnel at 15:12 UTC. In between Fal served 1,098
+images, with one final 5xx. Texas never came back and was destroyed.
+
+- **Backup route is down.** `zimage-backup-r18c.myceli.ai` still points at
+  the destroyed host. Nevada needs its own DNS record, Origin Rule port and
+  certificate first.
+- Fixed cost rose by $73.95 per 720 hours. See the Z-Image section for tests.
+- A Taiwan RTX 5090 (machine `154969`) was rejected during setup.
+  PyPI ran at 0.04–0.09 MB/s against an advertised 471 Mbps. Measure PyPI and
+  Hugging Face speed on a new host before running setup.
 
 ### 2026-12-18 — Tunnel backups on all six Vast workers
 
@@ -590,15 +605,18 @@ balances requests across them.
 
 | Worker | Vast instance | Machine / region | Reliability | All-in rate | Status |
 |--------|---------------|------------------|-------------|-------------|--------|
-| zimage-vast-01 | 66684848 | 41676 / Texas, US | 0.991694 at qualification | $0.594056/hr | ACTIVE — `zimage-r18c.myceli.ai` |
+| zimage-vast-02 | 67334682 | 55862 / Nevada, US | 0.996585 at qualification | $0.696759/hr | ACTIVE — `zimage-r18c.myceli.ai` |
 
-The Texas worker uses 65 GB of disk. It replaced Florida `52731560`, which
-had no spare mapped port and 14 days remaining. Fixed cost rose by
-$38.28 per 720 hours before transfers.
+The Nevada worker uses 65 GB of disk and its contract ends **2027-02-05**.
 [Config D](zimage/README.md) runs with `COMPILE_TRANSFORMER=true` and
-`QUEUE_LIMIT=5`. At 44 mixed images/min the tunnel and backup each served
-44/44, with p95 of 2.21 s and 2.30 s respectively. The first backup
-image arrived in 5.5 s.
+`QUEUE_LIMIT=5`. Validation on 2026-12-22:
+
+- Fixed-seed output was identical on repeat, after a reboot and through the
+  tunnel at 512×512, 1024×1024, 768×1152, 1536×1536 and 1920×1080.
+- Concurrency 4 through the tunnel completed 33/33 in 33 s: **0.99 img/s**,
+  4.16 s p50 and 4.25 s p95. This was a short run, not a sustained-load test.
+- A burst of eight admitted five and returned 503 to three. A wrong token
+  returned 403 and an oversized image 422. A reboot recovered in 25 s.
 
 **2026-12-14 — Config D rollout ([#22686](https://github.com/pollinations/pollinations/pull/22686))**
 

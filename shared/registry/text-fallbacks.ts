@@ -1245,6 +1245,14 @@ export const TEXT_FALLBACKS = {
             addedDate: new Date("2026-12-21").getTime(),
         },
     },
+    "anthropic/claude-sonnet-5.6": {
+        "anthropic/claude-sonnet-5.6:aws": {
+            priceMultiplier: 1,
+            provider: "aws",
+            paidOnly: true,
+            addedDate: new Date("2026-12-21").getTime(),
+        },
+    },
     "anthropic/claude-fable-5.1": {
         "anthropic/claude-fable-5.1:aws": {
             provider: "aws",

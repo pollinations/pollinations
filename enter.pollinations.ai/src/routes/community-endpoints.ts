@@ -1,6 +1,7 @@
 import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { validateCommunityEndpointUrl } from "@shared/community-endpoint-urls.ts";
 import {
+    applyPendingProxyPricing,
     type CommunityEndpointVisibility,
     communityModelId,
     type EndpointAgentListingPayload,
@@ -1063,7 +1064,7 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
             tags: ["🧩 Community Models"],
             summary: "Update My Model",
             description:
-                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:publish`.",
+                "Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Moving a model's endpoint to another origin requires its `bearerToken` in the same request. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:publish`.",
             responses: {
                 200: {
                     description: "Updated community model",
@@ -1223,10 +1224,13 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     pendingReady ? null : endpoint.pendingPayload,
                 );
                 const targetBase = queued ?? stored;
-                // Going private applies the latest queued configuration instead
-                // of discarding it with the publication delay.
+                // Going private applies the latest queued pricing instead of
+                // discarding it with the publication delay. Everything else,
+                // the token included, is already current in `stored`.
                 const base =
-                    input.visibility === "private" ? targetBase : stored;
+                    input.visibility === "private"
+                        ? applyPendingProxyPricing(stored, queued)
+                        : stored;
                 if (
                     (stored.modality === "text" &&
                         input.baseUrl !== undefined) ||
@@ -1235,6 +1239,21 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                     throw new HTTPException(400, {
                         message:
                             "Text endpoints accept api and url; media endpoints accept baseUrl",
+                    });
+                }
+                const url = input.url ?? input.baseUrl;
+                const baseUrl =
+                    url === undefined
+                        ? endpoint.baseUrl
+                        : validateInputEndpointUrl(url);
+                // A saved token is only ever sent to the origin it was saved for.
+                if (
+                    input.bearerToken === undefined &&
+                    new URL(baseUrl).origin !== new URL(endpoint.baseUrl).origin
+                ) {
+                    throw new HTTPException(400, {
+                        message:
+                            "Changing the endpoint's origin requires bearerToken",
                     });
                 }
                 const targetVisibility = pendingVisibility ?? nextVisibility;
@@ -1274,14 +1293,17 @@ export const communityEndpointsRoutes = new Hono<Env & AuthEnv>()
                               c.env.BETTER_AUTH_SECRET,
                           );
                 const api = input.api ?? base.api;
-                const url = input.url ?? input.baseUrl;
-                if (url !== undefined) {
-                    update.baseUrl = validateInputEndpointUrl(url);
-                }
                 if (input.upstreamModel !== undefined) {
                     update.upstreamModel = input.upstreamModel;
                 }
-                if (pendingReady || changesProxyPayload(input)) {
+                if (
+                    pendingReady ||
+                    url !== undefined ||
+                    changesProxyPayload(input)
+                ) {
+                    // The URL and its token are written together, so concurrent
+                    // updates can't pair one's URL with another's token.
+                    update.baseUrl = baseUrl;
                     const payload: ProxyListingPayload = {
                         bearerTokenCiphertext,
                         api,

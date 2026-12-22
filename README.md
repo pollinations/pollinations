@@ -22,6 +22,8 @@
 
 | Name | Description | Author |
 |------|-------------|--------|
+| [🖼️ Pollinations Image Studio for Blender](https://github.com/SvirepyiBambr/polli-blender) | Generates textures, reference images and HDRIs inside Blender 4.2+ and wires them into the scene. Users sign in and spend their own Pollen balance: quest credit first, then paid credit. | [@SvirepyiBambr](https://github.com/SvirepyiBambr) |
+| [📚 Study Time](https://studytimeapp.github.io/study-time) | Turkish exam practice on an optical answer sheet. Pollinations text models write the questions; wrong answers become a new test. Users sign in and pay from their own credit. | [@studytimeapp](https://github.com/studytimeapp) |
 | [🎬 Pollinations Video Director](https://github.com/adhhart/pollinations-video-director) | Agent that turns one prompt into a finished narrated video: plans shots, generates visuals and voice with Pollinations, composes with code, checks the result and fixes problems itself. | [@adhhart](https://github.com/adhhart) |
 | [🎮 Tower of Agents](https://tower-of-agents.app.workbuddy.host/?sharecode=QP2CXZXRQ7) | A 3D tower of companies, each run by its own published Pollinations agent. Agents do real shift work and hand the owner one decision; your choice shapes their next shift. Visitors pay via Connect. | [@baimoyan2005](https://github.com/baimoyan2005) |
 | [📚 Singback](https://sugamdeol.github.io/singback) | Practise singing or speaking with feedback you can check: a live pitch trace against a target note, or a word-by-word read-aloud check. Runs on Pollinations, paid from your own Pollen. | [@Sugamdeol](https://github.com/Sugamdeol) |
@@ -30,8 +32,6 @@
 | [✍️ Storybook Studio](https://github.com/measurerain-hash/pollinations-storybook) | Agent skill that turns a theme into a six-spread illustrated children's storybook with read-aloud narration and a page-turn HTML reader, using Pollinations text, image, and TTS. | [@measurerain-hash](https://github.com/measurerain-hash) |
 | [🎬 KinoProof](https://kinoproof.vercel.app) | Turns a prompt into a checked MP4: plans shots, generates on Pollinations, edits with FFmpeg, reviews frames and repairs. Includes a live Studio and public viewers. | [@GekkeTovie](https://github.com/GekkeTovie) |
 | [🎬 Video Director Code Agent](https://github.com/Dolfijn004/video-director) | Hosted code agent and skill bundle that turns a prompt into a finished MP4: plans shots, generates stills and voice with Pollinations, edits in FFmpeg code and checks the result. | [@Dolfijn004](https://github.com/Dolfijn004) |
-| [🛠️ Pollinations for Blender](https://github.com/minecraftgamefz-dev/pollinations-blender) | Blender extension that generates textures, reference images and environment panoramas from a prompt without leaving Blender. Sign in with Pollinations Pay; default models work on quest credit. | [@minecraftgamefz-dev](https://github.com/minecraftgamefz-dev) |
-| [🎮 Word Snake](https://word-snake.pollinations.app) | A voice memory game: the snake speaks a growing word list — listen, remember, repeat it back. Pollinations realtime voice judges every round; verdicts land in green ink and red strikes. | [@rizalaslams](https://github.com/rizalaslams) |
 
 [Browse all apps →](https://pollinations.ai/apps)
 <!-- recent-apps:end -->

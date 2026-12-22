@@ -364,12 +364,6 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                                 <TabButton
                                     key={section}
                                     active={activeTab === section}
-                                    disabled={
-                                        section !== "all" &&
-                                        section !== "safety" &&
-                                        section !== activeTab &&
-                                        !matchingSections[section].length
-                                    }
                                     onClick={() => setActiveTab(section)}
                                     ariaLabel={sectionLabels[section]}
                                 >

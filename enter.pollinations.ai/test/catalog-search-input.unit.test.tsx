@@ -146,8 +146,8 @@ it("keeps a filter picked just before switching tabs", async () => {
         renderer?.root
             .findAllByType(TabButton)
             .find((tab) => tab.props.ariaLabel === ariaLabel)?.props;
-    expect(tab("Image")?.disabled).toBe(true);
-    expect(tab("Text")?.disabled).toBe(false);
+    // Nothing matches in Image, but filters never lock the categories above them.
+    expect(tab("Image")?.disabled).toBeFalsy();
     await act(async () => menu("Status")?.onChange(["unknown"]));
     await act(async () => tab("All")?.onClick());
     await act(async () => renderer?.update(<Models />));

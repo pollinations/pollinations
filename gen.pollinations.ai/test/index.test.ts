@@ -1249,6 +1249,100 @@ fixtureTest(
 );
 
 describe("model status", () => {
+    it("shares only the regular hour within the same minute and filters cached routes", async () => {
+        const bindings = { ...envWithEnter(), KV: env.KV, DB: env.DB };
+        const path = "/models/status?minutes=60&traffic=regular";
+        const start = Math.floor(Date.now() / 60_000) * 60_000;
+        const clock = vi.spyOn(Date, "now").mockReturnValue(start + 1000);
+        const data = [{ model: "openai", status_2xx: 42 }];
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(
+                Response.json(
+                    {
+                        data: [
+                            ...data,
+                            { model: "openai", model_used: "community/gone" },
+                        ],
+                        meta: [{ name: "status_2xx" }],
+                    },
+                    { headers: { "CF-Cache-Status": "MISS" } },
+                ),
+            )
+            .mockImplementation(async () => Response.json({ data: [] }));
+
+        const first = await fetchWorker(path, bindings);
+        const expected = { data, meta: [{ name: "status_2xx" }] };
+        expect(await first.json()).toEqual(expected);
+        clock.mockReturnValue(start + 50_000);
+        const shared = await fetchWorker(path, bindings);
+        expect(await shared.json()).toEqual(expected);
+        expect(shared.headers.get("Cache-Control")).toBe("public, max-age=10");
+        expect(upstream).toHaveBeenCalledTimes(1);
+
+        for (const other of [
+            "/models/status?minutes=60",
+            "/models/status?minutes=240&traffic=regular",
+        ]) {
+            expect(await (await fetchWorker(other, bindings)).json()).toEqual({
+                data: [],
+            });
+        }
+        clock.mockReturnValue(start + 60_000);
+        expect(await (await fetchWorker(path, bindings)).json()).toEqual({
+            data: [],
+        });
+        expect(upstream).toHaveBeenCalledTimes(4);
+    });
+
+    it("never republishes errors or edge hits into the shared minute", async () => {
+        const bindings = { ...envWithEnter(), KV: env.KV, DB: env.DB };
+        const path = "/models/status?minutes=60&traffic=regular";
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValueOnce(new Response("busy", { status: 503 }))
+            .mockResolvedValueOnce(
+                Response.json(
+                    { data: [] },
+                    { headers: { "CF-Cache-Status": "HIT" } },
+                ),
+            )
+            .mockResolvedValueOnce(
+                Response.json({ data: [{ model: "openai" }] }),
+            );
+        const error = await fetchWorker(path, bindings);
+        expect(error.status).toBe(503);
+        expect(await error.text()).toBe("busy");
+        expect(await (await fetchWorker(path, bindings)).json()).toEqual({
+            data: [],
+        });
+        expect(await (await fetchWorker(path, bindings)).json()).toEqual({
+            data: [{ model: "openai" }],
+        });
+        expect(upstream).toHaveBeenCalledTimes(3);
+    });
+
+    it("keeps serving route health if shared storage fails", async () => {
+        const bindings = { ...envWithEnter(), KV: env.KV, DB: env.DB };
+        vi.spyOn(env.KV, "get").mockRejectedValueOnce(new Error("read"));
+        const write = vi
+            .spyOn(env.KV, "put")
+            .mockRejectedValueOnce(new Error("write"));
+        const data = [{ model: "openai", status_2xx: 3 }];
+        vi.spyOn(globalThis, "fetch").mockResolvedValueOnce(
+            Response.json(
+                { data },
+                { headers: { "CF-Cache-Status": "EXPIRED" } },
+            ),
+        );
+        const result = await fetchWorker(
+            "/models/status?minutes=60&traffic=regular",
+            bindings,
+        );
+        expect(await result.json()).toEqual({ data });
+        expect(write).toHaveBeenCalledOnce();
+    });
+
     it.each(["all", "regular"])(
         "proxies %s traffic with a separate 60 second edge cache",
         async (traffic) => {

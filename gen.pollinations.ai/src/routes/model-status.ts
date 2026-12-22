@@ -47,9 +47,8 @@ function isListedPublicly(registry: GenerationModelRegistry, id = ""): boolean {
         : !id.startsWith(COMMUNITY_MODEL_PREFIX);
 }
 
-// Exists only for the shared edge cache: Tinybird runs the query on every
-// call, so browsers in one colo share one query per minute instead of each
-// paying for a 24-hour scan.
+type RouteHealth = { data?: { model?: string; model_used?: string }[] };
+
 export const modelStatusRoutes = new Hono<Env>().get(
     "/models/status",
     describeRoute({
@@ -115,26 +114,51 @@ export const modelStatusRoutes = new Hono<Env>().get(
                 );
             query.set("minutes", String(parsed));
         }
-        const upstream = await fetchStatsPipe(
-            c.env.TINYBIRD_GEN_STATS_READ_TOKEN,
-            "model_route_health",
-            {
-                params: query,
-                cf: statsCache(60),
-            },
-        );
         const headers = {
             "Content-Type": "application/json",
             "Cache-Control": "public, max-age=60",
         };
-        if (!upstream.ok)
-            return new Response(upstream.body, {
-                status: upstream.status,
-                headers,
-            });
-        const body = (await upstream.json()) as {
-            data?: { model?: string; model_used?: string }[];
-        };
+        // Share only the homepage and Model Monitor's one-hour view. A late
+        // KV write belongs to its original minute, even after propagation.
+        const kv =
+            traffic === "regular" && query.get("minutes") === "60"
+                ? c.env.KV
+                : undefined;
+        const minute = Math.floor(Date.now() / 60_000);
+        const key = `route-health:regular:60:${minute}`;
+        let body = await kv?.get<RouteHealth>(key, "json").catch(() => null);
+        const remaining = Math.floor(
+            ((minute + 1) * 60_000 - Date.now()) / 1000,
+        );
+        if (Array.isArray(body?.data) && remaining > 0) {
+            headers["Cache-Control"] = `public, max-age=${remaining}`;
+        } else {
+            const upstream = await fetchStatsPipe(
+                c.env.TINYBIRD_GEN_STATS_READ_TOKEN,
+                "model_route_health",
+                { params: query, cf: statsCache(60) },
+            );
+            if (!upstream.ok)
+                return new Response(upstream.body, {
+                    status: upstream.status,
+                    headers,
+                });
+            body = await upstream.json<RouteHealth>();
+            // Never give an edge hit a second lifetime in KV.
+            const status = upstream.headers.get("CF-Cache-Status");
+            if (
+                kv &&
+                Array.isArray(body.data) &&
+                (status === "MISS" || status === "EXPIRED")
+            ) {
+                c.executionCtx.waitUntil(
+                    kv
+                        .put(key, JSON.stringify(body), { expirationTtl: 60 })
+                        .catch(() => {}),
+                );
+            }
+        }
+        // Visibility can change between requests, including on a cache hit.
         const registry = await getGenerationModelRegistry(c.env);
         body.data = body.data?.filter(
             (row) =>

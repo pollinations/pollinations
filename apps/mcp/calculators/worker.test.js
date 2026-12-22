@@ -93,6 +93,7 @@ for (const modern of [false, true])
                 "geohash_decode",
                 "checksum_crc32",
                 "id_inspect",
+                "jwt_inspect",
                 "url_parse",
                 "levenshtein",
                 "transform_encoding",
@@ -3528,4 +3529,113 @@ test("text stats counts Unicode line separators and NEL whitespace", async (t) =
         lines: 2,
         sentences: 0,
     });
+});
+
+const b64urlJson = (value) =>
+    Buffer.from(JSON.stringify(value)).toString("base64url");
+const jwtNote =
+    "Decoded only: the signature is not verified, so the header and payload may be forged. exp and nbf are compared against the local clock or at.";
+
+test("jwt_inspect decodes a JWS and checks exp and nbf at an instant", async (t) => {
+    const client = await clientFor(t);
+    const header = { alg: "HS256", typ: "JWT" };
+    const payload = { sub: "user-123", exp: 1000, nbf: 500, iat: 250 };
+    const token = [
+        b64urlJson(header),
+        b64urlJson(payload),
+        Buffer.from("signature bytes").toString("base64url"),
+    ].join(".");
+
+    assert.deepEqual(
+        await call(client, "jwt_inspect", {
+            token,
+            at: "1970-01-01T00:10:00Z",
+        }),
+        {
+            header,
+            payload,
+            signature: { present: true, bytes: 15 },
+            timing: {
+                asOf: "1970-01-01T00:10:00Z",
+                expiresAt: "1970-01-01T00:16:40.000Z",
+                expired: false,
+                notBefore: "1970-01-01T00:08:20.000Z",
+                notYetValid: false,
+                issuedAt: "1970-01-01T00:04:10.000Z",
+            },
+            verified: false,
+            note: jwtNote,
+        },
+    );
+
+    const early = await call(client, "jwt_inspect", {
+        token,
+        at: "1970-01-01T00:05:00Z",
+    });
+    assert.equal(early.timing.notYetValid, true);
+    assert.equal(early.timing.expired, false);
+
+    // RFC 7519 requires the current time to be strictly before exp.
+    const atExpiry = await call(client, "jwt_inspect", {
+        token,
+        at: "1970-01-01T00:16:40Z",
+    });
+    assert.equal(atExpiry.timing.notYetValid, false);
+    assert.equal(atExpiry.timing.expired, true);
+});
+
+test("jwt_inspect handles unsecured tokens and ignores non-numeric timing claims", async (t) => {
+    const client = await clientFor(t);
+    const header = b64urlJson({ alg: "none", typ: "JWT" });
+    const unsecured = await call(client, "jwt_inspect", {
+        token: `${header}.${b64urlJson({ sub: "u" })}.`,
+        at: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(unsecured.signature, { present: false, bytes: 0 });
+    assert.deepEqual(unsecured.timing, { asOf: "2026-01-01T00:00:00Z" });
+    assert.equal(unsecured.verified, false);
+
+    const oddClaims = await call(client, "jwt_inspect", {
+        token: `${header}.${b64urlJson({ exp: "4102444800", nbf: null, iat: 1e300 })}.`,
+        at: "2026-01-01T00:00:00Z",
+    });
+    assert.deepEqual(oddClaims.timing, {
+        asOf: "2026-01-01T00:00:00Z",
+        issuedAt: null,
+    });
+
+    const defaultClock = await call(client, "jwt_inspect", {
+        token: `${header}.${b64urlJson({ sub: "u" })}.`,
+    });
+    assert.match(defaultClock.timing.asOf, /^\d{4}-\d{2}-\d{2}T/);
+});
+
+test("jwt_inspect rejects malformed and unsupported tokens", async (t) => {
+    const client = await clientFor(t);
+    const header = b64urlJson({ alg: "none" });
+    const payload = b64urlJson({ sub: "x" });
+    for (const token of [
+        "a.b",
+        "a.b.c.d.e",
+        `${header}=.${payload}.`,
+        `${header}.${payload}.a+b`,
+        `${header}.${payload}.A`,
+        `${header}. ${payload}.`,
+        `${b64urlJson({ typ: "JWT" })}.${payload}.`,
+        `${header}.${Buffer.from("not json").toString("base64url")}.`,
+        `${header}.${Buffer.from("[1,2]").toString("base64url")}.`,
+        `${header}.${Buffer.from([0xff, 0xfe]).toString("base64url")}.`,
+        "a".repeat(16385),
+    ]) {
+        const result = await client.callTool({
+            name: "jwt_inspect",
+            arguments: { token, at: "2026-01-01T00:00:00Z" },
+        });
+        assert.equal(result.isError, true, `${token.slice(0, 40)} accepted`);
+    }
+    const badInstant = await client.callTool({
+        name: "jwt_inspect",
+        arguments: { token: `${header}.${payload}.`, at: "yesterday" },
+    });
+    assert.equal(badInstant.isError, true);
 });

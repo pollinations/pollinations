@@ -228,6 +228,19 @@ describe("model category selection", () => {
             writeModelSelection({ categories: new Set(), models: [] }),
         ).toEqual([]);
     });
+
+    it("counts safety as selected with text but never stores it unasked", () => {
+        const withoutSafety = readModelSelection(null);
+        withoutSafety.categories.delete("safety");
+        expect(writeModelSelection(withoutSafety)).toBeNull();
+        withoutSafety.categories.delete("image");
+        expect(writeModelSelection(withoutSafety)).not.toContain("safety");
+
+        const withoutText = readModelSelection(null);
+        withoutText.categories.delete("text");
+        withoutText.categories.delete("safety");
+        expect(writeModelSelection(withoutText)).not.toBeNull();
+    });
 });
 
 describe("parseAuthorizeRedirectUrl", () => {

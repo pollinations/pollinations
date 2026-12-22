@@ -27,12 +27,22 @@ export function readModelSelection(
     };
 }
 
-/** Every category selected allows every model, so it is stored as null. */
+/** The categories a selection allows: Text also covers the safety models. */
+export function allowedCategories(
+    categories: ReadonlySet<string>,
+): ReadonlySet<string> {
+    return categories.has("text")
+        ? new Set([...categories, "safety"])
+        : categories;
+}
+
+/** Every category allowed means every model, so it is stored as null. */
 export function writeModelSelection({
     categories,
     models,
 }: ModelSelection): string[] | null {
-    if (categories.size === MODEL_CATEGORY_ORDER.length) return null;
+    if (allowedCategories(categories).size === MODEL_CATEGORY_ORDER.length)
+        return null;
     return [
         ...MODEL_CATEGORY_ORDER.filter((category) => categories.has(category)),
         ...models,

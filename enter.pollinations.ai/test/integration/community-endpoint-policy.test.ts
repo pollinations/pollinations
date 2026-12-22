@@ -985,6 +985,63 @@ describe("community endpoint configuration policy", () => {
         expect(await cheaper.text()).toContain("costs more than this model");
     });
 
+    test("offers and saves a safety model that chats as a text fallback, not one that only moderates", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const qwen = "qwen/qwen3guard-gen-8b";
+        const guardrails = "amazon/bedrock-guardrails";
+        const model = {
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "test-provider-token",
+            paidOnly: true,
+            ...Object.fromEntries(
+                communityEndpointPriceFieldsForModality("text").map((field) => [
+                    field.key,
+                    MAX_COMMUNITY_PRICE_PER_TOKEN,
+                ]),
+            ),
+        };
+        const primary = await postModel(accountToken, "", {
+            ...model,
+            name: "primary-with-safety-fallback",
+            title: "Primary with a safety fallback",
+            fallbacks: [qwen],
+        });
+        const published = await publishPendingModel(
+            accountToken,
+            primary.id as string,
+        );
+        expect(published.fallbacks).toEqual([qwen]);
+        const response = await SELF.fetch(
+            `${endpointUrl}/${primary.id as string}/fallback-candidates`,
+            { headers: { Authorization: `Bearer ${accountToken}` } },
+        );
+        const candidates = await response.json<{ data: string[] }>();
+        expect(candidates.data).toContain(qwen);
+        expect(candidates.data).not.toContain(guardrails);
+
+        const rejected = await SELF.fetch(endpointUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({
+                ...model,
+                name: "primary-with-guardrails-fallback",
+                title: "Primary with a Guardrails fallback",
+                fallbacks: [guardrails],
+            }),
+        });
+        expect(rejected.status).toBe(400);
+        expect(await rejected.text()).toContain(
+            "cannot serve this model's text requests",
+        );
+    });
+
     test("clears advertised metadata without rewriting payload for listing-only changes", async ({
         accountToken,
     }) => {

@@ -432,6 +432,34 @@ describe("registry fallback linking", () => {
             expect(primary.fallbackEntries).toBeUndefined();
         });
 
+        it("links a safety model that chats, not one that only moderates", async () => {
+            const registry = await getGenerationModelRegistry(env);
+            const qwen = registry.resolve("qwen/qwen3guard-gen-8b");
+            const guardrails = registry.resolve("amazon/bedrock-guardrails");
+            if (!qwen || !guardrails) throw new Error("safety models missing");
+            const primary = communityEntry(
+                "owner/primary",
+                "owner",
+                "public",
+                null,
+                [guardrails.id, qwen.id],
+                10,
+                true,
+            );
+            Object.assign(primary.communityEndpoint ?? {}, {
+                promptCachedPrice: 10,
+                promptCacheWritePrice: 10,
+            });
+            linkFallbackEntries(
+                [primary],
+                new Map([qwen, guardrails].map((e) => [e.id, e])),
+            );
+
+            expect(primary.fallbackEntries?.map((e) => e.id)).toEqual([
+                qwen.id,
+            ]);
+        });
+
         it("rejects a paid-only static target for a primary that takes quest credit", () => {
             const anyPollen = communityEntry(
                 "owner/any",

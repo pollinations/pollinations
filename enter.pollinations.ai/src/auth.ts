@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import {
     authAdditionalFields,
@@ -12,7 +13,6 @@ import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
 import * as betterAuthSchema from "@shared/db/better-auth.ts";
 import {
     account as accountTable,
-    session as sessionTable,
     user as userTable,
 } from "@shared/db/better-auth.ts";
 import {
@@ -64,10 +64,6 @@ function isDatabaseError(value: unknown): boolean {
 }
 
 const DELETE_ACCOUNT_FRESH_SESSION_MS = 10 * 60 * 1000;
-
-function isVerifiedGoogleSession(session: Record<string, unknown> | undefined) {
-    return session?.googleVerified === true && !session.impersonatedBy;
-}
 
 export function createAuth(
     env: Cloudflare.Env,
@@ -173,13 +169,6 @@ export function createAuth(
             // Confirm the existing session before signing in to a dashboard.
             shouldRedirect: () => true,
         },
-        // The registered OAuth clients are internal. A GitHub session can
-        // still use the public product, but cannot continue to these apps.
-        postLogin: {
-            page: "/app/sign-in",
-            consentReferenceId: () => undefined,
-            shouldRedirect: ({ session }) => !isVerifiedGoogleSession(session),
-        },
         allowPublicClientPrelogin: true,
         // Only trusted internal dashboard clients are registered, so
         // consent is skipped. Explicit consent requests fail closed here.
@@ -191,29 +180,14 @@ export function createAuth(
         // Apps recheck UserInfo throughout their 12-hour session; no refresh grant.
         accessTokenExpiresIn: 43_200,
         disableJwtPlugin: true,
-        customUserInfoClaims: async ({ user, jwt }) => {
+        customUserInfoClaims: ({ user, jwt }) => {
             const admin =
                 typeof user.role === "string" &&
                 user.role.split(",").some((role) => role.trim() === "admin");
-            if (user.banned || !admin || typeof jwt.sid !== "string")
-                return { role: "user" };
-            // Also covers access tokens issued before the Google requirement.
-            // Check the session that issued this token, never the user's other logins.
-            const session = await db
-                .select({
-                    googleVerified: sessionTable.googleVerified,
-                    impersonatedBy: sessionTable.impersonatedBy,
-                })
-                .from(sessionTable)
-                .where(
-                    and(
-                        eq(sessionTable.id, jwt.sid),
-                        eq(sessionTable.userId, user.id),
-                    ),
-                )
-                .get();
+            // Any sign-in method works; the role decides. Better Auth rejects a
+            // token whose session expired, and sign-out clears its sid.
             return {
-                role: isVerifiedGoogleSession(session) ? "admin" : "user",
+                role: admin && typeof jwt.sid === "string" ? "admin" : "user",
             };
         },
     });
@@ -340,7 +314,7 @@ export function createAuth(
                     ctx?.waitUntil(
                         captureProductEvent(env, "sign_in_returned", "", {
                             ...visitorCountry(authContext.headers),
-                            provider: returned,
+                            ...returned,
                         }),
                     );
                 const linkProvider = authContext.body?.provider;
@@ -446,18 +420,17 @@ export function createAuth(
                 // without a session: a success can redirect to a page whose
                 // own URL carries ?error=.
                 const error = callbackErrorCode(authContext.context.returned);
-                if (
-                    error &&
-                    !authContext.context.newSession &&
-                    (await countedReturn(authContext))
-                )
-                    ctx?.waitUntil(
-                        captureProductEvent(env, "sign_in_failed", "", {
-                            ...visitorCountry(authContext.headers),
-                            provider,
-                            reason: signInFailureReason(error),
-                        }),
-                    );
+                if (error && !authContext.context.newSession) {
+                    const returned = await countedReturn(authContext);
+                    if (returned)
+                        ctx?.waitUntil(
+                            captureProductEvent(env, "sign_in_failed", "", {
+                                ...visitorCountry(authContext.headers),
+                                ...returned,
+                                reason: signInFailureReason(error),
+                            }),
+                        );
+                }
                 const link = (await getOAuthState())?.link;
                 if (!link) return;
                 const event = (await hasAccount(link.userId, provider))
@@ -873,8 +846,8 @@ function callbackErrorCode(returned: unknown): string | null {
         : null;
 }
 
-// The provider of a GitHub or Google callback that counts as a sign-in
-// return, else "". The path is the route pattern, not the resolved URL, so
+// Analytics for a GitHub or Google callback that counts as a sign-in
+// return. The path is the route pattern, not the resolved URL, so
 // the provider comes from params. Only with a code: a denial at the provider
 // comes back without one and is a loss on their side, not a failure of our
 // callback. Nor is a callback from a start this browser already replaced:
@@ -883,12 +856,25 @@ function callbackErrorCode(returned: unknown): string | null {
 async function countedReturn(context: GenericEndpointContext) {
     const provider = callbackProvider(context);
     if (!["github", "google"].includes(provider) || !context.query?.code)
-        return "";
+        return;
     const latest = await context.getSignedCookie(
         context.context.createAuthCookie("state").name,
         context.context.secret,
     );
-    return !latest || latest === context.query.state ? provider : "";
+    const state = context.query.state;
+    if (latest && latest !== state) return;
+    // Better Auth draws a new state per start. Tag retries even after the
+    // cookie is gone, without sending OAuth state or code to analytics.
+    const flow_id =
+        typeof state === "string" && state
+            ? createHmac(
+                  "sha256",
+                  `pollinations-signin:v1\0${context.context.secret}`,
+              )
+                  .update(state)
+                  .digest("hex")
+            : undefined;
+    return { provider, flow_id };
 }
 
 // The provider of an OAuth callback; "" for sessions from other flows, such

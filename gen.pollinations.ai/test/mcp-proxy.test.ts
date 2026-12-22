@@ -73,6 +73,25 @@ test.for(["staging", "production"] as const)(
     },
 );
 
+test("limits FFmpeg calls per account across its keys and separately per account", async () => {
+    const first = await createTestApiKey({ user: { packBalance: 10 } });
+    const second = await createTestApiKey({ userId: first.userId });
+    const other = await createTestApiKey({ user: { packBalance: 10 } });
+    // The test environment allows 10 FFmpeg calls per minute per account.
+    for (let i = 0; i < 5; i++) {
+        expect((await toolCall("ffmpeg", first.key, "runFfmpeg")).status).toBe(
+            200,
+        );
+        expect(
+            (await toolCall("ffmpeg", second.key, "probeMedia")).status,
+        ).toBe(200);
+    }
+    const limited = await toolCall("ffmpeg", second.key, "runFfmpeg");
+    expect(limited.status).toBe(429);
+    expect(limited.headers.get("Retry-After")).toBe("60");
+    expect((await toolCall("ffmpeg", other.key, "runFfmpeg")).status).toBe(200);
+});
+
 test("requires a funded direct key and shares the code execution limit across an account’s keys", async () => {
     const funded = await createTestApiKey({ user: { tierBalance: 1 } });
     const empty = await createTestApiKey({
@@ -974,6 +993,65 @@ test.for([...MCP_SERVERS.map(({ id }) => id), "unknown"])(
         });
     },
 );
+
+// The proxy forwards request.body for every method except GET/HEAD
+// (requestForMcp), so the body cap must cover those methods too — not only
+// POST. Otherwise an oversized PUT/PATCH/DELETE is streamed to the backend
+// unbounded.
+test.for(["PUT", "PATCH", "DELETE"])(
+    "rejects oversized streamed %s requests before forwarding",
+    async (method) => {
+        const { key } = await createTestApiKey();
+        const response = await SELF.fetch(
+            "https://gen.pollinations.ai/mcp/composio",
+            {
+                method,
+                headers: {
+                    Authorization: `Bearer ${key}`,
+                    "Content-Type": "application/json",
+                },
+                body: new Blob([
+                    new Uint8Array(MCP_MAX_BODY_BYTES + 1),
+                ]).stream(),
+            },
+        );
+
+        expect(response.status).toBe(413);
+        expect(await response.json()).toMatchObject({
+            error: { code: "PAYLOAD_TOO_LARGE" },
+        });
+    },
+);
+
+test("routes a small non-POST body through the cap unchanged", async () => {
+    const { key } = await createTestApiKey({
+        user: { tierBalance: 1 },
+    });
+    const payload = {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "list_sandboxes", arguments: {} },
+    };
+    const response = await SELF.fetch(
+        "https://gen.pollinations.ai/mcp/machines",
+        {
+            method: "PUT",
+            headers: {
+                Authorization: `Bearer ${key}`,
+                "Content-Type": "application/json",
+            },
+            body: JSON.stringify(payload),
+        },
+    );
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+        pathname: "/",
+        authorization: `Bearer ${key}`,
+        cookie: null,
+        payload,
+    });
+});
 
 test("routes a streamed Computer call and bills the authenticated user", async () => {
     const { key, userId } = await createTestApiKey({

@@ -15,9 +15,10 @@ before changing an Actions secret. Matching names alone don't prove two values a
 |---|---|
 | `PLN_ENTER_TOKEN` | Enter and Gen SOPS, general Enter admin routes |
 | `D1_EXPORT_TOKEN` | `production-d1-export` and the [D1 export](#d1-export) hash in Enter |
-| `PLN_GPU_TOKEN` | Gen and Enter SOPS and the [GPU workers](#gpu-workers) |
+| `PLN_GPU_TOKEN` | Gen SOPS and the [GPU workers](#gpu-workers). Enter's dev and staging SOPS files also hold copies. |
 | `TINYBIRD_INGEST_TOKEN` | Enter, Gen and Media SOPS |
-| `TINYBIRD_READ_TOKEN` | Enter, KPI and Observability SOPS |
+| `TINYBIRD_READ_TOKEN` | Enter dev and staging use the staging `tinybird_enter_read` (14 endpoints). Production uses its own `tinybird_enter_read` with the same grants. Observability SOPS uses `tinybird_grafana_read`. KPI uses its own reader below. |
+| `TINYBIRD_PROD_SQL_READ_TOKEN` | Supply `tinybird_developer_read` for `pollinations_enter` from your secret manager to `tb-prod.sh`. READ only on `generation_event_v2` and `generation_usage_hourly`. Keep it out of Worker bindings. |
 
 For the two internal `PLN_*` tokens, generate a fresh 32-byte random value
 privately. Coordinate both sides so receivers accept the new value before
@@ -34,13 +35,15 @@ callers switch. Check for authentication failures after the switch.
 | App metrics | `tinybird_app_metrics_read` | `app-metrics` → `TINYBIRD_APP_METRICS_READ_TOKEN` |
 | Weaver | `tinybird_weaver_read` | `repo-weaver` → `TINYBIRD_WEAVER_READ_TOKEN` |
 | Username sync | `tinybird_usernames_read` | `production-d1-usernames` → `TINYBIRD_USERNAMES_READ_TOKEN` |
+| KPI dashboard | `tinybird_kpi_read` | `production` → `TINYBIRD_KPI_READ_TOKEN` → Worker `TINYBIRD_READ_TOKEN`. Update the SHA-256 fingerprint of the exact token (no trailing newline) in the [deploy script](../../../operations/dashboards/kpi/scripts/deploy.sh) on rotation. |
 | Infra Watch incidents | `infra_watch_append` | Infra Watch SOPS → `TINYBIRD_INFRA_WATCH_APPEND_TOKEN` |
+| [Economics Stripe sync](../../../operations/dashboards/economics/README.md#stripe-financial-source-staging) | `tinybird_economics_stripe_read` | Economics ingest SOPS → `TINYBIRD_STRIPE_IDENTITY_READ_TOKEN`. READ only on `economics_stripe_identities` in production. |
 | [Economics uploads](../economics-provider-collection/SKILL.md) | `operations_ingest` | Economics ingest SOPS → `TINYBIRD_PROD_INGEST_TOKEN` (production) or `TINYBIRD_OPS_INGEST_TOKEN` (staging) |
 
 Trace the `secrets.*` reference in the workflow. App metrics and Weaver pass
 their own tokens to scripts as `TINYBIRD_READ_TOKEN`. No workflow on `main`
-or `production` reads the repository secret of that name. Removing that copy
-requires separate approval. Keep `tinybird_read` active for runtime consumers.
+or `production` reads the repository secret of that name. Keep the shared
+`tinybird_read` active until its consumers are verified and retirement is approved.
 Traffic scripts similarly use `TINYBIRD_SYNC_TOKEN` as a local name for the
 append token. The old GitHub sync secret was retired.
 
@@ -162,7 +165,7 @@ have caused a real regression here before.
 | AssemblyAI | `ASSEMBLYAI_API_KEY` | gen worker (speech-to-text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | ByteDance | `BYTEDANCE_API_KEY` | image (SeedEdit, Seedream) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | Pruna | `PRUNA_API_KEY` | image (Pruna-optimised models) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| OVHcloud | `OVHCLOUD_API_KEY` | text (OVH AI) + enter worker (audio fallback) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, `enter.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
+| OVHcloud | `OVHCLOUD_API_KEY` | Gen text and audio | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, unused copy in `enter.pollinations.ai/secrets/dev.vars.json` |
 
 Create and verify the replacement in the provider dashboard, then follow
 [Deploy production Worker secrets](#deploy-production-worker-secrets).

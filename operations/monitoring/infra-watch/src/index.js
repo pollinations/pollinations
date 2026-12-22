@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import * as holdLimits from "../../../../shared/billing/hold-limits.ts";
 import {
     gpuBackupKey,
     readGpuServers,
@@ -71,7 +72,9 @@ import {
     modelOf,
     paymentsFailing,
     pings,
+    questBackupAlert,
     recordSignInProbes,
+    STALE_JOBS,
     STRANDED_HOLD_SECONDS,
     signInFailing,
     signInProbeError,
@@ -536,6 +539,7 @@ export class Watch extends DurableObject {
         // Primary-weak models are left to the daily post, never a card.
         for (const key of Object.keys(found))
             if (found[key].kind === "PRIMARY_WEAK") delete found[key];
+        await this.questBackup(data, events, timestamp);
         await this.daily(now, data.official);
         const tinybird = { tinybirdToken: this.env.TINYBIRD_TOKEN };
         for (const [key, since] of Object.entries(recoveredModels)) {
@@ -859,23 +863,52 @@ export class Watch extends DurableObject {
     }
 
     // A Tinybird pipe's rows, read every check; null when the read failed.
-    async tinybird(name) {
+    async tinybird(name, params = {}) {
         try {
-            return await pipe(
-                name,
-                {},
-                { tinybirdToken: this.env.TINYBIRD_TOKEN, fetchImpl: fetch },
-            );
+            return await pipe(name, params, {
+                tinybirdToken: this.env.TINYBIRD_TOKEN,
+                fetchImpl: fetch,
+            });
         } catch (error) {
             console.error(`${name}: ${error.message}`);
             return null;
         }
     }
 
-    // Read the completed UTC day once the catalog is available. If Tinybird
-    // fails, retry the same day. Once built, keep the card until Discord accepts it.
+    async questBackup(data, events, timestamp) {
+        try {
+            const row = await this.env.DB.prepare(
+                "SELECT day, amount FROM quest_backup_spend WHERE day = date('now')",
+            ).first();
+            if (!row) return;
+            const last = await this.ctx.storage.get("questBackup");
+            const sent = last?.day === row.day ? last.percent : 0;
+            const card = questBackupAlert(row.amount, sent, data, holdLimits);
+            if (!card) return;
+            const receipt = await this.writes(() => post(this.env, card));
+            if (!receipt) return;
+            await this.ctx.storage.put("questBackup", {
+                day: row.day,
+                percent: card.percent,
+            });
+            if (receipt.id)
+                events.push({
+                    timestamp,
+                    incident_id: receipt.id,
+                    event: "alert",
+                    kind: "QUEST_BACKUP_BUDGET",
+                    severity: severity[card.color],
+                });
+        } catch (error) {
+            console.error(`Quest backup budget: ${error.message}`);
+        }
+    }
+
+    // Read the completed UTC day at 01:00 UTC, once its late attempts have
+    // arrived and the catalog is available. If Tinybird fails, retry the same
+    // day. Once built, keep the card until Discord accepts it.
     async daily(now, official) {
-        const today = new Date(now).toISOString().slice(0, 10);
+        const today = new Date(now - HOUR_MS).toISOString().slice(0, 10);
         let daily = await this.ctx.storage.get("daily");
         try {
             if (daily?.card) {
@@ -884,7 +917,8 @@ export class Watch extends DurableObject {
                 daily = { day: daily.day };
                 await this.ctx.storage.put("daily", daily);
             }
-            if (daily?.day === today || !official.size) return;
+            // `>=`: a day stored by a Watch without the 01:00 shift is not built twice.
+            if (daily?.day >= today || !official.size) return;
             const card =
                 daily &&
                 dailyDigest(
@@ -1083,19 +1117,24 @@ export class Watch extends DurableObject {
     // heartbeat is skipped.
     async freshness(now) {
         try {
-            const [feeds, ...beats] = await Promise.all([
-                pipe(
-                    "infra_watch_freshness",
-                    {},
-                    {
-                        tinybirdToken: this.env.TINYBIRD_TOKEN,
-                        fetchImpl: fetch,
-                    },
-                ),
+            const name = "infra_watch_freshness";
+            const limit = STALE_JOBS.d1_copy.maxSeconds;
+            const [recent, ...beats] = await Promise.all([
+                this.tinybird(name, { d1_seconds: limit }),
                 ...GEN_HEARTBEATS.map((job) =>
                     this.env.GEN_KV.get(`heartbeat:${job}`),
                 ),
             ]);
+            // A short scan can prove freshness, but only the full scan can
+            // tell us how stale the copy is. Never alert on the probe alone.
+            const copy = recent?.find((row) => row.source === "d1_copy");
+            let feeds = recent;
+            if (!copy || copy.age_seconds > limit) {
+                feeds =
+                    (await this.tinybird(name)) ??
+                    recent?.filter((row) => row.source !== "d1_copy");
+            }
+            if (!feeds) return null;
             return [
                 ...feeds,
                 ...GEN_HEARTBEATS.flatMap((job, i) =>

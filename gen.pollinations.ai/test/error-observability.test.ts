@@ -523,7 +523,6 @@ describe("error observability", () => {
         [400, "unsupported_parameter"],
         [402, "QUEST_POLLEN_RESTRICTED"],
         [429, "community_model_rate_limit"],
-        [502, "empty_response"],
     ] as const)("publishes the %s %s error code", (status, code) => {
         const body = {
             status,
@@ -993,6 +992,14 @@ describe("error observability", () => {
             requestUrl: new URL("https://flux.example.test/generate"),
         });
         expect(errorCategory(error)).toBe(label);
+    });
+
+    it("discards unrecognized diagnostics even from an untyped caller", () => {
+        const error = UpstreamError.fromProvider(
+            502,
+            JSON.parse('{"diagnostic":"gemini_private-output"}'),
+        );
+        expect(errorCategory(error)).toBe("upstream_error");
     });
 
     it("keeps an empty GPU pool an outage, not a full queue", () => {

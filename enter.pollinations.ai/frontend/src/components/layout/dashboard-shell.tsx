@@ -15,6 +15,7 @@ import {
     NavItem,
     RocketIcon,
     ScrollArea,
+    Skeleton,
     TerminalIcon,
     useScrollLock,
     WalletIcon,
@@ -66,6 +67,8 @@ type DashboardShellProps = PropsWithChildren<{
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     signInBanner?: ReactNode;
+    /** Who is signed in isn't known yet: holds the account button's place. */
+    sessionLoading?: boolean;
 }>;
 
 type FooterLink = {
@@ -87,12 +90,14 @@ export const DashboardShell: FC<DashboardShellProps> = ({
     accountCard,
     rowStatus,
     signInBanner,
+    sessionLoading,
     children,
 }) => {
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const drawerRef = useRef<HTMLDivElement>(null);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const mainScrollRef = useRef<HTMLDivElement>(null);
+    const mainRef = useRef<HTMLElement>(null);
     const location = useRouterState({ select: (state) => state.location });
     const activeNavItem = navItemFor(
         location.pathname,
@@ -172,12 +177,24 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
+            sessionLoading={sessionLoading}
             onNavigate={closeDrawer}
         />
     );
 
     return (
         <div className="flex h-dvh overflow-hidden bg-app-bg text-theme-text-strong">
+            <button
+                type="button"
+                inert={isDrawerOpen}
+                className="sr-only focus:not-sr-only focus:fixed focus:inset-x-2 focus:top-3 focus:z-50 focus:rounded-full focus:bg-theme-text-strong focus:px-4 focus:py-2 focus:font-medium focus:text-app-bg focus:outline-2 focus:outline-offset-2 focus:outline-theme-text-strong lg:focus:top-4 lg:focus:w-64"
+                onClick={() => {
+                    mainScrollRef.current?.scrollTo({ top: 0 });
+                    mainRef.current?.focus({ preventScroll: true });
+                }}
+            >
+                Skip to content
+            </button>
             <div className="hidden lg:block">{rail}</div>
             <div
                 ref={drawerRef}
@@ -242,7 +259,11 @@ export const DashboardShell: FC<DashboardShellProps> = ({
                                 : "pt-16"),
                     )}
                 >
-                    <main className="mx-auto flex max-w-[800px] flex-col gap-3">
+                    <main
+                        ref={mainRef}
+                        tabIndex={-1}
+                        className="mx-auto flex max-w-[800px] flex-col gap-3 outline-none"
+                    >
                         {activePage !== "help" && (
                             <h1 className="sr-only">
                                 {activeNavItem?.label ?? "Dashboard"}
@@ -275,6 +296,7 @@ type DashboardRailProps = {
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     accountArea?: ReactNode;
+    sessionLoading?: boolean;
     onNavigate: () => void;
 };
 
@@ -286,6 +308,7 @@ const DashboardRail: FC<DashboardRailProps> = ({
     accountCard,
     rowStatus,
     accountArea,
+    sessionLoading,
     onNavigate,
 }) => {
     const rows = (group: DashboardNavGroup) =>
@@ -326,6 +349,7 @@ const DashboardRail: FC<DashboardRailProps> = ({
                         onNavigate={onNavigate}
                     />
                 )}
+                {sessionLoading && <Skeleton className="h-12 rounded-full" />}
                 {accountArea}
             </div>
             <ScrollArea
@@ -340,7 +364,9 @@ const DashboardRail: FC<DashboardRailProps> = ({
             >
                 {/* Signed out, a thin line sets the sign-in buttons apart from
                 the pages, as the one above the footer does. */}
-                {!accountName && <hr className={cn("mb-2", NAV_LINE_CLASS)} />}
+                {!accountName && !sessionLoading && (
+                    <hr className={cn("mb-2", NAV_LINE_CLASS)} />
+                )}
                 {yours.length > 0 && (
                     <>
                         <nav

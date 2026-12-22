@@ -76,7 +76,7 @@ credentials out of repository secrets.
 | Environment | Allowed branch | Environment secrets |
 | --- | --- | --- |
 | `staging` | Any branch with a required reviewer | `CLOUDFLARE_API_TOKEN_ISOLATED_STAGING`, `STAGING_SMOKE_API_KEY` |
-| `production` | `production` | `SOPS_AGE_KEY` for Cloudflare and Applications, `SOPS_AGE_KEY_ECONOMICS` for Economics in Applications, `E2B_API_KEY` for E2B templates, and the [Cloudflare deployment tokens](#cloudflare-deployment-tokens) |
+| `production` | `production` | `SOPS_AGE_KEY_CORE` for Enter, Gen and Media, `SOPS_AGE_KEY` for MCP and other applications, `SOPS_AGE_KEY_ECONOMICS` for Economics, `TINYBIRD_KPI_READ_TOKEN` for KPI, `E2B_API_KEY` for E2B templates, and the [Cloudflare deployment tokens](#cloudflare-deployment-tokens) |
 | `production-d1-migrations` | `production` with a required reviewer | `CLOUDFLARE_API_TOKEN_D1_MIGRATIONS` (D1 Edit) |
 | `production-d1-fraud` | `main` | `CLOUDFLARE_API_TOKEN_D1_FRAUD` (D1 Read), `STRIPE_FRAUD_READ_KEY` |
 | `production-d1-usernames` | `main` | `CLOUDFLARE_API_TOKEN_D1_USERNAMES` (D1 Edit), `TINYBIRD_USERNAMES_READ_TOKEN` |

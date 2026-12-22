@@ -6,14 +6,14 @@ import {
 } from "@shared/registry/image.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import debug from "debug";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
 import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchFalVideo, runAzureFalVideo } from "../utils/azureFalVideo.ts";
 import { falBillableUnits, falUnitPrice } from "../utils/falBillableUnits.ts";
-import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:kling:ops");
@@ -29,18 +29,6 @@ const KLING_UNIT_PRICES = {
     "kwaivgi/kling-v3.0-pro:fal": 0.14,
     "kwaivgi/kling-v4.0-flash": 0.094,
 } as const;
-const KLING_POLL_INTERVAL_MS = 3_000;
-
-interface FalQueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface FalQueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
-
 interface KlingResult {
     video?: {
         url?: string;
@@ -57,27 +45,6 @@ async function readJson<T>(response: Response, message: string): Promise<T> {
     }
 }
 
-// Retrying a status/result GET is safe; never retry the paid submission.
-// fal can keep running and billing the job after a polling connection drops.
-async function fetchKlingRead(
-    url: string,
-    options: Parameters<typeof fetchUpstream>[1],
-) {
-    for (let attempt = 0; ; attempt++) {
-        try {
-            return await fetchUpstream(url, options);
-        } catch (error) {
-            if (
-                !(error instanceof UpstreamError) ||
-                error.status < 500 ||
-                attempt >= 2
-            )
-                throw error;
-            await sleep(KLING_POLL_INTERVAL_MS);
-        }
-    }
-}
-
 function requireFalKey(): string {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey) {
@@ -86,60 +53,6 @@ function requireFalKey(): string {
         });
     }
     return apiKey;
-}
-
-async function generateFalKling(
-    endpointId: string,
-    requestBody: Record<string, unknown>,
-) {
-    const apiKey = requireFalKey();
-    const endpoint = `https://queue.fal.run/${endpointId}`;
-    const authorization = { Authorization: `Key ${apiKey}` };
-
-    const submissionResponse = await fetchUpstream(endpoint, {
-        method: "POST",
-        headers: { ...authorization, "Content-Type": "application/json" },
-        body: JSON.stringify(requestBody),
-        errorLabel: "Kling submission failed",
-    });
-    const submission = await readJson<FalQueueSubmission>(
-        submissionResponse,
-        "Kling returned an invalid submission",
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: "Kling returned an invalid submission",
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchKlingRead(submission.status_url, {
-            headers: authorization,
-            errorLabel: "Kling status check failed",
-        });
-        const status = await readJson<FalQueueStatus>(
-            statusResponse,
-            "Kling returned an invalid status",
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || "Kling generation failed",
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: "Kling returned an invalid status",
-            });
-        }
-        await sleep(KLING_POLL_INTERVAL_MS);
-    }
-
-    const resultResponse = await fetchKlingRead(submission.response_url, {
-        headers: authorization,
-        errorLabel: "Kling result fetch failed",
-    });
-    return resultResponse;
 }
 
 function klingAspectRatio(
@@ -256,11 +169,17 @@ export async function callKlingVideoAPI(
               requestBody,
           )
         : {
-              response: await generateFalKling(
-                  flashMedia?.endpointId ??
-                      `fal-ai/kling-video/${KLING_MODELS[model]}/${operation}`,
-                  flashMedia?.body ?? requestBody,
-              ),
+              response: await runFalJobResponse(
+                  {
+                      endpoint:
+                          flashMedia?.endpointId ??
+                          `fal-ai/kling-video/${KLING_MODELS[model]}/${operation}`,
+                      input: flashMedia?.body ?? requestBody,
+                  },
+                  requireFalKey(),
+              ).catch((error) => {
+                  throw toUpstreamError(error, "Kling generation failed");
+              }),
               requestId: undefined,
           };
     const result = await readJson<KlingResult>(
@@ -294,14 +213,10 @@ export async function callKlingVideoAPI(
             ((falBillableUnits(resultResponse) * unitPrice) / rate).toFixed(9),
         );
     }
-    const videoResponse = azure
-        ? await fetchFalVideo(
-              result.video.url,
-              "Failed to download Kling output",
-          )
-        : await fetchKlingRead(result.video.url, {
-              errorLabel: "Failed to download Kling output",
-          });
+    const videoResponse = await fetchFalVideo(
+        result.video.url,
+        "Failed to download Kling output",
+    );
     logOps("Kling generation complete", {
         duration,
         generateAudio: isFlash || generateAudio,

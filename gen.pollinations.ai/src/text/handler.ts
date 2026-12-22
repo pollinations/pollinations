@@ -31,8 +31,6 @@ import {
 } from "./chat/public.ts";
 import { completionToChatStream } from "./chat/stream.ts";
 import {
-    emptyChatError,
-    hasChatOutput,
     requireChatCompletionUsage,
     requireChatStreamUsage,
 } from "./chat/usage.js";
@@ -130,15 +128,6 @@ async function gatewayContext(
     };
 }
 
-/**
- * Whether the request asked the provider to stop on a sequence. A completion
- * truncated by one of these is valid even when no text survives.
- */
-function hasStopSequences(stop: unknown): boolean {
-    if (typeof stop === "string") return stop.length > 0;
-    return Array.isArray(stop) && stop.length > 0;
-}
-
 /** One Chat provider call for one candidate, shared by Chat and adapted Responses. */
 export async function generateChatAttempt(
     c: TextContext,
@@ -164,75 +153,17 @@ export async function generateChatAttempt(
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
+    // An empty answer is returned as the provider sent it and billed from
+    // the usage it reported, like any other answer. A provider error finish
+    // stays an error, so the next route can answer.
     if (!attemptData.stream) {
         requireChatCompletionUsage(result);
-        // A stop sequence can truncate the answer to nothing. That is the
-        // completion the caller asked for, not a provider failure, so it must
-        // not be reported as an empty response.
-        const stopsOnRequest = hasStopSequences(attemptData.stop);
-        // Reasoning is not an answer. Tool calls, refusals and media can be
-        // valid without text, but a blank completion must never become a cache hit.
-        const emptyChoices = (result.choices ?? []).filter(
-            ({ message, finish_reason }) =>
-                finish_reason !== "content_filter" && !hasChatOutput(message),
-        );
-        if (
-            !result.choices?.length ||
-            emptyChoices.length === result.choices.length
-        ) {
-            const lastUserContent = attemptData.messages.findLast(
-                ({ role }) => role === "user",
-            )?.content;
-            // Gemini can finish normally with no text when a blank image has
-            // nothing to transcribe. Both Vertex routes report an explicit stop.
-            if (
-                emptyChoices.length > 0 &&
-                emptyChoices.every(
-                    ({ message, finish_reason }) =>
-                        message?.role === "assistant" &&
-                        finish_reason === "stop",
-                ) &&
-                (candidate.id === "google/gemini-3.8-flash" ||
-                    candidate.id ===
-                        "google/gemini-3.8-flash:openrouter:vertex-global") &&
-                Array.isArray(lastUserContent) &&
-                lastUserContent.some(
-                    (part) =>
-                        part &&
-                        typeof part === "object" &&
-                        "type" in part &&
-                        part.type === "image_url",
-                )
-            ) {
-                for (const { message } of emptyChoices) {
-                    if (message) message.content = "";
-                }
-                c.set("generationCacheSkipWrite", true);
-                return buffered ? completionToChatStream(result) : result;
-            }
-            if (
-                stopsOnRequest &&
-                emptyChoices.some(
-                    ({ message, finish_reason }) =>
-                        message && finish_reason === "stop",
-                )
-            ) {
-                return buffered ? completionToChatStream(result) : result;
-            }
-            const { status, ...details } = emptyChatError(
-                requestData,
-                emptyChoices.length > 0 &&
-                    emptyChoices.every(
-                        ({ finish_reason }) => finish_reason === "length",
-                    ),
-            );
-            throw new UpstreamError(status, {
-                ...details,
+        const finishError = chatCompletionChoiceError(result);
+        if (finishError) {
+            throw new UpstreamError(502, {
+                message: finishError,
                 requestUrl: result.upstreamRequestUrl,
-                billedUsage: openaiUsageToUsage(
-                    result.usage as Parameters<typeof openaiUsageToUsage>[0],
-                ),
-                billedOutput: result,
+                responseBody: JSON.stringify(publicChatCompletion(result)),
             });
         }
     }
@@ -452,24 +383,7 @@ async function generateTextResponse(
             );
         const { result: completion, candidate } = await withModelFallback(
             candidates,
-            async (attempt) => {
-                const completion = await generateChatAttempt(
-                    c,
-                    requestData,
-                    attempt,
-                );
-                const finishError = chatCompletionChoiceError(completion);
-                if (finishError) {
-                    throw new UpstreamError(502, {
-                        message: finishError,
-                        requestUrl: completion.upstreamRequestUrl,
-                        responseBody: JSON.stringify(
-                            publicChatCompletion(completion),
-                        ),
-                    });
-                }
-                return completion;
-            },
+            (attempt) => generateChatAttempt(c, requestData, attempt),
             c.var.track?.attempts,
             (attempt) => requireModelAttemptAccess(c, attempt),
         );
@@ -488,31 +402,10 @@ async function generateTextResponse(
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Tracking can read ahead of the client. Only the public stream
-            // knows whether it forwarded reasoning before closing or cancellation.
-            const reasoning = Promise.withResolvers<boolean>();
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
-                (sawReasoning) => {
-                    // With no reasoning to forward, an unread client cannot change settlement.
-                    if (!sawReasoning) reasoning.resolve(false);
-                    const error = emptyChatError(
-                        requestData,
-                        true,
-                        sawReasoning,
-                    );
-                    if (c.var.track)
-                        c.var.track.emptyChatError = {
-                            ...error,
-                            reasoningForwarded: reasoning.promise,
-                        };
-                    return error;
-                },
             ).tee();
-            completion.responseStream = publicChatStream(
-                clientBody,
-                reasoning.resolve,
-            );
+            completion.responseStream = publicChatStream(clientBody);
             const response = sendTextStreamResponse(completion, servedModelId);
             c.var.track?.overrideResponseTracking(
                 new Response(trackingBody, { headers: response.headers }),

@@ -243,20 +243,20 @@ export const portkeyConfig: PortkeyConfigMap = {
             },
         },
     }),
-    "pplx-decider-v1.2": () =>
+    "pplx-decider-v1.3": () =>
         createVercelAIGatewayModelConfig({
             directEndpoint:
                 "https://ai-gateway.vercel.sh/typesafe/v1/systemone",
-            model: "perplexity/pplx-decider-v1.2",
+            model: "perplexity/pplx-decider-v1.3",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["perplexity"] } },
             },
         }),
-    "perplexity/pplx-decider-v1.2:perplexity": () => ({
+    "perplexity/pplx-decider-v1.3:perplexity": () => ({
         provider: "openai",
         directEndpoint: "https://api.perplexity.ai/v1/decisions",
         authKey: textEnvironmentValue("PERPLEXITY_API_KEY"),
-        model: "pplx-decider-v1.2",
+        model: "pplx-decider-v1.3",
     }),
     "cloudflare/clef-2": () => ({
         provider: "openrouter",
@@ -637,6 +637,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-6.3-astra": () =>
+        createAzureResponsesModelConfig(
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
+            azureOpenAIParameters,
+        ),
     "gpt-6.2-sol": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
@@ -649,16 +655,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6-luna/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
-    // Own resource: abuse from anonymous Classic traffic can't suspend the
-    // paid models on myceli-prod-eastus (Azure notice 3ZFT-Q10)
-    "gpt-6-luna-classic": () =>
-        createAzureResponsesModelConfig(
-            textEnvironmentValue("AZURE_MYCELI_CLASSIC_EASTUS2_API_KEY"),
-            "https://myceli-classic-eastus2.openai.azure.com/openai/deployments/gpt-6-luna-classic/chat/completions?api-version=2025-04-01-preview",
-            // Flex: half price, no latency SLA; Azure answers 429 (unbilled)
-            // when it has no Flex capacity, which Classic shows as busy
-            { ...azureOpenAIParameters, serviceTier: "flex" },
-        ),
 
     // -- AWS Bedrock fallback (GPT-6) ---------------------------------------
     "gpt-6-sol-bedrock": () =>
@@ -668,7 +664,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
-    "gpt-6.3-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.3-astra"),
+    "gpt-6.3-astra-bedrock": () =>
+        createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
@@ -768,10 +765,6 @@ export const portkeyConfig: PortkeyConfigMap = {
     "cohere/command-a-plus": createPinnedOpenRouterConfig(
         "cohere/command-a-plus",
         "Cohere",
-    ),
-    "xiaomi/mimo-v2.5": createPinnedOpenRouterConfig(
-        "xiaomi/mimo-v2.5",
-        "xiaomi/fp8",
     ),
     "minimax/minimax-m2.7": createPinnedOpenRouterConfig(
         "minimax/minimax-m2.7",
@@ -992,16 +985,6 @@ export const portkeyConfig: PortkeyConfigMap = {
             responsesDisableReasoningForForcedTools: true,
             defaultOptions: { max_tokens: 64000 },
         }),
-    "poolside/laguna-s-2.1": () =>
-        createOpenRouterModelConfig({
-            model: "poolside/laguna-s-2.1",
-            defaultOptions: {
-                provider: {
-                    only: ["Poolside"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
     "accounts/fireworks/models/hy4-flash": () =>
         createFireworksModelConfig({
             model: "accounts/fireworks/models/hy4-flash",
@@ -1016,16 +999,6 @@ export const portkeyConfig: PortkeyConfigMap = {
                 max_tokens: 64000,
                 provider: {
                     only: ["tencent/fp4"],
-                    allow_fallbacks: false,
-                },
-            },
-        }),
-    "meituan/longcat-2.0": () =>
-        createOpenRouterModelConfig({
-            model: "meituan/longcat-2.0",
-            defaultOptions: {
-                provider: {
-                    only: ["atlas-cloud/fp8"],
                     allow_fallbacks: false,
                 },
             },
@@ -1471,6 +1444,16 @@ export const portkeyConfig: PortkeyConfigMap = {
             model: "global.anthropic.claude-sonnet-5-5",
             defaultOptions: { max_tokens: 128000 },
         }),
+    "anthropic/claude-sonnet-5.6": () =>
+        createAnthropicConfig({
+            model: "claude-sonnet-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-sonnet-5.6:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
     "anthropic/claude-haiku-5.5": () =>
         createAnthropicConfig({
             model: "claude-haiku-5-5",
@@ -1529,6 +1512,16 @@ export const portkeyConfig: PortkeyConfigMap = {
     "anthropic/claude-opus-5.5:aws": () =>
         createBedrockNativeConfig({
             model: "global.anthropic.claude-opus-5-5",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-5.6": () =>
+        createAnthropicConfig({
+            model: "claude-opus-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-opus-5.6:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-opus-5-6",
             defaultOptions: { max_tokens: 128000 },
         }),
     "claude-fable-5": () =>
@@ -1832,10 +1825,6 @@ export const portkeyConfig: PortkeyConfigMap = {
         }),
 
     // -- OpenRouter (StepFun) -------------------------------------------------
-    "stepfun/step-3.5-flash": () =>
-        createOpenRouterModelConfig({
-            model: "stepfun/step-3.5-flash",
-        }),
     "stepfun/step-5": () =>
         createVercelAIGatewayModelConfig({
             model: "stepfun/step-5",

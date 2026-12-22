@@ -5,7 +5,15 @@ import {
     runInDurableObject,
 } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
+import {
+    afterEach,
+    beforeAll,
+    beforeEach,
+    describe,
+    expect,
+    it,
+    vi,
+} from "vitest";
 import { gpuBackupKey } from "../../../../shared/gpu-registry.ts";
 import {
     getModels,
@@ -155,10 +163,15 @@ async function fake(input, init = {}) {
             ? Response.json({ data: world.legacy })
             : new Response("unavailable", { status: 503 });
     }
-    if (url.pathname.endsWith("/infra_watch_freshness.json"))
-        return world.freshness
-            ? Response.json({ data: world.freshness })
+    if (url.pathname.endsWith("/infra_watch_freshness.json")) {
+        const seconds = url.searchParams.get("d1_seconds");
+        world.freshnessReads.push(seconds);
+        const rows =
+            seconds && "recent" in world ? world.recent : world.freshness;
+        return rows
+            ? Response.json({ data: rows })
             : new Response("unavailable", { status: 503 });
+    }
     if (url.pathname.endsWith("/infra_watch_errors.json"))
         return Response.json({ data: [] });
     if (url.pathname.endsWith("/infra_watch_sign_in.json"))
@@ -292,6 +305,7 @@ beforeEach(async () => {
         catalog: [{ name: "a/model" }, { name: "b/model" }],
         signups: [],
         freshness: [],
+        freshnessReads: [],
         aiGate: null,
         aiDelay: 0,
         modelSample: [sample(25, 2), routeSample(40)],
@@ -392,6 +406,91 @@ it("shows excluded responses separately, retaining the number of the attempted f
     ]);
 });
 
+describe("Quest backup budget", () => {
+    afterEach(async () => {
+        await env.DB.exec("DELETE FROM quest_backup_spend");
+    });
+
+    const setBackupSpend = (amount) =>
+        env.DB.prepare(
+            "INSERT OR REPLACE INTO quest_backup_spend (day, amount) VALUES (date('now'), ?)",
+        )
+            .bind(amount)
+            .run();
+
+    it("alerts once at each Quest backup threshold, even if reservations shrink", async () => {
+        const stub = watch();
+        await enableLogging(stub);
+        world.rows = [
+            { ...row(17, 18), is_rollup: 0, provider: "aws", fallback_used: 1 },
+            {
+                ...row(70, 70, "other/model"),
+                is_rollup: 0,
+                provider: "private",
+                fallback_used: 1,
+            },
+        ];
+        for (const amount of [12.49, 12.5, 18.749, 18.75, 12.5, 24.75]) {
+            await setBackupSpend(amount);
+            await stub.check();
+        }
+        // Exactly $0.25 left still admits a minimum hold.
+        expect(posted()).toHaveLength(2);
+        await setBackupSpend(24.75000001);
+        await stub.check();
+        expect(posted()).toHaveLength(3);
+        for (const amount of [24.75, 24.8, 25, 26]) {
+            await setBackupSpend(amount);
+            await stub.check();
+        }
+        const cards = posted();
+        expect(cards.map((c) => c.title)).toEqual([
+            "🟡 Quest backup budget · 50%",
+            "🟠 Quest backup budget · 75%",
+            "🔴 Quest backup budget exhausted",
+        ]);
+        expect(cards.map((c) => c.color)).toEqual([
+            0xef9f27, 0xd85a30, 0xe24b4a,
+        ]);
+        expect(cards[0].text).toContain("$12.50 of $25.00 spent or reserved");
+        expect(cards[0].text).toContain("a/model → aws");
+        expect(cards[0].text).not.toContain("other/model");
+        expect(cards[1].text).toContain("$18.75");
+        expect(cards[2].text).toContain("$0.25 minimum");
+        expect(cards[2].text).toContain("paid credit");
+        expect(
+            world.appends.map((a) => JSON.parse(a.init.body).severity),
+        ).toEqual(["warning", "degraded", "critical"]);
+    });
+
+    it("retries the highest Quest alert after Discord fails and resets on the next UTC day", async () => {
+        const stub = watch();
+        await stub.check();
+        expect(posted()).toHaveLength(0);
+        await setBackupSpend(25.1);
+        world.failStatus = 400;
+        world.fails = () => true;
+        await stub.check();
+        expect(posted()).toHaveLength(0);
+        world.fails = () => false;
+        await checks(stub, 2);
+        expect(posted()).toHaveLength(1);
+        expect(posted()[0].title).toContain("budget exhausted");
+        await runInDurableObject(stub, (_, state) =>
+            state.storage.put("questBackup", {
+                day: "2000-01-01",
+                percent: 100,
+            }),
+        );
+        await setBackupSpend(12.5);
+        await stub.check();
+        expect(posted().map((c) => c.title)).toEqual([
+            "🔴 Quest backup budget exhausted",
+            "🟡 Quest backup budget · 50%",
+        ]);
+    });
+});
+
 it("reads a fixed UTC day and preserves the daily card across delivery retries", async () => {
     const stub = watch();
     const route = (provider, ok, total, fallback_used) => ({
@@ -413,12 +512,12 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
         before_4xx: 20,
         accounts_before_4xx: 1,
         fallback_rescues: 38,
-        primary_spills: 0,
     };
     // A new Watch only starts its day.
     await checks(stub, 3);
     expect(posted()).toHaveLength(0);
-    const today = new Date().toISOString().slice(0, 10);
+    // The day turns at 01:00 UTC.
+    const today = new Date(Date.now() - 3_600_000).toISOString().slice(0, 10);
     expect(await stored(stub, "daily")).toEqual({ day: today });
     // The first check of the next UTC day posts the day before.
     await runInDurableObject(stub, (_, state) =>
@@ -463,6 +562,32 @@ it("reads a fixed UTC day and preserves the daily card across delivery retries",
     ).toEqual(["waiting card", expect.stringContaining("```ansi")]);
     expect(posted()[2].text).toContain("DAILY · 11 Dec");
     expect(await stored(stub, "daily")).toEqual({ day: today });
+});
+
+it("waits until 01:00 UTC for the previous day's late attempts", async () => {
+    const stub = watch();
+    const time = vi
+        .spyOn(Date, "now")
+        .mockReturnValue(Date.UTC(2026, 11, 11, 0, 59));
+    await healthyGpuPools();
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", { day: "2026-12-10" }),
+    );
+    await stub.check();
+    expect(world.dailyReads).toEqual([]);
+    time.mockReturnValue(Date.UTC(2026, 11, 11, 1));
+    await stub.check();
+    expect(world.dailyReads).toEqual([Date.UTC(2026, 11, 10) / 1000]);
+    expect(await stored(stub, "daily")).toEqual({ day: "2026-12-11" });
+    // A day already stored before the shift is not built early or twice.
+    time.mockReturnValue(Date.UTC(2026, 11, 12, 0, 30));
+    await runInDurableObject(stub, (_, state) =>
+        state.storage.put("daily", { day: "2026-12-12" }),
+    );
+    await stub.check();
+    time.mockReturnValue(Date.UTC(2026, 11, 12, 1));
+    await stub.check();
+    expect(world.dailyReads).toEqual([Date.UTC(2026, 11, 10) / 1000]);
 });
 
 // Keep simulated incidents within one UTC day so the daily digest is a separate test.
@@ -563,6 +688,46 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(world.sampleReads.at(-1).incident_from).toBe(
         String((start + 25 * MINUTE) / 1000),
     );
+});
+
+it("keeps the affected count through idle windows and recounts hourly and on recovery", async () => {
+    const stub = watch();
+    const { start, time } = await incidentClock();
+    world.rows = BAD;
+    world.modelSample = [sample(25, 2), routeSample(40)];
+    await stub.check();
+    const { incident_from } = world.sampleReads[0];
+
+    const idle = (affected) => [
+        { ...sample(0, 0, affected), attempts: 0, callers: 0 },
+    ];
+    const check = async (minute, rows) => {
+        time.mockReturnValue(start + minute * MINUTE);
+        world.modelSample = rows;
+        await healthyGpuPools();
+        await stub.check();
+        return (await stored(stub, "state")).open[KEY];
+    };
+    await check(60, idle(2));
+    const reads = world.sampleReads.length;
+    const open = await check(65, idle(0));
+    expect(world.sampleReads).toHaveLength(reads + 1);
+    const probe = world.sampleReads.at(-1);
+    expect(probe.incident_from).toBe(probe.window_from);
+    expect(open.affectedAccounts).toBe(2);
+    expect(open.timeline).toHaveLength(1);
+
+    // A late failure can change the total even while the model is idle.
+    expect((await check(120, idle(3))).affectedAccounts).toBe(3);
+    expect(world.sampleReads.at(-1).incident_from).toBe(incident_from);
+
+    await check(125, [sample(0, 0, 4), routeSample(2)]);
+    expect(world.sampleReads.at(-1).incident_from).toBe(incident_from);
+    expect(edits("m1").at(-1).text).toContain("4 accounts affected");
+    expect(await check(130, [sample(0, 0, 4), routeSample(0)])).toBeUndefined();
+    expect(world.sampleReads.at(-1).incident_from).toBe(incident_from);
+    expect(edits("m1").at(-1).color).toBe(GREEN);
+    expect(posted()).toHaveLength(1);
 });
 
 it("skips an opening alarm when its first complete window already recovered", async () => {
@@ -1015,17 +1180,21 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
         INSERT INTO user (id, name, email, created_at, updated_at)
         SELECT 'sweep-'||x, 'sweep', x||'@sweep-a.test', ${SINCE}, 1 FROM n`).run();
     await env.DB.prepare(
-        `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 1}, 1)`,
+        `INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('sweep-b', 'sweep', 'a@sweep-b.test', ${SINCE}, 1), ('sweep-old', 'old', 'old@sweep-a.test', ${SINCE - 61}, 1)`,
     ).run();
     const queries = [];
-    await runInDurableObject(stub, (instance) => {
-        const prepare = instance.env.DB.prepare.bind(instance.env.DB);
-        vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            // The community cycle's reads are not the sweep's.
-            if (!sql.includes("community_endpoint")) queries.push(sql);
-            return prepare(sql);
+    let budgetReads = 0;
+    const traceQueries = () =>
+        runInDurableObject(stub, (instance) => {
+            const prepare = instance.env.DB.prepare.bind(instance.env.DB);
+            vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
+                // The daily budget is read once per check, independently of the sweep.
+                if (sql.includes("FROM quest_backup_spend")) budgetReads++;
+                else if (!sql.includes("community_endpoint")) queries.push(sql);
+                return prepare(sql);
+            });
         });
-    });
+    await traceQueries();
     const before = Date.now();
     await stub.check();
     // A second domain cannot start reading while the first is still updating.
@@ -1041,11 +1210,12 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     const pending = await stored(stub, "quest-sweeps");
     expect(Object.keys(pending)).toHaveLength(2);
     expect(pending["sweep-a.test"].followup).toBe(false);
-    expect(pending["sweep-a.test"].since).toBe(SINCE);
+    expect(pending["sweep-a.test"].since).toBe(SINCE - 60);
     expect(pending["sweep-a.test"].dueAt).toBeGreaterThanOrEqual(
         before + 120_000,
     );
     await checks(stub, 3);
+    expect(budgetReads).toBe(4);
     expect(queries).toHaveLength(5);
     expect(
         await env.DB.prepare(
@@ -1067,14 +1237,7 @@ it("sweeps each new domain sequentially in bounded batches, then once after KV p
     vi.restoreAllMocks();
     await evictDurableObject(stub);
     queries.length = 0;
-    await runInDurableObject(stub, (instance) => {
-        const prepare = instance.env.DB.prepare.bind(instance.env.DB);
-        vi.spyOn(instance.env.DB, "prepare").mockImplementation((sql) => {
-            // The community cycle's reads are not the sweep's.
-            if (!sql.includes("community_endpoint")) queries.push(sql);
-            return prepare(sql);
-        });
-    });
+    await traceQueries();
     // The rolling window now starts later; the follow-up keeps the saved start.
     world.signups = [
         { domain: "sweep-a.test", accounts: 201, since: SINCE + 3600 },
@@ -1277,8 +1440,9 @@ it("cancels released-domain sweeps without overwriting account decisions", async
     world.signups = [
         { domain: "released.test", accounts: 31, since: 1_793_404_800 },
     ];
+    // The burst's first account, created a second before its sign-up event.
     await env.DB.prepare(
-        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404800, 1)",
+        "INSERT INTO user (id, name, email, created_at, updated_at) VALUES ('released', 'released', 'a@released.test', 1793404799, 1)",
     ).run();
     await stub.check();
     await env.SETUP_HOLDS.put("release:released.test", "unapproved");
@@ -2716,6 +2880,48 @@ it("a stale feed opens after 3 checks with a ping, survives a failed read, and c
         undefined,
     );
     expect(edits(messageId).at(-1).text).toContain("Fresh update received");
+});
+
+it("checks D1 every minute and confirms stale copies against the full history", async () => {
+    const stub = watch();
+    world.rows = OK;
+    const copy = (age_seconds) => ({ source: "d1_copy", age_seconds });
+    const key = "stale:d1_copy";
+    world.recent = [copy(21600)];
+    await stub.check();
+    expect(world.freshnessReads).toEqual(["21600"]);
+
+    // One incomplete table makes the short query return an epoch-sized age.
+    world.recent = [copy(1700000000)];
+    world.freshness = [copy(21601)];
+    await checks(stub, 2);
+    expect((await stored(stub, "state")).open?.[key]).toBeUndefined();
+    await stub.check();
+    await settle(stub);
+    expect(world.freshnessReads.slice(1)).toEqual([
+        "21600",
+        null,
+        "21600",
+        null,
+        "21600",
+        null,
+    ]);
+    expect((await stored(stub, "state")).open[key].info.ageSeconds).toBe(21601);
+
+    // A failed full read is neither a recovery nor a reason to lose other alerts.
+    world.freshness = null;
+    world.recent.push({ source: "product_event", age_seconds: 1200 });
+    await checks(stub, 3);
+    const open = (await stored(stub, "state")).open;
+    expect(open[key].info.ageSeconds).toBe(21601);
+    expect(open["stale:product_event"]).toBeDefined();
+
+    // The full read can also confirm recovery if the short read failed.
+    world.recent = null;
+    world.freshness = [copy(60)];
+    await stub.check();
+    expect((await stored(stub, "state")).open[key]).toBeUndefined();
+    expect(world.freshnessReads.slice(-2)).toEqual(["21600", null]);
 });
 
 it("a gen cron whose heartbeat is too old opens a stale card; one that never beat is skipped", async () => {

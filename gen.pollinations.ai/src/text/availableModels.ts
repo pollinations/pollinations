@@ -534,7 +534,14 @@ const models: ModelDefinition[] = [
     },
     {
         name: "openai/gpt-6.3-astra",
-        config: portkeyConfig["gpt-6.3-astra-openai"],
+        config: portkeyConfig["gpt-6.3-astra"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.3-astra:aws",
+        config: portkeyConfig["gpt-6.3-astra-bedrock"],
         transform: omitOpenAISampling,
         reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
@@ -570,13 +577,6 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna",
         config: portkeyConfig["gpt-6-luna"],
-        transform: omitOpenAISampling,
-        reasoningEffortMap: minimalToLow,
-        useResponsesApi: true,
-    },
-    {
-        name: "openai/gpt-6-luna:classic",
-        config: portkeyConfig["gpt-6-luna-classic"],
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
@@ -715,11 +715,6 @@ const models: ModelDefinition[] = [
         name: "qwen/qwen3-vl-30b-a3b-instruct:openrouter:deepinfra",
         config: portkeyConfig["qwen3-vl-30b-openrouter"],
         transform: stripReasoning,
-    },
-    {
-        name: "stepfun/step-3.5-flash",
-        config: portkeyConfig["stepfun/step-3.5-flash"],
-        transform: mandatoryReasoning,
     },
     {
         name: "stepfun/step-3.7-flash",
@@ -871,13 +866,21 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-audio-mini",
         config: portkeyConfig["gpt-audio-mini-2025-12-15"],
-        // Audio models don't support reasoning_effort.
-        transform: pipe(audioDefaultsTransform, stripReasoning),
+        // Audio models don't support reasoning_effort; Azure rejects `stop` (#23146).
+        transform: pipe(
+            audioDefaultsTransform,
+            stripReasoning,
+            omitParameters("stop"),
+        ),
     },
     {
         name: "openai/gpt-audio-1.5",
         config: portkeyConfig["gpt-audio-1.5"],
-        transform: pipe(audioDefaultsTransform, stripReasoning),
+        transform: pipe(
+            audioDefaultsTransform,
+            stripReasoning,
+            omitParameters("stop"),
+        ),
     },
     {
         name: "openai/gpt-audio-mini:openai",
@@ -952,6 +955,17 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
+        name: "anthropic/claude-sonnet-5.6",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6"],
+        // Reasoning is mandatory on this route and sampling params are rejected.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-sonnet-5.6:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
         name: "anthropic/claude-opus-4.6",
         config: portkeyConfig["anthropic/claude-opus-4.6"],
         transform: pipe(claudeAdaptiveThinking, preferTemperature),
@@ -990,6 +1004,17 @@ const models: ModelDefinition[] = [
     {
         name: "anthropic/claude-opus-5.5:aws",
         config: portkeyConfig["anthropic/claude-opus-5.5:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-opus-5.6",
+        config: portkeyConfig["anthropic/claude-opus-5.6"],
+        // Adaptive thinking is always enabled for this model.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-opus-5.6:aws",
+        config: portkeyConfig["anthropic/claude-opus-5.6:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1284,13 +1309,13 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
-        name: "perplexity/pplx-decider-v1.2",
-        config: portkeyConfig["pplx-decider-v1.2"],
+        name: "perplexity/pplx-decider-v1.3",
+        config: portkeyConfig["pplx-decider-v1.3"],
         useSystemOneApi: true,
     },
     {
-        name: "perplexity/pplx-decider-v1.2:perplexity",
-        config: portkeyConfig["perplexity/pplx-decider-v1.2:perplexity"],
+        name: "perplexity/pplx-decider-v1.3:perplexity",
+        config: portkeyConfig["perplexity/pplx-decider-v1.3:perplexity"],
         useSystemOneApi: true,
     },
     {
@@ -1520,16 +1545,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "poolside/laguna-s-2.1",
-        config: portkeyConfig["poolside/laguna-s-2.1"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
-        name: "meituan/longcat-2.0",
-        config: portkeyConfig["meituan/longcat-2.0"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
         name: "reflection/beam-1.0",
         config: portkeyConfig["reflection/beam-1.0"],
     },
@@ -1587,6 +1602,11 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "nvidia/nemotron-3.5-lightning:classic",
+        config: portkeyConfig["azure/Nemotron-3.5-Lightning"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
         name: "nvidia/nemotron-3.5-lightning:deepinfra",
         config: portkeyConfig["nvidia/NVIDIA-Nemotron-3.5-Lightning"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1600,10 +1620,6 @@ const models: ModelDefinition[] = [
         name: "nvidia/nemotron-3.5-super-vl:openrouter:together",
         config: portkeyConfig["nemotron-3.5-super-vl-openrouter-together"],
         transform: fireworksThinking,
-    },
-    {
-        name: "xiaomi/mimo-v2.5",
-        config: portkeyConfig["xiaomi/mimo-v2.5"],
     },
     {
         name: "xiaomi/mimo-v2.6-flash",

@@ -20,6 +20,7 @@ import {
     readCache,
 } from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import type { WalletHold } from "@/utils/wallet-hold.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -45,16 +46,31 @@ export type GenerationRequestSnapshot = {
     headers: [string, string][];
 };
 
+/** Resume the admitted attempt, including its original wallet reservation. */
+export type ProviderJob = {
+    id: string;
+    model: string;
+    hold?: WalletHold;
+};
+
+export type UpdateProviderJob = (
+    expectedId: string | undefined,
+    job: ProviderJob | undefined,
+) => Promise<boolean>;
+
 /**
  * Job metadata sent to the coordinator. The body travels separately as a
  * stream because serialized RPC values are capped at 32 MiB.
  */
 export type GenerationJob = {
+    admittedAt?: number;
+    providerJob?: ProviderJob;
     cache: GenerationCacheIdentity;
     request: GenerationRequestSnapshot;
     auth: GenerationAuthSnapshot;
     requestId: string;
     balanceCheckResult: BalanceCheckResult;
+    safetyScanSettled?: boolean;
 };
 
 export type GenerationOutcome =
@@ -81,6 +97,7 @@ type DeduplicationEnv = {
     Variables: GenerationCacheEnv["Variables"] &
         AuthVariables & {
             balance: BalanceVariables["balance"];
+            safetyScanSettled?: boolean;
             track?: {
                 streamRequested?: boolean;
                 detachedExecutionTracked?: boolean;
@@ -128,19 +145,34 @@ async function createJob(
             : (c.var.generationRequestBody ?? (await c.req.arrayBuffer()));
     const replay = new Response(body);
 
-    // This replays our own request internally; provider clients build their
-    // outgoing headers separately. Keep new request options without an allowlist.
+    // Detached jobs are persisted by the coordinator. They replay with the
+    // authenticated identity snapshot below, so retaining request credentials
+    // in the URL or headers is unnecessary and would extend their exposure.
     const headers = new Headers(c.req.raw.headers);
+    for (const name of [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "cookie2",
+        "x-api-key",
+    ]) {
+        headers.delete(name);
+    }
     const contentType =
         body instanceof FormData
             ? replay.headers.get("content-type")
             : c.var.generationRequestContentType;
     if (contentType) headers.set("content-type", contentType);
 
+    const replayUrl = new URL(c.var.generationRequestUrl?.href ?? c.req.url);
+    // Query-string credentials are accepted by extractApiKey too. The
+    // executor authenticates from authSnapshot, not from this parameter.
+    replayUrl.searchParams.delete("key");
+
     const job: GenerationJob = {
         cache: { storage: adapter.storage, key },
         request: {
-            url: c.var.generationRequestUrl?.href ?? c.req.url,
+            url: replayUrl.href,
             method: replayMethod,
             ...(c.var.generationRequestUrl && {
                 originalPath: getRoutePath(c),
@@ -149,6 +181,7 @@ async function createJob(
             headers: [...headers.entries()],
         },
         auth: createAuthSnapshot(c.var.auth),
+        safetyScanSettled: c.var.safetyScanSettled,
         requestId: c.get("requestId"),
         balanceCheckResult,
     };

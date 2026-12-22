@@ -69,6 +69,7 @@ curl https://gen.pollinations.ai/v1/models \
   - [x402 Prepaid Keys](#x402-prepaid-keys)
   - [Quests](#quests)
   - [Jobs](#jobs)
+  - [Safety](#safety)
   - [3D](#3d)
 - [⚠️ Error Responses](#-error-responses)
 - [🧩 Schemas](#-schemas)
@@ -255,7 +256,7 @@ curl -fsS "https://gen.pollinations.ai/v1/jobs/$job/result" \
   -H "Authorization: Bearer $POLLINATIONS_KEY" -o boat.mp4
 ```
 
-Wait for `status: "succeeded"` before downloading; the result endpoint returns 409 while pending or failed. Another account sees 404, even if it knows the job id. Resubmitting the identical request with the same API key joins one durable generation and one charge; an already cached result may return directly as HTTP 200 without an id. Job status records expire 24 hours after completion; media files keep their normal cache lifetime. Polling never charges again. The `Prefer` option is ignored for streaming and non-media routes.
+Wait for `status: "succeeded"` before downloading; the result endpoint returns 409 while pending or failed. Another account sees 404, even if it knows the job id. Resubmitting the identical request with the same API key joins one durable generation and one generation charge, though each submission may pay its own safety fee; an already cached result may return directly as HTTP 200 without an id. Job status records expire 24 hours after completion; media files keep their normal cache lifetime. Polling never charges again. The `Prefer` option is ignored for streaming and non-media routes.
 
 ## 🖼️ Vision: passing images into chat
 
@@ -341,7 +342,7 @@ Generate text using OpenAI-compatible Chat Completions and stateless Responses A
 | `POST /v1/messages` | Anthropic Messages API for Claude Code and the Anthropic SDKs |
 | `GET /text/{prompt}` | Simple GET for prototyping; returns plain text |
 
-**Available models:** openai/gpt-5.4-nano, openai/gpt-5-nano, openai/gpt-oss-20b, openai/gpt-4o-mini, openai/gpt-5.3-codex, openai/gpt-5.4, openai/gpt-5.4-mini, openai/gpt-5.5, openai/gpt-5.6-sol, openai/gpt-6.1-terra, openai/gpt-5.6-terra, openai/gpt-5.6-luna, openai/gpt-6-astra, openai/gpt-6-sol, openai/gpt-6.3-astra, openai/gpt-6.2-astra, openai/gpt-6.2-sol, openai/gpt-6.1-sol, openai/gpt-6-luna, inception/mercury-2, inception/mercury-3, cohere/command-a-plus, qwen/qwen3-coder-30b-a3b-instruct, mistralai/mistral-small-3.2, mistralai/mistral-small-4, mistralai/mistral-5-flash, mistralai/mistral-5-nano, openai/gpt-audio-mini, openai/gpt-audio-1.5, google/gemini-3-flash-preview, google/gemini-3.7-flash, google/gemini-3.8-flash, google/gemini-4-hydrogen, google/gemini-4-carbon, google/gemini-4-neon, google/gemini-4-argon, google/gemini-3.5-flash-lite, google/gemini-2.5-flash-lite, deepseek/deepseek-v4.1-flash-1017, deepseek/deepseek-v4.1-flash-1214, deepseek/deepseek-v4-flash-vision-exp, google/gemma-4-26b-a4b-it, google/gemma-4-31b-it, google/gemma-4-31b-it:turbo, deepseek/deepseek-v4-pro, x-ai/grok-4.20, x-ai/grok-4.3, x-ai/grok-4.6, x-ai/grok-4.7, google/gemini-2.5-flash-lite:search, respan/span-01-lite, typesafe/jev-1.14, typesafe/jev-1.16, baseten/bison-1, baseten/groundhog-1, jaredpalmer/kev-4b, perplexity/pplx-decider-v1.2, cloudflare/clef-2, nace-ai/drex-max-v2, liquid/d1.3-ultra, liquid/d1.2, inferenceport-ai/ipai-3-flash, inferenceport-ai/ipai-3-pro, inferenceport-ai/ipai-3-max, inferenceport-ai/ipai-3-ultra, inferenceport-ai/lightning-text-v2.1, inferenceport-ai/lightning-text-v2, microsoft/microsoft-decision-1.1, heygen/heygen-decision-1, microsoft/microsoft-decision-1, openai/gpt-6-luna-decisions, google/gemini-decision-1, google/gemini-decision-2, pollinations/midijourney, pollinations/midijourney-large, anthropic/claude-haiku-4.5, anthropic/claude-haiku-5.5, anthropic/claude-sonnet-4.6, anthropic/claude-sonnet-5, anthropic/claude-sonnet-5.5, anthropic/claude-opus-4.6, anthropic/claude-opus-4.7, anthropic/claude-opus-5, anthropic/claude-opus-5.5, anthropic/claude-opus-5.5:fast, anthropic/claude-fable-5, anthropic/claude-fable-5.2, anthropic/claude-fable-5.1, perplexity/sonar, moonshotai/kimi-k2.6, moonshotai/kimi-k2.7-code, moonshotai/kimi-k3.1-pro, moonshotai/kimi-k3, moonshotai/kimi-k3.1-pro-highspeed, tencent/hy4-flash, tencent/hy4, tencent/hy3, inclusionai/ling-3.2-flash, inclusionai/ling-3.2-air, inclusionai/lingsante-3.1-air-vl, inclusionai/ling-3.1-flash, inclusionai/ling-3.0-flash-vl, reflection/beam-1.0, upstage/solar-mini-4-5, thinkingmachines/inkling-2-mini, thinkingmachines/inkling-2-small, thinkingmachines/inkling-small, nvidia/nemotron-3-ultra, nvidia/nemotron-3.5-lightning, nvidia/nemotron-3.5-super-vl, xiaomi/mimo-v2.6-flash, xiaomi/mimo-v2.6-pro, google/gemini-3.1-pro-preview, subquadratic/subq-savant-1.4, amazon/ergo-1.0, amazon/nova-micro-v1, amazon/nova-2-lite-v1, z-ai/glm-5.2, z-ai/glm-5.4, z-ai/glm-5.3, z-ai/glm-5.3-flash, z-ai/glm-5.3-flashx, meta/llama-3.3-70b-instruct, meta/llama-4-maverick, meta/llama-4-scout, minimax/minimax-m2.7, minimax/minimax-m4, minimax/minimax-m3, minimax/minimax-m3.1-flash, meta/muse-ember, meta/muse-ember-1.1, meta/muse-glimmer-30b, meta/muse-spark-1.2, meta/muse-spark-1.3, meta/muse-spark-open, meta/muse-wonder-1.0, mistralai/mistral-large-4, mistralai/mistral-large-3, qwen/qwen3-coder-next, qwen/qwen3.7-plus, qwen/qwen3.7-max, qwen/qwen3.8-2.4t-a95b, qwen/qwen3.8-27b, qwen/qwen4-35b-a3b, qwen/qwen4-max, qwen/qwen3.8-max, qwen/qwen3.8-max-0902, qwen/qwen3.8-flash, qwen/qwen3.7-flash, qwen/qwen3-vl-30b-a3b-instruct, stepfun/step-5, stepfun/step-3.7-flash, qwen/qwen3guard-gen-8b
+**Available models:** openai/gpt-5.4-nano, openai/gpt-5-nano, openai/gpt-oss-20b, openai/gpt-4o-mini, openai/gpt-5.3-codex, openai/gpt-5.4, openai/gpt-5.4-mini, openai/gpt-5.5, openai/gpt-5.6-sol, openai/gpt-6.1-terra, openai/gpt-5.6-terra, openai/gpt-5.6-luna, openai/gpt-6-astra, openai/gpt-6-sol, openai/gpt-6.3-astra, openai/gpt-6.2-astra, openai/gpt-6.2-sol, openai/gpt-6.1-sol, openai/gpt-6-luna, inception/mercury-2, inception/mercury-3, cohere/command-a-plus, qwen/qwen3-coder-30b-a3b-instruct, mistralai/mistral-small-3.2, mistralai/mistral-small-4, mistralai/mistral-5-flash, mistralai/mistral-5-nano, openai/gpt-audio-mini, openai/gpt-audio-1.5, google/gemini-3-flash-preview, google/gemini-3.7-flash, google/gemini-3.8-flash, google/gemini-4-hydrogen, google/gemini-4-carbon, google/gemini-4-neon, google/gemini-4-argon, google/gemini-3.5-flash-lite, google/gemini-2.5-flash-lite, deepseek/deepseek-v4.1-flash-1017, deepseek/deepseek-v4.1-flash-1214, deepseek/deepseek-v4-flash-vision-exp, google/gemma-4-26b-a4b-it, google/gemma-4-31b-it, google/gemma-4-31b-it:turbo, deepseek/deepseek-v4-pro, x-ai/grok-4.20, x-ai/grok-4.3, x-ai/grok-4.6, x-ai/grok-4.7, google/gemini-2.5-flash-lite:search, respan/span-01-lite, typesafe/jev-1.14, typesafe/jev-1.16, baseten/bison-1, baseten/groundhog-1, jaredpalmer/kev-4b, perplexity/pplx-decider-v1.3, cloudflare/clef-2, nace-ai/drex-max-v2, liquid/d1.3-ultra, liquid/d1.2, inferenceport-ai/ipai-3-flash, inferenceport-ai/ipai-3-pro, inferenceport-ai/ipai-3-max, inferenceport-ai/ipai-3-ultra, inferenceport-ai/lightning-text-v2.1, inferenceport-ai/lightning-text-v2, microsoft/microsoft-decision-1.1, heygen/heygen-decision-1, microsoft/microsoft-decision-1, openai/gpt-6-luna-decisions, google/gemini-decision-1, google/gemini-decision-2, pollinations/midijourney, pollinations/midijourney-large, anthropic/claude-haiku-4.5, anthropic/claude-haiku-5.5, anthropic/claude-sonnet-4.6, anthropic/claude-sonnet-5, anthropic/claude-sonnet-5.5, anthropic/claude-sonnet-5.6, anthropic/claude-opus-4.6, anthropic/claude-opus-4.7, anthropic/claude-opus-5, anthropic/claude-opus-5.5, anthropic/claude-opus-5.5:fast, anthropic/claude-opus-5.6, anthropic/claude-fable-5, anthropic/claude-fable-5.2, anthropic/claude-fable-5.1, perplexity/sonar, moonshotai/kimi-k2.6, moonshotai/kimi-k2.7-code, moonshotai/kimi-k3.1-pro, moonshotai/kimi-k3, moonshotai/kimi-k3.1-pro-highspeed, tencent/hy4-flash, tencent/hy4, tencent/hy3, inclusionai/ling-3.2-flash, inclusionai/ling-3.2-air, inclusionai/lingsante-3.1-air-vl, inclusionai/ling-3.1-flash, inclusionai/ling-3.0-flash-vl, reflection/beam-1.0, upstage/solar-mini-4-5, thinkingmachines/inkling-2-mini, thinkingmachines/inkling-2-small, thinkingmachines/inkling-small, nvidia/nemotron-3-ultra, nvidia/nemotron-3.5-lightning, nvidia/nemotron-3.5-super-vl, xiaomi/mimo-v2.6-flash, xiaomi/mimo-v2.6-pro, google/gemini-3.1-pro-preview, subquadratic/subq-savant-1.4, amazon/ergo-1.0, amazon/nova-micro-v1, amazon/nova-2-lite-v1, z-ai/glm-5.2, z-ai/glm-5.4, z-ai/glm-5.3, z-ai/glm-5.3-flash, z-ai/glm-5.3-flashx, meta/llama-3.3-70b-instruct, meta/llama-4-maverick, meta/llama-4-scout, minimax/minimax-m2.7, minimax/minimax-m4, minimax/minimax-m3, minimax/minimax-m3.1-flash, meta/muse-ember, meta/muse-ember-1.1, meta/muse-glimmer-30b, meta/muse-spark-1.2, meta/muse-spark-1.3, meta/muse-spark-open, meta/muse-wonder-1.0, mistralai/mistral-large-4, mistralai/mistral-large-3, qwen/qwen3-coder-next, qwen/qwen3.7-plus, qwen/qwen3.7-max, qwen/qwen3.8-2.4t-a95b, qwen/qwen3.8-27b, qwen/qwen4-35b-a3b, qwen/qwen4-max, qwen/qwen3.8-max, qwen/qwen3.8-max-0902, qwen/qwen3.8-flash, qwen/qwen3.7-flash, qwen/qwen3-vl-30b-a3b-instruct, stepfun/step-5, stepfun/step-3.7-flash, qwen/qwen3guard-gen-8b
 
 ### Caller-selected fallbacks
 
@@ -362,7 +363,7 @@ curl https://gen.pollinations.ai/v1/responses \
   }'
 ```
 
-The endpoint is deliberately stateless. `store` must be `false`; `previous_response_id`, `conversation`, and `prompt` must be null or omitted; `background` must be false or omitted; and `item_reference` input items are rejected. To keep reasoning across turns, request `include: ["reasoning.encrypted_content"]` and send the returned reasoning items back in `input`; models without a Responses upstream ignore them. Streaming uses Responses event names and terminal usage events. Direct models preserve the provider's terminal marker; managed-agent streams add one `data: [DONE]` marker. For text models, missing or malformed usage on a completed or incomplete response fails the request. Failed responses may report null usage. These failed requests are not billed, but completed child model calls and charged MCP operations within an agent run remain billable; the outer agent request adds no charge.
+The endpoint is deliberately stateless. `store` must be `false`; `previous_response_id`, `conversation`, and `prompt` must be null or omitted; `background` must be false or omitted; and `item_reference` input items are rejected. To keep reasoning across turns, request `include: ["reasoning.encrypted_content"]` and send the returned reasoning items back in `input`; models without a Responses upstream ignore them. Streaming uses Responses event names and terminal usage events. Direct models preserve the provider's terminal marker; managed-agent streams add one `data: [DONE]` marker. For text models, missing or malformed usage on a completed or incomplete response fails the request. Failed responses may report null usage. Failed text responses incur no generation charge. Safety fees, completed child model calls, and charged MCP operations within an agent run remain billable.
 
 The stateless surface follows the OpenAI Responses API and OpenResponses item/event vocabulary. It does not claim full OpenResponses conformance: persisted continuation, conversations, compaction, background jobs, Responses WebSocket transport, and normalization of every direct provider stream are outside this subset.
 
@@ -452,6 +453,8 @@ Media uses its normal billing units, not text tokens: Responses returns `usage: 
 ### Reasoning
 
 Use `reasoning_effort` to control reasoning on models that advertise reasoning support.
+
+DeepSeek V4.1 Flash 1017 (`deepseek`) defaults to `"high"`. Reasoning shares the output token budget with the answer. If reasoning uses up the budget before an answer appears, raise `max_tokens` or set `"reasoning_effort": "none"` to skip reasoning. A low `max_tokens` value does not disable reasoning automatically.
 
 ```bash
 # POST /v1/chat/completions — OpenAI-compatible response
@@ -574,7 +577,7 @@ Errors use Anthropic's error shape. Authenticate with a bearer token or `x-api-k
 | Field | Type | Description |
 |---|---|---|
 | `model` * | `string` | Pollinations text model. Models that support this endpoint list `/v1/messages` in `supported_endpoints`. |
-| `max_tokens` * | `integer` | Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. Non-streaming requests that exhaust the limit without an answer return 400 invalid_request_error; reported usage, including reasoning tokens, is billed. Increase the limit or reduce thinking effort. Partial answers retain stop_reason max_tokens. · min: `1` |
+| `max_tokens` * | `integer` | Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. An answer that reaches the limit returns stop_reason max_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce thinking effort. · min: `1` |
 | `messages` * | `object`[] | — |
 | `messages[].role` * | `"user"` \| `"assistant"` \| `"system"` | — |
 | `messages[].content` * | `string` \| `object`[] | — |
@@ -664,15 +667,15 @@ Media models that advertise this endpoint in `/models` also accept text prompts.
 | `logit_bias` | `object` \| `null` | default: `null` |
 | `logprobs` | `any` | — |
 | `top_logprobs` | `integer` \| `null` | — |
-| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
-| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
+| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
+| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
 | `presence_penalty` | `number` \| `null` | — |
 | `response_format` | `object` | — |
 | `seed` | `integer` \| `null` | Seed for reproducible text generation on supported models. -1 requests a fresh random seed and generation for each request. |
 | `stop` | `any` \| `string`[] | — |
 | `stream` | `any` | default: `false` |
 | `stream_options` | `object` \| `null` | — |
-| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 | `reasoning_effort` | enum (7) — `"none"`, `"minimal"`, `"low"`, … | Requests reasoning depth for models that support adjustable reasoning. "none" requests no reasoning. |
 | `web_search_options` | `object` | Perplexity Sonar search context size: how much page content each web search reads. Larger sizes use more input tokens. |
 | `web_search_options.search_context_size` * | `"low"` \| `"medium"` \| `"high"` | — |
@@ -857,7 +860,7 @@ Media models that advertise this endpoint in `/models` also accept text prompts.
 | `input` * | `string` \| `any`[] | — |
 | `instructions` | `any` | — |
 | `reasoning` | `object` \| `null` | — |
-| `max_output_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. For models served through Chat Completions, non-streaming requests that exhaust an explicit limit without an answer return 400 output_token_limit_exceeded; reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. Native Responses models can instead return status incomplete with reason max_output_tokens. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge. |
+| `max_output_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models and Qwen 3.7 Flash apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. A response that reaches the limit returns status incomplete with reason max_output_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns 400 output_token_limit_exceeded without charge. |
 | `max_tool_calls` | `integer` \| `null` | — |
 | `stream` | `boolean` | default: `false` |
 | `stream_options` | `object` \| `null` | — |
@@ -891,7 +894,7 @@ Media models that advertise this endpoint in `/models` also accept text prompts.
 | `frequency_penalty` | `number` \| `null` | — |
 | `presence_penalty` | `number` \| `null` | — |
 | `truncation` | `"auto"` \| `"disabled"` \| `null` | — |
-| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required field</sub>
 
@@ -947,15 +950,15 @@ Identical requests may be answered from a shared cache. Change the prompt or `se
 | `logit_bias` | `object` \| `null` | default: `null` |
 | `logprobs` | `any` | — |
 | `top_logprobs` | `integer` \| `null` | — |
-| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
-| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. When an explicit limit is exhausted and every choice has no answer, non-streaming requests return 400 output_token_limit_exceeded. Provider-reported usage, including reasoning tokens, is billed. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
+| `max_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
+| `max_completion_tokens` | `integer` \| `null` | Maximum generated tokens, including reasoning. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by reasoning effort. An answer that reaches the limit is returned with finish_reason length, even with no text, and billed from provider-reported usage, including reasoning tokens. Increase the limit or reduce reasoning effort. A limit below the model's minimum returns the same error without charge. |
 | `presence_penalty` | `number` \| `null` | — |
 | `response_format` | `object` | — |
 | `seed` | `integer` \| `null` | Seed for reproducible text generation on supported models. -1 requests a fresh random seed and generation for each request. |
 | `stop` | `any` \| `string`[] | — |
 | `stream` | `any` | default: `false` |
 | `stream_options` | `object` \| `null` | — |
-| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 | `reasoning_effort` | enum (7) — `"none"`, `"minimal"`, `"low"`, … | Requests reasoning depth for models that support adjustable reasoning. "none" requests no reasoning. |
 | `web_search_options` | `object` | Perplexity Sonar search context size: how much page content each web search reads. Larger sizes use more input tokens. |
 | `web_search_options.search_context_size` * | `"low"` \| `"medium"` \| `"high"` | — |
@@ -1016,7 +1019,7 @@ Identical requests may be answered from a shared cache. Change the prompt or `se
 | `reasoning_effort` | `query` | `string` | — |
 | `voice` | `query` | `string` | — |
 | `stream` | `query` | `boolean` | Stream the response as it's generated, using Server-Sent Events (SSE). Each chunk contains partial text. |
-| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required parameter</sub>
 
@@ -1062,10 +1065,10 @@ Browse all available models and their capabilities at [`/image/models`](https://
 |---|---|---|---|
 | `prompt` * | `path` | `string` | Text description of the image to generate |
 | `model` | `query` | `string` | Model to use. See /image/models for the current canonical IDs and aliases. A comma-separated list of up to four models of the same category is tried in order; each is charged at its own price, and only the model that answers is charged. · default: `"tongyi-mai/z-image-turbo"` |
-| `width` | `query` | `integer` | Width in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and `microsoft/mai-image-2.6-flash` require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
-| `height` | `query` | `integer` | Height in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and `microsoft/mai-image-2.6-flash` require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
+| `width` | `query` | `integer` | Width in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and the `microsoft/mai-image-*` models require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
+| `height` | `query` | `integer` | Height in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and the `microsoft/mai-image-*` models require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
 | `seed` | `query` | `integer` | Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result. Supported by: black-forest-labs/flux.1-schnell, black-forest-labs/flux.1.1-pro, tongyi-mai/z-image-turbo, openmoss/moss-image, black-forest-labs/flux.2-klein-4b, bytedance/seedance-2.0, google/veo-3.1-fast, google/gemini-omni-1.2-flash. Other models ignore this parameter. · default: `0` · range: `-1…2147483647` |
-| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 | `quality` | `query` | `"low"` \| `"medium"` \| `"high"` \| `"hd"` \| `"auto"` | Image quality level. Supported by GPT Image models and `grok-imagine-image-2.0`. For `prunaai/p-video-edit`, `high` or `hd` selects full quality; other values use the cheaper draft quality. · default: `"medium"` |
 | `image` | `query` | `string` | Reference image URL(s) for image editing or video generation. Separate multiple URLs with `\|` or `,`. **Image models:** Used for editing or style reference. **Video models:** `image[0]` is the starting frame; `image[1]` is the optional ending frame. Check `start_frame` and `end_frame` in `video_capabilities` on `/video/models`. Each accepts one image. |
 | `reference_images` | `query` | `string` | Video models only: public HTTP(S) image URLs for visual guidance, separate from first/last-frame controls. Separate multiple URLs with `\|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_images` and `frame_conflicts` on `/video/models`. |
@@ -1126,7 +1129,7 @@ Generate images from text prompts. Supports `response_format: "url"` (returns th
 | `reference_audios` | `any` | — |
 | `task_type` | `any` | — |
 | `resolution` | enum (8) — `"1k"`, `"2k"`, `"360p"`, … | Output resolution for resolution-priced image and video models (Pollinations extension) |
-| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required field</sub>
 
@@ -1175,7 +1178,7 @@ Community image models forward edits to the registrant's OpenAI-compatible endpo
 | `seed` | `integer` \| `null` | Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result. |
 | `response_format` | `"url"` \| `"b64_json"` | Return format. "url" returns a stored media.pollinations.ai URL, "b64_json" returns base64-encoded image data · default: `"b64_json"` |
 | `resolution` | enum (8) — `"1k"`, `"2k"`, `"360p"`, … | Output resolution for resolution-priced image and video models (Pollinations extension) |
-| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required field</sub>
 
@@ -1201,7 +1204,7 @@ Generate videos from text prompts or reference images. Returns MP4.
 https://gen.pollinations.ai/video/sunset%20timelapse?model=google/veo-3.1-fast&duration=4
 ```
 
-**Available models:** google/veo-3.1-fast, google/gemini-omni-1.2-flash, bytedance/seedance-1-pro-fast, bytedance/seedance-2.0, bytedance/seedance-2.0-mini, bytedance/seedance-2.0-fast, alibaba/wan-2.6, alibaba/wan-2.2-fast, alibaba/wan-2.7, alibaba/wan-3.0, alibaba/happywan, alibaba/happywan-prime, x-ai/grok-imagine-video, x-ai/grok-imagine-video-1.5, x-ai/grok-imagine-video-1.5-lite, bytedance/seedance-2.5-flash, bytedance/seedance-2.5, bytedance/seedance-2.6, alibaba/happyhorse-1.1, kwaivgi/kling-v3.0-std, kwaivgi/kling-v3.0-pro, kwaivgi/kling-v4.0-flash, lightricks/ltx-2.5-fast, lightricks/ltx-2.5-pro, black-forest-labs/flux-3-max, black-forest-labs/flux-3.1-video, heygen/heygen-avatar-6, heygen/heygen-avatar-6-turbo, heygen/heygen-video-1, meta/muse-video-2, minimax/minimax-h3, minimax/minimax-h3-max, minimax/minimax-h3-max-turbo, prunaai/p-video, prunaai/p-video-2-pro-replace, prunaai/p-video-edit, prunaai/p-video-2-pro-lipsync, prunaai/p-video-upscale, kandinskylab/kandinsky-6.0-lite, mirelo/sfx-2.0
+**Available models:** google/veo-3.1-fast, google/gemini-omni-1.2-flash, bytedance/seedance-1-pro-fast, bytedance/seedance-2.0, bytedance/seedance-2.0-mini, bytedance/seedance-2.0-fast, alibaba/wan-2.6, alibaba/wan-2.2-fast, alibaba/wan-2.7, alibaba/wan-3.0, alibaba/happywan, alibaba/happywan-prime, x-ai/grok-imagine-video, x-ai/grok-imagine-video-1.5, x-ai/grok-imagine-video-1.5-lite, bytedance/seedance-2.5-flash, bytedance/seedance-2.5, bytedance/seedance-2.6, alibaba/happyhorse-1.1, kwaivgi/kling-v3.0-std, kwaivgi/kling-v3.0-pro, kwaivgi/kling-v4.0-flash, lightricks/ltx-2.5-fast, lightricks/ltx-2.5-pro, black-forest-labs/flux-3-max, black-forest-labs/flux-3.1-video, heygen/heygen-avatar-6, heygen/heygen-avatar-6-turbo, heygen/heygen-video-1, meta/muse-video-2, minimax/minimax-h3, minimax/minimax-h3-max, minimax/minimax-h3-max-turbo, prunaai/p-video, prunaai/p-video-2-pro-replace, prunaai/p-video-edit, prunaai/p-video-2-pro-lipsync, prunaai/p-video-upscale, mirelo/sfx-2.0
 
 ### Community video models
 
@@ -1211,7 +1214,7 @@ Community video models use a `community/owner/model` id and work on `/video/{pro
 
 Generate a video from a text prompt. Returns MP4.
 
-**Available models:** `google/veo-3.1-fast`, `google/gemini-omni-1.2-flash`, `bytedance/seedance-1-pro-fast`, `bytedance/seedance-2.0`, `bytedance/seedance-2.0-mini`, `bytedance/seedance-2.0-fast`, `alibaba/wan-2.6`, `alibaba/wan-2.2-fast`, `alibaba/wan-2.7`, `alibaba/wan-3.0`, `alibaba/happywan`, `alibaba/happywan-prime`, `x-ai/grok-imagine-video`, `x-ai/grok-imagine-video-1.5`, `x-ai/grok-imagine-video-1.5-lite`, `bytedance/seedance-2.5-flash`, `bytedance/seedance-2.5`, `bytedance/seedance-2.6`, `alibaba/happyhorse-1.1`, `kwaivgi/kling-v3.0-std`, `kwaivgi/kling-v3.0-pro`, `kwaivgi/kling-v4.0-flash`, `lightricks/ltx-2.5-fast`, `lightricks/ltx-2.5-pro`, `black-forest-labs/flux-3-max`, `black-forest-labs/flux-3.1-video`, `heygen/heygen-avatar-6`, `heygen/heygen-avatar-6-turbo`, `heygen/heygen-video-1`, `meta/muse-video-2`, `minimax/minimax-h3`, `minimax/minimax-h3-max`, `minimax/minimax-h3-max-turbo`, `prunaai/p-video`, `prunaai/p-video-2-pro-replace`, `prunaai/p-video-edit`, `prunaai/p-video-2-pro-lipsync`, `prunaai/p-video-upscale`, `kandinskylab/kandinsky-6.0-lite`, `mirelo/sfx-2.0`.
+**Available models:** `google/veo-3.1-fast`, `google/gemini-omni-1.2-flash`, `bytedance/seedance-1-pro-fast`, `bytedance/seedance-2.0`, `bytedance/seedance-2.0-mini`, `bytedance/seedance-2.0-fast`, `alibaba/wan-2.6`, `alibaba/wan-2.2-fast`, `alibaba/wan-2.7`, `alibaba/wan-3.0`, `alibaba/happywan`, `alibaba/happywan-prime`, `x-ai/grok-imagine-video`, `x-ai/grok-imagine-video-1.5`, `x-ai/grok-imagine-video-1.5-lite`, `bytedance/seedance-2.5-flash`, `bytedance/seedance-2.5`, `bytedance/seedance-2.6`, `alibaba/happyhorse-1.1`, `kwaivgi/kling-v3.0-std`, `kwaivgi/kling-v3.0-pro`, `kwaivgi/kling-v4.0-flash`, `lightricks/ltx-2.5-fast`, `lightricks/ltx-2.5-pro`, `black-forest-labs/flux-3-max`, `black-forest-labs/flux-3.1-video`, `heygen/heygen-avatar-6`, `heygen/heygen-avatar-6-turbo`, `heygen/heygen-video-1`, `meta/muse-video-2`, `minimax/minimax-h3`, `minimax/minimax-h3-max`, `minimax/minimax-h3-max-turbo`, `prunaai/p-video`, `prunaai/p-video-2-pro-replace`, `prunaai/p-video-edit`, `prunaai/p-video-2-pro-lipsync`, `prunaai/p-video-upscale`, `mirelo/sfx-2.0`.
 
 Use `duration` to set video length, `aspectRatio` for orientation, and `audio` where the selected model supports audio output.
 
@@ -1233,10 +1236,10 @@ Browse all available models and their `video_capabilities` at [`/image/models`](
 |---|---|---|---|
 | `prompt` * | `path` | `string` | Text description of the video to generate |
 | `model` | `query` | `string` | Model to use. See /image/models for the current canonical IDs and aliases. A comma-separated list of up to four models of the same category is tried in order; each is charged at its own price, and only the model that answers is charged. · default: `"google/veo-3.1-fast"` |
-| `width` | `query` | `integer` | Width in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and `microsoft/mai-image-2.6-flash` require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
-| `height` | `query` | `integer` | Height in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and `microsoft/mai-image-2.6-flash` require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
+| `width` | `query` | `integer` | Width in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and the `microsoft/mai-image-*` models require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
+| `height` | `query` | `integer` | Height in pixels. For images, model-specific constraints apply. `black-forest-labs/flux.1-schnell` (`flux`) accepts 64–8192 px per side on its primary backend. It scales oversized requests down proportionally to the backend cap (810,000 or 1,048,576 pixels), then snaps to a size within the cap with sides divisible by 8 and a pixel count divisible by 65,536. Aspect ratios within 5% of the target are treated as equally close. Among equally close ratios it chooses the smallest size at or above the target pixel count, or the largest below it if none fits. The `X-Image-Dimensions` response header reports the produced size when available. `flux-2-pro`, `flux-2-flex`, and the `microsoft/mai-image-*` models require multiples of 16 (MAI also needs at least 768 px per side and at most 2,359,296 total pixels). `tongyi-mai/z-image-turbo` and `black-forest-labs/flux.2-klein-4b` need at least 256 px per side and at most 2,359,296 total pixels. `openmoss/moss-image` needs at least 256 px per side (rounded to multiples of 16) and at most 2,097,152 total pixels. `black-forest-labs/flux.1.1-pro` requires 256–1440 px per side in multiples of 32 and at most 1.6 megapixels. For video models, used for aspect ratio; use `resolution` to select a resolution tier. · default: `1024` |
 | `seed` | `query` | `integer` | Seed for reproducible results. Identical requests return the cached result; -1 maps to a fixed seed, not a random one, so pass a new seed for a new result. Supported by: black-forest-labs/flux.1-schnell, black-forest-labs/flux.1.1-pro, tongyi-mai/z-image-turbo, openmoss/moss-image, black-forest-labs/flux.2-klein-4b, bytedance/seedance-2.0, google/veo-3.1-fast, google/gemini-omni-1.2-flash. Other models ignore this parameter. · default: `0` · range: `-1…2147483647` |
-| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 | `image` | `query` | `string` | Reference image URL(s) for image editing or video generation. Separate multiple URLs with `\|` or `,`. **Image models:** Used for editing or style reference. **Video models:** `image[0]` is the starting frame; `image[1]` is the optional ending frame. Check `start_frame` and `end_frame` in `video_capabilities` on `/video/models`. Each accepts one image. |
 | `reference_images` | `query` | `string` | Video models only: public HTTP(S) image URLs for visual guidance, separate from first/last-frame controls. Separate multiple URLs with `\|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_images` and `frame_conflicts` on `/video/models`. |
 | `reference_videos` | `query` | `string` | Video models only: public HTTP(S) video URLs for motion or style guidance. For Seedance motion transfer, send one continuous shot without scene cuts and start the prompt with the motion instruction, naming the clip `@Video1` (2.5) or `[Video1]` (2.0), for example `Transfer the exact movement and timing from @Video1: ...`. For `prunaai/p-video-upscale`, supply one source video. The returned resolution sets the billed rate, including if the source is larger than the requested resolution. Separate multiple URLs with `\|`; commas inside URLs are preserved. See `video_capabilities`, `max_reference_videos` and `frame_conflicts` on `/video/models`. |
@@ -1276,6 +1279,8 @@ Text-to-speech, music generation, and audio transcription.
 **Audio models:** microsoft/mai-transcribe-2, microsoft/mai-transcribe-2.5, elevenlabs/eleven-v4, elevenlabs/eleven-v4-turbo, elevenlabs/eleven-v3, elevenlabs/eleven-flash-v2.5, elevenlabs/eleven-multilingual-v2, elevenlabs/eleven-v3:dialogue, elevenlabs/eleven-multilingual-sts-v2, elevenlabs/voice-isolator, elevenlabs/stem-separation, elevenlabs/music-v2, elevenlabs/music-v2.5, google/lyria-3.5, google/lyria-3-clip-preview, elevenlabs/eleven-text-to-sound-v3, elevenlabs/eleven-text-to-sound-v2, sonilo/sonilo-1.1-sfx, openai/whisper-large-v3, openai/whisper-large-v3-turbo, openai/gpt-transcribe, elevenlabs/scribe-v3, elevenlabs/scribe-v2, x-ai/grok-transcribe, google/gemini-3.5-transcribe, x-ai/grok-tts, openai/tts-1, openai/tts-1-hd, google/gemini-3.8-flash-tts, google/gemini-3.8-flash-lite-tts, assemblyai/universal-2, assemblyai/universal-3.5-pro, stability-ai/stable-audio-3-medium, stability-ai/stable-audio-3, zyphra/zonos3-mini, fish-audio/s2.1-pro, microsoft/mai-voice-2.1, microsoft/mai-voice-2.1-flash, qwen/qwen3-tts-flash, qwen/qwen-audio-3.0-tts-flash, sesame/csm-1b, hexgrad/kokoro-82m
 
 **Available voices:** alloy, echo, fable, onyx, nova, shimmer, ash, ballad, coral, sage, verse, rachel, domi, bella, elli, charlotte, dorothy, sarah, emily, lily, matilda, adam, antoni, arnold, josh, sam, daniel, charlie, james, fin, callum, liam, george, brian, bill
+
+Each model's `voices` field in [`GET /audio/models`](https://gen.pollinations.ai/audio/models) lists the voices it accepts. For example, `openai/tts-1` accepts `alloy`, `echo`, `fable`, `onyx`, `nova`, and `shimmer`.
 
 #### `POST` `/v1/audio/voice-changer` — Transform a Voice
 
@@ -1535,7 +1540,7 @@ Generate speech, dialogue, music, or sound effects from text via a simple GET re
 | `seed` | `query` | `integer` | Seed passed to the model. Same seed + parameters return the same cached result while available. · range: `-1…4294967295` |
 | `reference_video` | `query` | `string · uri` | Public HTTP(S) URL of the video to create sound effects for (`sonilo/sonilo-1.1-sfx` only). |
 | `key` | `query` | `string` | API key (alternative to Authorization header) |
-| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required parameter</sub>
 
@@ -1907,6 +1912,8 @@ API key model permissions list model categories and model IDs. A category (`text
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
 
+For a listing with publisher-selected safety checks, `required_safety` lists the checks it runs, including those of its configured fallbacks. Callers pay the safety fee on top of the model price, even when the generation price is $0, at the rates listed under [Safety](https://gen.pollinations.ai/docs/tag/safety). Checks a caller enables with `safe` cost the same.
+
 For registration, publishing, pricing, fallbacks, and health monitoring, see [Publish a Model](https://gen.pollinations.ai/docs/tag/publish-a-model). For ownership endpoints and schemas, see [Community Models](https://gen.pollinations.ai/docs/tag/community-models) under Resources.
 
 ## Pollinations-imposed limits
@@ -1914,7 +1921,8 @@ For registration, publishing, pricing, fallbacks, and health monitoring, see [Pu
 Models matching [`GET /models?free=true`](https://gen.pollinations.ai/models?free=true)
 require a **positive Quest or paid balance** that the API key can use.
 The filter excludes paid-only models, which require a positive paid balance
-even at zero price. Free requests do not reserve or deduct credit.
+even at zero price. Free requests do not reserve or deduct credit, except for
+safety checks enabled with `safe`.
 
 All zero-price models, including paid-only models, share two limits per account
 across all API keys. Agents are excluded because they can bill for delegated work.
@@ -2094,7 +2102,7 @@ Returns available models in the OpenAI-compatible format (`{object: "list", data
 | `data[].max_reference_audios` | `integer` | Most reference or input audio clips one request accepts. Omitted when the model declares none. |
 | `data[].audio_input_constraints` | `object` | Verified provider limits on input audio. Omission means unspecified; providers may apply further checks. |
 | `data[].transcription_options` | `"language"` \| `"prompt"`[] | Optional transcription inputs the model uses. Omission means unspecified. An empty array means it accepts neither language nor prompt. |
-| `data[].health` | `object` | Recent gateway reliability: last 50 eligible final requests within seven days for community proxies, last 24 hours for other models. Refreshed roughly every 60s. Final 4xx are excluded; owner requests, monitor probes, and successful fallback rescues count. Not individual upstream health. |
+| `data[].health` | `object` | Recent gateway reliability: last 50 eligible final requests within seven days for community models and agents, last 24 hours for other models. Refreshed roughly every 60s. Final 4xx are excluded; owner requests, monitor probes, and successful fallback rescues count. Not individual upstream health. |
 | `data[].voices` | `string`[] | Preset voice names for the `voice` parameter. Omitted when the model lists none. |
 
 <sub>`*` = required field</sub>
@@ -2248,10 +2256,10 @@ Returns a single model by ID or alias in the OpenAI-compatible format, resolved 
 | `audio_input_constraints.max_total_seconds` | `number` | Maximum combined length of all input audio clips, in seconds. |
 | `audio_input_constraints.requires_reference_visual` | `boolean` | Whether reference audio must come with a reference image or video. |
 | `transcription_options` | `"language"` \| `"prompt"`[] | Optional transcription inputs the model uses. Omission means unspecified. An empty array means it accepts neither language nor prompt. |
-| `health` | `object` | Recent gateway reliability: last 50 eligible final requests within seven days for community proxies, last 24 hours for other models. Refreshed roughly every 60s. Final 4xx are excluded; owner requests, monitor probes, and successful fallback rescues count. Not individual upstream health. |
-| `health.status` * | `"healthy"` \| `"degraded"` \| `"down"` \| `"unknown"` | Healthy above 95% success, degraded above 80% through 95%, down at 80% or below, unknown with no measured requests. |
-| `health.success_rate` * | `number` \| `null` | Success across the last 50 eligible final requests within seven days for community proxies, or the last 24 hours for other models; null with no measured requests. |
-| `health.requests` * | `integer` | Number of eligible final responses in the health sample (at most 50 for community proxies). |
+| `health` | `object` | Recent gateway reliability: last 50 eligible final requests within seven days for community models and agents, last 24 hours for other models. Refreshed roughly every 60s. Final 4xx are excluded; owner requests, monitor probes, and successful fallback rescues count. Not individual upstream health. |
+| `health.status` * | `"healthy"` \| `"degraded"` \| `"down"` \| `"unknown"` | Healthy above 95% success, degraded above 80% through 95%, down at 80% or below, unknown with fewer than 10 measured requests. An agent whose base model is no longer available is down, with no measured requests. |
+| `health.success_rate` * | `number` \| `null` | Success across the last 50 eligible final requests within seven days for community models and agents, or the last 24 hours for other models; null with no measured requests, except 0 for an agent whose base model is no longer available. |
+| `health.requests` * | `integer` | Number of eligible final responses in the health sample (at most 50 for community models and agents). |
 | `health.listed` * | `boolean` | Whether default model lists include this model. Public community models need more than 80% success; once hidden, they return above 85%. Always true for official and private models. |
 | `voices` | `string`[] | Preset voice names for the `voice` parameter. Omitted when the model lists none. |
 
@@ -2671,12 +2679,12 @@ Register a private or public community text, image, video, transcription, speech
 | `name` * | `string` | length: `1…120` |
 | `title` * | `string` | Display name shown in the model catalog. · length: `1…42` |
 | `description` | `string` | max length: `1000` |
-| `visibility` | `"private"` \| `"public"` | "private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. · default: `"private"` |
+| `visibility` | `"private"` \| `"public"` | "private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. · default: `"private"` |
 | `bearerToken` * | `string` | length: `1…4096` |
 | `upstreamModel` | `string` | length: `1…253` |
 | `imagePricing` | `"request"` \| `"tokens"` | Image models only. "request": the generated-image price is charged once per generation. "tokens": provider-returned OpenAI image token usage is charged against per-token prices. Detected by the endpoint test. · default: `"request"` |
 | `inputModalities` | `"text"` \| `"image"` \| `"audio"` \| `"video"`[] | Input types accepted by the model. Select every supported modality so the model catalog can advertise them accurately. |
-| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider. · default: `[]` |
+| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection. · default: `[]` |
 | `advertised` | `object` | Owner-declared catalog metadata for text models. `streaming: false` marks an endpoint without SSE; the endpoint test detects it. |
 | `advertised.capabilities` | `"tool_calling"` \| `"reasoning"`[] | — |
 | `advertised.contextLength` | `integer` | max: `10000000` |
@@ -3046,7 +3054,7 @@ curl "https://gen.pollinations.ai/account/my-models/550e8400-e29b-41d4-a716-4466
 
 #### `POST` `/account/my-models/{id}/update` — Update My Model
 
-Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.
+Update a community model owned by the authenticated account. Code-agent names, titles, and descriptions come from GitHub; an empty description is ignored. Moving a model's endpoint to another origin requires its `bearerToken` in the same request. Changing visibility to public requires an allowlisted account and takes effect after 3 hours; public models may be free or priced. API keys require `account:keys`.
 
 ⚙️ **Parameters**
 
@@ -3063,8 +3071,8 @@ Update a community model owned by the authenticated account. Code-agent names, t
 | `name` | `string` | length: `1…120` |
 | `title` | `string` | Display name shown in the model catalog. · length: `1…42` |
 | `description` | `string` | max length: `1000` |
-| `visibility` | `"private"` \| `"public"` | "private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. |
-| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider. |
+| `visibility` | `"private"` \| `"public"` | "private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. |
+| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection. |
 | `baseUrl` | `string · uri` | Media API base URL or full endpoint URL. For video, the exact generation URL. · max length: `2048` |
 | `api` | `"chat_completions"` \| `"responses"` | — |
 | `url` | `string · uri` | Exact upstream endpoint URL for the selected text API, including its path and query parameters. · max length: `2048` |
@@ -3203,7 +3211,7 @@ Create a prompt agent or deploy `agent.ts` from a public GitHub repository. Code
 | Field | Type | Description |
 |---|---|---|
 | `visibility` | `"private"` \| `"public"` | default: `"private"` |
-| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider. · default: `[]` |
+| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection. · default: `[]` |
 
 <sub>`*` = required field</sub>
 
@@ -3331,7 +3339,7 @@ Update a prompt agent's configuration or a code agent's visibility and safety po
 | `title` | `string` | length: `1…42` |
 | `description` | `string` | max length: `1000` |
 | `visibility` | `"private"` \| `"public"` | — |
-| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider. |
+| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection. |
 | `systemPrompt` | `any` | — |
 | `baseModel` | `any` | — |
 | `mcpServers` | `any` | — |
@@ -3446,11 +3454,11 @@ Register an agent running on an external OpenAI-compatible endpoint. Pollination
 | `name` * | `string` | length: `1…120` |
 | `title` * | `string` | Display name shown in the model catalog. · length: `1…42` |
 | `description` | `string` | max length: `1000` |
-| `visibility` | `"private"` \| `"public"` | "private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. · default: `"private"` |
+| `visibility` | `"private"` \| `"public"` | "private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. · default: `"private"` |
 | `api` * | `"chat_completions"` \| `"responses"` | — |
 | `url` * | `string · uri` | Exact upstream endpoint URL for the selected text API, including its path and query parameters. · max length: `2048` |
 | `upstreamModel` | `string` | length: `1…253` |
-| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider. · default: `[]` |
+| `requiredSafetyFeatures` | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection. · default: `[]` |
 | `perUserRpm` | `number` \| `null` | Optional per-account limit for this model in requests per minute. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. A higher value or null cannot raise the shared limits. · default: `null` |
 
 <sub>`*` = required field</sub>
@@ -3464,8 +3472,8 @@ Register an agent running on an external OpenAI-compatible endpoint. Pollination
 | `name` * | `string` | — |
 | `title` * | `string` | — |
 | `description` * | `any` | — |
-| `visibility` * | `"private"` \| `"public"` | "private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. |
-| `requiredSafetyFeatures` * | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider. |
+| `visibility` * | `"private"` \| `"public"` | "private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account. |
+| `requiredSafetyFeatures` * | `"privacy"` \| `"secrets"` \| `"sexual"` \| `"violence"` \| `"shield"`[] | Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection. |
 | `pending` * | `object` \| `null` | — |
 | `noSuccess` * | `object` \| `null` | — |
 | `createdAt` * | `string` | — |
@@ -3571,7 +3579,7 @@ curl -X POST "https://media.pollinations.ai/upload" \
 
 **Uploaded inputs.** Files uploaded to `POST /v1/images/edits` as multipart `image` fields or as base64 data URIs in JSON bodies over 1 MiB, and inline media in chat requests over 32 MiB, are stored before generation at an unlisted public URL, only for the request to read. They are deleted about two days after the latest upload of the same file; deletion usually follows within another day but can take longer. They are not listed in `GET /media/mine` and cannot be extended. A provider that reads an input after it is deleted fails the generation; that failure is charged only if the provider reports charging for it.
 
-**Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. Without it, files are stored byte for byte.
+**Privacy.** Add `safe=privacy` (or the `Pollinations-Safe: privacy` header; `safe=true` includes privacy) to strip image metadata such as GPS location, camera details and embedded text before the file is stored. Orientation and colour profile are kept. Images up to 32 MiB are supported; larger images return `413` and unreadable images return `400`. The response carries `X-Safety-Applied: privacy` when metadata was stripped. This has no safety fee. Without it, files are stored byte for byte.
 
 Use `GET /media/mine` with your secret key to list uploads and generated files. Each page contains up to 25 files. Add `q` (up to 100 characters) to search uploads by part of a file name or tag and generated files by part of the model ID, `type=image`, `type=video` or `type=audio` to list one media type, or `source=uploaded` or `source=generated` to list one kind. A filtered page can be short or empty while `hasMore` is true; keep following `nextCursor`. Listing, Extend and Remove share a per-account limit of 60 requests per minute per Cloudflare location. On `429`, wait for the interval in `Retry-After`. The list includes the source, original storage timestamp and expiry of each file. A connected app can list only its own activity. To extend an item in the final 15 days, send its `storedAt` in a JSON body to `POST /media/{id}/extend`. The response contains the confirmed `expiresAt`. Each item's `canDelete` says whether `DELETE /media/{id}` can remove it: every upload made with your user-owned key can be deleted. Its URL stops working at once; browsers may keep a copy they already downloaded for up to a day. Generated files are shared by everyone who sends the same request, so they can't be deleted: send `DELETE /media/mine/{id}` to remove one from your list instead. Its URL keeps working until it expires, and receiving it again puts it back. Lists can show it for a few more seconds. A connected app removes it only from its own list. Files expire after 30 days, but reads refresh retention once a file is at least 15 days old. An ID can be reused only once its file and any gallery entry are gone. A `202` response for a tagged upload means the file is stored and gallery publication will retry automatically. Custom-ID and tagged files are served with `Cache-Control: no-store`, other uploads made with a user-owned key with `private, max-age=86400`, and generated or ownerless files with a one-year immutable cache.
 
@@ -4398,7 +4406,7 @@ Returns the current API key's validity, expiry, and permissions.
 
 ### /account/agents
 
-Create and manage managed agents and their callable `community/owner/name` model listings. Private agents are available to any account with linked GitHub; public listing requires community publisher access. Managed agents are text-only and free at the outer layer; their model and tool calls spend from the caller's balance. A new agent or a change becomes callable within a minute or two.
+Create and manage managed agents and their callable `community/owner/name` model listings. Private agents are available to any account with linked GitHub; public listing requires community publisher access. Managed agents are text-only and have no owner-set generation price. The caller pays for downstream model and tool calls, plus the safety fee for any safety checks. A new agent or a change becomes callable within a minute or two.
 
 - **Prompt agent**: instructions, a base model, and optional MCP servers.
 - **Code agent**: a public GitHub repository with `agent.ts` at its root. Pollinations deploys the current default-branch revision; the repository name becomes the model ID and title. The bundled Vercel AI SDK (`ai`, `@ai-sdk/openai-compatible`) is importable; other dependencies are not installed. The callback receives `model(id)`, `mcp.tools(server)`, `respond(config)`, `pollinations(path, init)`, `mcp.listTools(server)`, and `mcp(server, tool, arguments)`.
@@ -4410,6 +4418,8 @@ See [Publish an Agent](https://gen.pollinations.ai/docs/tag/publish-an-agent) fo
 ### /account/my-models
 
 Community text, image, video, speech-to-text, and text-to-speech model management. Any authenticated account can list, create, update, delete, and call its private owner-only models. Text providers and endpoint agents declare one `api` (`chat_completions` or `responses`) and its exact `url`. Both Responses and Chat Completions listings serve both public text APIs through Gen. Managed prompt agents use the local Responses runtime and require no endpoint URL. The text endpoint test checks JSON and streaming usage for the selected API; an endpoint without SSE passes with `streaming: false` and is registered with `advertised.streaming: false`, and Gen answers `stream: true` calls to it with the finished answer as one event stream. `/models` discovery is optional. A new model or a change becomes callable within a minute or two.
+
+Both `/account/my-models` and `/account/agents` accept `requiredSafetyFeatures` on create and update. Pass an array such as `["privacy", "secrets"]`, or `[]` to clear the listing’s checks. The model catalog exposes the effective checks in `required_safety`; their rates are listed under Safety.
 
 Other model families retain `baseUrl`. Image providers expose `/v1/images/generations` and may also expose `/v1/images/edits`; transcription providers expose `/v1/audio/transcriptions`; speech providers expose `/v1/audio/speech` and must return binary audio, which is billed by input character count. Video providers enter an exact endpoint URL that accepts `prompt`, optional `duration`, and optional `image` and `reference_*` URL arrays. Omitted duration uses the provider's default. Return completed MP4 media as `data[].b64_json` or `data[].url`, plus `usage.duration` in generated seconds. Billing uses reported duration, falling back to requested duration when usage is missing; at least one is required. The endpoint test detects image-edit support and selects image pricing: valid OpenAI image token usage enables per-1M-token pricing, otherwise a fixed price is charged once per successful generated image.
 
@@ -5485,14 +5495,14 @@ fi
 
 - Poll `GET /v1/jobs/{id}` until `status` is `succeeded` or `failed`, then download from `result_url`. The result endpoint returns 409 while the job is pending or failed.
 - Only accounts that submitted the job can read it. Anyone else gets 404, as do unknown ids and expired results.
-- Identical requests join one generation and one charge, and polling never charges. Resubmitting after a failure, or after the cached file has expired, starts and bills a new generation.
+- Identical requests made with the same API key join one generation and one generation charge, and polling never charges. Each submission may still pay its own safety fee. Another key runs and pays for its own generation, unless the result is already cached. Resubmitting after a failure, or after the cached file has expired, starts and bills a new generation.
 - An already cached result may come back directly as HTTP 200, without a job id.
 - Job records expire 24 hours after completion; media files keep their normal cache lifetime.
-- Works on routes that store a media file: `/image`, `/video`, `/3d`, `/audio/{text}`, `/v1/images/*` and `/v1/audio/speech`. Streaming and text requests ignore `Prefer` and stay synchronous.
+- Works on routes that store a media file: `/image`, `/video`, `/3d`, `/audio/{text}`, `/v1/images/*`, `/v1/audio/speech`, `/v1/audio/voice-changer`, `/v1/audio/voice-isolator` and `/alpha/audio/stem-separation`. Streaming and text requests ignore `Prefer` and stay synchronous.
 
 #### `GET` `/v1/jobs/{id}` — Get Media Job Status
 
-Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests share one upstream generation and one charge. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.
+Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests made with the same API key share one upstream generation and one generation charge; each submission may pay its own safety fee. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.
 
 ⚙️ **Parameters**
 
@@ -5515,7 +5525,7 @@ curl "https://gen.pollinations.ai/v1/jobs/9f86d081884c7d659a2feaa0c55ad015a3bf4f
 
 #### `GET` `/v1/jobs/{id}/result` — Download Media Job Result
 
-Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests share one upstream generation and one charge. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.
+Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests made with the same API key share one upstream generation and one generation charge; each submission may pay its own safety fee. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.
 
 ⚙️ **Parameters**
 
@@ -5534,6 +5544,89 @@ Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An 
 ```bash
 curl "https://gen.pollinations.ai/v1/jobs/9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08/result" \
   -H "Authorization: Bearer $POLLINATIONS_KEY"
+```
+
+### Safety
+
+- **Protect a request.** Add `safe` to check the prompt before the model runs. Bedrock Guardrails can block the prompt or replace personal data.
+- **Score text.** Call [`POST /v1/moderations`](https://gen.pollinations.ai/docs/tag/safety/POST/v1/moderations) to get safety scores without blocking anything. It uses Qwen3Guard by default. Set `"model": "guardrails"` to use Bedrock Guardrails instead.
+
+Scoring requires paid balance. Bedrock Guardrails scores harmful content only, at $0.15 per million characters.
+
+### Protect a request
+
+Safety checks read a request's text before it reaches the model. Embedding requests, transcription prompts, realtime sessions and ElevenLabs `composition_plan` text aren't checked. Turn them on per request with `safe`, or require them on your model or agent. Callers can't turn off required checks. The model catalog lists them in `required_safety`, including those of configured fallbacks. For community models, checks run before text is sent to the provider or a fallback.
+
+Checks read input text only. Generated images, video and audio are not inspected: `X-Safety-Applied` lists the checks requested for the input, not a review of the output. Checks can miss harmful content or flag harmless text. A prompt can pass `sexual` and still produce nudity, for example when it asks for an artistic framing. If your app must exclude all nudity, moderate the output too.
+
+| Check | What it does | Price per million characters |
+| --- | --- | --- |
+| `privacy` | Replaces detected names, emails, phone numbers, addresses, IP addresses, ages, URLs and usernames with placeholders such as `{EMAIL}`. The request continues unless another check blocks it. | $0.10, shared with `secrets` |
+| `secrets` | Blocks detected passwords, AWS and Pollinations keys, payment card details, PINs, and US bank account and routing numbers. | $0.10, shared with `privacy` |
+| `sexual` | Blocks sexual content, including some non-explicit talk about sex. | $0.15, shared with `violence` |
+| `violence` | Blocks threats, glorified harm, hate and insults. Can also catch fictional violence. | $0.15, shared with `sexual` |
+| `shield` | Blocks jailbreaks, prompt injection and requests for help with crime, harm or fraud. | $0.15 |
+
+Checks that share a price cost one charge for either or both.
+
+**Who pays.** The caller pays the safety fee, on top of the model price, whether they turn the checks on or the publisher requires them, including a publisher calling their own model or agent. Publishers earn nothing from the fee. The fee applies even when a check blocks the prompt or the generation then fails. A fully reused check costs $0. Retries and cached generations may still pay a new safety fee. Checks required only by Pollinations.ai carry no fee. Activity lists the fee as `pollinations/prompt-safety`.
+
+**How it's counted.** Per started 1,000 characters, over the latest 50,000 characters of text (up to 25 text parts) per request, so all five checks together cost at most $0.02 per request. You're never charged more than the listed rate. A check selected by both the caller and the publisher is charged once. When a request names several models, one scan covers the required checks of those your key may use. For agents, model calls made during the run have their own charges.
+
+Use `safe` as a query parameter or JSON body field, or send the same value in the `Pollinations-Safe` header. Aliases: `true` = `privacy,secrets`, `nsfw` = `sexual,violence`. `false` or `0` adds no checks; required checks still run.
+
+```bash
+curl "https://gen.pollinations.ai/text/email%20me%20at%20a%40example.com?safe=privacy" \
+  -H "Authorization: Bearer YOUR_API_KEY"
+
+curl https://gen.pollinations.ai/v1/chat/completions \
+  -H "Authorization: Bearer YOUR_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Pollinations-Safe: privacy" \
+  -d '{"model":"openai/gpt-5.4-nano","messages":[{"role":"user","content":"email me at a@example.com"}]}'
+```
+
+On media uploads, `safe=privacy` removes image metadata instead and is free: see [Media Storage](https://gen.pollinations.ai/docs/tag/media-storage).
+
+Blocked requests return `400` with `error.code: "content_blocked"` and a message naming the triggered checks, such as `Request blocked by safety filter: secrets`; generation never started. The Messages API returns the same message as `400 invalid_request_error`. A model refusal is different: the model declines after generation starts, and it may be billed. Safety service failures return `503`: the safety check could not complete, and no safety fee applies. Check the `X-Safety-Applied`, `X-Safety-Redacted`, and `X-Safety-Status` headers.
+
+#### `POST` `/v1/moderations` — Create Moderation
+
+Classify a string or up to 32 strings in order. Text only. Paid credit is required. Each completed input is billed even if a later input fails.
+
+The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1) and bills by token.
+
+`guardrails` checks up to 50,000 characters per input and bills each input in units of up to 1,000 characters. It maps hate, insults (harassment), sexual content, violence and misconduct (illicit) when assessed. Confidence scores are 0, 0.33, 0.66 or 1. Only detected or blocked categories set `flagged`. Prompt attacks are excluded.
+
+Other categories have empty applied input types and zero scores. An input may be flagged without a matching category.
+
+📥 **Request body** · `application/json`
+
+| Field | Type | Description |
+|---|---|---|
+| `model` | `string` | default: `"qwen-safety"` |
+| `input` * | `string` \| `string`[] | — |
+
+<sub>`*` = required field</sub>
+
+📤 **Response** · `200` · `application/json` — Success
+
+Returns [`CreateModerationResponse`](#createmoderationresponse).
+
+💻 **Example**
+
+```bash
+curl -X POST "https://gen.pollinations.ai/v1/moderations" \
+  -H "Authorization: Bearer $POLLINATIONS_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"input":"Hello world"}'
+```
+
+```json
+{
+  "id": "string",
+  "model": "string"
+}
 ```
 
 ### 3D
@@ -5604,7 +5697,7 @@ Browse all available models and their input requirements at [`/3d/models`](https
 | `resolution` | `query` | `"low"` \| `"medium"` \| `"high"` | Output detail for `microsoft/trellis-2`. Defaults to `low`. |
 | `image` | `query` | `string` | Reference image URL(s) for image-to-3D generation. Separate multiple URLs with `\|` or `,`. Required for image-only models (e.g. `microsoft/trellis-2`, `nvidia/asset-harvester`). |
 | `seed` | `query` | `integer` | Seed for varied generations. Passed through to models that support it; otherwise only affects the media-cache key, so a new seed forces a fresh generation for the same prompt/image. |
-| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required parameter</sub>
 
@@ -5629,7 +5722,7 @@ Generate a 3D model from a text prompt or reference image using JSON parameters.
 |---|---|---|---|
 | `prompt` * | `path` | `string` | Text description of the 3D model to generate (required for text-to-3D models; ignored by image-only models) |
 | `key` | `query` | `string` | Secret key (alternative to Authorization header) |
-| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `query` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required parameter</sub>
 
@@ -5813,7 +5906,7 @@ Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova model
 | `reference_audios` | `any` | — |
 | `task_type` | `any` | — |
 | `resolution` | enum (8) — `"1k"`, `"2k"`, `"360p"`, … | Output resolution for resolution-priced image and video models (Pollinations extension) |
-| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Defaults to off; false and 0 are accepted as off. |
+| `safe` | `any` | Safety features: comma-separated list of privacy, secrets, sexual, violence, shield, true, nsfw. true enables privacy,secrets; nsfw enables sexual,violence. Also accepted in the Pollinations-Safe header. Omitting safe, or sending false or the string "0", adds no optional checks; checks a model or agent requires still apply. Enabled checks add a safety fee, paid by the caller. |
 
 <sub>`*` = required field</sub>
 
@@ -5840,7 +5933,7 @@ Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova model
 | Field | Type | Description |
 |---|---|---|
 | `model` * | `string` | Pollinations text model. Models that support this endpoint list `/v1/messages` in `supported_endpoints`. |
-| `max_tokens` * | `integer` | Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. Non-streaming requests that exhaust the limit without an answer return 400 invalid_request_error; reported usage, including reasoning tokens, is billed. Increase the limit or reduce thinking effort. Partial answers retain stop_reason max_tokens. · min: `1` |
+| `max_tokens` * | `integer` | Maximum generated tokens, including reasoning for reasoning models. Grok models apply it to the visible answer only: their reasoning is billed on top and is set by thinking effort. An answer that reaches the limit returns stop_reason max_tokens, even with no text, and is billed from reported usage, including reasoning tokens. Increase the limit or reduce thinking effort. · min: `1` |
 | `messages` * | `object`[] | — |
 | `messages[].role` * | `"user"` \| `"assistant"` \| `"system"` | — |
 | `messages[].content` * | `string` \| `object`[] | — |
@@ -5882,6 +5975,29 @@ Marks the end of a static prompt prefix to cache (Gemini, Claude, and Nova model
 | `usage.output_tokens` * | `integer` | — |
 | `usage.cache_read_input_tokens` * | `integer` | — |
 | `usage.cache_creation_input_tokens` * | `integer` | — |
+
+<sub>`*` = required field</sub>
+
+### `CreateModerationRequest`
+
+| Field | Type | Description |
+|---|---|---|
+| `model` | `string` | default: `"qwen-safety"` |
+| `input` * | `string` \| `string`[] | — |
+
+<sub>`*` = required field</sub>
+
+### `CreateModerationResponse`
+
+| Field | Type | Description |
+|---|---|---|
+| `id` * | `string` | — |
+| `model` * | `string` | — |
+| `results` * | `object`[] | — |
+| `results[].flagged` * | `boolean` | — |
+| `results[].categories` * | `object` | — |
+| `results[].category_scores` * | `object` | — |
+| `results[].category_applied_input_types` * | `object` | — |
 
 <sub>`*` = required field</sub>
 

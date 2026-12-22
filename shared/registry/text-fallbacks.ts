@@ -103,9 +103,9 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
-    "perplexity/pplx-decider-v1.2": {
+    "perplexity/pplx-decider-v1.3": {
         // Same Perplexity backend; covers gateway failures, not Perplexity outages.
-        "perplexity/pplx-decider-v1.2:perplexity": {
+        "perplexity/pplx-decider-v1.3:perplexity": {
             provider: "perplexity",
             paidOnly: true,
             priceMultiplier: 1,
@@ -580,6 +580,13 @@ export const TEXT_FALLBACKS = {
         },
         "openai/gpt-6.1-sol:openai": {
             provider: "openai",
+            paidOnly: true,
+            priceMultiplier: 1,
+        },
+    },
+    "openai/gpt-6.3-astra": {
+        "openai/gpt-6.3-astra:aws": {
+            provider: "aws",
             paidOnly: true,
             priceMultiplier: 1,
         },
@@ -1233,6 +1240,24 @@ export const TEXT_FALLBACKS = {
             provider: "aws",
             paidOnly: true,
             addedDate: new Date("2026-10-15").getTime(),
+        },
+    },
+    "anthropic/claude-opus-5.6": {
+        // Anthropic lists no Bedrock id for Opus 5.6 yet (2026-12-21); the id
+        // follows the 5.5 pattern and is unverified.
+        "anthropic/claude-opus-5.6:aws": {
+            priceMultiplier: 1,
+            provider: "aws",
+            paidOnly: true,
+            addedDate: new Date("2026-12-21").getTime(),
+        },
+    },
+    "anthropic/claude-sonnet-5.6": {
+        "anthropic/claude-sonnet-5.6:aws": {
+            priceMultiplier: 1,
+            provider: "aws",
+            paidOnly: true,
+            addedDate: new Date("2026-12-21").getTime(),
         },
     },
     "anthropic/claude-fable-5.1": {

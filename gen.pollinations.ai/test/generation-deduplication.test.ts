@@ -45,6 +45,7 @@ type TestEnv = {
         AuthVariables &
         BalanceVariables &
         GenerationCacheVariables & {
+            safetyScanSettled?: boolean;
             track: { streamRequested: boolean };
             formData?: FormData;
         };
@@ -105,7 +106,10 @@ function createApp(
                 },
             });
             c.set("track", { streamRequested: stream });
-            if (executorBody) c.set("generationRequestBody", executorBody);
+            if (executorBody) {
+                c.set("generationRequestBody", executorBody);
+                c.set("safetyScanSettled", true);
+            }
             c.set("auth", {
                 user: { id: "user-1", tier: "seed" } as never,
                 apiKey: { id: apiKeyId, rawKey: "pk-secret" },
@@ -185,12 +189,15 @@ describe("generation request deduplication", () => {
                     method: "POST",
                     headers: {
                         Authorization: "Bearer header-secret",
+                        "Proxy-Authorization": "Basic proxy-secret",
+                        "X-API-Key": "header-api-key-secret",
                         "CF-Connecting-IP": "203.0.113.42",
                         "Content-Type": "application/json",
                         "X-Forwarded-Host": "gen.pollinations.ai",
                         "X-Original-Client-IP": "203.0.113.42",
                         "X-Custom-Option": "caller-setting",
                         Cookie: "session=test-cookie",
+                        Cookie2: "legacy-session=test-cookie",
                     },
                     body: JSON.stringify({
                         model: "test",
@@ -215,19 +222,20 @@ describe("generation request deduplication", () => {
         expect(owner.headers.get("X-Cache")).toBe("HIT");
         expect(joiner.headers.get("X-Cache")).toBe("HIT");
         expect(jobs[0].request.url).toBe(
-            "https://gen.pollinations.ai/generate?model=test&key=query-secret",
+            "https://gen.pollinations.ai/generate?model=test",
         );
-        expect(jobs[0].request.headers).toContainEqual([
-            "authorization",
-            "Bearer header-secret",
-        ]);
+        const replayHeaders = new Headers(jobs[0].request.headers);
+        expect(replayHeaders.get("authorization")).toBeNull();
+        expect(replayHeaders.get("x-api-key")).toBeNull();
+        expect(replayHeaders.get("cookie")).toBeNull();
+        expect(replayHeaders.get("cookie2")).toBeNull();
+        expect(replayHeaders.get("proxy-authorization")).toBeNull();
         expect(jobs[0].request.headers).toEqual(
             expect.arrayContaining([
                 ["cf-connecting-ip", "203.0.113.42"],
                 ["x-forwarded-host", "gen.pollinations.ai"],
                 ["x-original-client-ip", "203.0.113.42"],
                 ["x-custom-option", "caller-setting"],
-                ["cookie", "session=test-cookie"],
             ]),
         );
         expect(jobs[0].auth.apiKey).not.toHaveProperty("rawKey");
@@ -236,6 +244,7 @@ describe("generation request deduplication", () => {
             "v1:meter:tier": 1,
             "v1:meter:pack": 2,
         });
+        expect(jobs[0].safetyScanSettled).toBe(true);
         expect(await new Response(jobs[0].body).text()).toBe(
             JSON.stringify({
                 model: "resolved-model",

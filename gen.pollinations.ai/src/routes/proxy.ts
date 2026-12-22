@@ -115,6 +115,15 @@ import {
     getGenerationModelRegistry,
     getRetiredModelMessage,
 } from "../model-registry.ts";
+import {
+    generateModerationResponse,
+    moderationRequestCost,
+} from "../moderations/handler.ts";
+import {
+    CreateModerationRequestSchema,
+    CreateModerationResponseSchema,
+    DEFAULT_MODERATION_MODEL,
+} from "../schemas/moderations.ts";
 import { handleSimpleAudio, speechAudioCache } from "./audio.ts";
 import {
     generateChatCompletion,
@@ -351,7 +360,14 @@ const modelsListHandler = (
                 paidBalance,
             );
             const catalog = await filterCatalogEntries(c, entries);
-            const models = catalog.map((entry) => entry.info);
+            const models = catalog.map((entry) =>
+                entry.fallbackEntries?.length
+                    ? {
+                          ...entry.info,
+                          required_safety: getRequiredSafetyFeatures(entry),
+                      }
+                    : entry.info,
+            );
             // An agent picking a model pays for every byte it reads, and the
             // JSON list is hundreds of KB. An explicit `Accept: text/markdown`
             // gets one line per model instead; anything else keeps the JSON.
@@ -1012,6 +1028,48 @@ export const proxyRoutes = new Hono<Env>()
         generateEmbeddingsResponse,
     )
     .post(
+        "/v1/moderations",
+        describeRoute({
+            tags: ["Safety"],
+            summary: "Create Moderation",
+            description: [
+                "Classify a string or up to 32 strings in order. Text only. Paid credit is required. Each completed input is billed even if a later input fails.",
+                "The default `qwen-safety` flags Unsafe and Controversial verdicts. It reports violence, illicit, sexual and self-harm with binary scores (0 or 1) and bills by token.",
+                "`guardrails` checks up to 50,000 characters per input and bills each input in units of up to 1,000 characters. It maps hate, insults (harassment), sexual content, violence and misconduct (illicit) when assessed. Confidence scores are 0, 0.33, 0.66 or 1. Only detected or blocked categories set `flagged`. Prompt attacks are excluded.",
+                "Other categories have empty applied input types and zero scores. An input may be flagged without a matching category.",
+            ].join("\n\n"),
+            responses: {
+                200: {
+                    description: "Success",
+                    content: {
+                        "application/json": {
+                            schema: resolver(CreateModerationResponseSchema),
+                        },
+                    },
+                },
+                ...errorResponseDescriptions(
+                    400,
+                    401,
+                    402,
+                    403,
+                    413,
+                    429,
+                    500,
+                    502,
+                ),
+            },
+        }),
+        textBodyLimit,
+        validator("json", CreateModerationRequestSchema),
+        resolveModel("generate.text", {
+            defaultModel: DEFAULT_MODERATION_MODEL,
+            supportedEndpoint: "/v1/moderations",
+        }),
+        track("generate.text"),
+        every(moderationRequestCost, generationAccess),
+        generateModerationResponse,
+    )
+    .post(
         "/text",
         describeRoute({
             tags: ["✍️ Text"],
@@ -1033,7 +1091,7 @@ export const proxyRoutes = new Hono<Env>()
         }),
         textBodyLimit,
         validator("json", CreateChatCompletionRequestSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),
@@ -1074,7 +1132,7 @@ export const proxyRoutes = new Hono<Env>()
             }),
         ),
         validator("query", GenerateTextRequestQueryParamsSchema),
-        resolveModel("generate.text"),
+        resolveModel("generate.text", { supportedEndpoint: "/text/{prompt}" }),
         every(textBalanceNotice, track("generate.text")),
         textCache,
         every(textRequestCost, generationAccess),

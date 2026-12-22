@@ -804,9 +804,27 @@ test("feed summaries are cut at 2000 characters, not surrogate halves", () => {
     assert.equal(parsed.entries[0].summary.isWellFormed(), true);
 });
 
+test("feed parser accepts DOCTYPE and ENTITY text inside CDATA and comments", () => {
+    const rss = parseFeed(
+        '<!-- <!DOCTYPE html> <![CDATA[ <!ENTITY x "y"> ]]> --><rss version="2.0"><channel><title>T</title><!-- <!ENTITY x "y"> --><item><title>E</title><description><![CDATA[<!DOCTYPE html><p>Hello</p><!-- <!ENTITY x "y"> -->]]></description></item></channel></rss>',
+        "https://example.com/feed",
+        10,
+    );
+    assert.equal(
+        rss.entries[0].summary,
+        '<!DOCTYPE html><p>Hello</p><!-- <!ENTITY x "y"> -->',
+    );
+});
+
 test("feed parser rejects DTD, entities, malformed XML, and non-feeds", () => {
     for (const xml of [
         '<!DOCTYPE rss [<!ENTITY x "abc">]><rss/>',
+        '<!DOCTYPE rss><rss version="2.0"><channel><title>T</title></channel></rss>',
+        '<!-- <!DOCTYPE html> --><!DOCTYPE rss [<!ENTITY x "abc">]><rss version="2.0"><channel><title>&x;</title></channel></rss>',
+        '<!-- <![CDATA[ --><!DOCTYPE rss [<!ENTITY x "abc">]><rss version="2.0"><channel><title>&x;</title></channel></rss><!-- ]]> -->',
+        '<?pi <![CDATA[ ?><!DOCTYPE rss [<!ENTITY x "abc">]><rss version="2.0"><channel><title>&x;</title></channel></rss><!-- ]]> -->',
+        '<?pi <!DOCTYPE html ?><rss version="2.0"><channel><title>T</title></channel></rss>',
+        "<rss><channel><item><description><![CDATA[<!DOCTYPE html></description></item></channel></rss>",
         "<rss><channel></rss>",
         "<html>not a feed</html>",
     ]) {

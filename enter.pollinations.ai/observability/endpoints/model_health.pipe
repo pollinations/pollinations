@@ -85,6 +85,7 @@ SQL >
     -- own, and own_calls needs the per-call rows this PR started emitting.
     -- Latency and throughput gate on 2xx, which a failed call never is.
     WHERE start_time >= now() - interval {{Int32(minutes, 60)}} minute
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
     GROUP BY model, event_type
     ORDER BY total_requests DESC
 

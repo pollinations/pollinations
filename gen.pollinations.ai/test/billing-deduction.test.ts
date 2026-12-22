@@ -473,9 +473,15 @@ describe("billing deduction", () => {
         const text = "89idjaTSg2hI4YwZDuO8ZME5Ma6GrFps";
         const id = INTERNAL_AUTOMATION_USER_ID;
         expect(mayOverdraw(id, image, "lykon/dreamshaper-8-lcm")).toBe(true);
-        expect(mayOverdraw(id, text, "openai/gpt-6-luna:classic")).toBe(true);
-        expect(mayOverdraw(id, image, "openai/gpt-6-luna:classic")).toBe(false);
-        expect(mayOverdraw(id, text, "openai/gpt-6-luna")).toBe(false);
+        expect(
+            mayOverdraw(id, text, "nvidia/nemotron-3.5-lightning:classic"),
+        ).toBe(true);
+        expect(
+            mayOverdraw(id, image, "nvidia/nemotron-3.5-lightning:classic"),
+        ).toBe(false);
+        expect(mayOverdraw(id, text, "nvidia/nemotron-3.5-lightning")).toBe(
+            false,
+        );
         expect(mayOverdraw(id, "other-key", "lykon/dreamshaper-8-lcm")).toBe(
             false,
         );
@@ -483,7 +489,11 @@ describe("billing deduction", () => {
             false,
         );
         expect(
-            mayOverdraw("other-user", text, "openai/gpt-6-luna:classic"),
+            mayOverdraw(
+                "other-user",
+                text,
+                "nvidia/nemotron-3.5-lightning:classic",
+            ),
         ).toBe(false);
         expect(mayOverdraw(id, "toString", "lykon/dreamshaper-8-lcm")).toBe(
             false,

@@ -1,4 +1,5 @@
 import { DurableObject } from "cloudflare:workers";
+import { rpcCaller, withD1Calls } from "@shared/d1-calls.ts";
 import { azureIngressToken } from "../routes/azure-sandboxes.ts";
 import {
     findSharedPort,
@@ -33,7 +34,9 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
     }
 
     async alarm() {
-        const next = this.delivering.then(() => this.deliverDiscordJobs());
+        const next = this.delivering.then(() =>
+            this.recorded("alarm", () => this.deliverDiscordJobs()),
+        );
         this.delivering = next.catch(() => {});
         await next;
     }
@@ -103,12 +106,24 @@ export class AzurePortWake extends DurableObject<CloudflareBindings> {
 
     async wake(share: PortWake) {
         await this.pending;
-        const result = await wakePort(this.env, this.ctx, share, () =>
-            this.coordinate(share),
+        const result = await this.recorded("wake", () =>
+            wakePort(this.env, this.ctx, share, () => this.coordinate(share)),
         );
         // Azure may report Running before a concurrent wake finishes billing.
         await this.pending;
         return result;
+    }
+
+    // This object's own D1 binding: records its calls and retries D1's
+    // queue refusals, as requests to the Worker do.
+    private recorded<T>(method: string, run: () => T): T {
+        return withD1Calls(
+            "gen",
+            this.env,
+            this.ctx,
+            rpcCaller(`AzurePortWake.${method}`),
+            run,
+        );
     }
 
     // Paid requests can check their leases concurrently. Serialize the

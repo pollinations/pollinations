@@ -23,10 +23,6 @@ import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:seedance2:ops");
 const logError = debug("pollinations:seedance2:error");
-// A reference video can set the output length (up to 15 s), which can take
-// longer than the default 6 minutes. Stay under the 15-minute Durable Object
-// alarm limit so the result gets cached.
-const REFERENCE_VIDEO_DEADLINE_MINUTES = 14;
 
 interface SeedanceV2Input {
     prompt: string;
@@ -117,9 +113,6 @@ export async function callSeedanceV2API(
         const result = await runReplicatePrediction<SeedanceV2Input, string>({
             model: modelName,
             input,
-            predictionDeadlineMinutes: input.reference_videos
-                ? REFERENCE_VIDEO_DEADLINE_MINUTES
-                : undefined,
         });
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;

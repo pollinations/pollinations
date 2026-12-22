@@ -312,76 +312,84 @@ describe("media.pollinations.ai", () => {
         "video/mp4",
         "model/gltf-binary",
         "image/svg+xml",
-    ])("stores generated %s once and serves its ID publicly", async (contentType) => {
-        const id = "a".repeat(64);
-        const ctx = createExecutionContext();
-        const storage = new MediaUpload(ctx, env);
-        expect(await storage.has(id)).toBe(false);
-        await storage.put(
-            id,
-            new Response(TINY_PNG, {
-                headers: {
-                    "Content-Type": contentType,
-                    "X-Model-Used": "test-model",
-                    "X-Usage-Completion-Audio-Tokens": "10",
-                    // A stored header must not weaken the served policy.
-                    "Content-Security-Policy": "default-src *",
-                    "Content-Disposition": 'inline; filename="generated"',
-                    "X-Custom-File-Metadata": "caller-selected",
+    ])(
+        "stores generated %s once and serves its ID publicly",
+        async (contentType) => {
+            const id = "a".repeat(64);
+            const ctx = createExecutionContext();
+            const storage = new MediaUpload(ctx, env);
+            expect(await storage.has(id)).toBe(false);
+            await storage.put(
+                id,
+                new Response(TINY_PNG, {
+                    headers: {
+                        "Content-Type": contentType,
+                        "X-Model-Used": "test-model",
+                        "X-Usage-Completion-Audio-Tokens": "10",
+                        // A stored header must not weaken the served policy.
+                        "Content-Security-Policy": "default-src *",
+                        "Content-Disposition": 'inline; filename="generated"',
+                        "X-Custom-File-Metadata": "caller-selected",
+                    },
+                }),
+            );
+            expect(await storage.has(id)).toBe(true);
+            const response = await SELF.fetch(
+                `https://media.pollinations.ai/${id}`,
+            );
+            expect(response.status).toBe(200);
+            expect(response.headers.get("content-type")).toBe(contentType);
+            expect(response.headers.get("Link")).toBe(
+                `<https://media.pollinations.ai/${id}>; rel="enclosure"`,
+            );
+            expect(response.headers.has("X-Media-URL")).toBe(false);
+            expect(
+                response.headers.get("Access-Control-Expose-Headers"),
+            ).toContain("Link");
+            expect(response.headers.get("cache-control")).toBe(
+                "public, max-age=31536000, immutable",
+            );
+            expect(response.headers.get("content-security-policy")).toBe(
+                contentType === "audio/mpeg" || contentType === "video/mp4"
+                    ? "default-src 'none'; style-src 'unsafe-inline'; sandbox; media-src 'self'"
+                    : "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+            );
+            expect(response.headers.get("content-disposition")).toBe(
+                'inline; filename="generated"',
+            );
+            expect(response.headers.get("x-custom-file-metadata")).toBe(
+                "caller-selected",
+            );
+            expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+                TINY_PNG,
+            );
+            const cached = await storage.get(id);
+            expect(cached?.headers.get("x-model-used")).toBe("test-model");
+            expect(cached?.headers.get("x-usage-completion-audio-tokens")).toBe(
+                "10",
+            );
+            await cached?.arrayBuffer();
+            const head = await SELF.fetch(
+                `https://media.pollinations.ai/${id}`,
+                {
+                    method: "HEAD",
                 },
-            }),
-        );
-        expect(await storage.has(id)).toBe(true);
-        const response = await SELF.fetch(
-            `https://media.pollinations.ai/${id}`,
-        );
-        expect(response.status).toBe(200);
-        expect(response.headers.get("content-type")).toBe(contentType);
-        expect(response.headers.get("Link")).toBe(
-            `<https://media.pollinations.ai/${id}>; rel="enclosure"`,
-        );
-        expect(response.headers.has("X-Media-URL")).toBe(false);
-        expect(response.headers.get("Access-Control-Expose-Headers")).toContain(
-            "Link",
-        );
-        expect(response.headers.get("cache-control")).toBe(
-            "public, max-age=31536000, immutable",
-        );
-        expect(response.headers.get("content-security-policy")).toBe(
-            contentType === "audio/mpeg" || contentType === "video/mp4"
-                ? "default-src 'none'; style-src 'unsafe-inline'; sandbox; media-src 'self'"
-                : "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-        );
-        expect(response.headers.get("content-disposition")).toBe(
-            'inline; filename="generated"',
-        );
-        expect(response.headers.get("x-custom-file-metadata")).toBe(
-            "caller-selected",
-        );
-        expect(new Uint8Array(await response.arrayBuffer())).toEqual(TINY_PNG);
-        const cached = await storage.get(id);
-        expect(cached?.headers.get("x-model-used")).toBe("test-model");
-        expect(cached?.headers.get("x-usage-completion-audio-tokens")).toBe(
-            "10",
-        );
-        await cached?.arrayBuffer();
-        const head = await SELF.fetch(`https://media.pollinations.ai/${id}`, {
-            method: "HEAD",
-        });
-        expect(head.headers.get("content-length")).toBe(
-            String(TINY_PNG.byteLength),
-        );
-        const metadata = await SELF.fetch(
-            `https://media.pollinations.ai/${id}/metadata`,
-        );
-        expect(await metadata.json()).toMatchObject({
-            id,
-            size: TINY_PNG.byteLength,
-            contentType,
-        });
-        expect((await env.MEDIA_BUCKET.list()).objects).toHaveLength(1);
-        await waitOnExecutionContext(ctx);
-    });
+            );
+            expect(head.headers.get("content-length")).toBe(
+                String(TINY_PNG.byteLength),
+            );
+            const metadata = await SELF.fetch(
+                `https://media.pollinations.ai/${id}/metadata`,
+            );
+            expect(await metadata.json()).toMatchObject({
+                id,
+                size: TINY_PNG.byteLength,
+                contentType,
+            });
+            expect((await env.MEDIA_BUCKET.list()).objects).toHaveLength(1);
+            await waitOnExecutionContext(ctx);
+        },
+    );
 
     it("reports the original Sunburst fal JPEG bytes as JPEG on existing media URLs", async () => {
         const id = "a".repeat(64);
@@ -513,33 +521,40 @@ describe("media.pollinations.ai", () => {
     it.each([
         ["10043", 3],
         ["10012", 1],
-    ] as const)("preserves terminal R2 error %s and logs the job ID and binding", async (code, attempts) => {
-        const bucket = createTestR2Bucket();
-        const error = new Error(`put: failed (${code})`);
-        const put = vi.spyOn(bucket, "put").mockRejectedValue(error);
-        const log = vi.spyOn(console, "error");
-        try {
-            const storage = new MediaUpload(
-                createExecutionContext(),
-                createMediaEnv(bucket),
-            );
-            await expect(
-                storage.put("e".repeat(64), new Response(TINY_PNG), "job-1"),
-            ).rejects.toBe(error);
-            expect(put).toHaveBeenCalledTimes(attempts);
-            expect(log).toHaveBeenCalledWith(
-                "Failed to save generation result",
-                {
-                    requestId: "job-1",
-                    binding: "MEDIA_BUCKET",
-                    attempt: attempts,
-                    code,
-                },
-            );
-        } finally {
-            log.mockRestore();
-        }
-    });
+    ] as const)(
+        "preserves terminal R2 error %s and logs the job ID and binding",
+        async (code, attempts) => {
+            const bucket = createTestR2Bucket();
+            const error = new Error(`put: failed (${code})`);
+            const put = vi.spyOn(bucket, "put").mockRejectedValue(error);
+            const log = vi.spyOn(console, "error");
+            try {
+                const storage = new MediaUpload(
+                    createExecutionContext(),
+                    createMediaEnv(bucket),
+                );
+                await expect(
+                    storage.put(
+                        "e".repeat(64),
+                        new Response(TINY_PNG),
+                        "job-1",
+                    ),
+                ).rejects.toBe(error);
+                expect(put).toHaveBeenCalledTimes(attempts);
+                expect(log).toHaveBeenCalledWith(
+                    "Failed to save generation result",
+                    {
+                        requestId: "job-1",
+                        binding: "MEDIA_BUCKET",
+                        attempt: attempts,
+                        code,
+                    },
+                );
+            } finally {
+                log.mockRestore();
+            }
+        },
+    );
 
     it("HEAD reads metadata without refreshing an aged generated file", async () => {
         const id = "e".repeat(64);

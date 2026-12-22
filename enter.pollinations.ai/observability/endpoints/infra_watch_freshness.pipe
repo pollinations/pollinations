@@ -4,11 +4,12 @@ DESCRIPTION >
     infra-watch monitor: how old the newest row of each analytics feed is,
     one row per source with age_seconds. error_event and product_event are
     Enter's live feeds; d1_copy is the oldest of the five d1_* snapshots,
-    each stamped with synced_at by the data-sync workflow. A source with no
-    row in the last day reads as very old.
+    each stamped with synced_at by the data-sync workflow. Set d1_seconds to
+    probe recent complete snapshots. Retry without it for the full age.
 
 NODE infra_watch_freshness_node
 SQL >
+    %
     SELECT 'error_event' AS source, dateDiff('second', max(timestamp), now()) AS age_seconds
     FROM error_event
     WHERE environment = 'production' AND timestamp > now() - INTERVAL 1 DAY
@@ -17,6 +18,33 @@ SQL >
     FROM product_event
     WHERE environment = 'production' AND timestamp > now() - INTERVAL 1 DAY
     UNION ALL
+    {% if defined(d1_seconds) %}
+    -- Same completeness rule as current_d1_*. An empty max returns the epoch,
+    -- so one missing table forces the caller to check the full history.
+    WITH now() - toIntervalSecond({{UInt32(d1_seconds)}}) AS cutoff
+    SELECT 'd1_copy', dateDiff('second', least(
+        (SELECT max(synced_at) FROM (
+            SELECT synced_at FROM d1_user WHERE synced_at >= cutoff
+            GROUP BY synced_at HAVING count() = max(snapshot_rows)
+        )),
+        (SELECT max(synced_at) FROM (
+            SELECT synced_at FROM d1_apikey WHERE synced_at >= cutoff
+            GROUP BY synced_at HAVING count() = max(snapshot_rows)
+        )),
+        (SELECT max(synced_at) FROM (
+            SELECT synced_at FROM d1_community_model WHERE synced_at >= cutoff
+            GROUP BY synced_at HAVING count() = max(snapshot_rows)
+        )),
+        (SELECT max(synced_at) FROM (
+            SELECT synced_at FROM d1_session WHERE synced_at >= cutoff
+            GROUP BY synced_at HAVING count() = max(snapshot_rows)
+        )),
+        (SELECT max(synced_at) FROM (
+            SELECT synced_at FROM d1_account WHERE synced_at >= cutoff
+            GROUP BY synced_at HAVING count() = max(snapshot_rows)
+        ))
+    ), now())
+    {% else %}
     SELECT 'd1_copy', dateDiff('second', least(
         (SELECT max(synced_at) FROM current_d1_user),
         (SELECT max(synced_at) FROM current_d1_apikey),
@@ -24,6 +52,7 @@ SQL >
         (SELECT max(synced_at) FROM current_d1_session),
         (SELECT max(synced_at) FROM current_d1_account)
     ), now())
+    {% end %}
     SETTINGS optimize_aggregation_in_order = 1
 
 TYPE endpoint

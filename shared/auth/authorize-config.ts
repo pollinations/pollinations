@@ -72,7 +72,7 @@ export const PKCE_S256_CHALLENGE_REGEX = /^[A-Za-z0-9_-]{43}$/;
  * - `usage`: read full account balance + account-wide usage (key's own
  *   balance and usage are free regardless)
  * - `keys`: create, list, edit and revoke API keys, and manage connectors.
- * - `machines`: create and run hosted sandboxes.
+ * - `machines`: create and run hosted sandboxes, and manage sites.
  * - `publish`: manage what the account puts out: agents, My Models and sites
  *   at `<name>.pollinations.app`, including private ones.
  */

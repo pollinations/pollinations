@@ -395,7 +395,7 @@ Without `accountPermissions`, scoped keys can generate media but cannot read acc
 
 ### Hosting static sites
 
-Publish files at `https://<name>.pollinations.app`. Send every file inline, up to 5 MB per request; `index.html` is required. The key needs the `publish` account permission.
+Publish files at `https://<name>.pollinations.app`. Send every file inline, up to 5 MB per request; `index.html` is required. The key needs the `publish` or `machines` account permission.
 
 ```javascript
 import { deploySite, listSites, deleteSite } from '@pollinations/sdk';

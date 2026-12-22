@@ -1,7 +1,6 @@
--- Agents and My Models (from `keys`) and sites (from `machines`) move to their
--- own account permission, `publish`. Keys with `keys` also get `publish`. Keys
--- with only `machines` don't, as it would let them manage agents and models
--- too; their owners add it through the link in the 403. The CASE checks
+-- Agents and My Models move from `keys` to their own account permission,
+-- `publish`, which also covers sites. Keys with `keys` also get `publish`. Keys
+-- with only `machines` don't need it: they keep managing sites. The CASE checks
 -- instr() first, so the JSON functions only run on the few keys that mention
 -- `keys`, as in 0046 and 0083.
 -- Rerunning this file changes nothing.

@@ -79,7 +79,7 @@ export const sandboxCommand = new Command("sandbox")
             )
             .option(
                 "--publish",
-                "Let its polli login manage your agents, models and sites, including private ones",
+                "Let its polli login manage your agents and models too, including private ones",
             )
             .action(
                 async (

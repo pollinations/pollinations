@@ -104,7 +104,7 @@ Generation needs **no scope** — spending is bounded by the `budget` and
 `expiry` the user approved. Scopes gate account data only:
 `profile` (name + email), `usage` (balance + usage), `keys` (account admin:
 list keys, create/edit/revoke keys within its own limits, manage connectors),
-`machines` (hosted sandboxes) and `publish` (agents, community models and
+`machines` (hosted sandboxes and sites) and `publish` (agents, community models and
 sites, including private ones). The last three start unticked.
 
 ## Device flow — the headless path

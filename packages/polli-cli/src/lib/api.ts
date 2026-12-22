@@ -43,7 +43,7 @@ export const requireKey = (): string => {
 const PERMISSION_HINTS: Record<string, string> = {
     keys: "Your login didn't allow managing keys. Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
     machines:
-        'Your login didn\'t allow sandboxes. Run `polli auth login` again and tick "Run hosted sandboxes".',
+        'Your login didn\'t allow sandboxes. Run `polli auth login` again and tick "Run hosted sandboxes and manage sites".',
     publish:
         'Your login didn\'t allow agents, models and sites. Run `polli auth login` again and tick "Manage agents, models and sites".',
 };

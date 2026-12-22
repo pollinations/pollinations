@@ -1,10 +1,13 @@
-import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
+import {
+    hasAccountPermission,
+    requireAccountPermission,
+} from "@shared/auth/account-permissions.ts";
 import { site } from "@shared/db/sites.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
 import { and, desc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { describeRoute, resolver } from "hono-openapi";
@@ -204,6 +207,13 @@ const errors = {
     },
 };
 
+// `machines` covers sites too, so sandboxes can deploy without `publish`,
+// which also opens the owner's agents and models.
+function requireSitesPermission(c: Context<Env & AuthEnv>) {
+    if (hasAccountPermission(c.var.auth.apiKey, "machines")) return;
+    requireAccountPermission(c, "publish");
+}
+
 export const sitesRoutes = new Hono<Env & AuthEnv>()
     .get(
         "/",
@@ -211,7 +221,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             tags: ["👤 Account"],
             summary: "List Sites",
             description:
-                "Your sites at `https://<name>.pollinations.app`, and the account's limits. API keys need `account:publish`.",
+                "Your sites at `https://<name>.pollinations.app`, and the account's limits. API keys need `account:publish` or `account:machines`.",
             responses: {
                 200: {
                     description: "Owned sites and limits",
@@ -237,7 +247,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         }),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "publish");
+            requireSitesPermission(c);
             const rows = await drizzle(c.env.DB)
                 .select()
                 .from(site)
@@ -302,7 +312,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "publish");
+            requireSitesPermission(c);
             await limitAccountAction(c, "site-upload", user.id);
             const { name } = c.req.valid("param");
             await claimSite(c.env, name, user.id);
@@ -374,7 +384,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "publish");
+            requireSitesPermission(c);
             await limitAccountAction(c, "site-publish", user.id);
             const { name } = c.req.valid("param");
             const body = c.req.valid("json");
@@ -447,7 +457,7 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
         ),
         async (c) => {
             const user = c.var.auth.requireUser();
-            requireAccountPermission(c, "publish");
+            requireSitesPermission(c);
             await limitAccountAction(c, "deployment-delete", user.id);
             const { name } = c.req.valid("param");
             const db = drizzle(c.env.DB);

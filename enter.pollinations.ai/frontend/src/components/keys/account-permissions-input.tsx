@@ -21,7 +21,7 @@ export const accountPermissions = [
     {
         id: "machines",
         section: "tools",
-        label: "Run hosted sandboxes",
+        label: "Run hosted sandboxes and manage sites",
     },
     {
         id: "publish",

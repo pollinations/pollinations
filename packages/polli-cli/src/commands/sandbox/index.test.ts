@@ -256,7 +256,7 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
 
         const { stderr } = command.output();
         expect(stderr).toContain(
-            'Run `polli auth login` again and tick "Run hosted sandboxes".',
+            'Run `polli auth login` again and tick "Run hosted sandboxes and manage sites".',
         );
         expect(stderr).toContain(`Or allow it for this login: ${grant}`);
         expect(stderr).not.toContain("403");

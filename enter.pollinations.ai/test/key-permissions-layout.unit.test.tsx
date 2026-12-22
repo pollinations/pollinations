@@ -288,7 +288,9 @@ describe("key permissions layout", () => {
         expect(account.body).toContain("Manage keys and connectors");
         expect(account.body).not.toContain("Run hosted sandboxes");
         expect(models.body).toContain("Generate");
-        expect(sandboxes.body).toContain("Run hosted sandboxes");
+        expect(sandboxes.body).toContain(
+            "Run hosted sandboxes and manage sites",
+        );
         expect(sandboxes.body).toContain("Sandboxes are in alpha");
         expect(sandboxes.body).not.toContain("Manage keys and connectors");
         expect(html).not.toContain(">Account access<");

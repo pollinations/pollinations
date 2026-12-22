@@ -371,23 +371,23 @@ describe("/api/account/sites", () => {
         expect(await drizzle(env.DB).select().from(siteTable)).toEqual([]);
     });
 
-    // A sandbox key must not publish or delete the owner's sites.
-    test("API keys need account:publish, not account:machines", async ({
-        accountToken,
+    test("API keys need account:publish or account:machines", async ({
+        apiKey,
     }) => {
-        const sandboxKey = await createApiKeyViaApi(accountToken, {
-            name: "sandbox-key",
-            accountPermissions: ["machines"],
-        });
+        const { id } = await (
+            await SELF.fetch("http://localhost:3000/api/account/key", {
+                headers: { Authorization: `Bearer ${apiKey}` },
+            })
+        ).json();
         // Enter links to its own origin, localhost in tests.
-        const grant = `http://localhost:3000/grant?id=${sandboxKey.id}&permission=publish&ref=agent_grant`;
+        const grant = `http://localhost:3000/grant?id=${id}&permission=publish&ref=agent_grant`;
         const refused = await Promise.all([
-            sites(sandboxKey.key, "GET"),
-            upload(sandboxKey.key, "my-site"),
-            sites(sandboxKey.key, "PUT", "/my-site", {
+            sites(apiKey, "GET"),
+            upload(apiKey, "my-site"),
+            sites(apiKey, "PUT", "/my-site", {
                 files: [{ file: "index.html", data: "hi" }],
             }),
-            sites(sandboxKey.key, "DELETE", "/my-site"),
+            sites(apiKey, "DELETE", "/my-site"),
         ]);
         for (const response of refused) {
             expect(response.status).toBe(403);
@@ -406,6 +406,41 @@ describe("/api/account/sites", () => {
             accountPermissions: ["publish"],
         });
         expect((await sites(key, "GET")).status).toBe(200);
+    });
+
+    // Sandbox logins have `machines`: they keep deploying sites.
+    test("a key with only account:machines manages sites, not agents or models", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        const { key } = await createApiKeyViaApi(accountToken, {
+            name: "sandbox-key",
+            accountPermissions: ["machines"],
+        });
+        const deployed = await sites(key, "PUT", "/my-site", {
+            files: [{ file: "index.html", data: "hi" }],
+        });
+        expect(deployed.status).toBe(200);
+        expect((await sites(key, "GET")).status).toBe(200);
+        expect((await sites(key, "DELETE", "/my-site")).status).toBe(200);
+
+        for (const path of ["agents", "my-models"]) {
+            const refused = await Promise.all([
+                SELF.fetch(`http://localhost:3000/api/account/${path}`, {
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+                SELF.fetch(`http://localhost:3000/api/account/${path}/any-id`, {
+                    method: "DELETE",
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+            ]);
+            for (const response of refused) {
+                expect(response.status).toBe(403);
+                expect((await response.json()).error.message).toContain(
+                    "API key does not have 'account:publish' permission.",
+                );
+            }
+        }
     });
 
     test("a request without a valid key says where to get one", async () => {

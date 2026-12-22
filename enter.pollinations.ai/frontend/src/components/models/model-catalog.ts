@@ -4,7 +4,9 @@ import {
     hasFreeGeneration,
     hasFreePricing,
 } from "@shared/registry/public-pricing.ts";
+import { GUARDRAILS_MODEL } from "@shared/registry/safety-pricing.ts";
 import { trackedFetch } from "../../lib/outage.ts";
+import { SAFETY_GROUPS, safetyPrice } from "../../lib/safety-options.ts";
 import { formatPriceFlat, formatPricePer1M } from "./formatters.ts";
 import type { ModelCategory, ModelPrice, ModelPriceLine } from "./types.ts";
 import type { ModelStats } from "./use-model-stats.ts";
@@ -171,6 +173,21 @@ export function getCatalogCategory(model: ApiModelInfo): ModelCategory {
     return "text";
 }
 
+/** The API lists its direct call; the card lists each check `safe` can add. */
+const GUARDRAILS_PRICES = SAFETY_GROUPS.map(({ title, features }) => ({
+    name: title,
+    kind: "content_filter",
+    price: String(safetyPrice(features) / 1000),
+    currency: "pollen" as const,
+    label: title,
+    quantity: 1,
+    unit: "1,000 characters",
+}));
+
+/** Judges text at /v1/moderations: listed under Safety, not Text. */
+export const isModerationModel = (model: ModelPrice) =>
+    model.supportedEndpoints?.includes("/v1/moderations") ?? false;
+
 function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
     const name = getCatalogModelId(model);
     if (!name) return null;
@@ -206,7 +223,10 @@ function baseModelPrice(model: ApiModelInfo): ModelPrice | null {
         inputSortPrice,
         outputSortPrice,
         prices: [],
-        priceAdjustments: model.pricing_adjustments,
+        priceAdjustments:
+            name === GUARDRAILS_MODEL
+                ? GUARDRAILS_PRICES
+                : model.pricing_adjustments,
         requiredSafety: model.required_safety,
         contextLength: model.context_length,
         minDuration: model.min_duration,

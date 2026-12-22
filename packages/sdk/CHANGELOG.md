@@ -2,7 +2,7 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
-## [5.1.0-alpha.63] - 2026-12-22
+## [5.1.0-alpha.66] - 2026-12-23
 
 ### Changed
 
@@ -11,6 +11,12 @@ All notable changes to `@pollinations/sdk` will be documented in this file.
   Agents and community models needed `keys` before; existing keys with `keys`
   also get `publish`. `listSites()`, `deploySite()` and `deleteSite()` accept
   `publish` or `machines`.
+
+## [5.1.0-alpha.64] - 2026-12-23
+
+### Fixed
+
+- `chat()`, `audio()` and `audioSpeech()` send `safe`, typed as `boolean | string` like the API (#23249 by @patbing).
 
 ## [5.1.0-alpha.62] - 2026-12-22
 

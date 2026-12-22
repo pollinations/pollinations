@@ -7,6 +7,7 @@ import {
 } from "@modelcontextprotocol/client";
 import { fetchText } from "./fetch.js";
 import { imageTags } from "./tools/docker.js";
+import { fdroidVersions } from "./tools/fdroid.js";
 import { lookup } from "./tools/packages.js";
 import worker from "./worker.js";
 
@@ -221,6 +222,7 @@ for (const modern of [false, true])
             (await client.listTools()).tools.map((x) => x.name).sort(),
             [
                 "container_image_tags",
+                "fdroid_versions",
                 "hf_model_info",
                 "hf_search_models",
                 "hf_space_info",
@@ -604,6 +606,8 @@ test("invalid input cannot escape provider paths and makes no upstream request",
         ["hf_space_info", { id: "../bad" }],
         ["hf_search_models", { query: "bert", limit: 26 }],
         ["osv_vulnerability", { id: "../query" }],
+        ["fdroid_versions", { package: "not a package" }],
+        ["fdroid_versions", { package: "../../bad" }],
     ])
         assert.equal(
             (await client.callTool({ name, arguments: args })).isError,
@@ -1693,4 +1697,81 @@ test("nuget_package matches NuGet-normalized versions", async (t) => {
         });
         assert.equal(failure.isError, true);
     }
+});
+
+test("F-Droid versions list the suggested version and every published version", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url, init) => {
+        urls.push(url);
+        assert.equal(
+            url,
+            "https://f-droid.org/api/v1/packages/org.fdroid.fdroid",
+        );
+        assert.equal(init.headers.Authorization, undefined);
+        assert.equal(init.headers.Cookie, undefined);
+        assert.match(init.headers["User-Agent"], /hello@pollinations.ai/);
+        assert.equal(init.redirect, "follow");
+        assert.ok(init.signal instanceof AbortSignal);
+        return Response.json({
+            packageName: "org.fdroid.fdroid",
+            suggestedVersionCode: 2000053,
+            packages: [
+                { versionName: "2.0.3", versionCode: 2000053 },
+                { versionName: "2.0.2", versionCode: 2000052 },
+                { versionName: "2.0.1", versionCode: 2000051 },
+            ],
+        });
+    });
+    const client = await clientFor(t);
+    assert.deepEqual(
+        await call(client, "fdroid_versions", {
+            package: "org.fdroid.fdroid",
+        }),
+        {
+            package: "org.fdroid.fdroid",
+            suggestedVersionCode: 2000053,
+            suggestedVersion: "2.0.3",
+            versions: [
+                { versionName: "2.0.3", versionCode: 2000053 },
+                { versionName: "2.0.2", versionCode: 2000052 },
+                { versionName: "2.0.1", versionCode: 2000051 },
+            ],
+            registryUrl: "https://f-droid.org/packages/org.fdroid.fdroid/",
+        },
+    );
+    assert.deepEqual(urls, [
+        "https://f-droid.org/api/v1/packages/org.fdroid.fdroid",
+    ]);
+    for (const packageId of [
+        "not a package",
+        "org.fdroid..fdroid",
+        "1org.fdroid",
+        "org/fdroid/fdroid",
+    ])
+        await assert.rejects(
+            fdroidVersions({ package: packageId }),
+            /Android package id/,
+        );
+});
+
+test("F-Droid unknown packages 404 and malformed responses are clean errors", async (t) => {
+    const stub = t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response('{"error":"NOT_FOUND"}', { status: 404 }),
+    );
+    const client = await clientFor(t);
+    const missing = await client.callTool({
+        name: "fdroid_versions",
+        arguments: { package: "com.example.nonexistent.package.xyz" },
+    });
+    assert.equal(missing.isError, true);
+    assert.match(missing.content[0].text, /f-droid\.org returned HTTP 404/);
+    stub.mock.mockImplementation(async () =>
+        Response.json({ packageName: "org.fdroid.fdroid" }),
+    );
+    await assert.rejects(
+        fdroidVersions({ package: "org.fdroid.fdroid" }),
+        /unexpected response/,
+    );
 });

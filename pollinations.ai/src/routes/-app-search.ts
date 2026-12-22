@@ -12,13 +12,11 @@
 
 import {
     APP_CATEGORIES,
-    APP_PLATFORMS,
     type AppCategory,
 } from "../../../shared/app-catalog.ts";
 
 export {
     APP_CATEGORIES,
-    APP_PLATFORMS,
     type AppCategory,
     type AppPlatform,
     CATEGORY_LABELS,
@@ -40,10 +38,8 @@ export type AppSearch = {
     q?: string;
 };
 
-function cleanList<T extends string>(
-    values: readonly T[],
-    raw: unknown,
-): string | undefined {
+/** Any platform: the apps decide which ones exist. */
+function cleanList(raw: unknown): string | undefined {
     const items =
         typeof raw === "string"
             ? raw.split(",")
@@ -51,8 +47,8 @@ function cleanList<T extends string>(
               ? raw.map(String)
               : [];
     const valid = items
-        .map((item) => item.trim())
-        .filter((item): item is T => values.includes(item as T));
+        .map((item) => item.trim().toLowerCase())
+        .filter(Boolean);
     // Deduplicate so ?platform=web,web doesn't double-count.
     const unique = [...new Set(valid)];
     return unique.length > 0 ? unique.join(",") : undefined;
@@ -76,7 +72,7 @@ export function validateAppSearch(search: Record<string, unknown>): AppSearch {
     const sort = cleanValue(APP_SORTS, search.sort);
     return {
         category: cleanValue(APP_CATEGORIES, search.category),
-        platform: cleanList(APP_PLATFORMS, search.platform),
+        platform: cleanList(search.platform),
         pollen,
         // Fresh is the default, so keep the default URL clean.
         sort: sort === "fresh" ? undefined : sort,

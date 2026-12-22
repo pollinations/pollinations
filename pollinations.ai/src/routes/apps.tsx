@@ -39,7 +39,7 @@ import { BottomScene } from "../ui/site/BottomScene";
 import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
-    APP_PLATFORMS,
+    type AppPlatform,
     type AppSearch,
     type AppSort,
     CATEGORY_LABELS,
@@ -151,12 +151,25 @@ function AppsPage() {
                 .filter((app) => matchesApp(app, { q, category, pollen }))
                 .flatMap(platformsOf),
         );
-        return APP_PLATFORMS.map((value) => ({
-            value,
-            label: PLATFORM_LABELS[value],
-            disabled:
-                !available.has(value) && !platform?.split(",").includes(value),
-        }));
+        const selected = platform?.split(",") ?? [];
+        // The apps decide what is offered, the most common platform first.
+        const counts = new Map<string, number>();
+        const listed = apps.length
+            ? apps.flatMap(platformsOf)
+            : Object.keys(PLATFORM_LABELS); // Until the apps load.
+        for (const value of listed)
+            counts.set(value, (counts.get(value) ?? 0) + 1);
+        for (const value of selected)
+            if (!counts.has(value)) counts.set(value, 0);
+        return [...counts]
+            .sort(([, a], [, b]) => b - a)
+            .map(([value]) => ({
+                value,
+                label:
+                    PLATFORM_LABELS[value as AppPlatform] ??
+                    value.charAt(0).toUpperCase() + value.slice(1),
+                disabled: !available.has(value) && !selected.includes(value),
+            }));
     }, [apps, category, platform, pollen, q]);
 
     // replace: true — filter changes refine one view, not a history of

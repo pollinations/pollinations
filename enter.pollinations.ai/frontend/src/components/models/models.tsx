@@ -217,8 +217,8 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
         [allModels, parsedQuery],
     );
 
-    // Leave out a menu only when this category never uses it, so the row
-    // stays put while other filters narrow the list.
+    // Leave out a menu only when this category and source never use it, so the
+    // row stays put while other filters narrow the list.
     const filterMenus = useMemo(
         () =>
             filterKeys
@@ -230,7 +230,9 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                         ) ||
                         catalogFilterOptions(key, activeTabModels, {
                             terms: [],
-                            filters: [],
+                            filters: parsedQuery.filters.filter(
+                                (filter) => filter.key === "source",
+                            ),
                         }).length > 0,
                 )
                 .map((key) => ({

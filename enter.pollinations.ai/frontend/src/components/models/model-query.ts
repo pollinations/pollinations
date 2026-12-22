@@ -422,8 +422,9 @@ function formatChoice(value: string) {
 }
 
 /**
- * What a filter menu offers. Fixed choices stay listed but disabled when they
- * would leave nothing; publishers and features list only what is there.
+ * What a filter menu offers. Choices stay listed but disabled when they would
+ * leave nothing, so a menu never opens empty; publishers, of which there are
+ * many, list only what is there.
  */
 export function catalogFilterOptions(
     key: CatalogFilterKey,
@@ -438,24 +439,40 @@ export function catalogFilterOptions(
                 !(key === "source" && filter.key === "publisher"),
         ),
     };
+    // Official and community models differ in kind, so each has its own choices.
+    const sources = query.filters.filter((filter) => filter.key === "source");
+    const candidates =
+        key === "source"
+            ? models
+            : models.filter((model) =>
+                  matchesModelQuery(model, { terms: [], filters: sources }),
+              );
     const labels = new Map<string, string>();
-    for (const model of models) {
-        if (!matchesModelQuery(model, others)) continue;
-        for (const { value, label } of getCatalogFilterValues(model, key))
+    const available = new Set<string>();
+    for (const model of candidates) {
+        const matching = matchesModelQuery(model, others);
+        if (!matching && key === "publisher") continue;
+        for (const { value, label } of getCatalogFilterValues(model, key)) {
             labels.set(value, label ?? formatChoice(value));
+            if (matching) available.add(value);
+        }
     }
     const selected = query.filters
         .filter((filter) => filter.key === key)
         .map(({ value }) => value);
-    const fixed = CATALOG_FILTER_CHOICES[key];
+    // A set order for some; the models still decide what is in the list.
+    const order = CATALOG_FILTER_CHOICES[key];
+    const listed = order?.filter(
+        (value) => models.length === 0 || labels.has(value),
+    );
     const options = [
-        ...new Set([...(fixed ?? labels.keys()), ...selected]),
+        ...new Set([...(listed ?? labels.keys()), ...selected]),
     ].map((value) => ({
         value,
         label: labels.get(value) ?? formatChoice(value),
-        disabled: !labels.has(value) && !selected.includes(value),
+        disabled: !available.has(value) && !selected.includes(value),
     }));
-    return fixed
+    return order
         ? options
         : options.sort((a, b) => a.label.localeCompare(b.label));
 }

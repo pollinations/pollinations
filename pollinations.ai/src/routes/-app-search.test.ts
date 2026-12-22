@@ -25,3 +25,10 @@ test("reads Pollinations Pay as on or off", () => {
     expect(validateAppSearch({ pollen: "true" }).pollen).toBe(true);
     expect(validateAppSearch({ pollen: false }).pollen).toBeUndefined();
 });
+
+test("keeps any platform, since the apps decide which exist", () => {
+    expect(validateAppSearch({ platform: "web, Bot,web," }).platform).toBe(
+        "web,bot",
+    );
+    expect(validateAppSearch({ platform: "," }).platform).toBeUndefined();
+});

@@ -579,21 +579,11 @@ describe("Models dashboard filter choices", () => {
         expect(options("publisher", "publisher:gone")).toContain("Gone");
     });
 
-    it("keeps fixed choices visible and disables those that leave nothing", () => {
+    it("lists only what the models have, greyed out when other filters exclude it", () => {
         const query = "source:official status:healthy access:paid";
         expect(options("source", query)).toEqual(["Official", "(Community)"]);
-        expect(options("status", query)).toEqual([
-            "Healthy",
-            "(Degraded)",
-            "(Down)",
-            "(Low sample)",
-            "(No data)",
-        ]);
-        expect(options("access", "source:official")).toEqual([
-            "Quest",
-            "Paid",
-            "(Free)",
-        ]);
+        expect(options("status", query)).toEqual(["Healthy", "(Down)"]);
+        expect(options("access", "source:official")).toEqual(["Quest", "Paid"]);
         expect(options("status", "status:reliable")).toContain("Reliable");
         // Changing source drops the publisher, so it does not block the choice.
         expect(options("source", "source:official publisher:lab")).toEqual([

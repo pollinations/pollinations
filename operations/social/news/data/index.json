@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-21T06:12:12.306418+00:00",
+  "generated_at": "2026-12-22T06:08:32.550826+00:00",
   "models": [
     {
       "id": "2026-11-23:google/gemini-3.5-transcribe-live",
@@ -5760,6 +5760,122 @@
           "after": null
         }
       }
+    },
+    {
+      "id": "2026-12-21:amazon/bedrock-guardrails",
+      "model_id": "amazon/bedrock-guardrails",
+      "title": "Bedrock Guardrails",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-21",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": []
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-21:anthropic/claude-opus-5.6",
+      "model_id": "anthropic/claude-opus-5.6",
+      "title": "Claude Opus 5.6",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-21",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1000000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 20
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000004",
+            "promptCachedTokens": "0.0000002",
+            "promptCacheWriteTokens": "0.000005",
+            "completionTextTokens": "0.00002"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-21:perplexity/pplx-decider-v1.3",
+      "model_id": "perplexity/pplx-decider-v1.3",
+      "title": "Decider V1.3",
+      "previous_title": "Decider V1.2 27B",
+      "action": "UPDATE",
+      "category": "decision",
+      "date": "2026-12-21",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "model_id": {
+          "before": "perplexity/pplx-decider-v1.2",
+          "after": "perplexity/pplx-decider-v1.3"
+        }
+      }
     }
   ],
   "api": [
@@ -6288,9 +6404,70 @@
       "date": "2026-12-20",
       "pr": 23656,
       "url": "https://github.com/pollinations/pollinations/pull/23656"
+    },
+    {
+      "id": "pr-23860:POST /v1/moderations",
+      "endpoint": "POST /v1/moderations",
+      "summary": "Create Moderation",
+      "action": "ADD",
+      "breaking": false,
+      "changes": [],
+      "date": "2026-12-21",
+      "pr": 23860,
+      "url": "https://github.com/pollinations/pollinations/pull/23860"
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-21",
+      "emoji": "🎯",
+      "title": "Text moderation API",
+      "text": "Check one text input or an ordered array of up to 32 with `POST /v1/moderations`. It returns OpenAI-shaped results, uses `qwen-safety` by default, and requires paid credit. [Read the API docs](https://gen.pollinations.ai/docs).",
+      "prs": [
+        23308
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-21",
+      "emoji": "🤖",
+      "title": "Guardrails for moderation",
+      "text": "Choose `amazon/bedrock-guardrails` on `/v1/moderations` to assess text for hate, harassment, sexual, violence, and illicit categories. It accepts up to 50,000 characters per input and requires paid credit. [View the model](https://enter.pollinations.ai/models?q=amazon/bedrock-guardrails).",
+      "prs": [
+        23859
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-21",
+      "emoji": "🤖",
+      "title": "Claude Opus 5.6",
+      "text": "Use `anthropic/claude-opus-5.6` for text, tools, and up to 20 reference images. It lists a 1,000,000-token context window and requires paid credit. [View the model](https://enter.pollinations.ai/models?q=anthropic/claude-opus-5.6).",
+      "prs": [
+        23872
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-21",
+      "emoji": "🤖",
+      "title": "Decider moves to V1.3",
+      "text": "Perplexity's Decider V1.3 replaces V1.2 for decision requests. Existing `perplexity/pplx-decider-v1.2` and `perplexity/pplx-decider-v1.1-27b` IDs resolve to V1.3; it remains paid-only. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23573
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-21",
+      "emoji": "🔗",
+      "title": "Search in any order",
+      "text": "Search keys, models, connected apps, MCP servers, and the Apps directory with words in any order. Matching ignores case, and clearing a model search keeps your applied filters.",
+      "prs": [
+        23895
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-20",
       "emoji": "🎨",

@@ -98,6 +98,23 @@ describe("Vercel Seedance 2.6", () => {
     );
 });
 
+it.each([{ completionVideoTokens: 100_000 }, {}])(
+    "quotes Vercel's rate when OpenRouter serves Seedance 2.6 Flash (%o)",
+    (usage) => {
+        const model = "bytedance/seedance-2.6-flash";
+        const billing = calculateUsageBilling({
+            model,
+            usage,
+            servedBy: IMAGE_SERVICES[`${model}:openrouter`],
+            quotedBy: IMAGE_SERVICES[model],
+            // 100k tokens at OpenRouter's $4.70/M, before its 5.5% fee.
+            input: { providerBilling: { units: 0.47, unitCost: 1.055 } },
+        });
+        expect(billing.price.totalPrice).toBeCloseTo(0.376, 10);
+        expect(billing.cost.totalCost).toBeCloseTo(0.47 * 1.055, 10);
+    },
+);
+
 describe("Vercel Seedance Flash input modes", () => {
     it.each([
         {

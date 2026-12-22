@@ -3030,7 +3030,13 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         billing: {
-            resolveTotalCost: (_output, input) => input?.providerBilling?.units,
+            // Only the OpenRouter fallback returns a receipt. Its rates are
+            // 1.25x Vercel's on every tier, so 0.8x of it is the Vercel quote.
+            // Recheck the ratio when either price list changes.
+            resolveTotalCost: (_output, input) => {
+                const receipt = input?.providerBilling?.units;
+                return receipt === undefined ? undefined : receipt * 0.8;
+            },
         },
         // Vercel AI Gateway rates per million video tokens (2026-12-22), which
         // cover input and output video.

@@ -43,6 +43,7 @@ const accountPermissionLabels: Record<string, string> = {
     usage: "Usage",
     keys: "Admin",
     machines: "Machines",
+    sites: "Sites",
 };
 
 const KEY_TABS = [

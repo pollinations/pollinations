@@ -48,7 +48,7 @@ export type CreateApiKey = {
     pollenBudget?: number | null;
     /** Days until expiry. null = no expiry */
     expiryDays?: number | null;
-    /** Account permissions: ["profile", "usage", "keys", "machines"]. null = no permissions */
+    /** Account permissions: ["profile", "usage", "keys", "machines", "sites"]. null = no permissions */
     accountPermissions?: ConsentPermission[] | null;
     /** Never spend paid balance; requests stop when Quest balance runs out */
     questPollenOnly?: boolean;

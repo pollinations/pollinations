@@ -191,7 +191,7 @@ test("the sign-in link fills in a $10 budget and keeps the code a string", () =>
     );
     assert.deepEqual(search, {
         user_code: "2E345678",
-        scope: "generate profile usage machines keys",
+        scope: "generate profile usage machines sites keys",
         budget: 10,
     });
 });

@@ -2,6 +2,14 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Changed
+
+- `listSites()`, `deploySite()` and `deleteSite()` need the new `sites`
+  account permission instead of `machines`, and `AccountPermission` includes
+  `sites`. Existing keys with `machines` also get `sites`.
+
 ## [5.1.0-alpha.61] - 2026-12-19
 
 ### Fixed

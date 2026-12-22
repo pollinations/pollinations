@@ -1403,7 +1403,7 @@ test("anyone can read the prices, and they match what gen charges", async () => 
 test("the pollinations templates come logged in with a key from enter's key API", async () => {
     const e2b = stubE2b();
     const owner = await createTestApiKey({
-        accountPermissions: ["profile", "usage", "machines", "keys"],
+        accountPermissions: ["profile", "usage", "machines", "sites", "keys"],
         user: { tierBalance: 10 },
     });
 
@@ -1432,7 +1432,7 @@ test("the pollinations templates come logged in with a key from enter's key API"
         body: {
             name: `polli-sandbox-${sandboxID}`,
             type: "secret",
-            accountPermissions: ["profile", "usage", "machines"],
+            accountPermissions: ["profile", "usage", "machines", "sites"],
         },
     });
 

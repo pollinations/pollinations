@@ -28,8 +28,7 @@
 }
 
 .catalog-filter-option:hover,
-.catalog-filter-option:focus-visible,
-.catalog-filter-trigger:hover {
+.catalog-filter-option:focus-visible {
     background-color: color-mix(
         in srgb,
         var(--polli-color-text-muted) 12%,

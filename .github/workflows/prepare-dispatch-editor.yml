@@ -68,6 +68,9 @@ jobs:
                           code,
                   );
               }
+              if (res.status === 404) return null;
+              if (method === "GET" && res.ok && data?.result == null)
+                  throw Error("Missing Cloudflare result");
               return data?.result;
           }
           const identity = await request("/tokens/verify");
@@ -97,13 +100,29 @@ jobs:
               );
               return data;
           }
+          function checkScript(result, namespace, expectedName) {
+              // Cloudflare can return a namespace record with a null script for a missing name.
+              if (result === null && expectedName === null) return;
+              if (result?.dispatch_namespace !== namespace)
+                  throw Error("Unexpected dispatch namespace");
+              if (
+                  expectedName === null
+                      ? result.script !== null
+                      : result.script?.id !== expectedName
+              )
+                  throw Error("Unexpected dispatch script");
+          }
           const name = "probe-" + randomBytes(12).toString("hex");
           for (const ns of [
               "pollinations-code-agents-production",
               "pollinations-hosting",
           ]) {
               const path = dispatch + ns + "/scripts/" + name;
-              await request(path, "GET", undefined, token, [404]);
+              checkScript(
+                  await request(path, "GET", undefined, token, [200, 404]),
+                  ns,
+                  null,
+              );
               console.log("Testing disposable script " + name);
               try {
                   if (ns === "pollinations-hosting") {
@@ -174,11 +193,15 @@ jobs:
                           await request(path, "PUT", data);
                       }
                   }
-                  await request(path);
+                  checkScript(await request(path), ns, name);
               } finally {
                   await request(path, "DELETE", undefined, token, [200, 204, 404]);
               }
-              await request(path, "GET", undefined, token, [404]);
+              checkScript(
+                  await request(path, "GET", undefined, token, [200, 404]),
+                  ns,
+                  null,
+              );
               console.log(ns + " disposable deployment and removal passed");
           }
           JS

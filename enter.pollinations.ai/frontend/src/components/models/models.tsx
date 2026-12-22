@@ -7,6 +7,7 @@ import {
     FileIcon,
     ImageIcon,
     InlineLink,
+    NoMatches,
     Section,
     ShieldCheckIcon,
     SparklesIcon,
@@ -363,9 +364,15 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
             nextSearch,
         );
 
-        const nextDraftFilter = nextSearch.endsWith(" ")
-            ? undefined
-            : getModelQueryDraftFilter(nextQuery, true, supportedFilterKeys);
+        // Clearing the text leaves an applied filter last; it is not being typed.
+        const nextDraftFilter =
+            nextSearch.endsWith(" ") || (!nextSearch && !draftFilter)
+                ? undefined
+                : getModelQueryDraftFilter(
+                      nextQuery,
+                      true,
+                      supportedFilterKeys,
+                  );
         setDraftFilter(nextDraftFilter);
         if (!nextDraftFilter) setEditingFilterToken(undefined);
         setSearch(nextDraftFilter ? nextQuery : commitSearch(nextQuery));
@@ -633,7 +640,11 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                 </Alert>
             )}
             {activeTab === "mcp" ? (
-                <McpServerList query={query} models={catalogModels} />
+                <McpServerList
+                    query={query}
+                    onClear={() => setVisibleSearch("")}
+                    models={catalogModels}
+                />
             ) : // Usage stats set the default order and the estimates: without
             // them the list would show, then reshuffle. An error needs neither.
             catalogLoading || (statsLoading && !catalogError) ? (
@@ -643,38 +654,36 @@ export const Models: FC<{ kind?: CatalogKind }> = ({ kind = "models" }) => {
                     {catalogError}
                 </LoadError>
             ) : noMatches ? (
-                <p className="py-8 text-center text-sm text-theme-text-muted">
-                    No {searchTarget.toLowerCase()} match{" "}
-                    {visibleSearch.trim()
-                        ? `“${visibleSearch.trim()}”`
-                        : "the selected filters"}
-                    .
+                <NoMatches
+                    things={searchTarget.toLowerCase()}
+                    query={visibleSearch}
+                    onClear={
+                        visibleSearch.trim()
+                            ? () => setVisibleSearch("")
+                            : undefined
+                    }
+                >
                     {suggestion && (
-                        <span className="mt-3 block">
-                            <Button
-                                intent="neutral"
-                                onClick={() =>
-                                    setActiveTab(
-                                        suggestion.category,
-                                        suggestion.q,
-                                    )
-                                }
-                            >
-                                {[
-                                    "Show",
-                                    suggestion.count,
-                                    suggestion.source,
-                                    suggestion.count === 1 ? "model" : "models",
-                                    suggestion.category === "all" &&
-                                        activeTab !== "all" &&
-                                        "in all categories",
-                                ]
-                                    .filter(Boolean)
-                                    .join(" ")}
-                            </Button>
-                        </span>
+                        <Button
+                            intent="neutral"
+                            onClick={() =>
+                                setActiveTab(suggestion.category, suggestion.q)
+                            }
+                        >
+                            {[
+                                "Show",
+                                suggestion.count,
+                                suggestion.source,
+                                suggestion.count === 1 ? "model" : "models",
+                                suggestion.category === "all" &&
+                                    activeTab !== "all" &&
+                                    "in all categories",
+                            ]
+                                .filter(Boolean)
+                                .join(" ")}
+                        </Button>
                     )}
-                </p>
+                </NoMatches>
             ) : (
                 <div className="overflow-x-auto md:overflow-visible [&::-webkit-scrollbar]:hidden [-ms-overflow-style:none] [scrollbar-width:none]">
                     <UnifiedModelTable

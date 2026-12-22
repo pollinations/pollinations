@@ -1,5 +1,26 @@
 [
   {
+    "emoji": "📚",
+    "name": "Study Time",
+    "url": "https://studytimeapp.github.io/study-time",
+    "description": "Turkish exam practice on an optical answer sheet. Pollinations text models write the questions; wrong answers become a new test. Users sign in and pay from their own credit.",
+    "language": "tr",
+    "category": "learn",
+    "platform": "web",
+    "githubUsername": "studytimeapp",
+    "githubUserId": "372050376",
+    "repositoryUrl": "https://github.com/studytimeapp/study-time",
+    "repositoryStars": null,
+    "discordUsername": null,
+    "other": null,
+    "submittedDate": "2026-12-21",
+    "issueUrl": "https://github.com/pollinations/pollinations/issues/23891",
+    "approvedDate": "2026-12-22",
+    "byop": false,
+    "requests24h": 0,
+    "screenshotUrl": "https://media.pollinations.ai/7cdbe9ad-c9b0-4180-bc47-9f09c75582c5"
+  },
+  {
     "emoji": "🎬",
     "name": "Pollinations Video Director",
     "url": null,
@@ -486,7 +507,7 @@
     "emoji": "🎮",
     "name": "Chronika",
     "url": "https://agapovpavel387-code.github.io/chronika",
-    "description": "Historical survival RPG in one file: a deterministic engine runs a living town of 600 people, Pollinations narrates and paints each turn. RU/EN; play offline or sign in with your own balance.",
+    "description": "One-file survival RPG: wake up in a medieval town with a dead phone, a lighter and no money. A real engine runs a living town of 600 people; Pollinations narrates and paints each turn. RU/EN.",
     "language": "en",
     "category": "games",
     "platform": "web",
@@ -501,7 +522,7 @@
     "approvedDate": "2026-12-19",
     "byop": true,
     "requests24h": 0,
-    "screenshotUrl": "https://media.pollinations.ai/2a3b1167-65d3-452b-87ec-3c429b148357"
+    "screenshotUrl": "https://media.pollinations.ai/2c2c1284-0067-4181-a826-5951b08b1a9a"
   },
   {
     "emoji": "📚",
@@ -15626,7 +15647,7 @@
   {
     "emoji": "🎵",
     "name": "Strudel AI REPL",
-    "url": "https://strudel-ai-repl.pollinations.app",
+    "url": "https://strudel.pollinations.app",
     "screenshotUrl": "https://media.pollinations.ai/3e22c780-e344-498c-bf1d-c82f3df046f2",
     "description": "AI-powered live-coding music environment for generating and performing algorithmic compositions.",
     "language": "en",

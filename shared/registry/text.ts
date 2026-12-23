@@ -3962,10 +3962,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Vercel AI Gateway list rates (2026-12-02), with no added fee.
-            promptTextTokens: perMillion(0.1),
-            promptCachedTokens: perMillion(0.01),
-            completionTextTokens: perMillion(0.5),
+            // Vercel AI Gateway rates (2026-12-23), with no added fee: a 50%
+            // promotion with no published end date; list is double.
+            promptTextTokens: perMillion(0.05),
+            promptCachedTokens: perMillion(0.005),
+            completionTextTokens: perMillion(0.25),
         },
         title: "SubQ Savant 1.4",
         description:

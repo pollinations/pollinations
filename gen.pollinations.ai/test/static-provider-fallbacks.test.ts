@@ -2185,11 +2185,11 @@ describe("static provider fallbacks", () => {
         expect(TEXT_SERVICES["x-ai/grok-4.6:aws"].priceMultiplier).toBe(1);
 
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"].cost).toMatchObject({
-            promptTextTokens: (0.06 / 1_000_000) * 1.055,
-            promptCachedTokens: (0.01632 / 1_000_000) * 1.055,
-            promptImageTokens: (0.06 / 1_000_000) * 1.055,
-            promptVideoTokens: (0.06 / 1_000_000) * 1.055,
-            completionTextTokens: (1.25 / 1_000_000) * 1.055,
+            promptTextTokens: (0.075 / 1_000_000) * 1.055,
+            promptCachedTokens: (0.0204 / 1_000_000) * 1.055,
+            promptImageTokens: (0.075 / 1_000_000) * 1.055,
+            promptVideoTokens: (0.075 / 1_000_000) * 1.055,
+            completionTextTokens: (1.56 / 1_000_000) * 1.055,
         });
         expect(TEXT_SERVICES["qwen/qwen3.8-27b"]).not.toHaveProperty(
             "fallbacks",

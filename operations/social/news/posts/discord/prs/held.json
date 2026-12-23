@@ -78,15 +78,12 @@
     "24134": {
       "merge_sha": "28a171d7c481a95ebe48815dc5669244ebd703de",
       "merged_at": "2026-12-23T23:28:59Z",
-      "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics"
-      ]
+      "required": []
     },
     "24135": {
       "merge_sha": "915f2f477ed4d9c83ebae20bb0854ccdf5476280",
       "merged_at": "2026-12-23T22:56:05Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
     }

@@ -128,4 +128,23 @@ export const calendarTools = [
             return { dates };
         },
     ],
+    [
+        "iso_week",
+        "ISO 8601 week date for a Gregorian date. Week 1 contains the first Thursday, so weekYear can differ from the calendar year near New Year. dayOfWeek is 1=Monday..7=Sunday.",
+        {
+            date: isoDate.describe("Gregorian date, ISO YYYY-MM-DD"),
+        },
+        ({ date }) => {
+            const value = plainDate(date);
+            const weekYear = value.yearOfWeek;
+            const week = value.weekOfYear;
+            return {
+                iso: value.toString(),
+                isoWeekDate: `${weekYear}-W${String(week).padStart(2, "0")}-${value.dayOfWeek}`,
+                weekYear,
+                week,
+                dayOfWeek: value.dayOfWeek,
+            };
+        },
+    ],
 ];

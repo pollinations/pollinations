@@ -85,6 +85,7 @@ for (const modern of [false, true])
                 "combinatorics",
                 "date_weekday",
                 "add_business_days",
+                "iso_week",
                 "distance_between",
                 "convert_color",
                 "inverse_planar_arm",
@@ -2160,6 +2161,40 @@ test("weekdays and business days come from the calendar, not the clock", async (
             ).isError,
             true,
             JSON.stringify(args),
+        );
+});
+
+test("iso_week follows ISO week-year boundaries", async (t) => {
+    const client = await clientFor(t);
+    for (const [date, weekYear, week, dayOfWeek] of [
+        ["2026-01-01", 2026, 1, 4],
+        ["2019-12-30", 2020, 1, 1],
+        ["2020-12-31", 2020, 53, 4],
+        ["2021-01-01", 2020, 53, 5],
+        ["2026-12-31", 2026, 53, 4],
+        ["2027-01-01", 2026, 53, 5],
+    ])
+        assert.deepEqual(
+            await call(client, "iso_week", { date }),
+            {
+                iso: date,
+                isoWeekDate: `${weekYear}-W${String(week).padStart(2, "0")}-${dayOfWeek}`,
+                weekYear,
+                week,
+                dayOfWeek,
+            },
+            date,
+        );
+    for (const date of ["2026-02-29", "2026-13-01", "2026-4-01"])
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "iso_week",
+                    arguments: { date },
+                })
+            ).isError,
+            true,
+            date,
         );
 });
 

@@ -124,6 +124,11 @@ Publishing requires a key attached to a user account.
 `expiresAt` is when the file expires unless renewed (see Retention Policy).
 `tags` is present only when the upload was tagged.
 
+To renew a file before it expires, use the Extend endpoint (see `POST /media/:id/extend`).
+The `expiresAt` value is an ISO 8601 timestamp; compare it with the current time to
+determine how many days remain, and call Extend in the final 15 days to reset the
+30-day lifecycle.
+
 **Errors:**
 - `400` - No file provided, empty file, invalid JSON/base64, or invalid tags
 - `413` - File too large (max 400 MiB for multipart/raw uploads; 25 MiB of decoded file data for JSON)

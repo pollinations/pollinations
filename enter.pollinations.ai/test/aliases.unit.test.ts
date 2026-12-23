@@ -251,7 +251,7 @@ test("DeepSeek V4 models are billed at their route's multiplier", () => {
 
     const expectedProviders = {
         "deepseek/deepseek-v4.1-flash-1017": "azure",
-        "deepseek/deepseek-v4-pro": "openrouter",
+        "deepseek/deepseek-v4-pro": "deepinfra",
     } as const;
     const expectedPaidOnly = {
         "deepseek/deepseek-v4.1-flash-1017": false,

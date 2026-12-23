@@ -1435,14 +1435,26 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "deepseek/deepseek-v4-pro": {
     "cost": {
-      "completionTextTokens": 0.00000355113,
-      "promptCachedTokens": 0.000000118371,
-      "promptTextTokens": 0.00000118371,
+      "completionTextTokens": 0.0000026,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.0000013,
     },
     "price": {
-      "completionTextTokens": 0.00000355113,
-      "promptCachedTokens": 0.000000118371,
-      "promptTextTokens": 0.00000118371,
+      "completionTextTokens": 0.0000026,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.0000013,
+    },
+  },
+  "deepseek/deepseek-v4-pro:vercel:alibaba": {
+    "cost": {
+      "completionTextTokens": 0.00000396,
+      "promptCachedTokens": 0.000000132,
+      "promptTextTokens": 0.00000132,
+    },
+    "price": {
+      "completionTextTokens": 0.00000396,
+      "promptCachedTokens": 0.000000132,
+      "promptTextTokens": 0.00000132,
     },
   },
   "deepseek/deepseek-v4.1-flash-1017": {

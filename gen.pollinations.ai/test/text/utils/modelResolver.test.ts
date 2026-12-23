@@ -1749,15 +1749,27 @@ describe("resolveModelConfig", () => {
         expect(result.options.provider).toBeUndefined();
     });
 
-    it("routes DeepSeek Pro to the exact 0813 checkpoint on Alibaba", () => {
-        const result = resolveModelConfig(messages, { model: "deepseek-pro" });
-
-        expect(result.options.model).toBe("deepseek/deepseek-v4-pro-0813");
-        expect(result.options.provider).toEqual({
-            only: ["alibaba"],
-            ignore: ["alibaba/us-east-1"],
-            allow_fallbacks: false,
+    it("routes DeepSeek Pro to the exact 0813 checkpoint on DeepInfra, then Alibaba on Vercel", () => {
+        const primary = resolveModelConfig(messages, { model: "deepseek-pro" });
+        expect(primary.options.model).toBe("deepseek-ai/DeepSeek-V4-Pro-0813");
+        expect(primary.options.modelConfig).toMatchObject({
+            "custom-host": "https://api.deepinfra.com/v1/openai",
         });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "deepseek/deepseek-v4-pro:vercel:alibaba",
+        });
+        expect(fallback.options.model).toBe("deepseek/deepseek-v4-pro-0813");
+        expect(fallback.options.providerOptions).toEqual({
+            gateway: { only: ["alibaba"] },
+        });
+        // Only the direct endpoint receives the provider pin.
+        expect(fallback.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        for (const { options } of [primary, fallback]) {
+            expect(options.modelConfig?.responsesEndpoint).toBeUndefined();
+        }
     });
 
     it("routes Command A+ to Cohere on OpenRouter without fallback", () => {

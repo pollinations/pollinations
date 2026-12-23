@@ -1284,17 +1284,20 @@ export const portkeyConfig: PortkeyConfigMap = {
         "z-ai/glm-5.2",
         "z-ai/fp8",
     ),
-    // The base slug "alibaba" also matches alibaba/us-east-1, whose peak rate
-    // is above the quoted one, so it is excluded explicitly.
-    "deepseek-v4-pro-openrouter-alibaba": () =>
-        createOpenRouterModelConfig({
+    // No native Responses on either route: /v1/responses goes through Chat, so
+    // the reasoning transforms apply there too.
+    "deepseek-ai/DeepSeek-V4-Pro-0813": () =>
+        createDeepInfraModelConfig({
+            model: "deepseek-ai/DeepSeek-V4-Pro-0813",
+        }),
+    "deepseek/deepseek-v4-pro:vercel:alibaba": () =>
+        createVercelAIGatewayModelConfig({
             model: "deepseek/deepseek-v4-pro-0813",
+            // Direct: Portkey drops providerOptions, which pins Alibaba.
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            responsesEndpoint: undefined,
             defaultOptions: {
-                provider: {
-                    only: ["alibaba"],
-                    ignore: ["alibaba/us-east-1"],
-                    allow_fallbacks: false,
-                },
+                providerOptions: { gateway: { only: ["alibaba"] } },
             },
         }),
     // Pinned to Cloudflare: the DeepSeek endpoint on OpenRouter doubles on

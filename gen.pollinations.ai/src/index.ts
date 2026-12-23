@@ -74,6 +74,7 @@ import {
     publicStatsRoutes,
 } from "./routes/model-status.ts";
 import { proxyRoutes } from "./routes/proxy.ts";
+import { deleteLeftoverVoices } from "./routes/qwen-voice-clone.ts";
 import { docsLandingHtml, manifestResponse } from "./routes/seo.ts";
 import { stemSeparationRoutes } from "./routes/stem-separation.ts";
 import { wellKnownRoutes } from "./routes/well-known.ts";
@@ -461,6 +462,14 @@ async function runScheduled(
         }),
     );
     if (isIsolatedStaging(env)) return keepSandboxes(env, ctx);
+    ctx.waitUntil(
+        deleteLeftoverVoices(
+            env.DASHSCOPE_API_KEY,
+            controller.scheduledTime,
+        ).catch((error) => {
+            console.error("Leftover cloned voice cleanup failed", error);
+        }),
+    );
     // Every 5 minutes. The listing memory runs beside the sandbox work so
     // neither delays nor fails the other.
     ctx.waitUntil(

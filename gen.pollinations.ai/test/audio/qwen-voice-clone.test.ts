@@ -8,7 +8,10 @@ import { test as workerTest } from "@shared/test/fixtures/index.ts";
 import { afterEach, expect, it, vi } from "vitest";
 import worker from "../../src/index.ts";
 import { generateQwenTts } from "../../src/routes/audio.ts";
-import { withClonedVoice } from "../../src/routes/qwen-voice-clone.ts";
+import {
+    deleteLeftoverVoices,
+    withClonedVoice,
+} from "../../src/routes/qwen-voice-clone.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
 const FLASH = "qwen/qwen-audio-3.1-tts-flash";
@@ -311,3 +314,42 @@ it("returns the speech and logs an error when the voice cannot be deleted", asyn
     expect(error).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(error.mock.calls)).not.toContain(VOICE_ID);
 }, 15_000);
+
+it("deletes only our own voices that are over an hour old", async () => {
+    const now = Date.parse("2026-12-23T12:00:00Z");
+    const voice = (voice_id: string, gmt_create: string) => ({
+        voice_id,
+        gmt_create,
+    });
+    const deleted: unknown[] = [];
+    const { bodies } = mockAlibaba({
+        list_voice: () =>
+            Response.json({
+                output: {
+                    voice_list: [
+                        voice("model-polliclone-old", "2026-12-23 10:59:59"),
+                        voice("model-polliclone-stuck", "2026-12-22 09:00:00"),
+                        voice(
+                            "model-polliclone-running",
+                            "2026-12-23 11:00:01",
+                        ),
+                        voice("model-polliclone-undated", "unknown"),
+                        voice("model-someone-else", "2026-01-01 00:00:00"),
+                    ],
+                },
+            }),
+        delete_voice: ({ input }) => {
+            deleted.push(input.voice_id);
+            return new Response(null, {
+                status: input.voice_id === "model-polliclone-old" ? 500 : 200,
+            });
+        },
+    });
+
+    // One failed delete neither stops the others nor puts an ID in the error.
+    await expect(deleteLeftoverVoices("key", now)).rejects.toThrow(
+        /^1 voices could not be deleted$/,
+    );
+    expect(deleted).toEqual(["model-polliclone-old", "model-polliclone-stuck"]);
+    expect(bodies.list_voice.input.prefix).toBe("polliclone");
+});

@@ -4,6 +4,10 @@ export type ModelRunStat = {
     avg_response_ms?: number | null;
 };
 
+export function modelRunStats(data: unknown): ModelRunStat[] {
+    return Array.isArray(data) ? data : [];
+}
+
 export function formatRunCost(usd?: number | null): string | undefined {
     if (usd == null || usd <= 0) return;
     return `$${Number(usd.toPrecision(2))}`;

@@ -1361,6 +1361,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),
+    // Classic API only, on the second Fireworks account.
+    "nvidia/nemotron-3.5-lightning:classic": () =>
+        createFireworksModelConfig(
+            {
+                model: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+            },
+            "FIREWORKS_API_KEY_2",
+        ),
     // -- Mistral Small ---------------------------------------------------------
     // Moved off Azure: Mistral Small was Marketplace SaaS pass-through on
     // Azure (not credit-eligible). Bumped the 2503 alias from 3.1 → 3.2 since
@@ -1624,6 +1632,24 @@ export const portkeyConfig: PortkeyConfigMap = {
     "google/gemini-4-hydrogen:openrouter:vertex-global":
         createPinnedOpenRouterGeminiConfig(
             "gemini-4-hydrogen",
+            "google-vertex/global",
+        ),
+    "google/gemini-helium": () =>
+        createVercelAIGatewayModelConfig({
+            model: "google/gemini-helium",
+            responsesEndpoint: undefined,
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["google"] } },
+            },
+        }),
+    "google/gemini-helium:google": createVertexGeminiConfig(
+        "gemini-helium",
+        "global",
+    ),
+    "google/gemini-helium:openrouter:vertex-global":
+        createPinnedOpenRouterConfig(
+            "google/gemini-helium",
             "google-vertex/global",
         ),
     "google/gemini-4-neon": createVertexGeminiConfig("gemini-4-neon", "global"),

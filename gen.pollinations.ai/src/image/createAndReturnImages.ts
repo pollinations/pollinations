@@ -51,6 +51,7 @@ import {
     callOpenRouterRecraftFlashAPI,
     callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
+    callOpenRouterRiverflowAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
     callOpenRouterSeedreamProAPI,
@@ -1037,6 +1038,9 @@ const generateImage = async (
 
         case "black-forest-labs/flux.2-max:openrouter":
             return await callOpenRouterFlux2MaxAPI(prompt, safeParams);
+
+        case "sourceful/riverflow-v2.7-pro":
+            return await callOpenRouterRiverflowAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-image":
             return await callOpenRouterFlux3API(prompt, safeParams);

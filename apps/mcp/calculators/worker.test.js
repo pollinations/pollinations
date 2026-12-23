@@ -696,7 +696,12 @@ test("currency tools use fixed public rates without forwarding caller credential
         assert.match(rejected.content[0].text, /not a calendar date/);
     }
     // Frankfurter answers a future day with the latest available rate; that is
-    // not the requested day's rate, so both tools must reject it.
+    // not the requested day's rate, so both tools must reject it. A range that
+    // starts or ends in the future must be rejected too, not silently
+    // truncated to the latest available ECB date.
+    const now = Date.now();
+    const day = (offset) =>
+        new Date(now + offset * 86_400_000).toISOString().slice(0, 10);
     for (const [name, args] of [
         [
             "currency_convert",
@@ -705,6 +710,14 @@ test("currency tools use fixed public rates without forwarding caller credential
         [
             "currency_rates",
             { base: "EUR", symbols: ["USD"], date: "2999-01-01" },
+        ],
+        [
+            "currency_rates",
+            { base: "EUR", symbols: ["USD"], start: day(-1), end: day(10) },
+        ],
+        [
+            "currency_rates",
+            { base: "EUR", symbols: ["USD"], start: day(10), end: day(11) },
         ],
     ]) {
         const rejected = await client.callTool({ name, arguments: args });

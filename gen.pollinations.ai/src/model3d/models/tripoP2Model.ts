@@ -15,7 +15,7 @@ export async function callTripoP2(
     params: Model3dParams,
 ): Promise<Model3dGenerationResult> {
     requirePrompt(prompt, params.model);
-    if (params.image.length || prompt.length > 1024) {
+    if (params.image.length || [...prompt].length > 1024) {
         throw new UpstreamError(400, {
             message: "This model accepts text only, up to 1024 characters",
         });

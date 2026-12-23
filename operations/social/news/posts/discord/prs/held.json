@@ -10,10 +10,7 @@
     "24041": {
       "merge_sha": "eb8052a728e5438ce8f8678fe117b1e600696fad",
       "merged_at": "2026-12-23T08:50:21Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen"
-      ]
+      "required": []
     }
   },
   "production": "2255b1ba51cb36e55ef1e493cd19512c1bb0edf2",

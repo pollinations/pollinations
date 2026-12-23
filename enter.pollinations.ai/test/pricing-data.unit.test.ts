@@ -2197,3 +2197,16 @@ test("combined cache write and storage prices use the same token scale", () => {
     expect(markup).toContain("/K tokens");
     expect(markup).not.toContain(">$125<");
 });
+
+test("Gemini 2.5 Flash Lite charges Vercel's receipt when audio is counted as text", () => {
+    const model = "google/gemini-2.5-flash-lite";
+    // Live receipt, 2026-12-23: 250 of these 276 tokens were audio.
+    const billed = calculateUsageBilling({
+        model,
+        usage: { promptTextTokens: 276, completionTextTokens: 1 },
+        servedBy: getRegistryModelDefinition(model),
+        output: { provider_metadata: { gateway: { cost: "0.000078" } } },
+    });
+    expect(billed.cost.totalCost).toBeCloseTo(0.000078, 12);
+    expect(billed.price.totalPrice).toBeCloseTo(0.000078, 12);
+});

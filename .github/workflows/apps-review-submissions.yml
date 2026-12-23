@@ -109,18 +109,18 @@ jobs:
 
   post:
     needs: review
-    if: ${{ !cancelled() && needs.review.result != 'skipped' && !inputs.dry_run }}
+    if: ${{ github.ref == 'refs/heads/main' && !cancelled() && needs.review.result != 'skipped' && !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: read
 
     steps:
       - name: Generate app token
         id: token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
           permission-issues: write
 
       - uses: actions/checkout@v5

@@ -1291,7 +1291,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-10").getTime(),
         priceMultiplier: 0.5,
         paidOnly: false,
-        perUserRpm: 60,
+        perUserRpm: 20,
         cost: {
             completionImageTokens: 0.004, // per image
         },

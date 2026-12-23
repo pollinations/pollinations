@@ -1819,6 +1819,20 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "deepseek/deepseek-v4-pro": {
+        "deepseek/deepseek-v4-pro:vercel:alibaba": {
+            provider: "vercel",
+            paidOnly: true,
+            // Vercel's Alibaba peak rates (00:00–14:00 UTC, 2026-12-23), half
+            // that off-peak. Recorded cost uses the receipt.
+            cost: {
+                promptTextTokens: perMillion(1.32),
+                promptCachedTokens: perMillion(0.132),
+                completionTextTokens: perMillion(3.96),
+            },
+            billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
+        },
+    },
     "z-ai/glm-5.2": {
         "z-ai/glm-5.2:openrouter:z-ai-fp8": {
             provider: "openrouter",

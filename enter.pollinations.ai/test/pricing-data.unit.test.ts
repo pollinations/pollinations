@@ -1158,16 +1158,28 @@ test("GLM 5.2 charges the DeepInfra receipt and keeps its own rates on the Z.AI 
     }
 });
 
-test("DeepSeek V4 Pro charges the off-peak receipt plus the OpenRouter fee", () => {
+test("DeepSeek V4 Pro charges one price whichever route serves it", () => {
     const model = "deepseek/deepseek-v4-pro";
-    const billed = calculateUsageBilling({
-        model,
-        usage: { promptTextTokens: 1_000_000 },
-        servedBy: getRegistryModelDefinition(model),
-        output: { usage: { cost: 0.5808 } },
-    });
-    expect(billed.cost.totalCost).toBeCloseTo(0.612744, 8);
-    expect(billed.price.totalPrice).toBeCloseTo(0.612744, 8);
+    const primary = getRegistryModelDefinition(model);
+    const fallback = getRegistryModelDefinition(
+        "deepseek/deepseek-v4-pro:vercel:alibaba",
+    );
+    for (const [servedBy, output, cost] of [
+        [primary, { usage: { estimated_cost: 1.3 } }, 1.3],
+        // Alibaba on Vercel costs half as much off-peak.
+        [fallback, { usage: { cost: 0.66 } }, 0.66],
+        [fallback, { usage: { cost: 1.32 } }, 1.32],
+    ] as const) {
+        const billed = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1_000_000 },
+            servedBy,
+            quotedBy: primary,
+            output,
+        });
+        expect(billed.cost.totalCost).toBeCloseTo(cost, 8);
+        expect(billed.price.totalPrice).toBeCloseTo(1.3, 8);
+    }
 });
 
 test("search fallback bills Vercel counters once and retains the OpenRouter quote", () => {

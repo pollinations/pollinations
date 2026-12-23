@@ -4444,9 +4444,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000005,
     },
     "price": {
-      "completionTextTokens": 0.0000004,
-      "promptCachedTokens": 0.000000005,
-      "promptTextTokens": 0.00000005,
+      "completionTextTokens": 0.0000003,
+      "promptCachedTokens": 0.00000000375,
+      "promptTextTokens": 0.0000000375,
     },
   },
   "openai/gpt-5-nano:openrouter:azure": {
@@ -4456,9 +4456,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000005275,
     },
     "price": {
-      "completionTextTokens": 0.000000422,
-      "promptCachedTokens": 0.00000001055,
-      "promptTextTokens": 0.00000005275,
+      "completionTextTokens": 0.0000003165,
+      "promptCachedTokens": 0.0000000079125,
+      "promptTextTokens": 0.0000000395625,
     },
   },
   "openai/gpt-5.3-codex": {

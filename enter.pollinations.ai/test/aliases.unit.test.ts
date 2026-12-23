@@ -169,7 +169,6 @@ test("GPT-5.5 is available without paid-only gating", () => {
 
 test("Azure models use the approved public-price multipliers", () => {
     const azureMultiplierOverrides = new Map<string, number>([
-        ["openai/gpt-5-nano", 1],
         // Keep the approved $0.10/hour quote with Vercel fallback.
         ["microsoft/mai-transcribe-2.5", 1],
         // Kling keeps its existing customer quote at Azure's higher cost.

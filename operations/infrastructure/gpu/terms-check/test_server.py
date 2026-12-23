@@ -49,25 +49,6 @@ def test_policy(check, score, answers, minor, blocked):
     assert left == []
 
 
-@pytest.mark.parametrize(
-    "score,answers,minor,blocked",
-    [
-        # Every image gets the strict question, also when Marqo sees nothing.
-        (0.0, ["A"], 0.0, ["nudity"]),
-        (0.0, ["B"], 0.0, ["suggestive"]),
-        (0.0, ["C"], 0.0, []),
-        # The mandatory check still runs first and still decides.
-        (0.9, ["A"], 0.0, ["sexual"]),
-        (0.9, ["B"], 0.9, ["minors"]),
-        (0.9, ["B", "A"], 0.0, ["nudity"]),
-    ],
-)
-def test_strict_adds_to_the_mandatory_check(check, score, answers, minor, blocked):
-    response, left = check(score, answers, path="/image?strict=true", minor=minor)
-    assert response.json()["blocked"] == blocked
-    assert left == []
-
-
 def test_unclear_answer_is_an_error_not_a_pass(check):
     assert check(answers=["Sorry"])[0].status_code == 503
 

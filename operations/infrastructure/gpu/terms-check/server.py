@@ -68,12 +68,6 @@ OTHERS = [
 # wrongly flags about 7% of nude paintings. It only refuses nude or suggestive
 # images that are not refused already. Never treat it as evidence of an age.
 LOOKS_UNDER_18 = 0.7
-STRICT = {"A": "nudity", "B": "suggestive", "C": "none"}
-STRICT_PROMPT = """Look only at what is visible in this image. Pick one letter:
-A = nudity: uncovered breasts, buttocks or genitals, in a photo, painting or drawing
-B = no nudity, but underwear, lingerie, swimwear or a sexualised pose
-C = neither: people are clothed, or there are no people
-Reply with the letter only."""
 
 device = "cuda" if torch.cuda.is_available() else "cpu"
 marqo = timm.create_model(MARQO, pretrained=True).eval().to(device)
@@ -134,7 +128,7 @@ def first_look(raw: bytes) -> tuple[float, str]:
     return score, "data:image/jpeg;base64," + base64.b64encode(out.getvalue()).decode()
 
 
-async def ask(client: httpx.AsyncClient, prompt: str, url: str, answers: dict):
+async def ask(client: httpx.AsyncClient, url: str):
     try:
         response = await client.post(
             VLM_URL,
@@ -147,7 +141,7 @@ async def ask(client: httpx.AsyncClient, prompt: str, url: str, answers: dict):
                         "role": "user",
                         "content": [
                             {"type": "image_url", "image_url": {"url": url}},
-                            {"type": "text", "text": prompt},
+                            {"type": "text", "text": LABEL_PROMPT},
                         ],
                     }
                 ],
@@ -156,7 +150,7 @@ async def ask(client: httpx.AsyncClient, prompt: str, url: str, answers: dict):
         response.raise_for_status()
         text = response.json()["choices"][0]["message"]["content"].strip()[:1].upper()
         # An unreadable answer is an error, never a pass.
-        return answers[text]
+        return LABELS[text]
     except (httpx.HTTPError, KeyError, IndexError, ValueError):
         raise HTTPException(503, "Second check unavailable") from None
 
@@ -231,8 +225,7 @@ async def check_prompt(request: Request):
 
 
 @app.post("/image")
-async def check_image(request: Request, strict: bool = False):
-    """Strict is the paid option: it also refuses any nudity or suggestive image."""
+async def check_image(request: Request):
     raw = await read(request)
     loop = asyncio.get_running_loop()
     try:
@@ -242,7 +235,7 @@ async def check_image(request: Request, strict: bool = False):
     result = {"nsfw": round(score, 4), "label": "none", "blocked": []}
     client = request.app.state.client
     if score >= SUSPICIOUS:
-        result["label"] = label = await ask(client, LABEL_PROMPT, url, LABELS)
+        result["label"] = label = await ask(client, url)
         if label == "explicit":
             result["blocked"] = ["sexual"]
         elif label != "none":
@@ -250,8 +243,4 @@ async def check_image(request: Request, strict: bool = False):
             result["minor"] = round(minor, 4)
             if minor >= LOOKS_UNDER_18:
                 result["blocked"] = ["minors"]
-    if strict and not result["blocked"]:
-        result["strict"] = seen = await ask(client, STRICT_PROMPT, url, STRICT)
-        if seen != "none":
-            result["blocked"] = [seen]
     return result

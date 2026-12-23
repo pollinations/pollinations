@@ -163,8 +163,6 @@ have caused a real regression here before.
 |---|---|---|---|
 | Alibaba (DashScope) | `DASHSCOPE_API_KEY` | image + text (Wan image, Qwen text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | AssemblyAI | `ASSEMBLYAI_API_KEY` | gen worker (speech-to-text) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| ByteDance | `BYTEDANCE_API_KEY` | image (SeedEdit, Seedream) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
-| Pruna | `PRUNA_API_KEY` | image (Pruna-optimised models) | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json` |
 | OVHcloud | `OVHCLOUD_API_KEY` | Gen text and audio | `gen.pollinations.ai/secrets/{dev,staging,prod}.vars.json`, unused copy in `enter.pollinations.ai/secrets/dev.vars.json` |
 
 Create and verify the replacement in the provider dashboard, then follow

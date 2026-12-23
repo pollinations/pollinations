@@ -537,8 +537,12 @@ describe("resolveModelConfig", () => {
             model: "reflection/beam-1.0",
         });
         expect(primary.options.model).toBe("reflection/beam");
-        expect(primary.options.modelConfig?.defaultOptions).toEqual({
-            providerOptions: { gateway: { only: ["reflection"] } },
+        // Portkey drops providerOptions, so the pin needs the direct endpoint.
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["reflection"] },
         });
 
         const fallback = resolveModelConfig(messages, {
@@ -681,6 +685,29 @@ describe("resolveModelConfig", () => {
         expect(fallback.options.model).toBe("stepfun/step-5");
         expect(fallback.options.provider).toEqual({
             only: ["stepfun/fp8"],
+            allow_fallbacks: false,
+        });
+    });
+
+    it("pins GLM-5.4 to Baseten on Vercel with an OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "z-ai/glm-5.4",
+        });
+        expect(primary.options.model).toBe("zai/glm-5.4");
+        // Portkey drops providerOptions, so the pin needs the direct endpoint.
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["baseten"] },
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "z-ai/glm-5.4:openrouter:primeintellect",
+        });
+        expect(fallback.options.model).toBe("z-ai/glm-5.4");
+        expect(fallback.options.provider).toEqual({
+            only: ["primeintellect"],
             allow_fallbacks: false,
         });
     });

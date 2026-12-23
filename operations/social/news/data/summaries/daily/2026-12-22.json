@@ -1,0 +1,179 @@
+{
+  "date": "2026-12-22",
+  "period_start": "2026-12-22",
+  "period_end": "2026-12-22",
+  "title": "Claude Sonnet 5.6 joins the model catalog",
+  "summary": "Claude Sonnet 5.6 arrived, safety models got their own lane, and community model owners got better alerts.\n\nClaude Sonnet 5.6 was added with text, image input, tools and adaptive reasoning. GPT-6.3 Astra gained Quest-credit access. Community contributions also brought transcription options to the CLI and fixed how the SDK sends `safe` for chat, audio and speech.\n\nBedrock Guardrails and Qwen3Guard now have their own Safety category, separate from Text. Keys can allow safety models without allowing other text models, and the Models page shows the two models and their check prices. The docs clarify the difference between `safe` checks before generation and moderation scoring.\n\nThe catalog added a Turkish exam-practice app, a Blender extension for generating scene assets, and a French-language Telegram platformer. Chronika received a new screenshot and description, and the Strudel AI REPL entry points to its new address.",
+  "pr_count": 32,
+  "prs": [
+    {
+      "number": 21838,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 22002,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23247,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23249,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23702,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23746,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23815,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23873,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23904,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23912,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23914,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23916,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23917,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23924,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23932,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23935,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23944,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23946,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23949,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23951,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23952,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23954,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23956,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23959,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23960,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23963,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23965,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23982,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23983,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 23985,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 24005,
+      "date": "2026-12-22"
+    },
+    {
+      "number": 24006,
+      "date": "2026-12-22"
+    }
+  ],
+  "generated_at": "2026-12-23T06:07:55.981353+00:00",
+  "daily": [
+    {
+      "emoji": "🤖",
+      "title": "Claude Sonnet 5.6",
+      "text": "Use `anthropic/claude-sonnet-5.6` with text, up to 20 reference images, tools and adaptive reasoning. It has a 1,000,000-token context window and requires paid credit. [View the model](https://enter.pollinations.ai/models?q=anthropic/claude-sonnet-5.6).",
+      "prs": [
+        23873
+      ],
+      "kind": "model"
+    },
+    {
+      "emoji": "🎯",
+      "title": "Safety models get their space",
+      "text": "Browse Bedrock Guardrails and Qwen3Guard in the Safety tab instead of the Text tab. Model and agent forms show five individual safety checks with a running price total. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23914,
+        23935
+      ],
+      "kind": "product"
+    },
+    {
+      "emoji": "🔗",
+      "title": "Keys can allow safety alone",
+      "text": "A key can now allow Safety models without allowing other text models. Keys that already allow Text still allow both safety models. [Manage API keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        23935
+      ],
+      "kind": "api"
+    },
+    {
+      "emoji": "💡",
+      "title": "Community model owner alerts",
+      "text": "Community model owners now get separate Discord alerts when their models leave or return to the listing, or when repeated probes fail. Each alert covers only that owner's models.",
+      "prs": [
+        21838
+      ],
+      "kind": "product"
+    }
+  ],
+  "changelog": []
+}

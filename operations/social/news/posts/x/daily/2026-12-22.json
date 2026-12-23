@@ -1,0 +1,14 @@
+{
+  "platform": "x",
+  "scope": "daily",
+  "date": "2026-12-22",
+  "period_start": "2026-12-22",
+  "period_end": "2026-12-22",
+  "generated_at": "2026-12-23T06:07:55.981353+00:00",
+  "images": [
+    {
+      "url": "https://media.pollinations.ai/215d533b5fe9ca75d0ade7914cd96b7c34c3e2af571289d69019f05831e7b24e"
+    }
+  ],
+  "text": "Added Claude Sonnet 5.6 with image input, tools and adaptive reasoning. Bedrock Guardrails and Qwen3Guard now have a separate Safety category, with keys that can allow safety checks without granting access to other text models."
+}

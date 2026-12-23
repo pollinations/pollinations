@@ -20,11 +20,6 @@
       "required": [
         "deploy-applications.yml:Deploy operations/dashboards/economics"
       ]
-    },
-    "24121": {
-      "merge_sha": "14b16dacea7b9a7d31b79bfbb85c7e3af14d90ff",
-      "merged_at": "2026-12-23T21:34:01Z",
-      "required": []
     }
   },
   "production": "514af5a9d439f121c6b61dca5489b3e5a77bef69",

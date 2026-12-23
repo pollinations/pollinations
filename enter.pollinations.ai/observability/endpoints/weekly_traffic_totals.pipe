@@ -1,9 +1,10 @@
 DESCRIPTION >
-    Weekly requests and compute cost across every traffic group, with the
-    legacy part split out. KPI reads it for cash coverage (Stripe cash is
+    Weekly requests and compute cost across every traffic group except
+    abuse, with the legacy part split out. KPI reads it for cash coverage (Stripe cash is
     company-wide, so its cost side must be too) and the legacy migration row.
     Supports start_date param for single-week queries to avoid Tinybird timeouts.
 
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE weekly_traffic_totals_node
@@ -19,8 +20,10 @@ SQL >
         ) AS request_cost
     SELECT
         formatDateTime(toStartOfWeek(start_time, 1), '%Y-%m-%d') AS week,
-        count() AS total_requests,
-        countIf(traffic_group = 'legacy') AS legacy_requests,
+        -- A safety fee's receipt adds cost, not a request.
+        countIf(event_type != 'safety.scan') AS total_requests,
+        countIf(traffic_group = 'legacy' AND event_type != 'safety.scan')
+            AS legacy_requests,
         sum(request_cost) AS total_cost_usd,
         sumIf(request_cost, traffic_group = 'legacy') AS legacy_cost_usd
     FROM generation_events_classified
@@ -32,6 +35,7 @@ SQL >
         start_time >= now() - INTERVAL {{Int32(weeks_back, 12)}} WEEK
         {% end %}
         AND is_final  -- one row per request; attempts counted separately
+        AND traffic_group != 'abuse'
     GROUP BY week
     ORDER BY week ASC
 

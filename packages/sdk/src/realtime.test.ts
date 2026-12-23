@@ -66,6 +66,26 @@ describe("realtimeUrl", () => {
         expect(url.pathname).toBe("/v1/realtime");
     });
 
+    it("preserves ws:// and wss:// base URL protocols", () => {
+        const ws = new URL(
+            realtimeUrl({
+                apiKey: "sk_test",
+                baseUrl: "ws://localhost:8788",
+            }),
+        );
+        expect(ws.protocol).toBe("ws:");
+        expect(ws.pathname).toBe("/v1/realtime");
+
+        const wss = new URL(
+            realtimeUrl({
+                apiKey: "sk_test",
+                baseUrl: "wss://proxy.example.com",
+            }),
+        );
+        expect(wss.protocol).toBe("wss:");
+        expect(wss.pathname).toBe("/v1/realtime");
+    });
+
     it("keeps the path prefix of a base URL", () => {
         const url = new URL(
             realtimeUrl({

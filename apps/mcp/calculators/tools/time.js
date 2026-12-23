@@ -8,7 +8,7 @@ const timestamp = z
     .min(1)
     .max(100)
     .regex(
-        /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/,
+        /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/,
     )
     .describe("ISO date/time; include Z or an offset for an absolute instant");
 const zone = z
@@ -63,7 +63,7 @@ export const timeTools = [
         {
             start: timestamp,
             changes: z
-                .object(
+                .strictObject(
                     Object.fromEntries(
                         [
                             "years",
@@ -97,6 +97,14 @@ export const timeTools = [
                 throw new Error(
                     "changes needs at least one unit, for example { days: 1 }",
                 );
+            const changeValues = Object.values(changes ?? {}).filter(
+                (value) => value !== undefined,
+            );
+            if (
+                changeValues.some((value) => value > 0) &&
+                changeValues.some((value) => value < 0)
+            )
+                throw new Error("changes values must have the same sign");
             const from = instant(start).toZonedDateTimeISO("UTC");
             if (end !== undefined) {
                 const to = instant(end).toZonedDateTimeISO("UTC");

@@ -25,10 +25,10 @@ function parseInteger(value, operand) {
 
 // Decimal digits in |base| ** exponent, without building the value. Counting the
 // base's digits times the exponent rejects results that fit: 10**50001 has 50002
-// digits, not the 100002 that bound suggests. log10 of the leading digits plus the
-// trailing digits is accurate to about one part in 10**15, and consecutive powers
-// of an integer base differ by at least log10(2) in that product, so the floor is
-// exact for every power that can sit on the MAX_RESULT_DIGITS boundary.
+// digits, not the 100002 that bound suggests. The leading-digit logarithm
+// is approximate: near the digit cap the rounded product can straddle an integer.
+// Keep the cheap estimate for clearly oversized results and verify the exact
+// digit count in the one-digit ambiguity band.
 function estimatedDigits(base, exponent) {
     const magnitude = base < 0n ? -base : base;
     if (magnitude <= 1n) return 1;
@@ -78,11 +78,19 @@ function apply(operator, a, b) {
             // Checked before computing: 2**1000000 is about a megabyte of digits and takes
             // far longer to build than a caller expects to wait.
             const estimated = estimatedDigits(a, b);
-            if (estimated > MAX_RESULT_DIGITS)
+            if (estimated > MAX_RESULT_DIGITS + 1)
                 throw new Error(
                     `the result would have roughly ${estimated} digits, over the ${MAX_RESULT_DIGITS} limit.`,
                 );
-            return a ** b;
+            const result = a ** b;
+            if (estimated >= MAX_RESULT_DIGITS) {
+                const digits = result.toString().length - Number(result < 0n);
+                if (digits > MAX_RESULT_DIGITS)
+                    throw new Error(
+                        `the result would have ${digits} digits, over the ${MAX_RESULT_DIGITS} limit.`,
+                    );
+            }
+            return result;
         }
         case "gcd":
             return gcd(a, b);

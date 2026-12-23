@@ -1,7 +1,7 @@
 import { UpstreamError } from "@shared/error.ts";
 import debug from "debug";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
-import type { ImageParams } from "../params.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
+import type { ImageParams, MediaQuoteParams } from "../params.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { toDataUri } from "../utils/imageDownload.ts";
@@ -9,14 +9,12 @@ import {
     runReplicatePrediction,
     toReplicateUpstreamError,
 } from "../utils/replicateClient.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
 const logOps = debug("pollinations:seedance-2.5:ops");
 const logError = debug("pollinations:seedance-2.5:error");
 const MODEL = "bytedance/seedance-2.5";
 const DURATION = 4;
-// Edits and extensions can take longer than the default 6 minutes. Stay
-// under the 15-minute Durable Object alarm limit so the result gets cached.
-const PREDICTION_DEADLINE_MINUTES = 14;
 const ASPECT_RATIOS = ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9"] as const;
 
 interface Seedance25Input {
@@ -33,10 +31,21 @@ interface Seedance25Input {
     reference_audios?: string[];
 }
 
+/**
+ * Replicate's video edit mode needs "adaptive" and duration -1. Edit,
+ * extension and motion transfer all look alike here, so with a reference
+ * video "adaptive" lets the model pick the length for all three. The price
+ * quote uses it too.
+ */
+export const seedance25PicksLength = (
+    params: Pick<MediaQuoteParams, "reference_videos" | "aspectRatio">,
+) =>
+    !!params.reference_videos?.length &&
+    (params.aspectRatio ?? "adaptive") === "adaptive";
+
 function resolveAspectRatio(safeParams: ImageParams): string {
+    if (seedance25PicksLength(safeParams)) return "adaptive";
     if (safeParams.aspectRatio) return safeParams.aspectRatio;
-    // Unless the caller chose a ratio, a reference video means an edit.
-    if (safeParams.reference_videos?.length) return "adaptive";
     if (!safeParams.dimensionsExplicit) return "16:9";
     return closestRatioLogSpace(
         safeParams.width,
@@ -48,18 +57,14 @@ function resolveAspectRatio(safeParams: ImageParams): string {
 export async function callSeedance25API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     // params.ts limits resolution to the registry's list (480p, 720p).
     const resolution = (safeParams.resolution ??
         "480p") as Seedance25Input["resolution"];
 
     const images = safeParams.image ?? [];
     const aspectRatio = resolveAspectRatio(safeParams);
-    // Replicate's video edit mode needs "adaptive" and duration -1. Edit,
-    // extension and motion transfer all look alike here, so with a reference
-    // video "adaptive" lets the model pick the length for all three.
-    const autoDuration =
-        aspectRatio === "adaptive" && !!safeParams.reference_videos?.length;
+    const autoDuration = seedance25PicksLength(safeParams);
 
     const input: Seedance25Input = {
         prompt,
@@ -89,7 +94,6 @@ export async function callSeedance25API(
         const result = await runReplicatePrediction<Seedance25Input, string>({
             model: MODEL,
             input,
-            predictionDeadlineMinutes: PREDICTION_DEADLINE_MINUTES,
         });
         videoUrl = result.output;
         actualDurationSeconds = result.videoOutputDurationSeconds;
@@ -102,24 +106,21 @@ export async function callSeedance25API(
             });
         }
         logOps("prediction succeeded", {
-            id: result.id,
             predictTimeSeconds: result.predictTimeSeconds,
             videoOutputDurationSeconds: actualDurationSeconds,
         });
     } catch (error) {
-        logError("prediction failed", error);
+        logError("prediction failed");
         throw toReplicateUpstreamError(error, "Seedance 2.5 generation failed");
     }
 
     const videoResponse = await fetchUpstream(videoUrl, {
         errorLabel: "Failed to download Seedance 2.5 output video",
     });
-    const buffer = Buffer.from(await videoResponse.arrayBuffer());
     const billedDuration = actualDurationSeconds ?? DURATION;
 
     return {
-        buffer,
-        mimeType: "video/mp4",
+        ...videoBody(videoResponse),
         durationSeconds: billedDuration,
         trackingData: {
             actualModel: "bytedance/seedance-2.5",

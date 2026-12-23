@@ -20,6 +20,12 @@ const H3_MAX_TURBO_TEXT_ENDPOINT =
     "https://queue.fal.run/minimax/h3-max-turbo/text-to-video";
 const H3_MAX_TURBO_IMAGE_ENDPOINT =
     "https://queue.fal.run/minimax/h3-max-turbo/image-to-video";
+const H3_MAX_TURBO_R2V_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max-turbo/reference-to-video";
+const H3_MAX_EXTEND_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max/extend-video";
+const H3_MAX_TURBO_EXTEND_ENDPOINT =
+    "https://queue.fal.run/minimax/h3-max-turbo/extend-video";
 const STATUS_URL = "https://queue.fal.run/minimax/h3/requests/test/status";
 const RESULT_URL = "https://queue.fal.run/minimax/h3/requests/test";
 const VIDEO_URL = "https://fal.media/minimax-h3-test.mp4";
@@ -85,7 +91,10 @@ function mockH3Fetch(
                 href === H3_MAX_IMAGE_ENDPOINT ||
                 href === H3_MAX_R2V_ENDPOINT ||
                 href === H3_MAX_TURBO_TEXT_ENDPOINT ||
-                href === H3_MAX_TURBO_IMAGE_ENDPOINT
+                href === H3_MAX_TURBO_IMAGE_ENDPOINT ||
+                href === H3_MAX_TURBO_R2V_ENDPOINT ||
+                href === H3_MAX_EXTEND_ENDPOINT ||
+                href === H3_MAX_TURBO_EXTEND_ENDPOINT
             ) {
                 return Response.json({
                     status_url: STATUS_URL,
@@ -155,7 +164,7 @@ describe("callMinimaxH3API", () => {
                 seed: 42,
             },
         });
-        expect(result.buffer).toEqual(Buffer.from(VIDEO_BYTES));
+        expect(await new Response(result.stream).bytes()).toEqual(VIDEO_BYTES);
         expect(result.mimeType).toBe("video/mp4");
         expect(result.durationSeconds).toBe(5);
         expect(result.trackingData).toEqual({
@@ -216,8 +225,10 @@ describe("callMinimaxH3MaxTurboAPI", () => {
                     prompt_expansion_mode: "balanced",
                 },
             });
+            expect(await new Response(result.stream).bytes()).toEqual(
+                VIDEO_BYTES,
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from(VIDEO_BYTES),
                 mimeType: "video/mp4",
                 durationSeconds: duration,
                 trackingData: {
@@ -390,17 +401,96 @@ describe("callMinimaxH3MaxTurboAPI", () => {
         });
     });
 
-    it("rejects when reference media is provided", async () => {
-        await expect(
-            callMinimaxH3MaxTurboAPI("a reference prompt", {
-                ...baseParams,
-                model: "minimax/minimax-h3-max-turbo",
-                reference_images: ["https://media.pollinations.ai/ref.png"],
-            }),
-        ).rejects.toMatchObject({
-            status: 400,
-            message: "MiniMax H3 Max Turbo does not support reference media",
+    it("sends reference media to the Turbo r2v route and bills its units", async () => {
+        const requests: ProviderRequest[] = [];
+        mockH3Fetch(requests, "COMPLETED", "5", 0.05);
+        const refImage = "https://media.pollinations.ai/ref.png";
+
+        const result = await callMinimaxH3MaxTurboAPI("Image 1 waves", {
+            ...baseParams,
+            model: "minimax/minimax-h3-max-turbo",
+            task_type: "reference",
+            reference_images: [refImage],
         });
+
+        expect(requests.find((request) => request.body)).toEqual({
+            url: H3_MAX_TURBO_R2V_ENDPOINT,
+            body: {
+                prompt: "Image 1 waves",
+                duration: 5,
+                resolution: "480P",
+                aspect_ratio: "16:9",
+                seed: 42,
+                enable_safety_checker: true,
+                prompt_expansion_mode: "balanced",
+                reference_image_urls: [refImage],
+            },
+        });
+        expect(requests[0].url).toContain(
+            "endpoint_id=minimax%2Fh3-max-turbo%2Freference-to-video",
+        );
+        expect(result.trackingData.providerBilling).toEqual({
+            units: 5,
+            unitCost: 0.05,
+        });
+    });
+});
+
+describe("MiniMax H3 Max extend", () => {
+    const source = "https://media.pollinations.ai/source.mp4";
+    const voice = "https://media.pollinations.ai/voice.mp3";
+
+    it.each([
+        [callMinimaxH3MaxAPI, "minimax/minimax-h3-max", H3_MAX_EXTEND_ENDPOINT],
+        [
+            callMinimaxH3MaxTurboAPI,
+            "minimax/minimax-h3-max-turbo",
+            H3_MAX_TURBO_EXTEND_ENDPOINT,
+        ],
+    ] as const)(
+        "sends the source and new-footage duration to the extend endpoint (%#)",
+        async (call, model, endpoint) => {
+            const requests: ProviderRequest[] = [];
+            mockH3Fetch(requests);
+
+            const result = await call("the dog runs off", {
+                ...baseParams,
+                model,
+                duration: 10,
+                aspectRatio: undefined,
+                task_type: "extend",
+                reference_videos: [source],
+                reference_audios: [voice],
+            });
+
+            expect(requests.find((request) => request.body)).toEqual({
+                url: endpoint,
+                body: {
+                    prompt: "the dog runs off",
+                    video_url: source,
+                    duration: 10,
+                    resolution: "480P",
+                    seed: 42,
+                    enable_safety_checker: true,
+                    reference_audio_urls: [voice],
+                },
+            });
+            expect(result.trackingData.providerBilling).toEqual({
+                units: 5,
+                unitCost: 0.025,
+            });
+        },
+    );
+
+    it("rejects extend with more than the source video", async () => {
+        await expect(
+            callMinimaxH3MaxAPI("more", {
+                ...baseParams,
+                model: "minimax/minimax-h3-max",
+                task_type: "extend",
+                reference_videos: [source, source],
+            }),
+        ).rejects.toMatchObject({ status: 400 });
     });
 });
 
@@ -444,8 +534,10 @@ describe("callMinimaxH3MaxAPI", () => {
                     prompt_expansion_mode: "balanced",
                 },
             });
+            expect(await new Response(result.stream).bytes()).toEqual(
+                VIDEO_BYTES,
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from(VIDEO_BYTES),
                 mimeType: "video/mp4",
                 durationSeconds: duration,
                 trackingData: {

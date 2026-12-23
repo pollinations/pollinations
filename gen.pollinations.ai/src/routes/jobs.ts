@@ -45,19 +45,13 @@ function jobBody(c: Context<Env>, id: string, record: AsyncJobRecord) {
 
 async function ownedJob(c: Context<Env>, id: string): Promise<AsyncJobRecord> {
     const userId = c.var.auth.requireUser().id;
-    // Records written before GenerationCoordinatorV2 live in the old
-    // namespace until they expire, 24 hours after completion.
-    const job =
-        (await c.env.GENERATION_COORDINATOR.getByName(id).status(userId)) ??
-        (await c.env.GENERATION_COORDINATOR_LEGACY?.getByName(id).status(
-            userId,
-        ));
+    const job = await c.env.GENERATION_COORDINATOR.getByName(id).status(userId);
     if (!job) throw new HTTPException(404, { message: "Job not found" });
     return job;
 }
 
 const description =
-    "Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests share one upstream generation and one charge. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.";
+    "Submit an image, video, audio or 3D generation with `Prefer: respond-async`. An uncached request returns 202 with a job id and Location. Poll this endpoint (Retry-After: 5), then download the result. Identical requests made with the same API key share one upstream generation and one generation charge; each submission may pay its own safety fee. Only accounts that submitted that job can read it; the job record expires 24 hours after completion. A cached submit can return the media directly with HTTP 200.";
 
 export const jobRoutes = new Hono<Env>()
     .use("/v1/jobs/*", edgeRateLimit)

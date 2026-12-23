@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 import {
     Client,
@@ -9,6 +10,7 @@ import {
     MCP_USAGE_HEADERS,
 } from "../../../shared/registry/mcp.ts";
 import { runFfmpeg, runFfprobe } from "./container-runtime.js";
+import { FFMPEG_MAX_MEDIA_BYTES, FFMPEG_MAX_RUN_MS } from "./ffmpeg.js";
 import { createWorker } from "./worker.js";
 
 const SOURCE = "https://media.pollinations.ai/source";
@@ -25,6 +27,7 @@ function createHarness(options = {}) {
     };
     const container = {
         async run(inputs, args, outputExtension, deadlineMs) {
+            calls.deadlineMs = deadlineMs;
             calls.run.push({
                 inputs: await Promise.all(
                     inputs.map(
@@ -36,7 +39,6 @@ function createHarness(options = {}) {
                 ),
                 args,
                 outputExtension,
-                deadlineMs,
             });
             return (
                 options.runResult ?? {
@@ -48,9 +50,9 @@ function createHarness(options = {}) {
             );
         },
         async probe(input, deadlineMs) {
+            calls.deadlineMs = deadlineMs;
             calls.probe.push({
                 input: new Uint8Array(await new Response(input).arrayBuffer()),
-                deadlineMs,
             });
             return (
                 options.probeResult ?? {
@@ -130,39 +132,59 @@ async function connect(worker, env, calls) {
     return client;
 }
 
-test("runs FFmpeg from the directory containing downloaded inputs", async () => {
+test("runs FFmpeg in the input directory and reports the file size limit", async (t) => {
+    t.mock.timers.enable({ apis: ["Date"], now: 1_000 });
     const execCalls = [];
     const runtime = {
         running: true,
         async exec(command, options = {}) {
             execCalls.push({ command, options });
-            if (command[0] === "tee") {
+            if (command[3] === "tee") {
+                t.mock.timers.tick(2_000);
                 return {
                     exitCode: Promise.resolve(0),
                     stderr: new Blob([]).stream(),
                 };
             }
-            if (command[0] === "ffmpeg") {
+            if (command[3] === "prlimit") {
                 return {
-                    exitCode: Promise.resolve(1),
-                    stderr: new Blob(["test failure"]).stream(),
-                    kill() {},
+                    exitCode: Promise.resolve(153),
+                    stderr: new Blob([]).stream(),
                 };
             }
             assert.fail(`Unexpected command: ${command.join(" ")}`);
         },
     };
 
-    await runFfmpeg(
+    const result = await runFfmpeg(
         runtime,
         () => undefined,
         [new Blob([new Uint8Array([1, 2, 3])]).stream()],
         ["-i", "input0"],
         "mp4",
-        Date.now() + 1_000,
+        Date.now() + 10_000,
     );
 
-    assert.equal(execCalls[1].command[0], "ffmpeg");
+    assert.deepEqual(result, {
+        ok: false,
+        stderr: "FFmpeg output exceeds 100 MB",
+    });
+    assert.deepEqual(execCalls[0].command.slice(0, 4), [
+        "timeout",
+        "--signal=KILL",
+        "15",
+        "tee",
+    ]);
+    // The two seconds spent saving the input count against the same deadline.
+    assert.deepEqual(execCalls[1].command.slice(0, 7), [
+        "timeout",
+        "--signal=KILL",
+        "13",
+        "prlimit",
+        `--fsize=${FFMPEG_MAX_MEDIA_BYTES}`,
+        "--",
+        "ffmpeg",
+    ]);
     assert.equal(execCalls[1].options.cwd, "/work");
 });
 
@@ -172,13 +194,13 @@ test("runs ffprobe against the downloaded input and parses its JSON output", asy
         running: true,
         async exec(command, options = {}) {
             execCalls.push({ command, options });
-            if (command[0] === "tee") {
+            if (command[3] === "tee") {
                 return {
                     exitCode: Promise.resolve(0),
                     stderr: new Blob([]).stream(),
                 };
             }
-            if (command[0] === "ffprobe") {
+            if (command[3] === "ffprobe") {
                 return {
                     exitCode: Promise.resolve(0),
                     stdout: new Blob([
@@ -188,7 +210,6 @@ test("runs ffprobe against the downloaded input and parses its JSON output", asy
                         }),
                     ]).stream(),
                     stderr: new Blob([]).stream(),
-                    kill() {},
                 };
             }
             assert.fail(`Unexpected command: ${command.join(" ")}`);
@@ -201,7 +222,8 @@ test("runs ffprobe against the downloaded input and parses its JSON output", asy
         Date.now() + 1_000,
     );
 
-    assert.equal(execCalls[1].command[0], "ffprobe");
+    assert.equal(execCalls[1].command[0], "timeout");
+    assert.equal(execCalls[1].command[3], "ffprobe");
     assert.equal(execCalls[1].options.cwd, "/work");
     assert.deepEqual(result, {
         ok: true,
@@ -213,22 +235,32 @@ test("runs ffprobe against the downloaded input and parses its JSON output", asy
     });
 });
 
+test("does not start an unbounded input write after the container deadline", async () => {
+    await assert.rejects(
+        runFfprobe(
+            { exec: () => assert.fail("expired input started") },
+            new ReadableStream(),
+            Date.now() - 5_000,
+        ),
+        /deadline exceeded/,
+    );
+});
+
 test("reports an ffprobe failure instead of throwing on bad input", async () => {
     const runtime = {
         running: true,
         async exec(command) {
-            if (command[0] === "tee") {
+            if (command[3] === "tee") {
                 return {
                     exitCode: Promise.resolve(0),
                     stderr: new Blob([]).stream(),
                 };
             }
-            if (command[0] === "ffprobe") {
+            if (command[3] === "ffprobe") {
                 return {
                     exitCode: Promise.resolve(1),
                     stdout: new Blob([]).stream(),
                     stderr: new Blob(["Invalid data found"]).stream(),
-                    kill() {},
                 };
             }
             assert.fail(`Unexpected command: ${command.join(" ")}`);
@@ -400,6 +432,120 @@ test("caps FFmpeg at 128 sources before fetching or executing", async () => {
         await client.close();
     }
 });
+
+test("rejects inputs that leave no room for one full output before billing", async () => {
+    const { calls, env, worker } = createHarness({
+        fetchImpl: async () =>
+            new Response(new ReadableStream(), {
+                headers: { "Content-Length": String(FFMPEG_MAX_MEDIA_BYTES) },
+            }),
+    });
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "runFfmpeg",
+        arguments: {
+            sources: Array(38).fill(SOURCE),
+            args: ["-i", "input0"],
+            outputExtension: "mp4",
+        },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /Combined sources/);
+    assert.equal(calls.destroy, 0);
+    assert.equal(
+        calls.responses.at(-1).headers.has(MCP_USAGE_HEADERS.cost),
+        false,
+    );
+    await client.close();
+});
+
+test("a missing source aborts other fetches before starting a container", async () => {
+    let sibling;
+    const { calls, env, worker } = createHarness({
+        fetchImpl: async (url, { signal }) => {
+            if (url.toString() === SECOND_SOURCE)
+                return new Response(null, { status: 404 });
+            sibling = signal;
+            return new Promise((_, reject) =>
+                signal.addEventListener("abort", () => reject(signal.reason)),
+            );
+        },
+    });
+    const client = await connect(worker, env, calls);
+    const result = await client.callTool({
+        name: "runFfmpeg",
+        arguments: {
+            sources: [SOURCE, SECOND_SOURCE],
+            args: ["-i", "input0"],
+            outputExtension: "mp4",
+        },
+    });
+    assert.match(result.content[0].text, /Source returned HTTP 404/);
+    assert.equal(sibling.aborted, true);
+    assert.equal(calls.destroy, 0);
+    assert.equal(
+        calls.responses.at(-1).headers.has(MCP_USAGE_HEADERS.cost),
+        false,
+    );
+    await client.close();
+});
+
+for (const stage of [
+    "headers",
+    "body",
+    "body after slow headers",
+    "FFmpeg input",
+]) {
+    test(`aborts stalled source ${stage} and bills only active containers`, async (t) => {
+        const started = Promise.withResolvers();
+        const delay =
+            stage === "body after slow headers" ? FFMPEG_MAX_RUN_MS - 1 : 0;
+        const { calls, env, worker } = createHarness({
+            fetchImpl: async (_, { signal }) => {
+                started.resolve(signal);
+                if (stage === "headers") return new Promise(() => {});
+                if (delay)
+                    await new Promise((resolve) => setTimeout(resolve, delay));
+                return new Response(new ReadableStream(), {
+                    headers: { "Content-Length": "3" },
+                });
+            },
+        });
+        const client = await connect(worker, env, calls);
+        t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_000 });
+        const pending = client.callTool(
+            stage === "FFmpeg input"
+                ? {
+                      name: "runFfmpeg",
+                      arguments: {
+                          sources: [SOURCE],
+                          args: ["-i", "input0"],
+                          outputExtension: "mp4",
+                      },
+                  }
+                : { name: "probeMedia", arguments: { source: SOURCE } },
+            { timeout: FFMPEG_MAX_RUN_MS * 2 },
+        );
+        const signal = await started.promise;
+        t.mock.timers.tick(delay);
+        await new Promise((resolve) => setImmediate(resolve));
+        if (stage !== "headers")
+            assert.equal(calls.deadlineMs, 1_000 + FFMPEG_MAX_RUN_MS);
+        assert.equal(signal.aborted, false);
+        t.mock.timers.tick(FFMPEG_MAX_RUN_MS - delay);
+        const result = await pending;
+        assert.equal(result.isError, true);
+        assert.match(result.content[0].text, /deadline exceeded/);
+        assert.equal(signal.aborted, true);
+        assert.equal(calls.destroy, stage === "headers" ? 0 : 1);
+        const headers = calls.responses.at(-1).headers;
+        assert.equal(
+            headers.get(MCP_USAGE_HEADERS.status),
+            stage === "headers" ? null : "504",
+        );
+        await client.close();
+    });
+}
 
 test("revalidates public HTTPS redirects", async () => {
     const redirectedSource = "https://cdn.example.com/source.mp4";
@@ -594,4 +740,15 @@ test("reports usage for executed failures", async () => {
         assert.equal(calls.destroy, 1);
         await client.close();
     }
+});
+
+test("enables global_fetch_strictly_public in wrangler.jsonc to enforce public-only egress", () => {
+    const config = JSON.parse(
+        readFileSync(new URL("./wrangler.jsonc", import.meta.url), "utf8"),
+    );
+    assert.ok(
+        Array.isArray(config.compatibility_flags) &&
+            config.compatibility_flags.includes("global_fetch_strictly_public"),
+        "apps/mcp/ffmpeg/wrangler.jsonc must enable global_fetch_strictly_public",
+    );
 });

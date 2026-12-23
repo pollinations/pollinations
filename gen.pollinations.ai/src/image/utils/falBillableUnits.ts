@@ -27,13 +27,14 @@ export async function falUnitPrice(
             errorLabel: "Fal pricing lookup failed",
         },
     );
-    const { prices } = (await response.json()) as {
+    const body = (await response.json()) as {
         prices?: {
             endpoint_id: string;
             unit_price: number;
             currency: string;
         }[];
-    };
+    } | null;
+    const prices = body?.prices;
     const price = prices?.find((price) => price.endpoint_id === endpointId);
     if (
         price?.currency !== "USD" ||

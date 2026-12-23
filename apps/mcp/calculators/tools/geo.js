@@ -47,6 +47,14 @@ function round(value, digits) {
 }
 
 function angularDistance(from, to) {
+    // The two antimeridian spellings and all longitudes at a pole
+    // can denote the same point. Avoid a floating-point residual distance.
+    if (
+        from.latitude === to.latitude &&
+        (Math.abs(from.latitude) === 90 ||
+            Math.abs(to.longitude - from.longitude) === 360)
+    )
+        return 0;
     const deltaLat = radians(to.latitude - from.latitude);
     const deltaLon = radians(to.longitude - from.longitude);
     const a =
@@ -116,7 +124,9 @@ export const geoTools = [
                 kilometers: round(kilometers, 3),
                 miles: round(kilometers / KM_PER_MILE, 3),
                 nautical_miles: round(kilometers / KM_PER_NAUTICAL_MILE, 3),
-                initial_bearing_degrees: antipodal ? null : round(bearing, 1),
+                initial_bearing_degrees: antipodal
+                    ? null
+                    : round(bearing, 1) % 360,
                 compass: antipodal ? null : compassPoint(bearing),
                 midpoint: antipodal ? null : midpoint(from, to),
             };

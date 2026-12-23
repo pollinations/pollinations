@@ -16,6 +16,7 @@ import {
     generateEmbeddings,
     getEmbeddingProviderModelId,
 } from "@/embeddings/handler.ts";
+import { hasImageInput } from "@/embeddings/input.ts";
 import type { Env } from "@/env.ts";
 import { handleImagePrompt } from "@/image/handler.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
@@ -27,7 +28,7 @@ import {
     handleSimpleTextLocal,
     handleTextContentLocal,
 } from "@/text/handler.ts";
-import { withModelFallbackResponse } from "../fallback.ts";
+import { skipsModel, withModelFallbackResponse } from "../fallback.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { assertStreamContentType } from "../utils/upstream-response.ts";
 import { textAttemptCost } from "../utils/wallet-hold.ts";
@@ -58,7 +59,32 @@ export const textBodyLimit = bodyLimit({
     maxSize: 32 * 1024 * 1024,
     onError: () => {
         throw new HTTPException(413, {
-            message: "Request body exceeds the 32 MiB limit",
+            message:
+                "Request body exceeds the 32 MiB limit. Pass large images, audio or files as URLs: upload them with `polli upload <file>` or POST https://media.pollinations.ai/upload.",
+        });
+    },
+});
+
+// Speech and 3D take text and media URLs only; valid bodies stay far below
+// 1 MiB.
+export const urlOnlyBodyLimit = bodyLimit({
+    maxSize: 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message:
+                "Request body exceeds the 1 MiB limit. Shorten the text, and pass reference audio or images as URLs: upload them with `polli upload <file>` or POST https://media.pollinations.ai/upload.",
+        });
+    },
+});
+
+// Audio uploads go up to 50 MB; the extra MiB leaves room for the multipart
+// fields.
+export const mediaBodyLimit = bodyLimit({
+    maxSize: 51 * 1024 * 1024,
+    onError: () => {
+        throw new HTTPException(413, {
+            message:
+                "Request body exceeds the 51 MiB limit. Audio uploads must be 50 MB or smaller: compress the file or split it into shorter parts.",
         });
     },
 });
@@ -205,7 +231,22 @@ export async function generateEmbeddingsResponse(
             );
         },
         c.var.track?.attempts,
-        (candidate) => requireModelAttemptAccess(c, candidate),
+        async (candidate) => {
+            // A text-only provider route skips image input without an upstream
+            // call. Caller-listed models keep their own 400.
+            if (
+                candidate.definition?.fallbackOnly === true &&
+                !candidate.definition.inputModalities?.includes("image") &&
+                hasImageInput(requestBody.input)
+            ) {
+                throw skipsModel(
+                    new UpstreamError(400, {
+                        message: `${candidate.id} supports text input only`,
+                    }),
+                );
+            }
+            return requireModelAttemptAccess(c, candidate);
+        },
     );
 }
 

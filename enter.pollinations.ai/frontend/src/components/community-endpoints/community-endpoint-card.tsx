@@ -29,6 +29,7 @@ import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { EndpointHealth } from "./endpoint-health.tsx";
 import {
     type CommunityEndpoint,
+    effectiveEndpointRpm,
     type ManagedAgent,
     openWebUiTestableModelId,
     type ProxyCommunityEndpoint,
@@ -53,6 +54,7 @@ export function CommunityEndpointCard({
     onEdit,
     onDelete,
 }: CommunityEndpointCardProps) {
+    const rpm = effectiveEndpointRpm(endpoint);
     const isPublic = endpoint.visibility === "public";
     const isAgent = endpoint.type !== "proxy";
     const filteredByReliability = isPublic && health?.listed === false;
@@ -156,8 +158,9 @@ export function CommunityEndpointCard({
 
             {endpoint.type === "proxy" && !isPublic && (
                 <p className="mt-3 px-2 text-sm text-theme-text-muted">
-                    Private calls are free. Your prices, accepted balance, and
-                    fallbacks are saved for when you publish.
+                    Private calls cost $0 for generation; safety fees still
+                    apply. Your prices, accepted balance, and fallbacks are
+                    saved for when you publish.
                 </p>
             )}
 
@@ -230,11 +233,11 @@ export function CommunityEndpointCard({
                                 value={endpoint.upstreamModel}
                             />
                         )}
-                        {endpoint.perUserRpm !== null && (
+                        {rpm !== null && (
                             <CommunityDetailRow
                                 icon={<TerminalIcon className="h-3.5 w-3.5" />}
                                 label="Per-user limit"
-                                value={`${endpoint.perUserRpm} RPM/user`}
+                                value={`${rpm} RPM/user`}
                             />
                         )}
                     </>
@@ -342,7 +345,7 @@ function CommunityDetailRow({
                     <CopyButton
                         value={copyValue}
                         aria-label={copyLabel}
-                        className="inline-flex shrink-0 items-center justify-center rounded-md p-1 text-theme-text-muted transition-colors hover:bg-theme-fill-wash hover:text-theme-text-strong"
+                        className="inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-md p-1 text-theme-text-muted transition-colors hover:bg-theme-fill-wash hover:text-theme-text-strong"
                     >
                         {(copied: boolean) => (
                             <CopyStateIcon

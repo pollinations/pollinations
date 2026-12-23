@@ -62,6 +62,42 @@ describe("hostname redirects", () => {
     });
 });
 
+describe("well-known discovery delegation", () => {
+    test.each([
+        ["GET", "/.well-known/api-catalog"],
+        ["HEAD", "/.well-known/api-catalog"],
+        ["GET", "/.well-known/agent-skills/index.json"],
+        ["HEAD", "/.well-known/agent-skills/index.json"],
+        ["GET", "/.well-known/agent-skills/polli/SKILL.md"],
+        ["HEAD", "/.well-known/agent-skills/polli/SKILL.md"],
+    ])("redirects %s %s to gen", async (method, path) => {
+        const fetchAsset = vi.fn();
+        const response = await worker.fetch(
+            new Request(`https://pollinations.ai${path}`, { method }),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(308);
+        expect(response.headers.get("Location")).toBe(
+            `https://gen.pollinations.ai${path}`,
+        );
+        expect(fetchAsset).not.toHaveBeenCalled();
+    });
+
+    test("leaves other methods to the asset layer", async () => {
+        const fetchAsset = vi.fn(async () => new Response("", { status: 405 }));
+        const response = await worker.fetch(
+            new Request("https://pollinations.ai/.well-known/api-catalog", {
+                method: "POST",
+            }),
+            { ASSETS: { fetch: fetchAsset } },
+        );
+
+        expect(response.status).toBe(405);
+        expect(fetchAsset).toHaveBeenCalledOnce();
+    });
+});
+
 test("legal files on the canonical host pass through unchanged", async () => {
     const file = new Response("# Privacy", {
         headers: { "Content-Type": "text/markdown; charset=utf-8" },
@@ -320,7 +356,10 @@ describe("markdown for agents", () => {
         "text/markdown;q=0.000, */*;q=1",
         "text/markdown-other",
         "text/html",
-    ])("keeps HTML when Markdown is not accepted: %s", async (accept) => {
+        "text/markdown;q=0.1, text/html;q=1",
+        "text/html, text/markdown;q=0.5",
+        "text/markdown;q=0.5, */*;q=1",
+    ])("keeps HTML when Markdown is not preferred: %s", async (accept) => {
         const response = await worker.fetch(
             new Request("https://pollinations.ai/", { headers: { accept } }),
             { ASSETS: { fetch: async () => htmlAsset() } },

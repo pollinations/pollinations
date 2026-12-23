@@ -37,7 +37,7 @@ export const lifecycleTools = [
                 .string()
                 .trim()
                 .toLowerCase()
-                .regex(/^[a-z0-9][a-z0-9.+-]{0,63}$/)
+                .regex(/^[a-z0-9][a-z0-9.+_-]{0,63}$/)
                 .describe(
                     "endoflife.date product slug such as `nodejs`, `python`, `ubuntu` or `postgresql`",
                 ),

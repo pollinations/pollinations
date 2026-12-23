@@ -8,6 +8,7 @@ DESCRIPTION >
     MCP covers receipt-emitting tools (Exa, FFmpeg, Computer, Composio), including
     calls inside agents. Pollinations MCP and discovery calls are not recorded.
 
+TOKEN tinybird_kpi_read READ
 TOKEN tinybird_read READ
 
 NODE observed_agent_runs
@@ -17,6 +18,7 @@ SQL >
     FROM generation_events_classified
     WHERE
         traffic_group = 'regular'  -- exclude legacy, company operations and development tests
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND
         {% if defined(start_date) %}
         start_time >= toDate({{ String(start_date) }})
@@ -52,6 +54,7 @@ SQL >
     FROM generation_events_classified
     WHERE
         traffic_group = 'regular'  -- exclude legacy, company operations and development tests
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
         AND
         {% if defined(start_date) %}
         start_time >= toDate({{ String(start_date) }})

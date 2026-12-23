@@ -1,11 +1,21 @@
 import { UpstreamError } from "@shared/error.ts";
+import { openaiUsageToUsage } from "@shared/registry/usage-headers.ts";
 import { createParser } from "eventsource-parser";
-import { requireChatCompletionUsage } from "./chat/usage.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "../image/utils/contentModeration.ts";
+import {
+    CONTENT_FILTERED_MESSAGE,
+    requireChatCompletionUsage,
+} from "./chat/usage.ts";
+import { throwTextError } from "./errors.ts";
 import { genericOpenAIClient } from "./genericOpenAIClient.ts";
 import type {
     ChatCompletion,
     ChatMessage,
     OpenAIClientConfig,
+    ServiceError,
     TransformOptions,
 } from "./types.ts";
 
@@ -79,26 +89,48 @@ export async function callVercelSearch(
         config,
     );
     const searchUsage = requireUsage(search);
+    // Vercel has charged the search step, so a failure from here on bills it
+    // at the charge Vercel reported.
+    const searchCharge = {
+        billedUsage: openaiUsageToUsage(
+            searchUsage as Parameters<typeof openaiUsageToUsage>[0],
+        ),
+        billedOutput: search,
+    };
     const searchContent = search.choices?.[0]?.message?.content;
-    if (typeof searchContent !== "string" || !searchContent.trim())
-        throw new UpstreamError(502, {
-            message: "Vercel search returned no answer to format",
+    if (typeof searchContent !== "string" || !searchContent.trim()) {
+        // A blocked search is the provider's refusal, not a model failure.
+        const filtered =
+            search.choices?.[0]?.finish_reason === "content_filter";
+        throw new UpstreamError(filtered ? CONTENT_POLICY_STATUS : 502, {
+            message: filtered
+                ? CONTENT_FILTERED_MESSAGE
+                : "Vercel search returned no answer to format",
+            ...(filtered && { errorCode: CONTENT_POLICY_ERROR_CODE }),
             requestUrl: search.upstreamRequestUrl,
+            ...searchCharge,
         });
-    const result = await genericOpenAIClient(
-        [
-            ...messages,
-            {
-                role: "user",
-                content: `Format this search answer as JSON for the requested format. Preserve its facts and source URLs; do not invent facts or sources.\n${searchContent}`,
-            },
-        ],
-        { ...options, tools: undefined, tool_choice: undefined },
-        config,
-    );
+    }
+    let result: ChatCompletion;
+    try {
+        result = await genericOpenAIClient(
+            [
+                ...messages,
+                {
+                    role: "user",
+                    content: `Format this search answer as JSON for the requested format. Preserve its facts and source URLs; do not invent facts or sources.\n${searchContent}`,
+                },
+            ],
+            { ...options, tools: undefined, tool_choice: undefined },
+            config,
+        );
+        if (!result.stream)
+            result.usage = sumUsage(searchUsage, requireUsage(result));
+    } catch (thrown) {
+        throwTextError(thrown as ServiceError, searchCharge);
+    }
     const metadata = search.choices?.[0]?.message?.provider_metadata;
     if (!result.stream) {
-        result.usage = sumUsage(searchUsage, requireUsage(result));
         if (result.choices?.[0]?.message)
             result.choices[0].message.provider_metadata = metadata;
         return result;

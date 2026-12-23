@@ -2,10 +2,11 @@ import { getPublicOrigin } from "@shared/public-origin.ts";
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 
-export const SEO_TITLE = "Docs | pollinations.ai";
+export const SEO_TITLE =
+    "AI API Docs for Images, Text, Video and Audio | pollinations.ai";
 export const SEO_SHORT_TITLE = "Docs";
 export const SEO_DESCRIPTION =
-    "API docs for pollinations.ai. Generate images, text, audio, and video with easy APIs, model lists, authentication, and OpenAI-compatible endpoints.";
+    "Pollinations.ai API docs: OpenAI-compatible image, text, video, audio and embedding models, plus agents, MCP servers, sandboxes and site hosting.";
 export const SEO_THEME_COLOR = "#fef8eb";
 export const SEO_BACKGROUND_COLOR = "#110518";
 export const SEO_PATH = "/docs";

@@ -33,6 +33,7 @@ concurrency:
 
 jobs:
   posts:
+    if: github.event_name != 'workflow_dispatch' || github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       contents: write  # the delivery record on the news branch
@@ -43,7 +44,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.ref || 'main' }}
+          ref: main
 
       - uses: actions/setup-node@v5
         with:

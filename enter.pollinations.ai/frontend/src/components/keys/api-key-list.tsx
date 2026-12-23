@@ -9,6 +9,7 @@ import {
     InlineLink,
     KeyChip,
     KeyIcon,
+    NoMatches,
     PencilIcon,
     RefreshIcon,
     Section,
@@ -24,6 +25,7 @@ import type { FC } from "react";
 import { useState } from "react";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
+import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { ApiKeyDialog } from "./api-key-dialog.tsx";
 import { EditApiKeyDialog } from "./edit-api-key-dialog.tsx";
@@ -72,6 +74,8 @@ export const ApiKeyList: FC<
     const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
+    // Hidden at once: the list still holds them until its refresh lands.
+    const [deletedIds, setDeletedIds] = useState<string[]>([]);
     const [rotatingKey, setRotatingKey] = useState<ApiKey | null>(null);
     const [query, setQuery] = useState("");
     const [sort, setSort] = useState<KeySort>("created");
@@ -88,6 +92,7 @@ export const ApiKeyList: FC<
         setDeleteError(null);
         try {
             await onDelete(deletingKey.id);
+            setDeletedIds((ids) => [...ids, deletingKey.id]);
             setDeletingKey(null);
         } catch (error) {
             setDeleteError(
@@ -103,15 +108,32 @@ export const ApiKeyList: FC<
     }
 
     const now = Date.now();
-    const visibleKeys = apiKeys.filter(
-        (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > now,
+    const visibleKeys = (apiKeys ?? []).filter(
+        (k) =>
+            !deletedIds.includes(k.id) &&
+            (!k.expiresAt || new Date(k.expiresAt).getTime() > now),
     );
 
     function renderKeyCard(apiKey: ApiKey) {
         const isApp = isAppKey(apiKey);
         const keyLabel = isApp ? "app key" : "secret key";
-        // An app key's settings are the app's settings.
-        const editLabel = isApp ? "Edit app" : "Edit secret key";
+        // An app key's settings are the app's settings. Names go in the
+        // action labels so cards can be told apart without sight of the
+        // title (button lists, voice control).
+        const keyName = apiKey.name?.trim();
+        const editLabel = keyName
+            ? isApp
+                ? `Edit app ${keyName}`
+                : `Edit secret key ${keyName}`
+            : isApp
+              ? "Edit app"
+              : "Edit secret key";
+        const rotateLabel = keyName
+            ? `Rotate secret key ${keyName}`
+            : "Rotate secret key";
+        const deleteLabel = keyName
+            ? `Delete ${keyLabel} ${keyName}`
+            : `Delete ${keyLabel}`;
         const plaintextKey = apiKey.metadata?.plaintextKey as
             | string
             | undefined;
@@ -156,8 +178,8 @@ export const ApiKeyList: FC<
                             {!isApp && apiKey.enabled !== false && (
                                 <IconButton
                                     intent="info"
-                                    title="Rotate secret key"
-                                    tooltip="Rotate secret key"
+                                    title={rotateLabel}
+                                    tooltip={rotateLabel}
                                     tooltipAlign="center"
                                     tooltipClampToViewport={false}
                                     aria-haspopup="dialog"
@@ -168,8 +190,8 @@ export const ApiKeyList: FC<
                             )}
                             <IconButton
                                 intent="danger"
-                                title={`Delete ${keyLabel}`}
-                                tooltip={`Delete ${keyLabel}`}
+                                title={deleteLabel}
+                                tooltip={deleteLabel}
                                 tooltipAlign="center"
                                 tooltipClampToViewport={false}
                                 aria-haspopup="dialog"
@@ -392,13 +414,14 @@ export const ApiKeyList: FC<
                 )}
                 <div className="flex flex-col gap-3">
                     {tabKeys.length > 0 && !shownKeys.length && (
-                        <Surface className="p-6 text-center">
-                            <p className="text-sm text-theme-text-muted">
-                                No keys match “{query.trim()}”.
-                            </p>
-                        </Surface>
+                        <NoMatches
+                            things="keys"
+                            query={query}
+                            onClear={() => setQuery("")}
+                        />
                     )}
-                    {!tabKeys.length && (
+                    {!apiKeys && <CardLoading className="h-31" count={3} />}
+                    {apiKeys && !tabKeys.length && (
                         <Surface className="p-6 text-center">
                             <div className="mb-2">{tabAction}</div>
                             <p className="text-sm text-theme-text-muted">
@@ -500,29 +523,5 @@ export const ApiKeyList: FC<
                 simplified
             />
         </>
-    );
-};
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Secret keys used in the last 24 hours, on the drawer's Keys row; nothing at zero. */
-export const SidebarKeys: FC<{ apiKeys: ApiKey[] }> = ({ apiKeys }) => {
-    const since = Date.now() - DAY_MS;
-    const used = apiKeys.filter(
-        (k) =>
-            !isAppKey(k) &&
-            k.lastRequest &&
-            new Date(k.lastRequest).getTime() > since,
-    ).length;
-    if (used === 0) return null;
-    return (
-        <Chip
-            intent="neutral"
-            size="sm"
-            title="Secret keys used in the last 24 hours"
-            className="ml-auto bg-transparent text-theme-text-soft"
-        >
-            {used} used in 24h
-        </Chip>
     );
 };

@@ -10,41 +10,22 @@
     "23564": {
       "merge_sha": "59874c18cd8e104e0f67a0b0504c6113c08914df",
       "merged_at": "2026-12-23T11:18:28Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "24015": {
       "merge_sha": "2be7126fd83e02cca95c830693666ab72660582b",
       "merged_at": "2026-12-23T10:53:17Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "24032": {
       "merge_sha": "f02e767a6ff0db50cc9991c0d1142c724602a537",
       "merged_at": "2026-12-23T11:07:40Z",
-      "required": [
-        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     },
     "24058": {
       "merge_sha": "3f0532421f4242e6429e1db768a96caed10bf477",
       "merged_at": "2026-12-23T11:02:33Z",
-      "required": [
-        "deploy-cloudflare-production.yml:deploy-enter",
-        "deploy-cloudflare-production.yml:deploy-gen",
-        "deploy-cloudflare-production.yml:deploy-media"
-      ]
+      "required": []
     }
   },
   "production": "ae0ba50c23e525da99e62625ce24aaaaf6cca0fa",

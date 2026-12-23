@@ -36,7 +36,7 @@ import {
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
-    supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "../fallbackCompatibility.js";
 import { generateChatAttempt } from "../handler.ts";
@@ -93,8 +93,11 @@ function directResponsesCandidates(
         c.var.model,
     ).entries()) {
         if (
-            index > 0 &&
-            !supportsTextFallbackRequest(candidate.definition, request)
+            !supportsTextRouteRequest(
+                candidate.definition,
+                request,
+                index === 0,
+            )
         ) {
             continue;
         }

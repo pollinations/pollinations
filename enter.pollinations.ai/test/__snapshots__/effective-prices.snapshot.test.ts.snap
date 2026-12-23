@@ -664,6 +664,34 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.000002,
     },
   },
+  "anthropic/claude-sonnet-5.6": {
+    "cost": {
+      "completionTextTokens": 0.00001,
+      "promptCacheWriteTokens": 0.0000025,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000002,
+    },
+    "price": {
+      "completionTextTokens": 0.00001,
+      "promptCacheWriteTokens": 0.0000025,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000002,
+    },
+  },
+  "anthropic/claude-sonnet-5.6:aws": {
+    "cost": {
+      "completionTextTokens": 0.00001,
+      "promptCacheWriteTokens": 0.0000025,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000002,
+    },
+    "price": {
+      "completionTextTokens": 0.00001,
+      "promptCacheWriteTokens": 0.0000025,
+      "promptCachedTokens": 0.0000001,
+      "promptTextTokens": 0.000002,
+    },
+  },
   "anthropic/claude-sonnet-5:aws": {
     "cost": {
       "completionTextTokens": 0.00001,
@@ -1161,6 +1189,48 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionVideoTokens": 0.0000117,
+    },
+  },
+  "bytedance/seedance-2.6-flash": {
+    "cost": {
+      "completionVideoSeconds": 0,
+      "completionVideoTokens": 0.00000376,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoTokens": 0.00000336,
+      },
+      "video_in_1080p": {
+        "completionVideoTokens": 0.000002,
+      },
+      "video_in_720p": {
+        "completionVideoTokens": 0.00000224,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0,
+      "completionVideoTokens": 0.00000376,
+    },
+  },
+  "bytedance/seedance-2.6-flash:openrouter": {
+    "cost": {
+      "completionVideoSeconds": 0,
+      "completionVideoTokens": 0.0000049585,
+    },
+    "costVariants": {
+      "1080p": {
+        "completionVideoTokens": 0.000004431,
+      },
+      "video_in_1080p": {
+        "completionVideoTokens": 0.0000026375,
+      },
+      "video_in_720p": {
+        "completionVideoTokens": 0.000002954,
+      },
+    },
+    "price": {
+      "completionVideoSeconds": 0,
+      "completionVideoTokens": 0.0000049585,
     },
   },
   "bytedance/seedance-2.6:openrouter": {
@@ -2430,6 +2500,66 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptImageTokens": 0.00000045,
       "promptTextTokens": 0.0000002,
       "promptVideoTokens": 0.000012,
+    },
+  },
+  "google/gemini-helium": {
+    "cost": {
+      "completionTextTokens": 0.0000075,
+      "promptAudioTokens": 0.0000015,
+      "promptCacheWriteTokens": 0.0000015,
+      "promptCachedTokens": 0.000000075,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
+    },
+    "price": {
+      "completionTextTokens": 0.0000075,
+      "promptAudioTokens": 0.0000015,
+      "promptCacheWriteTokens": 0.0000015,
+      "promptCachedTokens": 0.000000075,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
+    },
+  },
+  "google/gemini-helium:google": {
+    "cost": {
+      "completionTextTokens": 0.0000075,
+      "promptAudioTokens": 0.0000015,
+      "promptCacheWriteTokens": 0.0000015,
+      "promptCachedTokens": 0.000000075,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
+    },
+    "price": {
+      "completionTextTokens": 0.0000075,
+      "promptAudioTokens": 0.0000015,
+      "promptCacheWriteTokens": 0.0000015,
+      "promptCachedTokens": 0.000000075,
+      "promptImageTokens": 0.0000015,
+      "promptTextTokens": 0.0000015,
+      "promptVideoTokens": 0.0000015,
+    },
+  },
+  "google/gemini-helium:openrouter:vertex-global": {
+    "cost": {
+      "completionTextTokens": 0.0000079125,
+      "promptAudioTokens": 0.0000015825,
+      "promptCacheWriteTokens": 0.0000015825,
+      "promptCachedTokens": 0.000000079125,
+      "promptImageTokens": 0.0000015825,
+      "promptTextTokens": 0.0000015825,
+      "promptVideoTokens": 0.0000015825,
+    },
+    "price": {
+      "completionTextTokens": 0.0000079125,
+      "promptAudioTokens": 0.0000015825,
+      "promptCacheWriteTokens": 0.0000015825,
+      "promptCachedTokens": 0.000000079125,
+      "promptImageTokens": 0.0000015825,
+      "promptTextTokens": 0.0000015825,
+      "promptVideoTokens": 0.0000015825,
     },
   },
   "google/gemini-nano-banana-2.1": {
@@ -4225,14 +4355,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "nvidia/nemotron-3.5-lightning:classic": {
     "cost": {
-      "completionTextTokens": 0.00000022,
+      "completionTextTokens": 0.0000002,
       "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.00000006,
+      "promptTextTokens": 0.00000005,
     },
     "price": {
-      "completionTextTokens": 0.00000022,
+      "completionTextTokens": 0.0000002,
       "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.00000006,
+      "promptTextTokens": 0.00000005,
     },
   },
   "nvidia/nemotron-3.5-lightning:deepinfra": {
@@ -5221,6 +5351,28 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
   },
   "openai/gpt-6.3-astra": {
+    "cost": {
+      "completionTextTokens": 0.00004,
+      "promptCacheWriteTokens": 0.00001,
+      "promptCachedTokens": 0.0000004,
+      "promptTextTokens": 0.000008,
+    },
+    "costVariants": {
+      "long_context": {
+        "completionTextTokens": 0.00006,
+        "promptCacheWriteTokens": 0.00002,
+        "promptCachedTokens": 0.0000008,
+        "promptTextTokens": 0.000016,
+      },
+    },
+    "price": {
+      "completionTextTokens": 0.00003,
+      "promptCacheWriteTokens": 0.0000075,
+      "promptCachedTokens": 0.0000003,
+      "promptTextTokens": 0.000006,
+    },
+  },
+  "openai/gpt-6.3-astra:aws": {
     "cost": {
       "completionTextTokens": 0.00004,
       "promptCacheWriteTokens": 0.00001,
@@ -6544,6 +6696,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionAudioSeconds": 0.009,
+    },
+  },
+  "sourceful/riverflow-v2.7-pro": {
+    "cost": {
+      "completionImageTokens": 0.13715,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.15825,
+      },
+      "4k": {
+        "completionImageTokens": 0.17935,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.13715,
     },
   },
   "stability-ai/sf3d": {

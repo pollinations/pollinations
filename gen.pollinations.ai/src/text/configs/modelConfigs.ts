@@ -637,6 +637,12 @@ export const portkeyConfig: PortkeyConfigMap = {
             "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.2-astra/chat/completions?api-version=2025-04-01-preview",
             azureOpenAIParameters,
         ),
+    "gpt-6.3-astra": () =>
+        createAzureResponsesModelConfig(
+            textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
+            "https://myceli-prod-eastus-b.openai.azure.com/openai/deployments/gpt-6.3-astra/chat/completions?api-version=2025-04-01-preview",
+            azureOpenAIParameters,
+        ),
     "gpt-6.2-sol": () =>
         createAzureResponsesModelConfig(
             textEnvironmentValue("AZURE_MYCELI_PROD_EASTUS_B_API_KEY"),
@@ -658,7 +664,8 @@ export const portkeyConfig: PortkeyConfigMap = {
     "gpt-6.1-sol-bedrock": () =>
         createBedrockResponsesConfig("global.openai.gpt-6.1-sol"),
     "gpt-6.2-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.2-astra"),
-    "gpt-6.3-astra-openai": createDirectOpenAIResponsesConfig("gpt-6.3-astra"),
+    "gpt-6.3-astra-bedrock": () =>
+        createBedrockResponsesConfig("global.openai.gpt-6.3-astra"),
     "gpt-6.2-astra-bedrock": () =>
         createBedrockResponsesConfig("us.openai.gpt-6.2-astra"),
     "gpt-6.2-sol-openai": createDirectOpenAIResponsesConfig("gpt-6.2-sol"),
@@ -1354,6 +1361,14 @@ export const portkeyConfig: PortkeyConfigMap = {
         createVercelAIGatewayModelConfig({
             model: "moonshotai/kimi-k3.1-pro-highspeed",
         }),
+    // Classic API only, on the second Fireworks account.
+    "nvidia/nemotron-3.5-lightning:classic": () =>
+        createFireworksModelConfig(
+            {
+                model: "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+            },
+            "FIREWORKS_API_KEY_2",
+        ),
     // -- Mistral Small ---------------------------------------------------------
     // Moved off Azure: Mistral Small was Marketplace SaaS pass-through on
     // Azure (not credit-eligible). Bumped the 2503 alias from 3.1 → 3.2 since
@@ -1435,6 +1450,16 @@ export const portkeyConfig: PortkeyConfigMap = {
     "anthropic/claude-sonnet-5.5:aws": () =>
         createBedrockNativeConfig({
             model: "global.anthropic.claude-sonnet-5-5",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-sonnet-5.6": () =>
+        createAnthropicConfig({
+            model: "claude-sonnet-5-6",
+            defaultOptions: { max_tokens: 128000 },
+        }),
+    "anthropic/claude-sonnet-5.6:aws": () =>
+        createBedrockNativeConfig({
+            model: "global.anthropic.claude-sonnet-5-6",
             defaultOptions: { max_tokens: 128000 },
         }),
     "anthropic/claude-haiku-5.5": () =>
@@ -1607,6 +1632,24 @@ export const portkeyConfig: PortkeyConfigMap = {
     "google/gemini-4-hydrogen:openrouter:vertex-global":
         createPinnedOpenRouterGeminiConfig(
             "gemini-4-hydrogen",
+            "google-vertex/global",
+        ),
+    "google/gemini-helium": () =>
+        createVercelAIGatewayModelConfig({
+            model: "google/gemini-helium",
+            responsesEndpoint: undefined,
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
+            defaultOptions: {
+                providerOptions: { gateway: { only: ["google"] } },
+            },
+        }),
+    "google/gemini-helium:google": createVertexGeminiConfig(
+        "gemini-helium",
+        "global",
+    ),
+    "google/gemini-helium:openrouter:vertex-global":
+        createPinnedOpenRouterConfig(
+            "google/gemini-helium",
             "google-vertex/global",
         ),
     "google/gemini-4-neon": createVertexGeminiConfig("gemini-4-neon", "global"),

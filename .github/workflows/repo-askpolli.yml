@@ -17,7 +17,7 @@ jobs:
   authorize:
     if: |
       (
-        contains(fromJSON('[5099901,36901823,158852059,74301576]'), github.event.sender.id) ||
+        contains(fromJSON('[5099901,36901823]'), github.event.sender.id) ||
         (
           contains(fromJSON('[34513273,204561696,182555207,189873015,228371309]'), github.event.sender.id) &&
           (
@@ -64,7 +64,6 @@ jobs:
             event,
             actor: process.env.ACTOR,
             triggeringActor: process.env.TRIGGERING_ACTOR,
-            mode: "read",
           });
           process.stdout.write(`authorized=${authorized}\n`);
           NODE

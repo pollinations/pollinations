@@ -534,7 +534,14 @@ const models: ModelDefinition[] = [
     },
     {
         name: "openai/gpt-6.3-astra",
-        config: portkeyConfig["gpt-6.3-astra-openai"],
+        config: portkeyConfig["gpt-6.3-astra"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.3-astra:aws",
+        config: portkeyConfig["gpt-6.3-astra-bedrock"],
         transform: omitOpenAISampling,
         reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
@@ -948,6 +955,17 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
+        name: "anthropic/claude-sonnet-5.6",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6"],
+        // Reasoning is mandatory on this route and sampling params are rejected.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-sonnet-5.6:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
         name: "anthropic/claude-opus-4.6",
         config: portkeyConfig["anthropic/claude-opus-4.6"],
         transform: pipe(claudeAdaptiveThinking, preferTemperature),
@@ -1121,6 +1139,33 @@ const models: ModelDefinition[] = [
         transform: pipe(
             sanitizeToolSchemas,
             adaptGoogleSearchToolForOpenRouter,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium",
+        config: portkeyConfig["google/gemini-helium"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            mediaToVercelFiles,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:google",
+        config: portkeyConfig["google/gemini-helium:google"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            adaptGoogleSearchToolForVertex,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:openrouter:vertex-global",
+        config: portkeyConfig["google/gemini-helium:openrouter:vertex-global"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            createOpenRouterGoogleSearchTransform("exa"),
             createGeminiThinkingTransform("v3-pro"),
         ),
     },
@@ -1585,7 +1630,7 @@ const models: ModelDefinition[] = [
     },
     {
         name: "nvidia/nemotron-3.5-lightning:classic",
-        config: portkeyConfig["azure/Nemotron-3.5-Lightning"],
+        config: portkeyConfig["nvidia/nemotron-3.5-lightning:classic"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {

@@ -68,10 +68,14 @@ async function generateWithTimestamps(
         body: JSON.stringify(body),
     });
     const data = (await res.json()) as {
-        audio_base64: string;
+        audio_base64?: string;
         alignment: unknown;
         normalized_alignment: unknown;
     };
+    // Before any write, so a response without audio leaves no files behind.
+    const audio = Buffer.from(data.audio_base64 ?? "", "base64");
+    if (!audio.length) throw new Error("The response contained no audio.");
+
     writeFileSync(
         alignmentPath,
         JSON.stringify(
@@ -83,7 +87,7 @@ async function generateWithTimestamps(
             2,
         ),
     );
-    return Buffer.from(data.audio_base64, "base64");
+    return audio;
 }
 
 export function createAudioCommand() {

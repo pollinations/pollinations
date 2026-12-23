@@ -33,6 +33,7 @@ export const MODEL_CATEGORIES = [
     "embedding",
     "realtime",
     "decision",
+    "safety",
 ] as const;
 
 export type Category = (typeof MODEL_CATEGORIES)[number];
@@ -253,6 +254,8 @@ export type ModelDefinition = {
     supportedParameters?: string[];
     reasoning?: boolean;
     search?: boolean;
+    /** False when search is available through a fallback only. */
+    primarySupportsSearch?: boolean;
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];

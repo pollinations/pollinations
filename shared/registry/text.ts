@@ -671,12 +671,12 @@ const TEXT_BASE_SERVICES = {
     "openai/gpt-6.3-astra": {
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
-        provider: "openai",
+        provider: "azure",
         publisher: "OpenAI",
         category: "text",
         addedDate: new Date("2026-12-11").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
+        paidOnly: false,
+        priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -1368,6 +1368,40 @@ const TEXT_BASE_SERVICES = {
         maxReferenceVideos: 10,
         tools: true,
         search: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "google/gemini-helium": {
+        supportedParameters: CHAT_PARAMETERS.vertexGemini35,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Google",
+        category: "text",
+        addedDate: new Date("2026-12-18").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // Vercel and global Vertex publish the same rates.
+        cost: {
+            promptTextTokens: perMillion(1.5),
+            promptCachedTokens: perMillion(0.075),
+            promptCacheWriteTokens: perMillion(1.5),
+            promptAudioTokens: perMillion(1.5),
+            promptImageTokens: perMillion(1.5),
+            promptVideoTokens: perMillion(1.5),
+            completionTextTokens: perMillion(7.5),
+        },
+        billing: GEMINI_3_SEARCH_BILLING,
+        title: "Gemini Helium",
+        description:
+            "High-volume model for coding, document analysis, mixed-length video and parallel subagents, with a 1M-token context",
+        inputModalities: ["text", "image", "audio", "video"],
+        outputModalities: ["text"],
+        maxReferenceImages: 3000,
+        maxReferenceVideos: 10,
+        tools: true,
+        search: true,
+        primarySupportsSearch: false,
         reasoning: true,
         contextLength: 1048576,
         isSpecialized: false,
@@ -2863,6 +2897,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1000000,
         isSpecialized: false,
     },
+    "anthropic/claude-sonnet-5.6": {
+        supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoForcedTools,
+        aliases: [],
+        provider: "anthropic",
+        publisher: "Anthropic",
+        category: "text",
+        addedDate: new Date("2026-12-21").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Anthropic global standard rates; 5-minute cache writes.
+            promptTextTokens: perMillion(2),
+            promptCachedTokens: perMillion(0.1),
+            promptCacheWriteTokens: perMillion(2.5),
+            completionTextTokens: perMillion(10),
+        },
+        title: "Claude Sonnet 5.6",
+        description:
+            "Balance speed and intelligence on everyday coding and agentic work, with tools and adaptive reasoning.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.
+        tools: true,
+        reasoning: true,
+        contextLength: 1000000,
+        isSpecialized: false,
+    },
     "anthropic/claude-opus-4.6": {
         supportedParameters: CHAT_PARAMETERS.bedrockClaudeSampling,
         aliases: ["claude-opus-4.5", "claude-opus-4.6"],
@@ -3717,25 +3778,27 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: false,
     },
-    // Classic API (text.pollinations.ai) only, with reasoning off: the same
-    // Azure deployment as the public model, without its per-user RPM limit,
-    // because every Classic request arrives as one user
+    // Classic API (text.pollinations.ai) only, with reasoning off, on
+    // Fireworks direct. No per-user RPM limit, because every Classic request
+    // arrives as one user
     "nvidia/nemotron-3.5-lightning:classic": {
         supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
         aliases: [],
         hidden: true,
         // polli@pollinations.ai, which owns the Classic API's key
         ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
-        provider: "azure",
+        provider: "fireworks",
         publisher: "NVIDIA",
         category: "text",
         addedDate: new Date("2026-12-18").getTime(),
         paidOnly: false,
         priceMultiplier: 1,
         cost: {
-            promptTextTokens: perMillion(0.06),
+            // Fireworks Standard rates (2026-12-23).
+            // https://docs.fireworks.ai/serverless/pricing
+            promptTextTokens: perMillion(0.05),
             promptCachedTokens: perMillion(0.01),
-            completionTextTokens: perMillion(0.22),
+            completionTextTokens: perMillion(0.2),
         },
         title: "Nemotron 3.5 Lightning (Classic)",
         description: "Answer free Classic API requests.",
@@ -5188,7 +5251,7 @@ const TEXT_BASE_SERVICES = {
         aliases: ["qwen3guard-gen-8b", "qwen-safety"],
         provider: "ovhcloud",
         publisher: "Qwen",
-        category: "text",
+        category: "safety",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
         paidOnly: true,

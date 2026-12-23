@@ -38,7 +38,7 @@ import { communityEndpointGatewayContext } from "./communityEndpoint.ts";
 import { syncTextEnvironment } from "./environment.js";
 import { throwTextError } from "./errors.js";
 import {
-    supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "./fallbackCompatibility.js";
 import { generateTextPortkey } from "./generateTextPortkey.js";
@@ -373,13 +373,12 @@ async function generateTextResponse(
                 ...candidate,
                 originalIndex,
             }))
-            .filter(
-                (candidate) =>
-                    candidate.originalIndex === 0 ||
-                    supportsTextFallbackRequest(
-                        candidate.definition,
-                        requestData,
-                    ),
+            .filter((candidate) =>
+                supportsTextRouteRequest(
+                    candidate.definition,
+                    requestData,
+                    candidate.originalIndex === 0,
+                ),
             );
         const { result: completion, candidate } = await withModelFallback(
             candidates,

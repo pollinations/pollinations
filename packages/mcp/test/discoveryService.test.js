@@ -100,11 +100,11 @@ test("listModels forwards the documented free-model filter", async (t) => {
     assert.equal(calls[0].url.searchParams.get("limit"), "5");
 });
 
-test("listModels discovers realtime and decision categories via the catalog", async (t) => {
+test("listModels discovers realtime, decision and safety categories via the catalog", async (t) => {
     const { z } = await import("zod");
     const shape = discoveryTools.find(([name]) => name === "listModels")[2];
     const schema = z.object(shape);
-    for (const type of ["realtime", "decision"]) {
+    for (const type of ["realtime", "decision", "safety"]) {
         const { calls } = await call(t, schema.parse({ type, limit: 2 }));
         assert.equal(calls[0].url.pathname, "/models");
         assert.equal(calls[0].url.searchParams.get("category"), type);

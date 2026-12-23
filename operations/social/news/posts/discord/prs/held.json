@@ -6,8 +6,73 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "23564": {
+      "merge_sha": "59874c18cd8e104e0f67a0b0504c6113c08914df",
+      "merged_at": "2026-12-23T11:18:28Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24015": {
+      "merge_sha": "2be7126fd83e02cca95c830693666ab72660582b",
+      "merged_at": "2026-12-23T10:53:17Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24032": {
+      "merge_sha": "f02e767a6ff0db50cc9991c0d1142c724602a537",
+      "merged_at": "2026-12-23T11:07:40Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-cloudflare-production.yml:Deploy apps/computer-mcp",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24055": {
+      "merge_sha": "b64740c3e1920534c9b01591e7555609769d52ea",
+      "merged_at": "2026-12-23T10:39:59Z",
+      "required": []
+    },
+    "24058": {
+      "merge_sha": "3f0532421f4242e6429e1db768a96caed10bf477",
+      "merged_at": "2026-12-23T11:02:33Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics",
+        "deploy-applications.yml:Deploy operations/dashboards/kpi",
+        "deploy-applications.yml:Deploy operations/dashboards/model-monitor",
+        "deploy-applications.yml:Deploy operations/dashboards/observability",
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24060": {
+      "merge_sha": "96d6fb35e8b516fb841c2770f46b225059986ed7",
+      "merged_at": "2026-12-23T11:02:31Z",
+      "required": []
     }
   },
-  "production": "7cae5987a202a748c0835a2637564415e3cb3b12",
+  "production": "ae0ba50c23e525da99e62625ce24aaaaf6cca0fa",
   "master": "60242bae11dcfc4ba9bdce63c5fa458d48d116b7"
 }

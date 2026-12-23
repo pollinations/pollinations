@@ -24,13 +24,13 @@ const publicNames = [...bundledModels].filter((name) => {
 export function retirementReason(model, official, catalog) {
     if (bundledModels.has(model) || official.has(model)) return;
     if (!catalog || !publicNames.every((name) => official.has(name))) return;
-    const renamed = catalog.find(
+    const replacement = catalog.find(
         (m) =>
             !m.community &&
             Array.isArray(m.aliases) &&
             m.aliases.includes(model),
     );
-    return renamed ? `Model renamed to ${renamed.name}` : "Model removed";
+    return replacement ? `Replaced by ${replacement.name}` : "Model removed";
 }
 
 // Keep registry order even if the primary handled every request in this window.

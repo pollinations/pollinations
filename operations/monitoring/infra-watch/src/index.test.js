@@ -694,7 +694,7 @@ it("appends five-minute model measurements to the original Discord card through 
 
 it.each([
     [[], "Model removed"],
-    [["a/model"], "Model renamed to b/model"],
+    [["a/model"], "Replaced by b/model"],
 ])(
     "retires the old card without reporting recovery: %s",
     async (aliases, label) => {

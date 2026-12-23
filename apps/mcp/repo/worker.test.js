@@ -338,3 +338,38 @@ test("search_code with kind issue or pr searches only those and returns their st
         },
     ]);
 });
+
+test("search_code links to the whole file when GitHub is too slow for line numbers", async (t) => {
+    mock.method(
+        globalThis,
+        "fetch",
+        (_input, init) =>
+            new Promise((_resolve, reject) =>
+                init.signal.addEventListener("abort", () =>
+                    reject(init.signal.reason),
+                ),
+            ),
+    );
+    const sha = "b".repeat(40);
+    const c = await client(t, {
+        REPO_SEARCH: {
+            search: async () => ({
+                chunks: [
+                    {
+                        score: 0.5,
+                        text: "x",
+                        item: { key: "a.js", metadata: { commit_sha: sha } },
+                    },
+                ],
+            }),
+        },
+    });
+    const { results } = value(
+        await c.callTool({ name: "search_code", arguments: { query: "x" } }),
+    );
+    assert.equal(results[0].startLine, undefined);
+    assert.equal(
+        results[0].url,
+        `https://github.com/pollinations/pollinations/blob/${sha}/a.js`,
+    );
+});

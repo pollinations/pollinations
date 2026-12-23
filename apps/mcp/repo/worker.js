@@ -44,8 +44,10 @@ function filtersFor(kind, path) {
 }
 
 const SHA = /^[0-9a-f]{40}$/;
-// Line numbers are looked up only in files up to this size.
+// Line numbers are looked up only in files up to this size, and only while
+// GitHub answers quickly; otherwise the hit links to the whole file.
 const MAX_LOCATE_BYTES = 1024 * 1024;
+const LOCATE_TIMEOUT_MS = 2000;
 
 // 1-based line range of `chunk` inside `raw`, or null when it is not found.
 // Falls back to a whitespace-insensitive match, so CRLF and re-flowed chunks
@@ -82,7 +84,12 @@ async function codeHit({ path, score, revision, content }, files) {
         if (!files.has(key))
             files.set(
                 key,
-                fetchText(path, revision, MAX_LOCATE_BYTES).catch(() => null),
+                fetchText(
+                    path,
+                    revision,
+                    MAX_LOCATE_BYTES,
+                    AbortSignal.timeout(LOCATE_TIMEOUT_MS),
+                ).catch(() => null),
             );
         const raw = await files.get(key);
         lines = raw && locateChunk(raw, content);
@@ -155,10 +162,9 @@ async function searchCode({ query, limit, path, kind }, env) {
     };
 }
 
-async function fetchText(path, ref, maxBytes) {
-    const response = await fetch(
-        `https://raw.githubusercontent.com/${REPO}/${ref}/${encodePath(path)}`,
-    );
+async function fetchText(path, ref, maxBytes, signal) {
+    const url = `https://raw.githubusercontent.com/${REPO}/${ref}/${encodePath(path)}`;
+    const response = await fetch(url, signal && { signal });
     if (response.status === 404)
         throw new Error(`${path} does not exist on ${ref}.`);
     if (!response.ok)
@@ -237,7 +243,7 @@ function buildServer(env, reportUsage) {
                 "Returns up to `limit` matching passages with their file path, line range (startLine, endLine) when found, and a permalink to the indexed revision. Use read_file to see more of a file. " +
                 "Set kind to issue to search GitHub issues (open and closed), or to pr to search pull requests (open, or merged in the last 90 days); path is ignored then. " +
                 "Issue and PR hits have kind, number, title, state (open, closed or merged), closedAt or mergedAt, url and a snippet. " +
-                "Their state is as of the last index sync, at most about 6 hours old.",
+                "Their state comes from an index updated about every 6 hours: check the issue or PR on GitHub before saying it is open, fixed or merged right now.",
             inputSchema: z.object({
                 query: z.string().min(1).max(2000),
                 kind: z.enum(["code", "issue", "pr"]).default("code"),

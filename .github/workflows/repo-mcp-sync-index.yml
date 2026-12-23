@@ -1,15 +1,12 @@
 name: Repo MCP / Sync search index
 
-# Makes the Cloudflare AI Search instance behind gen.pollinations.ai/mcp/repo
-# match main: files on every push, and files plus issues and pull requests every
-# 6 hours (about 220 GitHub API requests). Each run compares the whole index,
-# so a failed or skipped run is caught up by the next one.
-# apps/mcp/repo/sync-index.js decides what is indexed.
+# On every push to main, and every 6 hours, makes the Cloudflare AI Search
+# instance behind gen.pollinations.ai/mcp/repo match main. Each run compares the
+# whole index, so a failed or skipped run is caught up by the next one.
+# apps/mcp/repo/sync-index.js decides which files are indexed.
 
 permissions:
   contents: read
-  # The issues list also returns pull requests.
-  issues: read
 
 on:
   push:
@@ -39,6 +36,4 @@ jobs:
         env:
           CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
           CLOUDFLARE_AI_SEARCH_TOKEN: ${{ secrets.CLOUDFLARE_AI_SEARCH_TOKEN }}
-          GITHUB_TOKEN: ${{ github.token }}
-          SYNC_GITHUB_ITEMS: ${{ github.event_name != 'push' }}
         run: node apps/mcp/repo/sync-index.js

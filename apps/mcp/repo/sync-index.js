@@ -211,8 +211,9 @@ const MAX_TITLE_CHARS = 200;
 // GitHub tokens, Pollinations keys, AWS access keys and PEM private keys.
 const SECRET =
     /\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{20,}|\b[sp]k_[A-Za-z0-9_-]{16,}|\bAKIA[0-9A-Z]{16}\b|-----BEGIN [A-Z ]*PRIVATE KEY-----/;
+// Closing keywords for issues in this repository; other/repo#123 is not ours.
 const CLOSING =
-    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:[\w.-]+\/[\w.-]+)?#(\d+)/gi;
+    /\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\s*:?\s+(?:pollinations\/pollinations)?#(\d+)/gi;
 
 const numbers = (matches, self) =>
     new Set([...matches].map((m) => Number(m[1])).filter((n) => n !== self));

@@ -209,3 +209,13 @@ test("a sync without issues leaves indexed issues and PRs alone", () => {
     ]);
     assert.equal(unchanged, 2);
 });
+
+test("closing keywords count only issues in this repository", () => {
+    const { text } = renderGithubItem(
+        base(1, {
+            body: "Fixes other/repo#5, closes pollinations/pollinations#6, resolves #7",
+        }),
+    );
+    assert.match(text, /Closes: #6, #7\n/);
+    assert.doesNotMatch(text, /References:/);
+});

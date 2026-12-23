@@ -1,4 +1,4 @@
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -65,4 +65,21 @@ describe("agentBody", () => {
             visibility: "public",
         });
     });
+});
+
+it("loads UTF-8 agent config files saved with a byte-order mark", () => {
+    const directory = mkdtempSync(join(tmpdir(), "polli-agent-bom-"));
+    try {
+        const config = join(directory, "agent.json");
+        writeFileSync(
+            config,
+            '\uFEFF{"title":"Example","visibility":"private"}',
+        );
+        expect(agentBody(config, {})).toEqual({
+            title: "Example",
+            visibility: "private",
+        });
+    } finally {
+        rmSync(directory, { recursive: true, force: true });
+    }
 });

@@ -30,6 +30,8 @@ const ANSWERS_PER_HOUR = 10;
 const allowed = hourlyLimit(ANSWERS_PER_HOUR);
 // Never ping anyone, whatever the agent writes.
 const NO_PINGS = { parse: [] };
+const BLOCKED =
+    "Polli's safety filter blocked something in this thread. Mention Polli in a channel to start a new one, without the flagged text.";
 
 async function ask(messages) {
     const response = await fetch(`${BASE_URL}/v1/chat/completions`, {
@@ -42,10 +44,13 @@ async function ask(messages) {
         // Tool calls (code and web search) can take a while.
         signal: AbortSignal.timeout(180_000),
     });
-    if (!response.ok)
-        throw new Error(
-            `HTTP ${response.status}: ${(await response.text()).slice(0, 200)}`,
-        );
+    if (!response.ok) {
+        const error = await response.text();
+        // The safety check reads the thread's recent messages, so one flagged
+        // message also blocks the next answers here.
+        if (error.includes('"content_blocked"')) return BLOCKED;
+        throw new Error(`HTTP ${response.status}: ${error.slice(0, 200)}`);
+    }
     const body = await response.json();
     return (
         withoutToolCalls(body.choices?.[0]?.message?.content ?? "") ||

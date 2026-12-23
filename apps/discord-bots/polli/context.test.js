@@ -123,6 +123,23 @@ test("the starter appears once and the bot's role mention is stripped", () => {
     );
 });
 
+test("blank or invisible display names fall back to the username", () => {
+    const label = (displayName) =>
+        chatMessages({
+            threadName: "t",
+            history: [
+                {
+                    author: { id: "3", username: "cy", displayName },
+                    content: "hi",
+                },
+            ],
+            botId: BOT,
+        })[1].content;
+    assert.equal(label("   "), "cy (@cy): hi");
+    assert.equal(label("\u200B\u200D"), "cy (@cy): hi");
+    assert.equal(label("  Cy  "), "Cy (@cy): hi");
+});
+
 test("a bot-authored thread starter is assistant context", () => {
     const messages = chatMessages({
         threadName: "t",
@@ -186,6 +203,19 @@ test("thread names use the question's first line, shortened", () => {
     assert.equal(threadName("Why 402?\nmore"), "Why 402?");
     assert.equal(threadName("x".repeat(100)).length, 80);
     assert.equal(threadName("   "), "Question for Polli");
+});
+
+test("splitting and titling never cut a surrogate pair", () => {
+    const text = `a${"😀".repeat(1000)}`;
+    const parts = splitReply(text);
+    assert.ok(parts.length > 1);
+    assert.ok(parts.every((part) => part.isWellFormed()));
+    assert.equal(parts.join(""), text);
+
+    const title = threadName("😀".repeat(100));
+    assert.ok(title.isWellFormed());
+    assert.ok(title.length <= 80);
+    assert.ok(title.endsWith("..."));
 });
 
 test("each person gets at most the hourly limit, and the hour rolls", () => {

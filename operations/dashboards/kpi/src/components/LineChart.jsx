@@ -137,7 +137,12 @@ export function LineChart({
     const colorOf = (item, index) =>
         item.color ?? SERIES_COLORS[index % SERIES_COLORS.length];
     const pad = dual ? DUAL_PAD : PAD;
-    const points = data.filter((row) => row.week);
+    // Start at the first row any series covers; other metrics reach further back.
+    const rows = data.filter((row) => row.week);
+    const first = rows.findIndex((row) =>
+        series.some((item) => Number.isFinite(row[item.key])),
+    );
+    const points = rows.slice(Math.max(first, 0));
     const plotWidth = Math.max(width - pad.left - pad.right, 10);
     const plotHeight = HEIGHT - pad.top - pad.bottom;
 

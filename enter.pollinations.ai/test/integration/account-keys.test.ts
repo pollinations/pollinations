@@ -4,6 +4,12 @@ import {
     signGrantAgent,
 } from "@shared/auth/agent-run-token.ts";
 import { signSessionToken } from "@shared/auth/session-token.ts";
+import {
+    keyBudgetLeft,
+    reserveKeyHold,
+    reserveWalletHold,
+    settleWalletHold,
+} from "@shared/billing/wallet-holds.ts";
 import { communityModelId } from "@shared/community-endpoints.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
@@ -163,10 +169,7 @@ describe("Account Key Management API", () => {
             await drizzle(env.DB)
                 .insert(schema.user)
                 .values({ id, name: "Other", email: "other@example.test" });
-            const otherToken = await signSessionToken({
-                secret: env.BETTER_AUTH_SECRET,
-                userId: id,
-            });
+            const otherToken = await signSessionToken(env, id);
             for (const token of [accountToken, otherToken]) {
                 const response = await SELF.fetch(
                     "http://localhost:3000/api/account/keys",
@@ -1058,6 +1061,29 @@ describe("Account Key Management API", () => {
             expect((await updated.json()).permissions.models).toEqual(["text"]);
         });
 
+        test("a text key can grant safety, but a safety key cannot grant text", async ({
+            accountToken,
+        }) => {
+            const grant = async (from: string, to: string) => {
+                const caller = await (
+                    await call(accountToken, "/keys", "POST", {
+                        name: `${from}-caller`,
+                        accountPermissions: ["keys"],
+                        allowedModels: [from],
+                        expiresIn: 3600,
+                    })
+                ).json();
+                const child = await call(caller.key, "/keys", "POST", {
+                    name: `${to}-child`,
+                    allowedModels: [to],
+                    expiresIn: 60,
+                });
+                return child.status;
+            };
+            expect(await grant("text", "safety")).toBe(200);
+            expect(await grant("safety", "text")).toBe(403);
+        });
+
         test("a child key drops a caller's stale model instead of inheriting it", async ({
             accountToken,
         }) => {
@@ -1128,6 +1154,46 @@ describe("Account Key Management API", () => {
                 "DELETE",
             );
             expect(response.status).toBe(200);
+        });
+
+        test("a scoped key manages an app key whatever scopes an old row stores", async ({
+            accountToken,
+        }) => {
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "scoped",
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+                pollenBudget: 5,
+            });
+            const app = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "app",
+                    type: "publishable",
+                })
+            ).json();
+            // Rows from before pk_ stopped authenticating still carry scopes,
+            // budgets and expiries that their app key never uses.
+            await drizzle(env.DB)
+                .update(schema.apikey)
+                .set({
+                    permissions: JSON.stringify({
+                        account: ["usage"],
+                        models: ["image"],
+                    }),
+                    pollenBalance: 100,
+                    expiresAt: new Date("2030-01-01T00:00:00Z"),
+                })
+                .where(eq(schema.apikey.id, app.id));
+            const url = `/keys/${app.id}`;
+
+            const renewed = await call(caller.key, url, "PATCH", {
+                name: "renamed",
+                expiresAt: "2031-01-01T00:00:00Z",
+            });
+            expect(renewed.status).toBe(200);
+            // Renewing the app key reserves none of the caller's budget.
+            expect(await budgetOf(caller.key)).toBe(5);
+            expect((await call(caller.key, url, "DELETE")).status).toBe(200);
         });
 
         test("only the account owner changes an app key's redirect URLs", async ({
@@ -1352,6 +1418,66 @@ describe("Account Key Management API", () => {
             ]);
         });
 
+        test("budget edits leave what running requests set aside", async ({
+            accountToken,
+        }) => {
+            const db = drizzle(env.DB);
+            await db.update(schema.user).set({ packBalance: 100 });
+            const owner = await db.select().from(schema.user).get();
+            const userId = owner?.id as string;
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "ten",
+                accountPermissions: ["keys"],
+                pollenBudget: 10,
+            });
+            const target = await (
+                await call(accountToken, "/keys", "POST", {
+                    name: "target",
+                    pollenBudget: 10,
+                })
+            ).json();
+            // A running request on each key sets 6 of its budget aside.
+            const holdOn = async (apiKeyId: string) => {
+                const id = crypto.randomUUID();
+                expect(
+                    await reserveWalletHold(db, {
+                        id,
+                        userId,
+                        bucket: "pack",
+                        amount: 6,
+                    }),
+                ).toBe(true);
+                expect(
+                    await reserveKeyHold(db, {
+                        id,
+                        apiKeyId,
+                        amount: 6,
+                        atLeast: 6,
+                    }),
+                ).toBe(6);
+                return id;
+            };
+            await holdOn(caller.id);
+            const targetHold = await holdOn(target.id);
+
+            // The caller can grant only the 4 its running request leaves.
+            const raise = (pollenBudget: number) =>
+                call(caller.key, `/keys/${target.id}`, "PATCH", {
+                    pollenBudget,
+                });
+            expect((await raise(15)).status).toBe(403);
+            expect((await raise(14)).status).toBe(200);
+            expect(await budgetOf(caller.key)).toBe(6);
+
+            // The target's request settles against its edited budget.
+            await settleWalletHold(db, userId, targetHold, 3);
+            expect(await budgetOf(target.key)).toBe(11);
+            expect(await keyBudgetLeft(db, target.id)).toEqual({
+                budget: 11,
+                left: 11,
+            });
+        });
+
         test("a key limited to a category can grant community models in it", async ({
             accountToken,
         }) => {
@@ -1399,6 +1525,138 @@ describe("Account Key Management API", () => {
                 allowedModels: [communityModelId("model-owner", "image-model")],
             });
             expect(image.status).toBe(403);
+        });
+
+        test("another user's private or banned community model looks missing in key model permissions", async ({
+            accountToken,
+        }) => {
+            const db = drizzle(env.DB);
+            await db.insert(schema.user).values([
+                {
+                    id: "other-owner",
+                    name: "Other",
+                    email: "other@example.test",
+                    githubUsername: "model-owner",
+                },
+                {
+                    id: "banned-owner",
+                    name: "Banned",
+                    email: "banned@example.test",
+                    githubUsername: "banned-owner",
+                    banned: true,
+                },
+            ]);
+            const base = {
+                title: "Community model",
+                baseUrl: "https://owner.example.com/v1",
+                payload: JSON.stringify({
+                    paidOnly: false,
+                    bearerTokenCiphertext: "encrypted-token",
+                    modality: "text",
+                    imagePricing: "request",
+                    inputModalities: ["text"],
+                    perUserRpm: null,
+                    fallbacks: [],
+                    prices: {},
+                }),
+                promptTextPrice: 0,
+                completionTextPrice: 0,
+            };
+            await db.insert(schema.communityEndpoint).values([
+                {
+                    id: "other-secret",
+                    ownerUserId: "other-owner",
+                    name: "secret-model",
+                    upstreamModel: "secret-model",
+                    visibility: "private",
+                    ...base,
+                },
+                {
+                    id: "other-public",
+                    ownerUserId: "other-owner",
+                    name: "public-model",
+                    upstreamModel: "public-model",
+                    visibility: "public",
+                    ...base,
+                },
+                {
+                    id: "other-pending",
+                    ownerUserId: "other-owner",
+                    name: "pending-model",
+                    upstreamModel: "pending-model",
+                    visibility: "private",
+                    pendingVisibility: "public",
+                    pendingAt: new Date(Date.now() - 4 * 60 * 60 * 1000),
+                    ...base,
+                },
+                {
+                    id: "banned-public",
+                    ownerUserId: "banned-owner",
+                    name: "banned-model",
+                    upstreamModel: "banned-model",
+                    visibility: "public",
+                    ...base,
+                },
+            ]);
+
+            const secret = communityModelId("model-owner", "secret-model");
+            const create = (token: string, allowedModels: string[]) =>
+                call(token, "/keys", "POST", {
+                    name: "scoped",
+                    allowedModels,
+                });
+
+            // A private model of another user is indistinguishable from a
+            // model that does not exist: same rejection on create and edit,
+            // and a delegated key cannot grant it either.
+            for (const model of [
+                secret,
+                communityModelId("model-owner", "missing-model"),
+                communityModelId("banned-owner", "banned-model"),
+            ]) {
+                const created = await create(accountToken, [model]);
+                expect(created.status).toBe(400);
+                expect(await created.text()).toContain(
+                    "is not a model category",
+                );
+            }
+            const target = await createApiKeyViaApi(accountToken, {
+                name: "patch-target",
+            });
+            const patched = await call(
+                accountToken,
+                `/keys/${target.id}`,
+                "PATCH",
+                {
+                    allowedModels: [secret],
+                },
+            );
+            expect(patched.status).toBe(400);
+
+            const caller = await createApiKeyViaApi(accountToken, {
+                name: "delegated-text",
+                accountPermissions: ["keys"],
+                allowedModels: ["text"],
+            });
+            const delegated = await create(caller.key, [secret]);
+            expect(delegated.status).toBe(400);
+
+            // Public models (including one whose pending visibility has
+            // taken effect) and the owner's own private model still work.
+            for (const model of [
+                communityModelId("model-owner", "public-model"),
+                communityModelId("model-owner", "pending-model"),
+            ]) {
+                const created = await create(accountToken, [model]);
+                expect(created.status).toBe(200);
+                expect((await created.json()).permissions.models).toEqual([
+                    model,
+                ]);
+            }
+            const ownerToken = await signSessionToken(env, "other-owner");
+            const own = await create(ownerToken, [secret]);
+            expect(own.status).toBe(200);
+            expect((await own.json()).permissions.models).toEqual([secret]);
         });
     });
 
@@ -1642,6 +1900,7 @@ describe("Account Key Management API", () => {
                 secret: env.BETTER_AUTH_SECRET,
                 parentApiKeyId: created.id,
                 parentRequestId: crypto.randomUUID(),
+                managedAgentId: "agent-listing-id",
             });
 
             expect((await rotate(created.id, accountToken)).status).toBe(200);

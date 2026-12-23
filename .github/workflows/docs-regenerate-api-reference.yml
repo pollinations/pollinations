@@ -14,7 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Git ref to regenerate docs from'
+        description: 'Branch to regenerate docs from'
+        type: choice
+        options: [main, production]
         required: false
         default: main
       create_pr:
@@ -26,17 +28,24 @@ on:
     types:
       - regenerate-apidocs
 
+env:
+  DOCS_REF: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
+
 jobs:
   # All three workers contribute to the merged OpenAPI schema. Check each
   # deployment job: the live reference changes after any successful deploy,
   # even when another service was skipped or failed in the same run.
   gate:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       actions: read
     outputs:
       schema_deployed: ${{ steps.check.outputs.schema_deployed }}
     steps:
+      - name: Check the requested docs branch
+        run: '[[ "$DOCS_REF" == main || "$DOCS_REF" == production ]]'
+
       - name: Check whether a schema service deployed
         id: check
         env:
@@ -68,21 +77,23 @@ jobs:
       group: docs-apidocs-sync
       cancel-in-progress: false
     permissions:
+      id-token: write
       contents: write
       pull-requests: write
 
     steps:
       - name: Generate GitHub App token
         id: token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
 
-      - name: Checkout main
+      - name: Checkout docs source
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
+          ref: refs/heads/${{ env.DOCS_REF }}
           token: ${{ steps.token.outputs.token }}
           fetch-depth: 0
 

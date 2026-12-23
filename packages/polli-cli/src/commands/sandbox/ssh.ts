@@ -112,7 +112,9 @@ async function runAsRoot(
 
 // Pipes stdin and stdout to sshd in the sandbox; ssh runs this per connection.
 export async function proxy(host: string) {
-    const id = host.replace(/\.polli$/, "");
+    // Windows' own ssh starts ProxyCommand without a shell, so it passes on
+    // the quotes around %h.
+    const id = host.replace(/^'(.*)'$/, "$1").replace(/\.polli$/, "");
     // E2B's IDs, or Azure's UUIDs.
     if (!/^[a-z0-9-]+$/.test(id)) {
         fail(`Expected <sandbox-id>.polli, got "${host}"`);
@@ -138,21 +140,25 @@ export async function proxy(host: string) {
             : {},
     } as unknown as string[]);
     ws.binaryType = "arraybuffer";
+    let drainTimer: ReturnType<typeof setInterval> | undefined;
+    const onData = (chunk: Buffer) => {
+        ws.send(chunk);
+        // Hold stdin while the socket drains so uploads stay in bounds.
+        if (ws.bufferedAmount > 4_000_000 && !drainTimer) {
+            process.stdin.pause();
+            drainTimer = setInterval(() => {
+                if (ws.bufferedAmount > 1_000_000) return;
+                clearInterval(drainTimer);
+                drainTimer = undefined;
+                process.stdin.resume();
+            }, 10);
+        }
+    };
+    const onEnd = () => ws.close();
     await new Promise<void>((resolve, reject) => {
         ws.onopen = () => {
-            process.stdin.on("data", (chunk) => {
-                ws.send(chunk);
-                // Hold stdin while the socket drains so uploads stay in bounds.
-                if (ws.bufferedAmount > 4_000_000) {
-                    process.stdin.pause();
-                    const wait = setInterval(() => {
-                        if (ws.bufferedAmount > 1_000_000) return;
-                        clearInterval(wait);
-                        process.stdin.resume();
-                    }, 10);
-                }
-            });
-            process.stdin.on("end", () => ws.close());
+            process.stdin.on("data", onData);
+            process.stdin.on("end", onEnd);
         };
         ws.onmessage = (event) =>
             process.stdout.write(Buffer.from(event.data as ArrayBuffer));
@@ -160,6 +166,9 @@ export async function proxy(host: string) {
         ws.onerror = () => reject(new Error("WebSocket to the sandbox failed"));
     }).finally(() => {
         clearInterval(renew);
+        clearInterval(drainTimer);
+        process.stdin.off("data", onData);
+        process.stdin.off("end", onEnd);
         process.stdin.destroy();
     });
 }
@@ -191,7 +200,12 @@ export function setupSsh() {
         SSH_CONFIG,
         [
             "# Written by `polli sandbox ssh-config`.",
-            "Host *.polli",
+            // ssh before 9.6 hands any host name, such as one from a git URL,
+            // to ProxyCommand (CVE-2023-51385), which a shell runs (also Git
+            // for Windows' ssh). Single quotes keep %h literal, so skip names
+            // with a quote, or with "!", which tcsh expands even inside them.
+            // "--" stops a name split by Windows' parsing becoming an option.
+            `Host *.polli "!*'*" !*!*`,
             "    User user",
             `    IdentityFile "${SSH_KEY}"`,
             "    IdentitiesOnly yes",
@@ -200,7 +214,7 @@ export function setupSsh() {
             // Gen serves sandbox ports on Cloudflare, which closes a
             // WebSocket after 100 seconds without data.
             "    ServerAliveInterval 30",
-            `    ProxyCommand ${polli} sandbox proxy %h`,
+            `    ProxyCommand ${polli} sandbox proxy -- '%h'`,
             // Later ssh, scp and rsync reuse the first connection, up to 10
             // minutes after it ends.
             ...(SHARES_CONNECTIONS

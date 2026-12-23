@@ -54,6 +54,18 @@ describe("writeExifMetadata", () => {
         expect(JSON.parse(userComment)).toMatchObject({ prompt: "a cat" });
     });
 
+    it("preserves a large JPEG scan byte for byte when adding metadata", async () => {
+        const scan = Buffer.alloc(4 * 1024 * 1024, 0x9f);
+        const jpeg = Buffer.concat([
+            MINIMAL_JPEG.subarray(0, -2),
+            scan,
+            MINIMAL_JPEG.subarray(-2),
+        ]);
+        const out = await writeExifMetadata(jpeg, { model: "test" }, {});
+        expect(out.length).toBeGreaterThan(jpeg.length);
+        expect(out.subarray(-scan.length - 2, -2).equals(scan)).toBe(true);
+    });
+
     it("returns the original buffer for non-JPEG input", async () => {
         const png = Buffer.from([
             0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,

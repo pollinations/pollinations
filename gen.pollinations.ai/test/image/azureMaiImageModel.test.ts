@@ -3,6 +3,10 @@ import type { AuthResult } from "../../src/image/createAndReturnImages.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
 import { callAzureMaiImage } from "../../src/image/models/azureMaiImageModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
+import {
+    analyzeImageSafety,
+    analyzeTextSafety,
+} from "../../src/image/utils/azureContentSafety.ts";
 
 import { mockImageProviderFetch } from "./mockImageProviderFetch.ts";
 
@@ -55,6 +59,24 @@ afterEach(() => {
     vi.unstubAllGlobals();
 });
 
+it("keeps Azure safety failure bodies and exceptions out of logs", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(globalThis, "fetch")
+        .mockResolvedValueOnce(new Response("private-marker", { status: 503 }))
+        .mockRejectedValueOnce(new Error("private-marker"));
+
+    await expect(analyzeTextSafety("private-marker")).resolves.toMatchObject({
+        safe: true,
+    });
+    await expect(analyzeImageSafety("private-marker")).resolves.toMatchObject({
+        safe: true,
+    });
+    expect(log).toHaveBeenCalledTimes(2);
+    expect(log.mock.calls.flat().map(String).join(" ")).not.toContain(
+        "private-marker",
+    );
+});
+
 describe("callAzureMaiImage", () => {
     it.each([
         ["microsoft/mai-image-2.7", "MAI-Image-2.7"],
@@ -93,6 +115,21 @@ describe("callAzureMaiImage", () => {
             });
         },
     );
+
+    it("rejects a null response body as a typed 502", async () => {
+        mockImageProviderFetch().mockResolvedValue(Response.json(null));
+
+        await expect(
+            callAzureMaiImage(
+                "a red bicycle",
+                { ...baseParams, model: "microsoft/mai-image-2.6-flash" },
+                USER_INFO,
+            ),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+    });
 
     it("accepts the 2.6 maximum size", async () => {
         const fetchSpy = mockImageProviderFetch().mockResolvedValue(

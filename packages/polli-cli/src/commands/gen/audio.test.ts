@@ -1,4 +1,10 @@
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import {
+    mkdirSync,
+    mkdtempSync,
+    readdirSync,
+    readFileSync,
+    rmSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -22,6 +28,33 @@ afterEach(() => {
 });
 
 describe("gen audio output", () => {
+    it("rejects a directory at the timestamps sidecar before fetching", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            mkdirSync("speech.mp3.json");
+            setKeyOverride("sk_test");
+            const fetchMock = vi.fn(async () =>
+                Response.json({
+                    audio_base64: "AQID",
+                    alignment: null,
+                    normalized_alignment: null,
+                }),
+            );
+            vi.stubGlobal("fetch", fetchMock);
+            vi.spyOn(process.stderr, "write").mockImplementation(() => true);
+            await expect(
+                createAudioCommand().parseAsync(["hi", "--timestamps"], {
+                    from: "user",
+                }),
+            ).rejects.toThrow(ExitSignal);
+            expect(fetchMock).not.toHaveBeenCalled();
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
     it("names Gemini TTS default WAV output with a wav extension", async () => {
         const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
         try {
@@ -186,6 +219,50 @@ describe("gen audio output", () => {
         }
     });
 
+    it.each([
+        ["missing", undefined],
+        ["empty", ""],
+        ["whitespace-only", " \n\t"],
+        ["undecodable", "===="],
+    ])(
+        "fails without writing files when timestamped audio is %s",
+        async (_case, audio_base64) => {
+            const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+            try {
+                process.chdir(folder);
+                setKeyOverride("sk_test");
+                setOutputMode("json");
+                vi.spyOn(process.stdout, "write").mockImplementation(
+                    () => true,
+                );
+                const stderr: string[] = [];
+                vi.spyOn(process.stderr, "write").mockImplementation((str) => {
+                    stderr.push(String(str));
+                    return true;
+                });
+                vi.stubGlobal("fetch", async () =>
+                    Response.json({
+                        audio_base64,
+                        alignment: { characters: ["h", "i"] },
+                        normalized_alignment: null,
+                    }),
+                );
+
+                await expect(
+                    createAudioCommand().parseAsync(["hi", "--timestamps"], {
+                        from: "user",
+                    }),
+                ).rejects.toThrow(ExitSignal);
+
+                expect(stderr.join("")).toContain("no audio");
+                expect(readdirSync(folder)).toEqual([]);
+            } finally {
+                process.chdir(originalCwd);
+                rmSync(folder, { recursive: true });
+            }
+        },
+    );
+
     it.each(["speech", "speech.json"])(
         "keeps alignment separate from --output %s",
         async (outputPath) => {
@@ -242,6 +319,10 @@ describe("gen audio output", () => {
         [["hi", "--timestamps", "--duration", "30"]],
         [["hi", "--timestamps", "--instrumental"]],
         [["hi", "--timestamps", "--duration", "30", "--instrumental"]],
+        [["hi", "--timestamps", "--negative-prompt", "vocals"]],
+        [["hi", "--timestamps", "--negative-prompt", ""]],
+        [["hi", "--timestamps", "--steps", "8"]],
+        [["hi", "--timestamps", "--steps", ""]],
     ])(
         "rejects --timestamps combined with music options (%j)",
         async (args) => {
@@ -259,8 +340,142 @@ describe("gen audio output", () => {
 
             expect(fetchMock).not.toHaveBeenCalled();
             expect(stderr.join("")).toContain(
-                "--timestamps cannot be combined with --duration or --instrumental",
+                "--timestamps cannot be combined with --duration, --instrumental, --negative-prompt or --steps",
             );
         },
     );
+
+    it("forwards --negative-prompt and --steps to the audio request", async () => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            Object.defineProperty(process.stdin, "isTTY", {
+                configurable: true,
+                value: true,
+            });
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            let requestUrl = "";
+            vi.stubGlobal("fetch", async (url: string) => {
+                requestUrl = url;
+                return new Response(new Uint8Array([1, 2, 3]));
+            });
+
+            await createAudioCommand().parseAsync(
+                [
+                    "lofi rain",
+                    "--model",
+                    "stability-ai/stable-audio-3",
+                    "--negative-prompt",
+                    "vocals, drums",
+                    "--steps",
+                    "8",
+                ],
+                { from: "user" },
+            );
+
+            const params = new URL(requestUrl).searchParams;
+            expect(params.get("negative_prompt")).toBe("vocals, drums");
+            expect(params.get("steps")).toBe("8");
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
+
+    it.each(["0", "101", "-1", "2.5", "many", ""])(
+        "rejects --steps %j before fetching",
+        async (steps) => {
+            const fetchMock = vi.fn();
+            vi.stubGlobal("fetch", fetchMock);
+            const stderr: string[] = [];
+            vi.spyOn(process.stderr, "write").mockImplementation((str) => {
+                stderr.push(String(str));
+                return true;
+            });
+
+            await expect(
+                createAudioCommand().parseAsync(
+                    ["lofi rain", "--steps", steps],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow(ExitSignal);
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(stderr.join("")).toContain(
+                "--steps must be an integer between 1 and 100",
+            );
+        },
+    );
+
+    it.each(["3", "9", "50"])(
+        "rejects --steps %s for stable-audio-3 (range 4-8) before fetching",
+        async (steps) => {
+            const fetchMock = vi.fn();
+            vi.stubGlobal("fetch", fetchMock);
+            const stderr: string[] = [];
+            vi.spyOn(process.stderr, "write").mockImplementation((str) => {
+                stderr.push(String(str));
+                return true;
+            });
+
+            await expect(
+                createAudioCommand().parseAsync(
+                    [
+                        "lofi rain",
+                        "--model",
+                        "stability-ai/stable-audio-3",
+                        "--steps",
+                        steps,
+                    ],
+                    { from: "user" },
+                ),
+            ).rejects.toThrow(ExitSignal);
+            expect(fetchMock).not.toHaveBeenCalled();
+            expect(stderr.join("")).toContain(
+                "--steps must be an integer between 4 and 8",
+            );
+        },
+    );
+
+    it.each([
+        ["stability-ai/stable-audio-3-medium", "1"],
+        ["stability-ai/stable-audio-3-medium", "100"],
+        ["stability-ai/stable-audio-3", "4"],
+        ["stability-ai/stable-audio-3", "8"],
+        // No --model: 50 is valid for stable-audio-3-medium, so accept.
+        [undefined, "50"],
+    ])("accepts boundary --steps for model %s: %s", async (model, steps) => {
+        const folder = mkdtempSync(join(tmpdir(), "polli-audio-test-"));
+        try {
+            process.chdir(folder);
+            Object.defineProperty(process.stdin, "isTTY", {
+                configurable: true,
+                value: true,
+            });
+            setKeyOverride("sk_test");
+            setOutputMode("json");
+            vi.spyOn(process.stdout, "write").mockImplementation(() => true);
+            let requestUrl = "";
+            vi.stubGlobal("fetch", async (url: string) => {
+                requestUrl = url;
+                return new Response(new Uint8Array([1, 2, 3]));
+            });
+
+            await createAudioCommand().parseAsync(
+                [
+                    "lofi rain",
+                    ...(model ? ["--model", model] : []),
+                    "--steps",
+                    steps,
+                ],
+                { from: "user" },
+            );
+
+            expect(new URL(requestUrl).searchParams.get("steps")).toBe(steps);
+        } finally {
+            process.chdir(originalCwd);
+            rmSync(folder, { recursive: true });
+        }
+    });
 });

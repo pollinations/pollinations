@@ -154,11 +154,13 @@ describe("Wan 3.0 Prime via Fal", () => {
         });
         const generation = callWan3FalAPI("a slow generation", baseParams);
         const assertion = expect(generation).resolves.toMatchObject({
-            buffer: Buffer.from(VIDEO_BYTES),
             trackingData: { usage: { completionVideoSeconds: 5 } },
         });
         await vi.advanceTimersByTimeAsync(362_000);
         await assertion;
+        expect(await new Response((await generation).stream).bytes()).toEqual(
+            VIDEO_BYTES,
+        );
         expect(
             requests.filter((request) => request.url === TEXT_ENDPOINT),
         ).toHaveLength(1);
@@ -207,8 +209,10 @@ describe("Wan 3.0 Prime via Fal", () => {
                     ...(image[0] ? { start_image_url: image[0] } : {}),
                 },
             });
+            expect(await new Response(result.stream).bytes()).toEqual(
+                VIDEO_BYTES,
+            );
             expect(result).toMatchObject({
-                buffer: Buffer.from(VIDEO_BYTES),
                 mimeType: "video/mp4",
                 durationSeconds: 5,
                 trackingData: {
@@ -324,6 +328,7 @@ describe("Wan 3.0 Prime via Fal", () => {
         });
 
         expect(requests[0].body?.aspect_ratio).toBe("adaptive");
+        expect(requests[0].body?.duration).toBe(5);
         expect(result.trackingData?.usage).toEqual({
             completionVideoSeconds: 5,
             promptVideoSeconds: 5.085,
@@ -340,6 +345,24 @@ describe("Wan 3.0 Prime via Fal", () => {
         });
         expect(billed.cost.totalCost).toBeCloseTo(1.411925);
         expect(billed.price.totalPrice).toBeCloseTo(1.4119);
+    });
+
+    it("R2V without a duration sends null so an edit keeps the source length", async () => {
+        const requests: ProviderRequest[] = [];
+        // 3 s of source plus 3 s of output at the 480p rate.
+        mockFalFetch(requests, "COMPLETED", 3, 8.16);
+
+        const result = await callWan3FalAPI("make it night", {
+            ...baseParams,
+            duration: undefined,
+            reference_videos: [REF_VIDEO_URL],
+        });
+
+        expect(requests[0].body).toHaveProperty("duration", null);
+        expect(result.trackingData?.usage).toEqual({
+            completionVideoSeconds: 3,
+            promptVideoSeconds: 3,
+        });
     });
 
     it("R2V omits absent Fal reference fields from the request body", async () => {

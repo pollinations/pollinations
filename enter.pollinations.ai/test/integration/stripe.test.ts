@@ -96,7 +96,7 @@ test("eight failed cards are recorded without a webhook account ban", async ({
 });
 
 import { createExecutionContext, env, SELF } from "cloudflare:test";
-import { createHmac } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import {
     stripeCardFingerprintAttempt as stripeCardFingerprintAttemptTable,
     stripeCheckoutCredits as stripeCheckoutCreditsTable,
@@ -2642,6 +2642,37 @@ test("POST /api/stripe/auto-top-up/trigger credits stale paid pending invoices",
     expect(attempt?.completedAt).toBeTypeOf("number");
 });
 
+test("automatic top-ups reject the previous token even with stale bindings", async () => {
+    const previous = "previous-top-up-test-token".repeat(2);
+    const current = "current-top-up-test-token".repeat(2);
+    const bindings = {
+        ...env,
+        ENVIRONMENT: "production" as const,
+        PLN_ENTER_TOKEN: current,
+        AUTO_TOP_UP_PREVIOUS_TOKEN_SHA256: createHash("sha256")
+            .update(previous)
+            .digest("hex"),
+        AUTO_TOP_UP_PREVIOUS_TOKEN_UNTIL: new Date(
+            Date.now() + 60_000,
+        ).toISOString(),
+    };
+    const post = (token: string) =>
+        worker.fetch(
+            new Request(`${base}/auto-top-up/trigger`, {
+                method: "POST",
+                headers: { Authorization: `Bearer ${token}` },
+                body: "{}",
+            }),
+            bindings,
+            createExecutionContext(),
+        );
+
+    expect((await post(previous)).status).toBe(401);
+    const response = await post(current);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "Missing userId" });
+});
+
 test("POST /api/stripe/auto-top-up/trigger rejects environment mismatch", async () => {
     const response = await SELF.fetch(`${base}/auto-top-up/trigger`, {
         method: "POST",
@@ -2681,6 +2712,25 @@ test.for([
         });
     },
 );
+
+test("POST /api/webhooks/stripe refuses an oversized body before reading it all", async () => {
+    // Streamed without Content-Length, so only counting the bytes stops it.
+    const chunk = new Uint8Array(1024 * 1024);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+            if (sent++ < 9) controller.enqueue(chunk);
+            else controller.close();
+        },
+    });
+    const response = await SELF.fetch(stripeWebhookUrl, {
+        method: "POST",
+        headers: { "stripe-signature": "t=1,v1=0" },
+        body,
+    });
+    expect(response.status).toBe(413);
+    expect(await response.text()).toContain("8 MiB");
+});
 
 test("POST /api/webhooks/stripe accepts wrong-mode events without writes", async ({
     sessionToken,
@@ -3718,20 +3768,26 @@ test("POST /api/webhooks/stripe rejects missing stripe-signature header", async 
 });
 
 test("POST /api/webhooks/stripe rejects invalid stripe-signature header", async () => {
-    const response = await SELF.fetch(
-        "http://localhost:3000/api/webhooks/stripe",
-        {
+    const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+    const response = await worker.fetch(
+        new Request(stripeWebhookUrl, {
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
                 "stripe-signature": "t=123,v1=invalid_signature",
             },
-            body: JSON.stringify({ type: "checkout.session.completed" }),
-        },
+            body: JSON.stringify({
+                type: "checkout.session.completed",
+                data: "private-body",
+            }),
+        }),
+        { ...env, STRIPE_WEBHOOK_SECRET: "test-only" },
+        createExecutionContext(),
     );
-    // Returns 400 (invalid signature) or 500 (webhook secret not configured)
-    // Both are valid rejections - the important thing is it doesn't process the event
-    expect(response.status).toBeOneOf([400, 500]);
+    expect(response.status).toBe(400);
+    expect(errors.mock.calls).toEqual([
+        ["Webhook signature verification failed"],
+    ]);
 });
 
 test("POST /api/webhooks/stripe accepts livemode mismatch without processing", async () => {

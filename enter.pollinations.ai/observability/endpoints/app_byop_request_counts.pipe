@@ -7,6 +7,7 @@ DESCRIPTION >
     Counts ALL requests through a BYOP app's API key, regardless of end user.
 
 TOKEN tinybird_read READ
+TOKEN tinybird_app_metrics_read READ
 
 NODE app_byop_request_counts_node
 SQL >
@@ -20,6 +21,7 @@ SQL >
         ON ge.api_key_client_id = apps.app_key_id
     WHERE ge.start_time > now() - INTERVAL 1 DAY
     AND ge.is_final  -- one row per request; attempts counted separately
+      AND ge.event_type != 'safety.scan'
       AND (
         ge.api_key_created_via = 'redirect-auth'
         OR (ge.api_key_type = 'secret' AND ge.api_key_name LIKE '%.%')

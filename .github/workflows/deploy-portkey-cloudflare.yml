@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
     inputs:
       commit:
-        description: 'Portkey gateway commit SHA (leave empty for default)'
+        description: 'Merged Portkey gateway main commit SHA (leave empty for default)'
         required: false
         default: ''
 
@@ -19,6 +19,8 @@ permissions:
 
 jobs:
   deploy:
+    if: github.ref == 'refs/heads/production'
+    environment: production
     runs-on: ubuntu-latest
     steps:
       - name: Checkout code
@@ -30,11 +32,21 @@ jobs:
           node-version: '24'
           check-latest: true
 
+      - name: Verify the requested gateway revision is on main
+        if: inputs.commit != ''
+        env:
+          REVISION: ${{ inputs.commit }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$REVISION" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          status=$(gh api "repos/pollinations/gateway/compare/$REVISION...main" --jq .status)
+          [[ "$status" == identical || "$status" == ahead ]]
+
       - name: Deploy Portkey Gateway
         env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN_MYCELI }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
-          PORTKEY_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID_MYCELI }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_WORKERS_DEPLOY_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
+          PORTKEY_ACCOUNT_ID: ${{ vars.CLOUDFLARE_PRODUCTION_ACCOUNT_ID }}
           PORTKEY_PRODUCTION_HOST: portkey.myceli.ai
           PORTKEY_PRODUCTION_ZONE: myceli.ai
           PORTKEY_PUBLIC_HOST: portkey.pollinations.ai

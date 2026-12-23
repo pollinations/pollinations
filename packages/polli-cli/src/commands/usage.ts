@@ -82,8 +82,13 @@ export function resolveKeyIds(
     return requested.map((want) => {
         const byId = keys.find((k) => k.id === want);
         if (byId) return byId.id;
-        const byName = keys.find((k) => k.name === want);
-        if (byName) return byName.id;
+        const matches = keys.filter((k) => k.name === want);
+        if (matches.length > 1) {
+            throw new Error(
+                `Multiple keys named "${want}". Use --key with an id from polli keys list --verbose.`,
+            );
+        }
+        if (matches.length === 1) return matches[0].id;
         const needle = want.toLowerCase();
         const near = keys
             .filter((k) => k.name?.toLowerCase().includes(needle))
@@ -238,6 +243,18 @@ export const usageCommand = new Command("usage")
             throw new ExitSignal(1);
         }
 
+        // The same holds for --limit: the daily endpoint has no limit param.
+        if (
+            opts.daily &&
+            opts.csv &&
+            command.getOptionValueSource("limit") === "cli"
+        ) {
+            printError(
+                "--limit can't trim the raw --daily --csv export (the endpoint has no limit param)",
+            );
+            throw new ExitSignal(1);
+        }
+
         // Default: show balance (unless --history or --daily)
         if (!opts.history && !opts.daily) {
             try {
@@ -277,6 +294,19 @@ export const usageCommand = new Command("usage")
             }
         }
 
+        // The daily endpoint's 90-day default times out on heavy accounts
+        // (#16560), so --daily asks for a week unless --days is given.
+        const rawDays = opts.days ?? (opts.daily ? "7" : undefined);
+        const days =
+            rawDays !== undefined
+                ? numberOption("--days", rawDays, 1, 90, true)
+                : undefined;
+        const limit = opts.daily
+            ? command.getOptionValueSource("limit") === "cli"
+                ? numberOption("--limit", opts.limit, 1, 100_000, true)
+                : undefined
+            : numberOption("--limit", opts.limit, 1, 50_000, true);
+
         let keyIds: string[] = [];
         if (filterKeys.length > 0) {
             const ids = filterKeys.filter(isKeyId);
@@ -301,10 +331,7 @@ export const usageCommand = new Command("usage")
         }
 
         const params = new URLSearchParams();
-        // The daily endpoint's 90-day default times out on heavy accounts
-        // (#16560), so --daily asks for a week unless --days is given.
-        const days = opts.days ?? (opts.daily ? "7" : undefined);
-        if (days !== undefined) params.set("days", days);
+        if (days !== undefined) params.set("days", String(days));
 
         try {
             if (opts.daily) {
@@ -327,11 +354,7 @@ export const usageCommand = new Command("usage")
                 });
                 let rows = filterDailyRows(data.usage, keyIds, models);
                 // --daily prints every row unless --limit is passed (#16947).
-                if (command.getOptionValueSource("limit") === "cli")
-                    rows = rows.slice(
-                        0,
-                        numberOption("--limit", opts.limit, 1, 100_000, true),
-                    );
+                if (limit !== undefined) rows = rows.slice(0, limit);
                 // JSON keeps the API records: numeric cost_usd, no rounding.
                 if (getOutputMode() !== "human") {
                     printResult(rows);
@@ -353,7 +376,7 @@ export const usageCommand = new Command("usage")
                 return;
             }
 
-            params.set("limit", opts.limit);
+            if (limit !== undefined) params.set("limit", String(limit));
             if (keyIds.length > 0) params.set("api_key_ids", keyIds.join(","));
             if (models.length > 0) params.set("models", models.join(","));
             if (opts.csv) params.set("format", "csv");

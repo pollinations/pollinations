@@ -30,7 +30,9 @@ export type ConfirmationDialogProps = {
     /** Override the confirm icon when the action is not a plain delete/confirm. */
     confirmIcon?: ReactNode;
     confirmDisabled?: boolean;
-    cancelDisabled?: boolean;
+    /** The confirmed action is running: Confirm shows it, and the dialog can't
+     * be dismissed until it ends. */
+    loading?: boolean;
     onConfirm: () => void;
     onCancel: () => void;
     size?: DialogProps["size"];
@@ -46,7 +48,7 @@ export function ConfirmationDialog({
     intent = "danger",
     confirmIcon,
     confirmDisabled = false,
-    cancelDisabled = false,
+    loading = false,
     onConfirm,
     onCancel,
     size = "md",
@@ -58,7 +60,7 @@ export function ConfirmationDialog({
                 intent="neutral"
                 icon={<XIcon />}
                 onClick={onCancel}
-                disabled={cancelDisabled}
+                disabled={loading}
             >
                 Cancel
             </Button>
@@ -67,6 +69,7 @@ export function ConfirmationDialog({
                 intent={intent}
                 icon={confirmIcon ?? defaultIcons[intent]}
                 onClick={onConfirm}
+                loading={loading}
                 disabled={confirmDisabled}
             >
                 {confirmLabel}
@@ -77,7 +80,7 @@ export function ConfirmationDialog({
     return (
         <Dialog
             open={open}
-            onOpenChange={(next) => !next && !cancelDisabled && onCancel()}
+            onOpenChange={(next) => !next && !loading && onCancel()}
             size={size}
             contentClassName="polli:overflow-hidden"
         >

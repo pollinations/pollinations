@@ -194,13 +194,13 @@ test("forwards a chosen decision model", async (t) => {
     const result = await client.callTool({
         name: "jev_decide",
         arguments: {
-            model: "vllm-sr/d3",
+            model: "respan/span-01-lite",
             state: "Please fix this before noon.",
             questions: { is_urgent: QUESTIONS.is_urgent },
         },
     });
     assert.notEqual(result.isError, true);
-    assert.equal(model, "vllm-sr/d3");
+    assert.equal(model, "respan/span-01-lite");
 });
 
 test("preserves optional noul criteria in the decision request", async (t) => {
@@ -208,6 +208,7 @@ test("preserves optional noul criteria in the decision request", async (t) => {
         { true: "Explicitly time-sensitive", false: "No urgency expressed" },
         { true: "A deadline is stated" },
         { false: "No deadline is stated" },
+        { true: "A deadline is stated", false: null },
     ];
     const seen = [];
     t.mock.method(globalThis, "fetch", async (_input, init) => {

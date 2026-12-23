@@ -3,7 +3,12 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import type { Logger } from "@logtape/logtape";
-import { type ErrorVariables, handleError } from "@shared/error.ts";
+import {
+    type ErrorVariables,
+    errorCategory,
+    handleError,
+} from "@shared/error.ts";
+import stableStringify from "fast-json-stable-stringify";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type { RequestIdVariables } from "hono/request-id";
@@ -11,6 +16,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AuthVariables } from "@/middleware/auth.ts";
 import type { BalanceVariables } from "@/middleware/balance.ts";
 import {
+    CACHE_READ_RETRY_DELAYS_MS,
+    cacheFailureFields,
     createGenerationCache,
     type GenerationCacheAdapter,
     type GenerationCacheVariables,
@@ -19,7 +26,6 @@ import {
 import {
     deduplicateGeneration,
     type GenerationJob,
-    type GenerationJobHead,
 } from "@/middleware/generation-deduplication.ts";
 import type { LoggerVariables } from "@/middleware/logger.ts";
 
@@ -39,20 +45,14 @@ type TestEnv = {
         AuthVariables &
         BalanceVariables &
         GenerationCacheVariables & {
+            safetyScanSettled?: boolean;
             track: { streamRequested: boolean };
             formData?: FormData;
         };
 };
 
-/** Folds the streamed RPC body back into the job, as the coordinator does. */
-async function receivedJob(
-    head: GenerationJobHead,
-    body?: ReadableStream<Uint8Array>,
-): Promise<GenerationJob> {
-    if (!body) return head;
-    const bytes = new Uint8Array(await new Response(body).arrayBuffer());
-    return { ...head, request: { ...head.request, body: bytes } };
-}
+/** What the coordinator receives: the job and its body stream. */
+type ReceivedJob = GenerationJob & { body?: ReadableStream<Uint8Array> };
 
 function executionContext(): ExecutionContext {
     return {
@@ -86,6 +86,7 @@ function createApp(
     adapter: GenerationCacheAdapter,
     stream = false,
     executorBody?: string,
+    apiKeyId = "key-1",
 ) {
     let preflights = 0;
     let originHits = 0;
@@ -103,13 +104,15 @@ function createApp(
                     selectedMeterSlug: "v1:meter:tier",
                     balances: { "v1:meter:tier": 1, "v1:meter:pack": 2 },
                 },
-                apiKeyBudgetEstimate: 0.25,
             });
             c.set("track", { streamRequested: stream });
-            if (executorBody) c.set("generationRequestBody", executorBody);
+            if (executorBody) {
+                c.set("generationRequestBody", executorBody);
+                c.set("safetyScanSettled", true);
+            }
             c.set("auth", {
                 user: { id: "user-1", tier: "seed" } as never,
-                apiKey: { id: "key-1", rawKey: "pk-secret" },
+                apiKey: { id: apiKeyId, rawKey: "pk-secret" },
                 requireUser: () => ({ id: "user-1", tier: "seed" }) as never,
                 requireModelAccess: () => {},
             });
@@ -147,15 +150,15 @@ describe("generation request deduplication", () => {
 
     it("authorizes every caller but starts one detached generation", async () => {
         const cache = new Map<string, string>();
-        const jobs: GenerationJob[] = [];
+        const jobs: ReceivedJob[] = [];
         let active: Promise<void> | undefined;
         let owners = 0;
         const coordinator = {
             async startAndWait(
-                head: GenerationJobHead,
+                head: GenerationJob,
                 body?: ReadableStream<Uint8Array>,
             ) {
-                jobs.push(await receivedJob(head, body));
+                jobs.push({ ...head, body });
                 if (!active) {
                     owners += 1;
                     active = Promise.resolve().then(() => {
@@ -186,12 +189,15 @@ describe("generation request deduplication", () => {
                     method: "POST",
                     headers: {
                         Authorization: "Bearer header-secret",
+                        "Proxy-Authorization": "Basic proxy-secret",
+                        "X-API-Key": "header-api-key-secret",
                         "CF-Connecting-IP": "203.0.113.42",
                         "Content-Type": "application/json",
                         "X-Forwarded-Host": "gen.pollinations.ai",
                         "X-Original-Client-IP": "203.0.113.42",
                         "X-Custom-Option": "caller-setting",
                         Cookie: "session=test-cookie",
+                        Cookie2: "legacy-session=test-cookie",
                     },
                     body: JSON.stringify({
                         model: "test",
@@ -216,19 +222,20 @@ describe("generation request deduplication", () => {
         expect(owner.headers.get("X-Cache")).toBe("HIT");
         expect(joiner.headers.get("X-Cache")).toBe("HIT");
         expect(jobs[0].request.url).toBe(
-            "https://gen.pollinations.ai/generate?model=test&key=query-secret",
+            "https://gen.pollinations.ai/generate?model=test",
         );
-        expect(jobs[0].request.headers).toContainEqual([
-            "authorization",
-            "Bearer header-secret",
-        ]);
+        const replayHeaders = new Headers(jobs[0].request.headers);
+        expect(replayHeaders.get("authorization")).toBeNull();
+        expect(replayHeaders.get("x-api-key")).toBeNull();
+        expect(replayHeaders.get("cookie")).toBeNull();
+        expect(replayHeaders.get("cookie2")).toBeNull();
+        expect(replayHeaders.get("proxy-authorization")).toBeNull();
         expect(jobs[0].request.headers).toEqual(
             expect.arrayContaining([
                 ["cf-connecting-ip", "203.0.113.42"],
                 ["x-forwarded-host", "gen.pollinations.ai"],
                 ["x-original-client-ip", "203.0.113.42"],
                 ["x-custom-option", "caller-setting"],
-                ["cookie", "session=test-cookie"],
             ]),
         );
         expect(jobs[0].auth.apiKey).not.toHaveProperty("rawKey");
@@ -237,8 +244,8 @@ describe("generation request deduplication", () => {
             "v1:meter:tier": 1,
             "v1:meter:pack": 2,
         });
-        expect(jobs[0].apiKeyBudgetEstimate).toBe(0.25);
-        expect(new TextDecoder().decode(jobs[0].request.body)).toBe(
+        expect(jobs[0].safetyScanSettled).toBe(true);
+        expect(await new Response(jobs[0].body).text()).toBe(
             JSON.stringify({
                 model: "resolved-model",
                 prompt: "hello",
@@ -250,12 +257,12 @@ describe("generation request deduplication", () => {
 
     it("replays HEAD as GET so the executor caches a body", async () => {
         const cache = new Map<string, string>();
-        let job: GenerationJobHead | undefined;
+        let job: GenerationJob | undefined;
         const generation = createApp(createAdapter(cache));
         const bindings = {
             GENERATION_COORDINATOR: {
                 getByName: () => ({
-                    startAndWait: async (head: GenerationJobHead) => {
+                    startAndWait: async (head: GenerationJob) => {
                         job = head;
                         cache.set("same-request", "generated");
                         return { status: "cached" as const };
@@ -312,15 +319,15 @@ describe("generation request deduplication", () => {
         ]) {
             const cache = new Map<string, string>();
             const generation = createApp(createAdapter(cache));
-            let job: GenerationJob | undefined;
+            let job: ReceivedJob | undefined;
             const bindings = {
                 GENERATION_COORDINATOR: {
                     getByName: () => ({
                         startAndWait: async (
-                            head: GenerationJobHead,
+                            head: GenerationJob,
                             stream?: ReadableStream<Uint8Array>,
                         ) => {
-                            job = await receivedJob(head, stream);
+                            job = { ...head, body: stream };
                             cache.set("same-request", "generated");
                             return { status: "cached" as const };
                         },
@@ -336,36 +343,32 @@ describe("generation request deduplication", () => {
                 executionContext(),
             );
             expect(await response.text()).toBe("generated");
-            expect(job?.request.body).toEqual(body);
+            expect(
+                new Uint8Array(await new Response(job?.body).arrayBuffer()),
+            ).toEqual(body);
         }
     });
 
-    it("keeps prepared JSON intact but excludes credentials from cache identity", async () => {
+    it("keeps JSON intact but excludes credentials from cache identity", async () => {
         const body = ' { "key": "body-secret", "custom": 42 }\n';
-        for (const prepared of [false, true]) {
-            const app = new Hono<TestEnv>().post(
-                "/generate",
-                async (c, next) => {
-                    if (prepared) c.set("generationRequestBody", body);
-                    await next();
-                },
-                prepareGenerationRequest,
-                (c) =>
-                    c.json({
-                        body: c.var.generationRequestBody,
-                        identity: c.var.generationCacheBody,
-                    }),
-            );
-            const response = await app.request("/generate", {
-                method: "POST",
-                headers: { "content-type": "application/json" },
-                body,
-            });
-            expect(await response.json()).toEqual({
-                body,
-                identity: '{"custom":42}',
-            });
-        }
+        const app = new Hono<TestEnv>().post(
+            "/generate",
+            prepareGenerationRequest,
+            (c) =>
+                c.json({
+                    body: c.var.generationRequestBody,
+                    identity: c.var.generationCacheBody,
+                }),
+        );
+        const response = await app.request("/generate", {
+            method: "POST",
+            headers: { "content-type": "application/json" },
+            body,
+        });
+        expect(await response.json()).toEqual({
+            body,
+            identity: '{"custom":42}',
+        });
     });
 
     it("leaves explicit streams on the direct request path", async () => {
@@ -394,54 +397,46 @@ describe("generation request deduplication", () => {
         expect(generation.originHits).toBe(1);
     });
 
+    it("generates a stream uncached without retrying a failed lookup", async () => {
+        const adapter = createAdapter(new Map());
+        const get = vi
+            .spyOn(adapter, "get")
+            .mockRejectedValue(
+                new Error("get: We encountered an internal error. (10001)"),
+            );
+        const generation = createApp(adapter, true);
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            {} as CloudflareBindings,
+            executionContext(),
+        );
+
+        expect(await response.text()).toBe("origin");
+        expect(get).toHaveBeenCalledTimes(1);
+        expect(generation.originHits).toBe(1);
+    });
+
     it("replays all multipart fields while excluding credentials from cache identity", async () => {
         const cache = new Map<string, string>();
-        const jobs: GenerationJob[] = [];
+        const jobs: ReceivedJob[] = [];
         const adapter = createAdapter(cache);
         adapter.getKey = (c) => c.var.generationCacheBody ?? "";
-        const app = new Hono<TestEnv>()
-            .use("*", async (c, next) => {
-                c.set("log", testLog);
-                c.set("requestId", "request-1");
-                c.set("balance", {
-                    getBalance: async () => ({
-                        tierBalance: 1,
-                        packBalance: 2,
-                    }),
-                    balanceCheckResult: {
-                        selectedMeterId: "local:tier",
-                        selectedMeterSlug: "v1:meter:tier",
-                        balances: {
-                            "v1:meter:tier": 1,
-                            "v1:meter:pack": 2,
-                        },
-                    },
-                });
-                c.set("track", { streamRequested: false });
-                c.set("formData", await c.req.formData());
-                c.set("auth", {
-                    user: { id: "user-1", tier: "seed" } as never,
-                    apiKey: { id: "key-1", rawKey: "pk-secret" },
-                    requireUser: () =>
-                        ({ id: "user-1", tier: "seed" }) as never,
-                    requireModelAccess: () => {},
-                });
-                await next();
-            })
-            .post(
-                "/upload",
-                prepareGenerationRequest,
-                createGenerationCache(adapter),
-                deduplicateGeneration,
-            );
+        const { app } = createApp(adapter);
+        app.post(
+            "/upload",
+            prepareGenerationRequest,
+            createGenerationCache(adapter),
+            deduplicateGeneration,
+        );
         const bindings = {
             GENERATION_COORDINATOR: {
                 getByName: () => ({
                     startAndWait: async (
-                        head: GenerationJobHead,
+                        head: GenerationJob,
                         body?: ReadableStream<Uint8Array>,
                     ) => {
-                        const job = await receivedJob(head, body);
+                        const job = { ...head, body };
                         jobs.push(job);
                         cache.set(job.cache.key, "generated");
                         return { status: "cached" as const };
@@ -470,24 +465,63 @@ describe("generation request deduplication", () => {
 
         expect(await response.text()).toBe("generated");
         expect(jobs).toHaveLength(1);
-        const job = jobs[0];
+        const [job] = jobs;
         const contentType = new Headers(job.request.headers).get(
             "content-type",
         );
         expect(contentType).toContain("multipart/form-data; boundary=");
         const replayed = await new Request(job.request.url, {
-            method: "POST",
-            headers: job.request.headers,
-            body: job.request.body?.slice().buffer,
+            ...job.request,
+            body: job.body,
         }).formData();
         expect(replayed.get("key")).toBe("body-secret");
-        expect(job.cache.key).not.toContain("body-secret");
+        // Cache identity: each file's SHA-256, name and type, without the key.
+        expect(job.cache.key).toBe(
+            stableStringify({
+                model: ["voice-transform"],
+                audio: [
+                    {
+                        file: "voice.wav",
+                        type: "audio/wav",
+                        hash: "039058c6f2c0cb492c533b0a4d14ef77cc0f78abccced5287d84a1a2011cfb81",
+                    },
+                ],
+            }),
+        );
         expect(replayed.get("model")).toBe("voice-transform");
         const audio = replayed.get("audio");
         expect(audio).toBeInstanceOf(File);
         expect(new Uint8Array(await (audio as File).arrayBuffer())).toEqual(
             new Uint8Array([1, 2, 3]),
         );
+    });
+
+    it("shares a running generation only between requests with the same key", async () => {
+        const names: string[] = [];
+        const bindings = {
+            GENERATION_COORDINATOR: {
+                getByName: (name: string) => {
+                    names.push(name);
+                    return {
+                        startAndWait: async () => ({
+                            status: "uncached" as const,
+                            body: "generated",
+                            headers: [],
+                        }),
+                    };
+                },
+            },
+        } as unknown as CloudflareBindings;
+        const adapter = createAdapter(new Map());
+        for (const keyId of ["key-1", "key-1", "key-2"])
+            await createApp(adapter, false, undefined, keyId).app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                bindings,
+                executionContext(),
+            );
+
+        expect(names[0]).toBe(names[1]);
+        expect(names[2]).not.toBe(names[0]);
     });
 
     it("fails closed when the coordinator binding is missing", async () => {
@@ -507,19 +541,26 @@ describe("generation request deduplication", () => {
     });
 
     it.each([
+        [402, "INSUFFICIENT_BALANCE"],
         [422, "content_policy_violation"],
         [429, "community_model_rate_limit"],
         [429, "rate_limit_exceeded"],
+        [502, "upstream_error"],
     ])(
         "replays a joined %s %s without another execution",
         async (status, code) => {
             const generation = createApp(createAdapter(new Map()));
-            const payload = { error: { code } };
+            const payload = {
+                error: {
+                    code,
+                    ...(status === 502 && { fixUrl: "/edit-key?id=own-key" }),
+                },
+            };
             const startAndWait = vi.fn(async () => ({
                 status: "failed",
-                ranFor: "another-request",
                 error: {
                     httpStatus: status,
+                    skippedPaidFallback: status === 502,
                     headers: [
                         ["content-type", "application/json"],
                         ["retry-after", "30"],
@@ -546,6 +587,40 @@ describe("generation request deduplication", () => {
             expect(await response.json()).toEqual(payload);
         },
     );
+
+    it("keeps Retry-After on a replayed balance refusal", async () => {
+        const generation = createApp(createAdapter(new Map()));
+        generation.app.onError(handleError);
+        const payload = {
+            error: {
+                code: "INSUFFICIENT_BALANCE",
+                message: "Your balance is empty",
+                fixUrl: "https://enter.pollinations.ai",
+            },
+        };
+        const startAndWait = vi.fn(async (_job: GenerationJob) => ({
+            status: "failed",
+            error: {
+                httpStatus: 402,
+                headers: [
+                    ["content-type", "application/json"],
+                    ["retry-after", "60"],
+                ],
+                body: new TextEncoder().encode(JSON.stringify(payload)),
+            },
+        }));
+        const bindings = {
+            GENERATION_COORDINATOR: { getByName: () => ({ startAndWait }) },
+        } as unknown as CloudflareBindings;
+
+        const response = await generation.app.fetch(
+            new Request("https://gen.pollinations.ai/generate"),
+            bindings,
+            executionContext(),
+        );
+        expect(response.status).toBe(402);
+        expect(response.headers.get("retry-after")).toBe("60");
+    });
 
     it("keeps connected callers waiting past 90 seconds", async () => {
         vi.useFakeTimers();
@@ -620,7 +695,7 @@ describe("generation request deduplication", () => {
     });
 
     it.each(["rpc", "completed-cache", "initial-cache", "rpc-and-cache"])(
-        "preserves the underlying %s failure in Tinybird without restarting generation",
+        "classifies the %s failure in Tinybird without restarting generation",
         async (failure) => {
             const rpcError = Object.assign(new Error("RPC connection reset"), {
                 durableObjectReset: true,
@@ -632,9 +707,10 @@ describe("generation request deduplication", () => {
             const get = vi
                 .spyOn(adapter, "get")
                 .mockImplementation(async () => {
+                    // A failed completed read is retried; this one stays down.
                     if (
                         failure === "initial-cache" ||
-                        (get.mock.calls.length === 2 && failure !== "rpc")
+                        (get.mock.calls.length >= 2 && failure !== "rpc")
                     ) {
                         throw cacheError;
                     }
@@ -684,23 +760,110 @@ describe("generation request deduplication", () => {
             expect(new URL(requests[0].url).searchParams.get("name")).toBe(
                 "error_event",
             );
-            const event = (await requests[0].json()) as { stack: string };
-            expect(event.stack).toContain(
-                failure.startsWith("rpc")
-                    ? rpcError.message
-                    : cacheError.message,
-            );
-            if (failure.startsWith("rpc")) {
-                expect(event.stack).toContain(
-                    "durableObjectReset=true overloaded=false retryable=true",
-                );
-            }
+            const event = await requests[0].json();
+            expect(event).toMatchObject({
+                message: failure.startsWith("rpc")
+                    ? "Generation coordination is unavailable"
+                    : "Generation cache is temporarily unavailable",
+            });
+            expect(event).not.toHaveProperty("stack");
+            expect(JSON.stringify(event)).not.toContain(rpcError.message);
+            expect(JSON.stringify(event)).not.toContain(cacheError.message);
             expect(startAndWait).toHaveBeenCalledTimes(
                 failure === "initial-cache" ? 0 : 1,
             );
             expect(get).toHaveBeenCalledTimes(
-                failure === "initial-cache" ? 1 : 2,
+                failure === "initial-cache"
+                    ? 1 + CACHE_READ_RETRY_DELAYS_MS.length
+                    : failure === "rpc"
+                      ? 2
+                      : 2 + CACHE_READ_RETRY_DELAYS_MS.length,
             );
+            expect(generation.originHits).toBe(0);
+        },
+    );
+
+    it.each([
+        [
+            "get: We encountered an internal error. Please try again. (10001)",
+            "get: R2 error (10001)",
+            "other",
+        ],
+        [
+            "get: operation timed out (10001)",
+            "get: R2 error (10001)",
+            "timeout",
+        ],
+        [
+            "head: Too many requests (10058)",
+            "head: R2 error (10058)",
+            "rate_limited",
+        ],
+        ["R2 read failed", "other", "other"],
+    ])(
+        "logs the cache failure %j as a fixed category without changing Infra Watch labels",
+        (message, cause, infraWatchLabel) => {
+            expect(cacheFailureFields(new Error(message))).toEqual({
+                cause,
+                errorName: "Error",
+            });
+            expect(errorCategory(new Error(message))).toBe(infraWatchLabel);
+        },
+    );
+
+    it("never logs an unknown error name or a non-Error value", () => {
+        const custom = Object.assign(new Error("x"), {
+            name: "prompt text sk-secret",
+        });
+        expect(cacheFailureFields(custom).errorName).toBe("other");
+        expect(cacheFailureFields("sk-secret")).toEqual({
+            cause: "non_error",
+            errorName: "non_error",
+        });
+    });
+
+    it.each([
+        ["the initial lookup", 1],
+        ["a finished generation", 2],
+    ])(
+        "retries a failed read of %s instead of failing with 503",
+        async (_, failingCall) => {
+            const cache = new Map<string, string>();
+            const adapter = createAdapter(cache);
+            const read = adapter.get.bind(adapter);
+            const get = vi
+                .spyOn(adapter, "get")
+                .mockImplementation(async (c, key) => {
+                    // One read fails once: the lookup, or the read after the run.
+                    if (get.mock.calls.length === failingCall) {
+                        throw new Error(
+                            "get: We encountered an internal error. Please try again. (10001)",
+                        );
+                    }
+                    return read(c, key);
+                });
+            const startAndWait = vi.fn(async () => {
+                cache.set("same-request", "generated-once");
+                return { status: "generated" };
+            });
+            const generation = createApp(adapter);
+            const response = await generation.app.fetch(
+                new Request("https://gen.pollinations.ai/generate"),
+                {
+                    GENERATION_COORDINATOR: {
+                        getByName: () => ({
+                            startAndWait,
+                            join: async () => null,
+                        }),
+                    },
+                } as unknown as CloudflareBindings,
+                executionContext(),
+            );
+            expect(response.status).toBe(200);
+            expect(await response.text()).toBe("generated-once");
+            expect(response.headers.get("X-Cache")).toBe("MISS");
+            expect(startAndWait).toHaveBeenCalledTimes(1);
+            expect(get).toHaveBeenCalledTimes(3);
             expect(generation.originHits).toBe(0);
         },
     );

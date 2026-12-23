@@ -1,4 +1,9 @@
-import { collectUpstreamHeaders, remapUpstreamStatus } from "@shared/error.ts";
+import {
+    collectUpstreamHeaders,
+    remapUpstreamStatus,
+    UpstreamError,
+    upstreamRequestId,
+} from "@shared/error.ts";
 import type { CreateResponseRequest } from "@shared/schemas/openai.ts";
 import { createParser } from "eventsource-parser";
 import {
@@ -14,6 +19,7 @@ import { resolveModelConfig } from "../utils/modelResolver.js";
 import { isPlainObject } from "../utils/objectCleaners.js";
 import { buildDirectResponsesRequestBody } from "./request.js";
 import { RESPONSE_TERMINAL_EVENT_TYPES } from "./tracking.js";
+import { fetchVercelSonar } from "./vercelSonar.js";
 
 type JsonObject = Record<string, unknown>;
 
@@ -27,6 +33,7 @@ export type DirectResponsesTarget = {
     aws?: BedrockCredentials;
     model: string;
     defaults: JsonObject;
+    minOutputTokens?: number;
     serviceTier?: string;
     imageConversionModel?: string;
     reasoningEffortOverride?: string;
@@ -36,6 +43,7 @@ export type DirectResponsesTarget = {
      * long JSON answer only sends them at the end.
      */
     streamUpstream?: true;
+    vercelSonar?: true;
 };
 
 /** Build a Responses target from an already-resolved model configuration. */
@@ -66,10 +74,14 @@ export function responsesTargetFromConfig(
             ? { disableReasoningForForcedTools: true as const }
             : {}),
         endpoint,
+        ...(typeof config.minOutputTokens === "number"
+            ? { minOutputTokens: config.minOutputTokens }
+            : {}),
         ...(typeof config.serviceTier === "string"
             ? { serviceTier: config.serviceTier }
             : {}),
         headers: authHeader,
+        ...(config.vercelSonar === true ? { vercelSonar: true } : {}),
         model,
         ...(config.requiresBase64ImageUrls === true
             ? { imageConversionModel: model }
@@ -164,7 +176,9 @@ async function finalStreamResponse(
             }
         },
     });
-    parser.feed(await response.text());
+    // Match the streaming adapter: accept a final event closed by EOF.
+    parser.feed(`${await response.text()}\n\n`);
+    parser.reset({ consume: true });
     if (final !== undefined) return final;
     const error = new Error(
         failure
@@ -182,7 +196,17 @@ export async function callDirectResponses(
     request: CreateResponseRequest,
     target: DirectResponsesTarget,
     fetcher: typeof fetch = fetch,
-): Promise<{ response: Response; requestUrl: URL }> {
+): Promise<{ response: Response; requestUrl: URL; requestId?: string }> {
+    if (
+        target.minOutputTokens !== undefined &&
+        request.max_output_tokens != null &&
+        request.max_output_tokens < target.minOutputTokens
+    ) {
+        throw new UpstreamError(400, {
+            message: `This route requires an output token limit of at least ${target.minOutputTokens}`,
+            errorCode: "output_token_limit_exceeded",
+        });
+    }
     if (target.streamUpstream && !request.stream) {
         const result = await callDirectResponses(
             { ...request, stream: true },
@@ -222,11 +246,10 @@ export async function callDirectResponses(
         };
     }
 
+    const requestBody = buildDirectResponsesRequestBody(request, target);
     let response: Response;
     try {
-        const body = JSON.stringify(
-            buildDirectResponsesRequestBody(request, target),
-        );
+        const body = JSON.stringify(requestBody);
         let headers: Record<string, string> = {
             "Content-Type": "application/json",
             ...target.headers,
@@ -239,12 +262,14 @@ export async function callDirectResponses(
                 target.aws,
             );
         }
-        response = await fetcher(target.endpoint, {
-            method: "POST",
-            redirect: "manual",
-            headers,
-            body,
-        });
+        response = target.vercelSonar
+            ? await fetchVercelSonar(request, requestBody, target, fetcher)
+            : await fetcher(target.endpoint, {
+                  method: "POST",
+                  redirect: "manual",
+                  headers,
+                  body,
+              });
     } catch (thrown) {
         const error =
             thrown instanceof Error
@@ -270,7 +295,10 @@ export async function callDirectResponses(
         error.requestUrl = requestUrl;
         error.upstreamHeaders = collectUpstreamHeaders(response.headers);
         if (!target.callerFacingStatus)
-            Object.assign(error, textProviderRejection(details));
+            Object.assign(
+                error,
+                textProviderRejection(details, response.status),
+            );
         throw error;
     }
     if (request.stream && !response.body) {
@@ -281,5 +309,9 @@ export async function callDirectResponses(
         error.requestUrl = requestUrl;
         throw error;
     }
-    return { response, requestUrl };
+    return {
+        response,
+        requestUrl,
+        requestId: upstreamRequestId(response.headers),
+    };
 }

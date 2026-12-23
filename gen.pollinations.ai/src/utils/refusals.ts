@@ -1,5 +1,6 @@
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
 import type { AuthenticatedApiKey } from "@shared/auth/api-key.ts";
+import { isPrepaidKey } from "@shared/auth/api-key-metadata.ts";
 import type { UserBalance } from "@shared/billing/balance.ts";
 import { canCoverEstimatedCharge } from "@shared/billing/bucket-selection.ts";
 import { MARKUP_PCT } from "@shared/billing/markup.ts";
@@ -50,6 +51,10 @@ function usd(amount: number, ...compared: number[]): string {
         : `$${rounded}`;
 }
 
+const EMPTY_BALANCE_RETRY_AFTER_SECONDS = 60;
+
+const X402_DOCS_URL = "https://gen.pollinations.ai/docs/tag/x402-prepaid-keys";
+
 function keyBudgetLink(c: RefusalContext): string {
     return fixLink(c, "/edit-key", {
         id: c.var.auth?.apiKey?.id,
@@ -95,11 +100,15 @@ function keyBudgetRefusal(
     options: FundsOptions,
     running = false,
 ): PaymentRequiredError {
-    const url = keyBudgetLink(c);
+    // A prepaid key's budget can't be raised; its buyer buys a new key.
+    const prepaid = isPrepaidKey(c.var.auth?.apiKey);
+    const url = prepaid ? fixLink(c, "/api/x402/keys", {}) : keyBudgetLink(c);
     return new PaymentRequiredError(
         "KEY_BUDGET_EXHAUSTED",
         (link, isApiResponse) => {
-            const raise = link("Raise the key budget", url);
+            const raise = prepaid
+                ? `${link("Buy a new prepaid key", url)}, see ${X402_DOCS_URL}`
+                : link("Raise the key budget", url);
             if (options.free)
                 return `Free requests need a key budget of zero or more. ${raise}.`;
             const left =
@@ -108,11 +117,11 @@ function keyBudgetRefusal(
                     : isApiResponse
                       ? `This key has ${usd(budget, cost)} left.`
                       : "This key has too little budget left.";
-            if (cost <= 0)
-                return `${budget < 0 ? left : "This key has no budget left."} ${raise}.`;
             const busy = running
                 ? " Your other requests in progress on this key are using the rest of its budget."
                 : "";
+            if (cost <= 0)
+                return `${budget < 0 ? left : "This key has no budget left."}${busy} ${raise}.`;
             const shown = isApiResponse ? [budget] : [];
             return `${left} ${needs(c, cost, options, ...shown)}${busy} ${raise}.`;
         },
@@ -120,17 +129,22 @@ function keyBudgetRefusal(
     );
 }
 
-/** The key could not set aside what its wallet hold did. */
+/**
+ * The key could not set aside what its wallet hold did. `left` is what the
+ * key has after other running requests; they are named when they hold any.
+ */
 export function keyReservationFailed(
     c: RefusalContext,
     needed: number,
+    key: { budget: number; left: number } | undefined,
 ): PaymentRequiredError {
+    const left = key?.left ?? c.var.auth?.apiKey?.pollenBalance ?? 0;
     return keyBudgetRefusal(
         c,
         needed,
-        c.var.auth?.apiKey?.pollenBalance ?? 0,
+        left,
         {},
-        true,
+        key ? key.left < key.budget : true,
     );
 }
 
@@ -266,6 +280,45 @@ function balanceRefusal(
         },
         topUp,
         paidOnly,
+        402,
+        // Nothing to spend: only a top-up or a Quest changes the answer, so a
+        // client retrying in a loop is told to wait. Wallet holds are kept
+        // apart from these balances, so a positive one is never called empty.
+        (paidOnly ? packBalance : Math.max(tierBalance, packBalance)) <= 0
+            ? EMPTY_BALANCE_RETRY_AFTER_SECONDS
+            : undefined,
+    );
+}
+
+/** Explain why the failed provider could not be replaced by a paid backup. */
+export function paidFallbackRefusal(
+    c: RefusalContext,
+    questFunded: boolean,
+): PaymentRequiredError {
+    const apiKey = c.var.auth?.apiKey;
+    const reason = questFunded
+        ? "This model's backup route needs paid credit. The shared daily Quest budget cannot cover this backup right now."
+        : "Realtime backups always require paid credit.";
+    const intro = `${reason} The backup charges your paid balance at the requested model's price.`;
+    if (apiKey?.questPollenOnly) {
+        const url = fixLink(c, "/edit-key", {
+            id: apiKey.id,
+            ref: "paid_fallback",
+        });
+        return new PaymentRequiredError(
+            "QUEST_POLLEN_ONLY",
+            (link) =>
+                `${intro} This key only uses Quest balance. ${link("Allow paid credit", url)} for this key to use the backup.`,
+            url,
+            true,
+        );
+    }
+    const url = fixLink(c, "/top-up", { ref: "paid_fallback" });
+    return new PaymentRequiredError(
+        "INSUFFICIENT_BALANCE",
+        (link) => `${intro} ${link("Top up", url)} to use the backup.`,
+        url,
+        true,
     );
 }
 
@@ -305,5 +358,6 @@ export function requestLimitReached(c: RefusalContext): PaymentRequiredError {
         topUp,
         true,
         429,
+        2,
     );
 }

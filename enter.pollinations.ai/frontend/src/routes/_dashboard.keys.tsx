@@ -17,13 +17,9 @@ import {
     type CreateApiKey,
     type CreateApiKeyResponse,
 } from "../components/keys";
-import {
-    LoadError,
-    PageLoading,
-} from "../components/layout/dashboard-loading.tsx";
+import { LoadError } from "../components/layout/dashboard-loading.tsx";
 import { createKeyWithPermissions } from "../lib/create-api-key.ts";
 import { updateApiKey } from "../lib/update-api-key.ts";
-import { Route as DashboardRoute } from "./_dashboard.tsx";
 
 export const Route = createFileRoute("/_dashboard/keys")({
     // Secret is the default tab; App is named in the address.
@@ -46,21 +42,32 @@ export const Route = createFileRoute("/_dashboard/keys")({
             });
         }
     },
+    loader: ({ context }) => ({
+        apiKeys: context.user
+            ? accountClient.keys
+                  .$get()
+                  .then(async (r) =>
+                      r.ok ? ((await r.json()).data as ApiKey[]) : null,
+                  )
+                  .catch(() => null)
+            : Promise.resolve([] as ApiKey[]),
+        user: context.user,
+    }),
     component: KeysPage,
 });
 
 function KeysPage() {
     const router = useRouter();
-    const { apiKeys, user } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { apiKeys, user } = useDeferredValue(Route.useLoaderData());
 
     async function refreshKeys(): Promise<ApiKey[] | null | undefined> {
         await router.invalidate({
-            filter: (match) => match.routeId === DashboardRoute.id,
+            filter: (match) => match.routeId === Route.id,
             sync: true,
         });
-        // The dashboard returns this promise without awaiting it.
+        // The loader returns this promise without awaiting it.
         return await router.state.matches.find(
-            (match) => match.routeId === DashboardRoute.id,
+            (match) => match.routeId === Route.id,
         )?.loaderData?.apiKeys;
     }
 
@@ -96,7 +103,8 @@ function KeysPage() {
             param: { id },
         });
         if (!response.ok) throw new Error(await readError(response));
-        await refreshKeys();
+        // Deleted either way: don't hold the dialog for the refresh.
+        void refreshKeys().catch(() => {});
     }
 
     async function handleRotateApiKey(id: string): Promise<string> {
@@ -118,19 +126,21 @@ function KeysPage() {
         await refreshKeys();
     }
 
+    const actions = {
+        onCreate: handleCreateApiKey,
+        onUpdate: handleUpdateApiKey,
+        onDelete: handleDeleteApiKey,
+        onRotate: handleRotateApiKey,
+        onRefresh: refreshKeys,
+        onRetry: refreshKeys,
+    };
     return (
-        <Await promise={apiKeys} fallback={<PageLoading titles={["Keys"]} />}>
+        <Await
+            promise={apiKeys}
+            fallback={<KeysContent apiKeys={undefined} {...actions} />}
+        >
             {(keys) => (
-                <KeysContent
-                    key={user?.id}
-                    apiKeys={keys}
-                    onCreate={handleCreateApiKey}
-                    onUpdate={handleUpdateApiKey}
-                    onDelete={handleDeleteApiKey}
-                    onRotate={handleRotateApiKey}
-                    onRefresh={refreshKeys}
-                    onRetry={refreshKeys}
-                />
+                <KeysContent key={user?.id} apiKeys={keys} {...actions} />
             )}
         </Await>
     );
@@ -141,7 +151,8 @@ function KeysContent({
     onRetry,
     ...actions
 }: Omit<ApiKeyManagerProps, "apiKeys"> & {
-    apiKeys: ApiKey[] | null;
+    /** Undefined while loading, null when it failed. */
+    apiKeys: ApiKey[] | null | undefined;
     onRetry: () => Promise<unknown>;
 }) {
     const tab = Route.useSearch().tab ?? "secret";
@@ -149,7 +160,7 @@ function KeysContent({
     const [lastKeys, setLastKeys] = useState(apiKeys);
     // A failed refresh must not unmount the dialog holding a newly created secret.
     if (apiKeys !== null && apiKeys !== lastKeys) setLastKeys(apiKeys);
-    const keys = apiKeys ?? lastKeys;
+    const keys = apiKeys === null ? lastKeys : apiKeys;
 
     if (keys === null) {
         return (

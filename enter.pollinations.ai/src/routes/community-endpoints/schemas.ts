@@ -17,6 +17,7 @@ import {
 } from "@shared/community-endpoints.ts";
 import { isCommunityProviderIconUrl } from "@shared/community-provider-icon.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
+import { FREE_MODEL_LIMITS } from "@shared/registry/free-model-limits.ts";
 import { MODEL_INPUT_MODALITIES } from "@shared/registry/registry.ts";
 import { SAFETY_FEATURES } from "@shared/schemas/safety.ts";
 import { z } from "zod";
@@ -43,7 +44,7 @@ export const RequiredSafetyFeaturesSchema = z
     .array(z.enum(SAFETY_FEATURES))
     .max(SAFETY_FEATURES.length)
     .describe(
-        "Input safety checks callers cannot disable. Use sexual and violence to block harmful prompts before they reach the provider.",
+        "Publisher-selected prompt checks that callers cannot disable. Callers pay the safety fee at the rates listed under Safety in the model catalog. An empty array clears the selection.",
     );
 const AdvertisedSchema = z
     .object(CommunityEndpointAdvertisedSchema.shape)
@@ -79,12 +80,12 @@ const FallbacksSchema = z
 const VisibilitySchema = z
     .enum(COMMUNITY_ENDPOINT_VISIBILITIES)
     .describe(
-        '"private": owner-only and free at runtime; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
+        '"private": owner-only with a $0 generation price. The owner still pays the safety fee for selected safety checks; saved prices and fallbacks are retained. "public": callable by anyone and listed in the catalog when reliability permits. Publishing requires an allowlisted account.',
     );
 const PaidOnlySchema = z
     .boolean()
     .describe(
-        "Restrict callers to the paid balance on this model. Use it when the upstream bills per use, so the Quest balance cannot cover the price and leave you paying the inference cost.",
+        "Require a paid balance for this model. At zero price, any positive paid balance qualifies and no credit is deducted. Shared limits still apply at zero price.",
     );
 const PerUserRpmSchema = z
     .number()
@@ -92,7 +93,7 @@ const PerUserRpmSchema = z
     .positive()
     .nullable()
     .describe(
-        "Maximum requests per minute for each Pollinations user. Decimals are supported; 0.5 means one request every two minutes. Null means no Pollinations-side limit.",
+        `Optional per-account limit for this model in requests per minute. ${FREE_MODEL_LIMITS} A higher value or null cannot raise the shared limits.`,
     );
 const EndpointFieldsSchema = {
     name: z

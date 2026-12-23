@@ -38,7 +38,7 @@ import { communityEndpointGatewayContext } from "./communityEndpoint.ts";
 import { syncTextEnvironment } from "./environment.js";
 import { throwTextError } from "./errors.js";
 import {
-    supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "./fallbackCompatibility.js";
 import { generateTextPortkey } from "./generateTextPortkey.js";
@@ -98,7 +98,7 @@ async function gatewayContext(
         userApiKey: c.var.auth?.apiKey?.rawKey || "",
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
-        parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
+        parentRun: c.var.auth?.agentRun,
     });
     if (
         communityEndpoint.type !== "prompt_agent" &&
@@ -128,15 +128,6 @@ async function gatewayContext(
     };
 }
 
-/**
- * Whether the request asked the provider to stop on a sequence. A completion
- * truncated by one of these is valid even when no text survives.
- */
-function hasStopSequences(stop: unknown): boolean {
-    if (typeof stop === "string") return stop.length > 0;
-    return Array.isArray(stop) && stop.length > 0;
-}
-
 /** One Chat provider call for one candidate, shared by Chat and adapted Responses. */
 export async function generateChatAttempt(
     c: TextContext,
@@ -162,98 +153,17 @@ export async function generateChatAttempt(
         await gatewayContext(c, attemptData, candidate),
         portkey ? (input, init) => portkey.fetch(input, init) : undefined,
     );
+    // An empty answer is returned as the provider sent it and billed from
+    // the usage it reported, like any other answer. A provider error finish
+    // stays an error, so the next route can answer.
     if (!attemptData.stream) {
         requireChatCompletionUsage(result);
-        // A stop sequence can truncate the answer to nothing. That is the
-        // completion the caller asked for, not a provider failure, so it must
-        // not be reported as an empty response.
-        const stopsOnRequest = hasStopSequences(attemptData.stop);
-        // Reasoning is not an answer. Tool calls, refusals and media can be
-        // valid without text, but a blank completion must never become a cache hit.
-        const emptyChoices = (result.choices ?? []).filter(
-            ({ message, finish_reason }) =>
-                finish_reason !== "content_filter" &&
-                (!message ||
-                    !(
-                        (typeof message.content === "string"
-                            ? message.content.trim()
-                            : message.content?.length) ||
-                        message.tool_calls?.length ||
-                        message.function_call ||
-                        message.audio ||
-                        (typeof message.refusal === "string" &&
-                            message.refusal.trim())
-                    )),
-        );
-        if (
-            !result.choices?.length ||
-            emptyChoices.length === result.choices.length
-        ) {
-            const lastUserContent = attemptData.messages.findLast(
-                ({ role }) => role === "user",
-            )?.content;
-            // Gemini can finish normally with no text when a blank image has
-            // nothing to transcribe. Both Vertex routes report an explicit stop.
-            if (
-                emptyChoices.length > 0 &&
-                emptyChoices.every(
-                    ({ message, finish_reason }) =>
-                        message?.role === "assistant" &&
-                        finish_reason === "stop",
-                ) &&
-                (candidate.id === "google/gemini-3.8-flash" ||
-                    candidate.id ===
-                        "google/gemini-3.8-flash:openrouter:vertex-global") &&
-                Array.isArray(lastUserContent) &&
-                lastUserContent.some(
-                    (part) =>
-                        part &&
-                        typeof part === "object" &&
-                        "type" in part &&
-                        part.type === "image_url",
-                )
-            ) {
-                for (const { message } of emptyChoices) {
-                    if (message) message.content = "";
-                }
-                c.set("generationCacheSkipWrite", true);
-                return buffered ? completionToChatStream(result) : result;
-            }
-            if (
-                stopsOnRequest &&
-                emptyChoices.some(
-                    ({ message, finish_reason }) =>
-                        message && finish_reason === "stop",
-                )
-            ) {
-                return buffered ? completionToChatStream(result) : result;
-            }
-            const tokenLimitReached =
-                (requestData.max_tokens != null ||
-                    requestData.max_completion_tokens != null) &&
-                emptyChoices.length > 0 &&
-                emptyChoices.every(
-                    ({ finish_reason }) => finish_reason === "length",
-                );
-            const { status, ...details } = tokenLimitReached
-                ? {
-                      status: 400 as const,
-                      message:
-                          "The model exhausted its output token limit before producing an answer. Increase the token limit or reduce reasoning effort.",
-                      errorCode: "output_token_limit_exceeded" as const,
-                  }
-                : {
-                      status: 502 as const,
-                      message:
-                          "Chat Completions provider returned an empty response",
-                      errorCode: "empty_response" as const,
-                  };
-            throw new UpstreamError(status, {
-                ...details,
+        const finishError = chatCompletionChoiceError(result);
+        if (finishError) {
+            throw new UpstreamError(502, {
+                message: finishError,
                 requestUrl: result.upstreamRequestUrl,
-                billedUsage: openaiUsageToUsage(
-                    result.usage as Parameters<typeof openaiUsageToUsage>[0],
-                ),
+                responseBody: JSON.stringify(publicChatCompletion(result)),
             });
         }
     }
@@ -463,38 +373,21 @@ async function generateTextResponse(
                 ...candidate,
                 originalIndex,
             }))
-            .filter(
-                (candidate) =>
-                    candidate.originalIndex === 0 ||
-                    supportsTextFallbackRequest(
-                        candidate.definition,
-                        requestData,
-                    ),
+            .filter((candidate) =>
+                supportsTextRouteRequest(
+                    candidate.definition,
+                    requestData,
+                    candidate.originalIndex === 0,
+                ),
             );
         const { result: completion, candidate } = await withModelFallback(
             candidates,
-            async (attempt) => {
-                const completion = await generateChatAttempt(
-                    c,
-                    requestData,
-                    attempt,
-                );
-                const finishError = chatCompletionChoiceError(completion);
-                if (finishError) {
-                    throw new UpstreamError(502, {
-                        message: finishError,
-                        requestUrl: completion.upstreamRequestUrl,
-                        responseBody: JSON.stringify(
-                            publicChatCompletion(completion),
-                        ),
-                    });
-                }
-                return completion;
-            },
+            (attempt) => generateChatAttempt(c, requestData, attempt),
             c.var.track?.attempts,
             (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", completion.upstreamRequestUrl);
+        c.set("upstreamRequestId", completion.upstreamRequestId);
         completion.id = completion.id || generatePollinationsId();
         // Keep the internal "config.targets[N]" marker stable for response
         // headers and cached tracking data. Non-enumerable so JSON.stringify /
@@ -508,7 +401,6 @@ async function generateTextResponse(
             if (!completion.responseStream) {
                 return sendTextStreamResponse(completion, servedModelId);
             }
-            // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] = requireChatStreamUsage(
                 completion.responseStream,
             ).tee();

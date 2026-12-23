@@ -21,7 +21,7 @@ import {
     type ModelName,
     resolveModelName,
 } from "@shared/registry/registry.ts";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { drizzle } from "drizzle-orm/d1";
 import { HTTPException } from "hono/http-exception";
 
@@ -137,9 +137,13 @@ export async function findReferenceableCommunityModel(
     ownerUserId: string,
     parsed: CommunityModelParts,
 ): Promise<CommunityEndpointRow | undefined> {
+    // The unique index is on lower(github_username); keep the exact match.
     const owner = await db.query.user.findFirst({
         columns: { id: true },
-        where: eq(schema.user.githubUsername, parsed.ownerGithubUsername),
+        where: and(
+            sql`lower(${schema.user.githubUsername}) = lower(${parsed.ownerGithubUsername})`,
+            eq(schema.user.githubUsername, parsed.ownerGithubUsername),
+        ),
     });
     const target = owner
         ? await db.query.communityEndpoint.findFirst({

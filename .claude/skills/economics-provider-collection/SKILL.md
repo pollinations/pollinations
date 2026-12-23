@@ -400,7 +400,8 @@ name or an undocumented ratio.
   tagged azure-2 while billed on our Azure subscription, Jan–Apr 2026).
   Unjoined cost stays visible as needs mapping, shared upstream, or missing
   breakdown. Never spread it across models.
-- D1 `user` is authoritative for creator GitHub usernames and current balances.
+- Use the production Tinybird `d1_user` snapshot for creator GitHub usernames and balances.
+  Record its UTC `synced_at`. Escalate gaps under [Production D1 Query Safety](../../../AGENTS.md#production-d1-query-safety-critical).
   Paid and Quest balances are non-cashable usage exposure; Paid serves the full
   catalog, Quest only the eligible catalog. Never classify either as Revenue
   Share or subtract face value from cash runway.
@@ -441,8 +442,23 @@ Validate staging first; production requires separate approval.
 Staging verification uses
 `operations/dashboards/economics/secrets/web.dev.json:TINYBIRD_ECONOMICS_READ_TOKEN`.
 Never use deprecated `TINYBIRD_OPS_READ_TOKEN` to verify the Economics staging
-app; it can resolve to another workspace. Use the scoped ingest token only for
-raw datasource backup/read and the approved append.
+app because it can resolve to another workspace.
+
+For raw ledger backups and approved appends, run the one-off uploader under
+`sops exec-env --pristine` with
+`operations/dashboards/economics/ingest/secrets/env.json`. Select the token
+by the explicitly approved target.
+
+| Target | Required variable | Expected workspace |
+| --- | --- | --- |
+| Staging | `TINYBIRD_OPS_INGEST_TOKEN` | `pollinations_enter_staging` |
+| Production | `TINYBIRD_PROD_INGEST_TOKEN` | `pollinations_enter` |
+
+Before sending any rows, use that token for `GET /v1/workspace` on
+`https://api.europe-west2.gcp.tinybird.co` with redirects disabled. Require an
+exact `name` match and use the same token for the append. Stop on a missing
+token, failed check or mismatch. Never fall back to `tinybird_sync`, an admin
+token or another environment. Keep the Stripe collectors staging-only.
 
 ## Completion
 

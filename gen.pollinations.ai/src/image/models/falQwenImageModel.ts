@@ -104,11 +104,7 @@ export async function callFalQwenImageAPI(
         seed: safeParams.seed,
     };
 
-    logOps(`Calling ${upstreamUrl}`, {
-        ...requestBody,
-        prompt: prompt.slice(0, 80),
-        image_urls: isEdit ? `[${references.length} data uris]` : undefined,
-    });
+    logOps("Calling fal", { isEdit, referenceImages: references.length });
 
     const response = await fetchUpstream(upstreamUrl, {
         method: "POST",
@@ -119,7 +115,7 @@ export async function callFalQwenImageAPI(
         body: JSON.stringify(requestBody),
         errorLabel: `${config.label} ${isEdit ? "edit" : "generation"} failed`,
     });
-    const data = (await response.json()) as {
+    const data = ((await response.json()) ?? {}) as {
         images?: Array<{ url?: string }>;
     };
     const imageUrl = data.images?.[0]?.url;

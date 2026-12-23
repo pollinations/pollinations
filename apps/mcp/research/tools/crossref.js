@@ -1,15 +1,26 @@
 import { z } from "zod";
 import { decodeEntities } from "./europe-pmc.js";
+import { stripMarkupTags } from "./markup.js";
 
 const API_ROOT = "https://api.crossref.org/works";
 const MAILTO = "mailto=hello@pollinations.ai";
 const ABSTRACT_LIMIT = 8_000;
 
+function normalizeDoi(input) {
+    const doi = input.trim();
+    const resolver = /^https?:\/\/(?:dx\.)?doi\.org\/([^?#]*)/i.exec(doi);
+    if (!resolver) return doi;
+    // Only links are already URL-encoded; a bare DOI may contain a literal %.
+    try {
+        return decodeURIComponent(resolver[1]);
+    } catch {
+        throw new Error("The DOI URL contains invalid percent encoding.");
+    }
+}
+
 function cleanString(val) {
     if (!val) return "";
-    return decodeEntities(String(val).replace(/<[^>]+>/g, " "))
-        .replace(/\s+/g, " ")
-        .trim();
+    return decodeEntities(stripMarkupTags(val)).replace(/\s+/g, " ").trim();
 }
 
 function formatAuthors(authors) {
@@ -23,12 +34,16 @@ function formatAuthors(authors) {
 }
 
 function extractDate(item) {
-    const parts =
-        item.published?.["date-parts"]?.[0] ||
-        item["published-print"]?.["date-parts"]?.[0] ||
-        item["published-online"]?.["date-parts"]?.[0] ||
-        item.created?.["date-parts"]?.[0];
-    if (Array.isArray(parts) && parts.length > 0) {
+    // Crossref writes an unknown date as [[null]], so look for a year.
+    const parts = [
+        item.published,
+        item["published-print"],
+        item["published-online"],
+        item.issued,
+    ]
+        .map((date) => date?.["date-parts"]?.[0])
+        .find((date) => Array.isArray(date) && date[0]);
+    if (parts) {
         return parts
             .map((part, index) =>
                 index === 0 ? String(part) : String(part).padStart(2, "0"),
@@ -81,7 +96,7 @@ export const crossRefTools = [
                 ),
         },
         async ({ query, limit }, fetchJson) => {
-            const url = `${API_ROOT}?query=${encodeURIComponent(query.trim())}&rows=${limit}&${MAILTO}&select=DOI,title,author,container-title,published,published-print,published-online,created,type,is-referenced-by-count,URL,abstract`;
+            const url = `${API_ROOT}?query=${encodeURIComponent(query.trim())}&rows=${limit}&${MAILTO}&select=DOI,title,author,container-title,published,published-print,published-online,issued,type,is-referenced-by-count,URL,abstract`;
             const data = await fetchJson(url);
             const items = data?.message?.items || [];
             return {
@@ -100,13 +115,11 @@ export const crossRefTools = [
                 .min(1)
                 .max(200)
                 .describe(
-                    "Digital Object Identifier (e.g. '10.1038/s41586-020-2649-2')",
+                    "Bare DOI or doi.org URL (e.g. '10.1038/s41586-020-2649-2')",
                 ),
         },
         async ({ doi }, fetchJson) => {
-            const normalizedDoi = doi
-                .trim()
-                .replace(/^https?:\/\/(?:dx\.)?doi\.org\//i, "");
+            const normalizedDoi = normalizeDoi(doi);
             const url = `${API_ROOT}/${encodeURIComponent(normalizedDoi)}?${MAILTO}`;
             const data = await fetchJson(url);
             return {

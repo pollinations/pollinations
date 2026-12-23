@@ -37,8 +37,7 @@ export async function callXaiImageAPI(
     const endpoint = isEditMode ? XAI_EDITS_URL : XAI_GENERATE_URL;
 
     logOps(
-        `Calling xAI image API (${modelId}, ${isEditMode ? "edit" : "generate"} mode) with prompt:`,
-        prompt,
+        `Calling xAI image API (${modelId}, ${isEditMode ? "edit" : "generate"} mode)`,
     );
 
     const requestBody: Record<string, unknown> = {
@@ -66,8 +65,6 @@ export async function callXaiImageAPI(
     const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
 
-    logOps("Request body:", JSON.stringify(requestBody));
-
     const response = await fetchUpstream(endpoint, {
         method: "POST",
         headers: {
@@ -87,8 +84,6 @@ export async function callXaiImageAPI(
             requestUrl: new URL(endpoint),
         });
     }
-
-    logOps("Downloading result from URL:", result.url);
 
     const imageResponse = await fetchUpstream(result.url, {
         errorLabel: "Failed to download xAI result",

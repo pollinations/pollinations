@@ -30,6 +30,7 @@ export function AuthModal({ children, size, dialog, onClose }: AuthModalProps) {
             open
             onOpenChange={(open) => !open && onClose?.()}
             showBackdrop={false}
+            closeOnInteractOutside={false}
             ariaLabel={dialog?.label}
             labelledBy={dialog?.labelledBy}
             positionerClassName="polli:bg-app-bg"
@@ -325,7 +326,7 @@ export function AuthAccessItem({
                         htmlFor={Label === "label" ? inputId : undefined}
                         className={cn(
                             "polli:transition-opacity",
-                            !!onChange && !checked && "polli:opacity-60",
+                            !!onChange && !checked && "polli:opacity-70",
                             onChange &&
                                 (disabled
                                     ? "polli:cursor-not-allowed"

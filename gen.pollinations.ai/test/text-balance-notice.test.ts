@@ -67,6 +67,11 @@ describe("text balance notice", () => {
             );
             const text = await response.text();
             expect(response.status).toBe(enabled ? 200 : 402);
+            // The reply stays a chat message; the header is what makes the failure
+            // machine-readable. Disabled means the plain 402, so no notice is claimed.
+            expect(response.headers.get("X-Pollinations-Notice")).toBe(
+                enabled ? "QUEST_POLLEN_RESTRICTED" : null,
+            );
             expect(text).toContain(
                 enabled ? "Quest balance is locked" : "QUEST_POLLEN_RESTRICTED",
             );
@@ -239,6 +244,8 @@ describe("text balance notice", () => {
                     TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402,
                 );
                 expect(response.headers.get("x-cache")).not.toBe("HIT");
+                // Both balances still hold something, so this is no empty wallet.
+                expect(response.headers.get("retry-after")).toBeNull();
                 if (TEXT_BALANCE_NOTICE_ENABLED) {
                     expect(response.headers.get("cache-control")).toBe(
                         "private, no-store",
@@ -392,6 +399,8 @@ describe("text balance notice", () => {
         const text = await response.text();
         expect(response.status, text).toBe(402);
         expect(text).toContain("INSUFFICIENT_BALANCE");
+        // Both balances are empty: tell a looping client to wait.
+        expect(response.headers.get("retry-after")).toBe("60");
         await waitOnExecutionContext(ctx);
     });
 });
@@ -635,5 +644,55 @@ it.each([
             });
         }
         await waitOnExecutionContext(ctx);
+    },
+);
+
+it.each(["qwen-safety", "qwen3guard-gen-8b"])(
+    "refuses a quest-only key for paid-only QwenGuard through the %s alias",
+    async (requested) => {
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 5 },
+            questPollenOnly: true,
+        });
+        const upstream = vi.spyOn(globalThis, "fetch");
+        const ctx = createExecutionContext();
+        const response = await worker.fetch(
+            new Request("https://gen.pollinations.ai/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${caller.key}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: requested,
+                    messages: [{ role: "user", content: "Is this safe?" }],
+                }),
+            }),
+            env,
+            ctx,
+        );
+        const text = await response.text();
+        await waitOnExecutionContext(ctx);
+        if (TEXT_BALANCE_NOTICE_ENABLED) {
+            // The refusal is answered as a chat reply; only the header names it.
+            expect(response.status, text).toBe(200);
+            expect(response.headers.get("X-Pollinations-Notice")).toBe(
+                "QUEST_POLLEN_ONLY",
+            );
+        } else {
+            expect(response.status, text).toBe(402);
+            expect(JSON.parse(text).error.code).toBe("QUEST_POLLEN_ONLY");
+        }
+        expect(
+            upstream.mock.calls.some(
+                ([input]) =>
+                    new URL(input instanceof Request ? input.url : input)
+                        .hostname === "oai.endpoints.kepler.ai.cloud.ovh.net",
+            ),
+        ).toBe(false);
+        expect(await getUserBalance(drizzle(env.DB), caller.userId)).toEqual({
+            tierBalance: 100,
+            packBalance: 5,
+        });
     },
 );

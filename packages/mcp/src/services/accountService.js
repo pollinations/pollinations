@@ -126,8 +126,8 @@ export const accountTools = [
     [
         "getBalance",
         "Get the current balance for the authenticated API key. " +
-            "Returns key-scoped balance if the key has its own budget, otherwise account-wide. " +
-            "Requires an API key with 'account:usage' permission.",
+            "A key with its own budget sees that budget and needs no extra permission; " +
+            "otherwise this requires 'account:usage' and returns the account-wide balance.",
         {},
         getBalance,
     ],
@@ -221,7 +221,7 @@ export const accountTools = [
                 .array(z.string())
                 .optional()
                 .describe(
-                    "Restrict the key to these model categories (text, image, video, audio, 3d, embedding, realtime, decision) or model IDs; a model ID allows only that model",
+                    "Restrict the key to these model categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) or model IDs; a model ID allows only that model",
                 ),
             budget: z
                 .number()
@@ -268,7 +268,7 @@ export const accountTools = [
     [
         "deploySite",
         "Publish a static site at https://<name>.pollinations.app, replacing what was there (`polli sites deploy`). " +
-            "Send every file inline; index.html is required, up to 5 MB per request. The first deploy claims the name. " +
+            "Send every file inline; index.html is required. The REST API accepts up to 5 MB inline, but the MCP transport caps the request body at 4 MiB, so use `polli sites deploy` or the site upload API for larger sites. The first deploy claims the name. " +
             "Requires 'account:machines' permission.",
         {
             name: siteName,

@@ -1,9 +1,13 @@
 import { defaultKeyHasher } from "@better-auth/api-key";
 import { hasAccountPermission } from "@shared/auth/account-permissions.ts";
-import { findUsableApiKey } from "@shared/auth/api-key.ts";
+import { findClientKey, findUsableApiKey } from "@shared/auth/api-key.ts";
 import { apiKeyExpiresInSchema } from "@shared/auth/api-key-expires-in.ts";
-import { expiryDaysToExpiresIn } from "@shared/auth/authorize-config.ts";
-import { isUserBanned } from "@shared/auth/ban.ts";
+import { parseMetadata } from "@shared/auth/api-key-metadata.ts";
+import {
+    expiryDaysToExpiresIn,
+    getGrantedOAuthScope,
+    parseScopeList,
+} from "@shared/auth/authorize-config.ts";
 import { USER_CODE_LENGTH } from "@shared/auth/device-code.ts";
 import { getRealClientIp } from "@shared/client-ip.ts";
 import * as schema from "@shared/db/better-auth.ts";
@@ -123,14 +127,7 @@ async function isKnownDeviceClient(
     if (cached) return (await cached.text()) === "known";
 
     // Better Auth's verifyApiKey would add two writes and a sweep per call.
-    const key = await findUsableApiKey(c.env, clientId);
-    const owner =
-        key?.prefix === "pk"
-            ? await drizzle(c.env.DB, { schema }).query.user.findFirst({
-                  where: eq(schema.user.id, key.referenceId),
-              })
-            : undefined;
-    const known = Boolean(owner && !isUserBanned(owner));
+    const known = Boolean(await findClientKey(c.env, clientId));
     c.executionCtx.waitUntil(
         cache.put(
             cacheKey,
@@ -399,6 +396,45 @@ export const deviceRoutes = new Hono<Env>()
             const db = drizzle(c.env.DB, { schema });
             const device = await requirePendingDevice(db, body.userCode);
 
+            // The browser mints the key first. Check the key itself before
+            // handing it to the device, even when the browser omits scope.
+            const key = await findUsableApiKey(c.env, body.apiKey);
+            const code = parseMetadata(key?.metadata).deviceUserCode;
+            if (
+                !key ||
+                key.id !== body.apiKeyId ||
+                key.referenceId !== user.id ||
+                key.prefix !== "sk" ||
+                typeof code !== "string" ||
+                code.toUpperCase() !== device.userCode
+            ) {
+                throw new HTTPException(400, { message: "Invalid device key" });
+            }
+
+            // The device stores the public app key. The approved key stores
+            // the app's internal ID, verified at key creation.
+            if (device.clientId) {
+                const app = await findUsableApiKey(c.env, device.clientId);
+                if (app?.prefix !== "pk" || app.id !== key.byopClientKeyId) {
+                    throw new HTTPException(400, {
+                        message: "Invalid device app",
+                    });
+                }
+            } else if (key.byopClientKeyId) {
+                throw new HTTPException(400, { message: "Invalid device app" });
+            }
+
+            const requested = new Set(parseScopeList(device.scope));
+            const account = parseMetadata(key.permissions).account ?? [];
+            if (
+                !Array.isArray(account) ||
+                account.some((scope) => !requested.has(scope))
+            ) {
+                throw new HTTPException(400, {
+                    message: "Key exceeds requested device scope",
+                });
+            }
+            const granted = getGrantedOAuthScope(requested, account);
             // KV store and D1 update are independent — run concurrently
             await Promise.all([
                 c.env.KV.put(
@@ -409,7 +445,7 @@ export const deviceRoutes = new Hono<Env>()
                         expiresIn: body.expiresIn ?? null,
                         // Granted scope — may be narrower than what the row
                         // stored at issuance ("" = narrowed to zero)
-                        scope: body.scope ?? null,
+                        scope: granted ?? null,
                     }),
                     // Kept until the device code expires, so a CLI that
                     // polls late still gets the key. KV's minimum is 60s.

@@ -186,6 +186,8 @@ export type MockStripeState = {
     fraudWarnings: Record<string, unknown>[];
     failFraudWarnings: boolean;
     failCustomerUpdates: boolean;
+    // Refunds are succeeded unless a test says otherwise.
+    refundStatus: Record<string, string>;
     requests: StripeRequest[];
     onCheckoutSessionCreated: (() => Promise<void>) | null;
     customerCreateByIdempotencyKey: Record<string, string>;
@@ -249,6 +251,14 @@ export function createMockStripe(): MockAPI<MockStripeState> {
                       },
                       404,
                   );
+        })
+        .get("/v1/refunds/:id", (c) => {
+            const id = c.req.param("id");
+            return c.json({
+                id,
+                object: "refund",
+                status: state.refundStatus[id] ?? "succeeded",
+            });
         })
         .get("/v1/disputes", (c) => fraudPage(c, state.fraudDisputes))
         .get("/v1/radar/early_fraud_warnings", (c) =>
@@ -736,6 +746,7 @@ function createInitialState(): MockStripeState {
         fraudWarnings: [],
         failFraudWarnings: false,
         failCustomerUpdates: false,
+        refundStatus: {},
         requests: [],
         onCheckoutSessionCreated: null,
         customerCreateByIdempotencyKey: {},

@@ -324,6 +324,11 @@ async function reverseCheckoutRefund(
         return;
     }
 
+    // A delayed or retried event keeps its old status. Take the credit only if
+    // the buyer's money is still going back.
+    const current = await stripe.refunds.retrieve(refund.id);
+    if (current.status !== "succeeded") return;
+
     // D1 serializes batches. Both writes see the same unrefunded purchase,
     // even if two deliveries race. Keep the session key to block re-credit.
     const remaining = `ROUND(COALESCE(pack_balance, 0) - purchase.pollen_credited, ${POLLEN_BILLING_PRECISION})`;

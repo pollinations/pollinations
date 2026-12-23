@@ -4128,6 +4128,47 @@ test("a refund before fulfillment retries, removes the credit and restores first
     ).toBe("any");
 });
 
+test("a late refund.created leaves the credit when the refund has since failed", async ({
+    sessionToken: _sessionToken,
+    mocks,
+}) => {
+    await mocks.enable("stripe", "tinybird");
+    const userId = await getSeededUserId();
+    const session = refundableCheckout(userId);
+    mocks.stripe.state.checkoutSessions.push(session);
+    await postSignedStripeWebhook({
+        id: "evt_buy",
+        type: "checkout.session.completed",
+        livemode: false,
+        data: { object: session },
+    });
+
+    // refund.failed overtakes refund.created, which still says "succeeded".
+    mocks.stripe.state.refundStatus[fullRefund.id] = "failed";
+    for (const [type, status] of [
+        ["refund.failed", "failed"],
+        ["refund.created", "succeeded"],
+    ]) {
+        const response = await postSignedStripeWebhook({
+            id: `evt_${type}`,
+            type,
+            livemode: false,
+            data: { object: { ...fullRefund, status } },
+        });
+        expect(response.status).toBe(200);
+    }
+
+    expect(
+        await env.DB.prepare(
+            `SELECT pack_balance, refund_id FROM user
+             JOIN stripe_checkout_credits ON user_id = user.id
+             WHERE session_id = ?`,
+        )
+            .bind(session.id)
+            .first(),
+    ).toEqual({ pack_balance: 10, refund_id: null });
+});
+
 test("partial, pending, failed, unrelated and metadata-only refunds leave the wallet alone", async ({
     sessionToken: _sessionToken,
     mocks,

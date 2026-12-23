@@ -775,7 +775,7 @@ describe("static provider fallbacks", () => {
         const primary = TEXT_SERVICES[model];
         const fallback = TEXT_SERVICES["moonshotai/kimi-k2.6:deepinfra"];
         expect(primary.fallbacks).toEqual(["moonshotai/kimi-k2.6:deepinfra"]);
-        expect(primary.priceMultiplier).toBe(1);
+        expect(primary.priceMultiplier).toBe(0.75);
         const billed = calculateUsageBilling({
             model,
             usage: {
@@ -788,7 +788,7 @@ describe("static provider fallbacks", () => {
             quotedBy: primary,
         });
         expect(billed.cost.totalCost).toBeCloseTo(0.0001905, 12);
-        expect(billed.price.totalPrice).toBe(0.0002277);
+        expect(billed.price.totalPrice).toBe(0.00017078);
     });
 
     it("keeps Mistral Large on Azure and bills its Bedrock fallback at the public quote", () => {

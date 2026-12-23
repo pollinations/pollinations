@@ -15,8 +15,12 @@ import type {
     GenerationCacheEnv,
     GenerationCacheStorage,
 } from "@/middleware/generation-cache.ts";
-import { hashGenerationCacheIdentity } from "@/middleware/generation-cache.ts";
+import {
+    hashGenerationCacheIdentity,
+    readCache,
+} from "@/middleware/generation-cache.ts";
 import type { ModelVariables } from "@/middleware/model.ts";
+import type { WalletHold } from "@/utils/wallet-hold.ts";
 
 export type GenerationErrorSnapshot = {
     httpStatus: number;
@@ -24,6 +28,8 @@ export type GenerationErrorSnapshot = {
     body: Uint8Array;
     /** A balance refusal's chat wording; the body holds the API wording, with the key's amounts. */
     chatMessage?: string;
+    /** Keep the key-specific fix link out of persisted job status. */
+    skippedPaidFallback?: boolean;
 };
 
 export type GenerationCacheIdentity = {
@@ -40,16 +46,31 @@ export type GenerationRequestSnapshot = {
     headers: [string, string][];
 };
 
+/** Resume the admitted attempt, including its original wallet reservation. */
+export type ProviderJob = {
+    id: string;
+    model: string;
+    hold?: WalletHold;
+};
+
+export type UpdateProviderJob = (
+    expectedId: string | undefined,
+    job: ProviderJob | undefined,
+) => Promise<boolean>;
+
 /**
  * Job metadata sent to the coordinator. The body travels separately as a
  * stream because serialized RPC values are capped at 32 MiB.
  */
 export type GenerationJob = {
+    admittedAt?: number;
+    providerJob?: ProviderJob;
     cache: GenerationCacheIdentity;
     request: GenerationRequestSnapshot;
     auth: GenerationAuthSnapshot;
     requestId: string;
     balanceCheckResult: BalanceCheckResult;
+    safetyScanSettled?: boolean;
 };
 
 export type GenerationOutcome =
@@ -59,8 +80,6 @@ export type GenerationOutcome =
     | {
           status: "failed";
           error: GenerationErrorSnapshot;
-          /** The request the failed run executed for. */
-          ranFor?: string;
       };
 
 export type AsyncJobRecord = {
@@ -78,6 +97,7 @@ type DeduplicationEnv = {
     Variables: GenerationCacheEnv["Variables"] &
         AuthVariables & {
             balance: BalanceVariables["balance"];
+            safetyScanSettled?: boolean;
             track?: {
                 streamRequested?: boolean;
                 detachedExecutionTracked?: boolean;
@@ -125,19 +145,34 @@ async function createJob(
             : (c.var.generationRequestBody ?? (await c.req.arrayBuffer()));
     const replay = new Response(body);
 
-    // This replays our own request internally; provider clients build their
-    // outgoing headers separately. Keep new request options without an allowlist.
+    // Detached jobs are persisted by the coordinator. They replay with the
+    // authenticated identity snapshot below, so retaining request credentials
+    // in the URL or headers is unnecessary and would extend their exposure.
     const headers = new Headers(c.req.raw.headers);
+    for (const name of [
+        "authorization",
+        "proxy-authorization",
+        "cookie",
+        "cookie2",
+        "x-api-key",
+    ]) {
+        headers.delete(name);
+    }
     const contentType =
         body instanceof FormData
             ? replay.headers.get("content-type")
             : c.var.generationRequestContentType;
     if (contentType) headers.set("content-type", contentType);
 
+    const replayUrl = new URL(c.var.generationRequestUrl?.href ?? c.req.url);
+    // Query-string credentials are accepted by extractApiKey too. The
+    // executor authenticates from authSnapshot, not from this parameter.
+    replayUrl.searchParams.delete("key");
+
     const job: GenerationJob = {
         cache: { storage: adapter.storage, key },
         request: {
-            url: c.var.generationRequestUrl?.href ?? c.req.url,
+            url: replayUrl.href,
             method: replayMethod,
             ...(c.var.generationRequestUrl && {
                 originalPath: getRoutePath(c),
@@ -146,6 +181,7 @@ async function createJob(
             headers: [...headers.entries()],
         },
         auth: createAuthSnapshot(c.var.auth),
+        safetyScanSettled: c.var.safetyScanSettled,
         requestId: c.get("requestId"),
         balanceCheckResult,
     };
@@ -161,14 +197,6 @@ function refusalDetails(error: GenerationErrorSnapshot) {
     } catch {
         return undefined;
     }
-}
-
-function isAccountRefusal(error: GenerationErrorSnapshot): boolean {
-    return (
-        error.httpStatus === 402 ||
-        (error.httpStatus === 429 &&
-            refusalDetails(error)?.code === "CONCURRENCY_LIMIT")
-    );
 }
 
 /** Rebuild a balance refusal so the route can present its text notice. */
@@ -189,6 +217,9 @@ function paymentRefusal(
         (_link, isApiResponse) =>
             isApiResponse ? apiMessage : (error.chatMessage ?? apiMessage),
         body.fixUrl,
+        false,
+        402,
+        Number(new Headers(error.headers).get("retry-after")) || undefined,
     );
 }
 
@@ -206,7 +237,12 @@ function replayFailedResponse(error: GenerationErrorSnapshot): Response {
     return new Response(body, { status, headers });
 }
 
-/** Runs after generationAccess, so every caller is authorized before joining. */
+/**
+ * Runs after generationAccess. Only requests made with the same API key (or
+ * account, without a key) share a running generation, so whatever the run
+ * returns, a refusal included, belongs to every caller that joined it.
+ * Finished results are shared with everyone through the cache.
+ */
 export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
     async (c, next) => {
         if (c.var.track?.streamRequested === true) {
@@ -223,9 +259,10 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             });
         }
 
+        const caller = c.var.auth.apiKey?.id ?? c.var.auth.requireUser().id;
         const name = await hashGenerationCacheIdentity(
             cache.adapter.storage,
-            cache.key,
+            `${caller}:${cache.key}`,
         );
         const stub = c.env.GENERATION_COORDINATOR.getByName(name);
         const replay = await createJob(c, cache.adapter, cache.key);
@@ -263,22 +300,10 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
         try {
             // A Response body is a byte stream, which RPC streams with flow
             // control instead of serializing it into the 32 MiB-capped call.
-            const run = async (request: typeof replay) =>
-                (await stub.startAndWait(
-                    request.job,
-                    request.body,
-                )) as GenerationOutcome;
-            outcome = await run(replay);
-            // A shared run ends with its first caller's refusal. A caller who
-            // only joined it runs once more, on its own account.
-            if (
-                outcome.status === "failed" &&
-                outcome.ranFor !== job.requestId &&
-                isAccountRefusal(outcome.error)
-            )
-                outcome = await run(
-                    await createJob(c, cache.adapter, cache.key),
-                );
+            outcome = (await stub.startAndWait(
+                job,
+                replay.body,
+            )) as GenerationOutcome;
         } catch (error) {
             const rpcError = error as Error & {
                 durableObjectReset?: boolean;
@@ -302,10 +327,7 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
                 : ((await c.env.GENERATION_COORDINATOR.getByName(name)
                       .join(job.cache)
                       .catch(() => null)) as GenerationOutcome | null);
-            if (
-                joined &&
-                !(joined.status === "failed" && joined.ranFor !== job.requestId)
-            ) {
+            if (joined) {
                 outcome = joined;
             } else {
                 coordinationError = new HTTPException(503, {
@@ -331,16 +353,18 @@ export const deduplicateGeneration = createMiddleware<DeduplicationEnv>(
             c.var.track.detachedExecutionTracked = true;
         }
 
-        // An RPC failure may happen after the result was saved. Read once;
-        // never restart the coordinator or execute another generation here.
+        // An RPC failure may happen after the result was saved. Only read it,
+        // retrying a failed read briefly; never restart the coordinator or
+        // execute another generation here.
         let response: Response | null;
         try {
-            response = await cache.adapter.get(
+            response = await readCache(
                 c as unknown as Context<GenerationCacheEnv>,
+                cache.adapter,
                 cache.key,
+                "completed_read",
             );
         } catch (error) {
-            c.get("log").error("Error reading completed generation from cache");
             throw (
                 coordinationError ??
                 new HTTPException(503, {

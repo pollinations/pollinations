@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+    answerFormat,
     decision,
     fallbackKey,
     filteredModels,
@@ -28,6 +29,7 @@ const ERROR = "stream is missing [DONE]";
 // A model's last probe, broken, an hour ago; twice: the one before too.
 const broke = (extra) => ({
     lastAt: NOW - HOUR,
+    at: NOW - HOUR,
     status: "PROTOCOL",
     protocolError: ERROR,
     ...extra,
@@ -48,6 +50,9 @@ const cycle = (input) =>
     });
 const find = (input) => cycle(input).found;
 const brief = (found) => found.map((i) => `${i.kind} ${i.model ?? i.models}`);
+// The agent's answer: the same line for every incident.
+const lines = (found, text = "Line.") =>
+    JSON.stringify(Object.fromEntries(found.map((i) => [i.id, text])));
 
 test("a broken stream is its owner's at the second in a row on the model's own answers", () => {
     const names = ["a", "b", "c", "d", "e", "f"].map((n) => `community/o/${n}`);
@@ -86,6 +91,102 @@ test("a broken stream is its owner's at the second in a row on the model's own a
             quiet: [streamKey("community/o/a", ERROR)],
         },
     ]);
+});
+
+test("a failure from before these cards shipped never counts toward a ping", () => {
+    const name = "community/o/a";
+    const failure = { status: 502, modelUsed: name };
+    const pings = (s) =>
+        find({ catalog: [model(name)], schedule: { [name]: s } }).length;
+    // As saved then, with no `at`.
+    const old = { ...failure, lastAt: NOW - DAY, before: failure };
+    const first = recordProbe(old, { ...failure, timestamp: NOW - HOUR });
+    const second = recordProbe(first, { ...failure, timestamp: NOW });
+    assert.deepEqual([old, first, second].map(pings), [0, 0, 1]);
+});
+
+// A probe that failed with `status`, an hour ago; twice: the one before too.
+const failedTwice = (status, extra) => ({
+    lastAt: NOW - HOUR,
+    status,
+    before: { at: NOW - 25 * HOUR, status },
+    ...extra,
+});
+
+test("a server error, a timeout or an invalid answer twice in a row is its owner's too", () => {
+    const found = find({
+        catalog: [
+            ...["a", "b", "c", "d", "e"].map((n) => model(`community/o/${n}`)),
+            model("community/o/img", { category: "image" }),
+        ],
+        schedule: {
+            "community/o/a": failedTwice(502),
+            "community/o/b": failedTwice("ERR"),
+            "community/o/c": failedTwice("INVALID"),
+            "community/o/img": failedTwice("INVALID"),
+            // Gen refused the probe: nothing of the model.
+            "community/o/d": failedTwice(429),
+            // Two different errors.
+            "community/o/e": failedTwice(503, {
+                before: { at: NOW - 25 * HOUR, status: 502 },
+            }),
+        },
+    });
+    assert.deepEqual(
+        found.map((i) => [i.kind, i.model, i.error, i.owners]),
+        [
+            ["stream", "community/o/a", "HTTP 502", ["o"]],
+            ["stream", "community/o/b", "no answer in time", ["o"]],
+            [
+                "stream",
+                "community/o/c",
+                "answer without the requested text",
+                ["o"],
+            ],
+            [
+                "stream",
+                "community/o/img",
+                "answer without a valid image",
+                ["o"],
+            ],
+        ],
+    );
+    // Its card says what failed.
+    const { text } = decision(lines([found[0]]), [found[0]]).community[0];
+    assert.match(text, /MODEL\s+o\/a[\s\S]*ERROR\s+HTTP 502/);
+    // Told, it waits a day and a probe after the telling, like a stream.
+    const key = streamKey("community/o/a", "HTTP 502");
+    const input = {
+        catalog: [model("community/o/a")],
+        schedule: {
+            "community/o/a": failedTwice(502, { lastAt: NOW - 3 * DAY }),
+        },
+    };
+    assert.deepEqual(find({ ...input, quiet: { [key]: NOW - 2 * DAY } }), []);
+    assert.equal(find({ ...input, quiet: { [key]: NOW - 4 * DAY } }).length, 1);
+});
+
+test("one server error on 3 owners' working models, text or image, is the maintainers' only", () => {
+    const shared = ["community/a/x", "community/b/y", "community/c/z"];
+    for (const category of ["text", "image"]) {
+        const found = find({
+            catalog: shared.map((n) => model(n, { category })),
+            schedule: Object.fromEntries(
+                shared.map((n) => [
+                    n,
+                    {
+                        lastAt: NOW - HOUR,
+                        status: category === "image" ? "INVALID" : 502,
+                        before: { status: 200, modelUsed: n },
+                    },
+                ]),
+            ),
+        });
+        assert.deepEqual(
+            found.map((i) => [i.kind, i.to, i.models, i.owners]),
+            [["shared", "maintainers", shared, []]],
+        );
+    }
 });
 
 test("a told broken stream stays quiet for a day, per model and error", () => {
@@ -300,7 +401,6 @@ const plain = (text) => text.replace(/\u001b\[[\d;]*m/g, "");
 test("community cards fit a phone: long names continue on rows of their own, never cut", () => {
     // The listing posted on 2026-11-02, too wide for a phone.
     const changes = {
-        filtered: 184,
         newly: [
             ["Saauf/mistral-large-4", 66],
             ["CloudCompile/reflection-beam-free", 58],
@@ -308,7 +408,6 @@ test("community cards fit a phone: long names continue on rows of their own, nev
             ["ZapGaming/mix-router", 40],
             ["chigwell/gpt-6.1-sol", 36],
         ].map(([m, health]) => ({ model: `community/${m}`, health })),
-        newlyMore: 9,
         back: [
             ["rekty/rekty-dev-4", 81],
             ["scriptsnsenses-sys/minimax-m3.1-flash-free", 86],
@@ -316,40 +415,43 @@ test("community cards fit a phone: long names continue on rows of their own, nev
             ["Saauf/grok-4.20-fast", 90],
             [`${"o".repeat(39)}/${"m".repeat(120)}`, 90],
         ].map(([m, health]) => ({ model: `community/${m}`, health })),
-        backMore: 5,
     };
-    const plan = decision(
-        JSON.stringify({ community: [{ incidents: ["1"], text: "Changed." }] }),
-        find({ listings: changes }),
+    const found = find({ listings: changes });
+    const plan = decision(lines(found, "Changed."), found);
+    // One card per owner.
+    const boxes = plan.community.map((m) =>
+        m.text.split("```")[1].split("\n").slice(1, -1),
     );
-    const box = plan.community[0].text.split("```")[1].split("\n").slice(1, -1);
-    for (const line of box) assert.ok([...plain(line)].length <= 49, line);
+    assert.equal(boxes.length, 8);
+    for (const line of boxes.flat())
+        assert.ok([...plain(line)].length <= 49, line);
     // The longest title fits too.
-    const broken = decision(
-        JSON.stringify({ community: [{ incidents: ["1"], text: "Broken." }] }),
-        [
-            {
-                id: "1",
-                kind: "stream",
-                to: "community",
-                model: "community/o/m",
-                error: "stream returned an error event",
-                owners: ["o"],
-                quiet: [],
-            },
-        ],
-    ).community[0].text;
+    const broken = decision(JSON.stringify({ 1: "Broken." }), [
+        {
+            id: "1",
+            kind: "stream",
+            to: "community",
+            model: "community/o/m",
+            error: "stream returned an error event",
+            owners: ["o"],
+            quiet: [],
+        },
+    ]).community[0].text;
     for (const line of broken.split("```")[1].split("\n").slice(1, -1))
         assert.ok([...plain(line)].length <= 49, line);
     // Joined back, every name is whole.
-    const text = box
-        .map((l) =>
-            l
-                .slice(2, -2)
-                .trim()
-                .replace(/^(HIDDEN|BACK|TOTAL)\s+/, ""),
+    const text = boxes
+        .map((box) =>
+            box
+                .map((l) =>
+                    l
+                        .slice(2, -2)
+                        .trim()
+                        .replace(/^(HIDDEN|BACK)\s+/, ""),
+                )
+                .join(""),
         )
-        .join("");
+        .join("\n");
     for (const m of [...changes.newly, ...changes.back])
         assert.ok(text.includes(m.model.replace(/^community\//, "")), m.model);
 });
@@ -358,21 +460,13 @@ test("a card too long for a post names fewer models and counts the rest", () => 
     // Full-length ids with hyphens that end every other row early: five in
     // each list made a card no post could hold, so it was never posted.
     const list = (prefix, health) =>
-        [0, 1, 2, 3, 4].map((n) => ({
-            model: `community/o-${"o".repeat(35)}${prefix}${n}/${"-".padEnd(39, "m").repeat(4).slice(0, 120)}`,
+        Array.from({ length: 55 }, (_, n) => ({
+            model: `community/o-${"o".repeat(37)}/${prefix}${String(n).padStart(2, "0")}${"-".padEnd(39, "m").repeat(4).slice(0, 117)}`,
             health,
         }));
-    const listings = {
-        filtered: 900,
-        newly: list("n", 12),
-        newlyMore: 50,
-        back: list("b", 34),
-        backMore: 50,
-    };
+    const listings = { newly: list("n", 12), back: list("b", 34) };
     const { text } = decision(
-        JSON.stringify({
-            community: [{ incidents: ["1"], text: "s".repeat(250) }],
-        }),
+        JSON.stringify({ 1: "s".repeat(250) }),
         find({ listings }),
     ).community[0];
     const more = [...text.matchAll(/…and (\d+) more/g)].map(([, n]) => +n);
@@ -427,10 +521,8 @@ test("a no-success warning pings its publisher once, before its date, even acros
         { ...proxy, hidden_at: Math.floor((NOW - 7 * DAY) / 1000) },
     ]);
     assert.deepEqual(find({ warnings: due }), []);
-    const { text } = decision(
-        JSON.stringify({ community: [{ incidents: ["1"], text: "Fix it." }] }),
-        [incident],
-    ).community[0];
+    const { text } = decision(JSON.stringify({ 1: "Fix it." }), [incident])
+        .community[0];
     assert.match(text, /PRIVATE ON/);
     assert.match(text, /My Models/);
 });
@@ -461,6 +553,43 @@ test("reported names come from proxy listings, for the model's own answers", () 
             proxies,
         ),
         [{ model: "community/o/a", declared: "gpt-x", served: "y" }],
+    );
+});
+
+test("listing changes ping each owner once, with only their models, and once a day", () => {
+    const listings = {
+        newly: [
+            { model: "community/o/a", health: 40 },
+            { model: "community/p/b", health: 30 },
+            { model: "community/o/c", health: 20 },
+        ],
+        back: [{ model: "community/o/d", health: 95 }],
+    };
+    const found = find({ listings });
+    assert.deepEqual(
+        found.map((i) => [
+            i.owners,
+            i.newly.map((m) => m.model),
+            i.back.length,
+        ]),
+        [
+            [["o"], ["community/o/a", "community/o/c"], 1],
+            [["p"], ["community/p/b"], 0],
+        ],
+    );
+    const plan = decision(lines(found), found);
+    assert.deepEqual(
+        plan.community.map((m) => m.owners),
+        [["o"], ["p"]],
+    );
+    assert.doesNotMatch(plan.community[0].text, /p\/b/);
+    // Told today, a model's change isn't told again the same day.
+    const quiet = Object.fromEntries(
+        found[0].quiet.map((k) => [k, NOW - HOUR]),
+    );
+    assert.deepEqual(
+        find({ listings, quiet }).map((i) => i.owners),
+        [["p"]],
     );
 });
 
@@ -521,9 +650,7 @@ test("the weekly eval's score gaps go to the maintainers once per run, in its fi
         gaps: Array.from({ length: 25 }, (_, n) => gap(n + 1)),
     };
     const plan = decision(
-        JSON.stringify({
-            maintainers: [{ incidents: ["1"], text: "Check it." }],
-        }),
+        JSON.stringify({ 1: "Check it." }),
         find({ evals: [many] }),
     );
     assert.match(plan.maintainers[0].text, /COMMUNITY MODELS: SCORE GAP/);
@@ -545,9 +672,7 @@ test("the weekly eval's score gaps go to the maintainers once per run, in its fi
         twinRate: 0.57,
     });
     const big = decision(
-        JSON.stringify({
-            maintainers: [{ incidents: ["1"], text: "Check it." }],
-        }),
+        JSON.stringify({ 1: "Check it." }),
         find({
             evals: [
                 {
@@ -650,8 +775,8 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
     const shared = ["community/a/x", "community/b/y", "community/c/z"];
     const catalog = shared.map((n) => model(n));
     for (const delivered of [true, false]) {
-        // Working 12 hours ago, then broken alike from NOW for 30 hours, each
-        // probed on its own backoff by the half-hourly cycle.
+        // Working a day ago, then broken alike from NOW for 54 hours, each
+        // probed on its own backoff by the half-hourly cycle, again at +48h.
         const schedule = Object.fromEntries(
             shared.map((n) => [
                 n,
@@ -659,14 +784,14 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
                     ok: true,
                     status: 200,
                     modelUsed: n,
-                    timestamp: NOW - 12 * HOUR,
+                    timestamp: NOW - 24 * HOUR,
                 }),
             ]),
         );
         const quiet = {};
         let pending = {};
         const told = [];
-        for (let now = NOW; now <= NOW + 30 * HOUR; now += HOUR / 2) {
+        for (let now = NOW; now <= NOW + 54 * HOUR; now += HOUR / 2) {
             for (const n of shared)
                 if (now >= nextProbeAt(schedule[n]))
                     schedule[n] = recordProbe(schedule[n], {
@@ -683,14 +808,19 @@ test("a long gen outage stays the maintainers', told again after its quiet day, 
                 if (delivered) for (const k of i.quiet) quiet[k] = now;
             }
         }
-        // Delivered: told at the start and again a day on. Undelivered: the
-        // maintainers' incident every cycle, with no publisher's at +8h.
+        // Delivered: told at the start and again each day on. Undelivered:
+        // the maintainers' incident every cycle, with no publisher's on the
+        // second broken probe at +48h.
         assert.deepEqual(
             told,
             delivered
-                ? [`+0h shared ${shared}`, `+24h shared ${shared}`]
+                ? [
+                      `+0h shared ${shared}`,
+                      `+24h shared ${shared}`,
+                      `+48h shared ${shared}`,
+                  ]
                 : Array.from(
-                      { length: 61 },
+                      { length: 109 },
                       (_, n) => `+${n / 2}h shared ${shared}`,
                   ),
         );
@@ -788,12 +918,8 @@ test("a notice holds three fallbacks, the oldest; the rest wait for the next not
     const [notice] = first.found;
     assert.deepEqual(notice.quiet, keys(0, 3));
     assert.ok(
-        decision(
-            JSON.stringify({
-                community: [{ incidents: [notice.id], text: "s".repeat(250) }],
-            }),
-            first.found,
-        ).community[0],
+        decision(JSON.stringify({ [notice.id]: "s".repeat(250) }), first.found)
+            .community[0],
     );
     // Told, the next oldest follow.
     const quiet = Object.fromEntries(notice.quiet.map((key) => [key, NOW]));
@@ -961,10 +1087,9 @@ const FOUND = [
         id: "3",
         kind: "listings",
         to: "community",
-        filtered: 1,
         newly: [{ model: "community/q/m", health: 40 }],
         back: [],
-        owners: [],
+        owners: ["q"],
         quiet: [],
     },
     {
@@ -978,34 +1103,27 @@ const FOUND = [
     },
 ];
 const answer = (value) => decision(JSON.stringify(value), FOUND);
-const line = (ids, text) => ({ incidents: ids, text });
 // A post's text without its cards: the agent's lines and the footer.
 const words = (text) => text.replace(/```ansi\n[\s\S]*?\n```\n/g, "");
 
-test("each incident code found for a channel is its own message, under its line, pinging only its owner", () => {
+test("each incident is its own message in its channel, under its line, pinging only its owner", () => {
     const plan = answer({
-        community: [
-            line(["1"], "Stream"),
-            line(["1"], "Again"),
-            line(["4"], "Wrong channel"),
-            line(["9"], "Made up"),
-            line(["1", "4"], "Mixed"),
-            line(["2", "3"], "Fallback and listings"),
-        ],
-        maintainers: [line(["4"], "Gen")],
+        1: "Stream",
+        2: "Fallback",
+        3: "Listings",
+        4: "Gen",
     });
     assert.deepEqual(
         plan.community.map((m) => [m.incidents[0].id, m.owners]),
         [
             ["1", ["o"]],
             ["2", ["p"]],
-            ["3", []],
+            ["3", ["q"]],
         ],
     );
-    // A line telling two incidents goes under each one's card.
     assert.deepEqual(
         plan.community.map((m) => words(m.text).split("\n")[0]),
-        ["Stream", "Fallback and listings", "Fallback and listings"],
+        ["Stream", "Fallback", "Listings"],
     );
     assert.match(
         plan.community[0].text,
@@ -1017,11 +1135,27 @@ test("each incident code found for a channel is its own message, under its line,
         plan.maintainers.map((m) => m.incidents[0].id),
         ["4"],
     );
-    assert.deepEqual(answer({ community: [line(["9"], "Made up")] }), {
-        community: [],
-        maintainers: [],
-    });
+});
+
+test("the answer format asks for a line for every incident and nothing else", () => {
+    const { schema } = answerFormat(FOUND).json_schema;
+    assert.deepEqual(schema.required, ["1", "2", "3", "4"]);
+    assert.deepEqual(Object.keys(schema.properties), ["1", "2", "3", "4"]);
+    assert.equal(schema.additionalProperties, false);
+});
+
+test("an answer without a line for every incident is no decision: nothing is posted", () => {
+    // One incident left out, an empty answer, a line that is only a link,
+    // a line that isn't text, and an answer that isn't JSON.
+    for (const broken of [
+        { 1: "Stream", 2: "Fallback", 3: "Listings" },
+        {},
+        { 1: "Stream", 2: "Fallback", 3: "Listings", 4: "https://x.example" },
+        { 1: "Stream", 2: "Fallback", 3: "Listings", 4: ["Gen"] },
+    ])
+        assert.equal(answer(broken), null, JSON.stringify(broken));
     assert.equal(decision("not json", FOUND), null);
+    assert.equal(decision(undefined, FOUND), null);
 });
 
 test("every message fits Discord, at the longest ids and sentences", () => {
@@ -1031,14 +1165,9 @@ test("every message fits Discord, at the longest ids and sentences", () => {
         model: `community/${owner(n)}/${"m".repeat(120)}`,
     }));
     const plan = decision(
-        JSON.stringify({
-            community: [
-                line(
-                    streams.map((i) => i.id),
-                    "z".repeat(400),
-                ),
-            ],
-        }),
+        JSON.stringify(
+            Object.fromEntries(streams.map((i) => [i.id, "z".repeat(400)])),
+        ),
         streams,
     );
     assert.equal(plan.community.length, 12);
@@ -1055,10 +1184,9 @@ test("a card's title says it is community models and whose fault, and its facts 
     ];
     const error =
         "stream returned usage_missing: missing or invalid token usage";
-    const plan = decision(
-        JSON.stringify({ maintainers: [line(["1"], "Check gen.")] }),
-        [{ ...FOUND[3], id: "1", error, models }],
-    );
+    const plan = decision(JSON.stringify({ 1: "Check gen." }), [
+        { ...FOUND[3], id: "1", error, models },
+    ]);
     const text = plan.maintainers[0].text;
     assert.match(text, /COMMUNITY MODELS: LIKELY A GEN PROBLEM/);
     // Too long for a phone, the error and the id continue on rows of their
@@ -1075,20 +1203,17 @@ test("a card's title says it is community models and whose fault, and its facts 
         assert.ok(text.includes(`│ ${row}`), row);
     assert.doesNotMatch(text, /o4\/m/);
     // A listing's health is rounded to the nearest percent.
-    const listing = decision(
-        JSON.stringify({ community: [line(["1"], "Hidden.")] }),
-        [
-            {
-                ...FOUND[2],
-                id: "1",
-                newly: [{ model: "community/q/m", health: 67.3469387755102 }],
-            },
-        ],
-    );
+    const listing = decision(JSON.stringify({ 1: "Hidden." }), [
+        {
+            ...FOUND[2],
+            id: "1",
+            newly: [{ model: "community/q/m", health: 67.3469387755102 }],
+        },
+    ]);
     assert.ok(listing.community[0].text.includes("│ HIDDEN  q/m (67%)"));
     // A mismatch shows the two names and the time without a generated diagnosis.
     const mismatch = decision(
-        JSON.stringify({ maintainers: [line(["1"], "Reported.")] }),
+        JSON.stringify({ 1: "Reported." }),
         [
             {
                 id: "1",
@@ -1114,10 +1239,9 @@ test("a card's title says it is community models and whose fault, and its facts 
 
 test("the agent's sentence stays under the old monitor's 250 characters", () => {
     const long = `${"word ".repeat(100)}end.`;
-    const plan = decision(
-        JSON.stringify({ maintainers: [line(["1"], long)] }),
-        [{ ...FOUND[3], id: "1" }],
-    );
+    const plan = decision(JSON.stringify({ 1: long }), [
+        { ...FOUND[3], id: "1" },
+    ]);
     const sentence = plan.maintainers[0].text
         .split("```")
         .at(-1)
@@ -1134,10 +1258,7 @@ test("a post carries no link of the agent's own", () => {
         "1https://evil.example/d _https://evil.example/e_ www.evil.example/c",
         "done",
     ].join(" ");
-    const plan = answer({
-        community: [line(["1"], text)],
-        maintainers: [line(["4"], text)],
-    });
+    const plan = answer({ 1: text, 2: text, 3: text, 4: text });
     for (const post of [plan.community[0].text, plan.maintainers[0].text]) {
         const own = words(post).replace(/\n\nPublishers see .*$/s, "");
         assert.doesNotMatch(own, /https?:|www\.|\]\(/i);
@@ -1178,7 +1299,7 @@ test("filtered: the community models gen's verdict leaves out of listings", () =
 test("a big listing change names 5 models a list and still fits a post at the longest ids", () => {
     // The longest id gen allows: a 39-character owner, a 120-character name.
     const longest = (i) =>
-        `community/${String(i).padStart(39, "o")}/${"m".repeat(120)}`;
+        `community/${"o".repeat(39)}/${String(i).padStart(120, "m")}`;
     const filtered = Array.from({ length: 20 }, (_, i) =>
         listed(longest(i), 12.5),
     );
@@ -1187,23 +1308,16 @@ test("a big listing change names 5 models a list and still fits a post at the lo
     );
     const before = shown.map((m) => m.name);
     const changes = listingChanges(before, filtered, shown);
-    assert.equal(changes.newly.length, 5);
-    assert.equal(changes.newlyMore, 15);
-    assert.equal(changes.back.length, 5);
-    assert.equal(changes.backMore, 15);
-    const incident = {
-        id: "1",
-        kind: "listings",
-        to: "community",
-        ...changes,
-        owners: [],
-        quiet: [],
-    };
-    const plan = decision(
-        JSON.stringify({ community: [line(["1"], "x".repeat(400))] }),
-        [incident],
+    assert.equal(changes.newly.length, 20);
+    assert.equal(changes.back.length, 20);
+    const found = find({ listings: changes });
+    const { text } = decision(lines(found, "x".repeat(400)), found)
+        .community[0];
+    assert.ok(text.length <= 4096, "the card is delivered");
+    assert.deepEqual(
+        [...text.matchAll(/…and (\d+) more/g)].map(([, n]) => +n),
+        [15, 15],
     );
-    assert.ok(plan.community[0].text.length <= 4096, "the card is delivered");
 });
 
 test("listing changes: newly filtered, and back in the default list", () => {
@@ -1222,7 +1336,6 @@ test("listing changes: newly filtered, and back in the default list", () => {
     ];
     // community/a/gone left both lists: removed or private, not back.
     assert.deepEqual(listingChanges(before, filtered, shown), {
-        filtered: 2,
         newly: [{ model: "community/a/new", health: 20 }],
         back: [{ model: "community/a/back", health: 92 }],
     });

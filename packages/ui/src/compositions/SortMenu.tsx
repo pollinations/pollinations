@@ -1,10 +1,10 @@
-import type { KeyboardEvent, ReactNode } from "react";
-import { cn } from "../lib/cn.ts";
+import type { ComponentType, KeyboardEvent } from "react";
 import { Button } from "../primitives/Button.tsx";
 import { ChevronIcon } from "../primitives/ChevronIcon.tsx";
 import { Dropdown } from "../primitives/Dropdown.tsx";
 import { DropdownItem } from "../primitives/DropdownItem.tsx";
-import { CheckIcon } from "../primitives/icons/index.tsx";
+import { CheckIcon, SortIcon } from "../primitives/icons/index.tsx";
+import { StableLabel } from "../primitives/StableLabel.tsx";
 
 function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     if (
@@ -37,25 +37,30 @@ function handleSortMenuKeyDown(event: KeyboardEvent<HTMLDivElement>) {
     items[nextIndex]?.focus();
 }
 
+export type SortOption = {
+    /** One or two words: the button shows it too. */
+    label: string;
+    icon: ComponentType<{ className?: string }>;
+};
+
 export type SortMenuProps<T extends string> = {
     label: string;
-    labels: Partial<Record<T, string>>;
+    /** The orders to offer, with the default first. */
+    options: Partial<Record<T, SortOption>>;
     value: NoInfer<T>;
     onChange: (sort: T) => void;
-    /** Reserve a fixed width for icon-only triggers. */
-    compact?: boolean;
-    children: ReactNode;
 };
 
 export function SortMenu<T extends string>({
     label,
-    labels,
+    options,
     value,
     onChange,
-    compact,
-    children,
 }: SortMenuProps<T>) {
-    const selectedLabel = labels[value] ?? value.replaceAll("-", " ");
+    const choices = Object.entries(options) as [T, SortOption][];
+    // A link can carry an order the menu doesn't offer.
+    const selected: SortOption | undefined = options[value];
+    const Icon = selected?.icon ?? SortIcon;
     return (
         <Dropdown
             align="end"
@@ -65,24 +70,16 @@ export function SortMenu<T extends string>({
                     type="button"
                     size="md"
                     intent="neutral"
-                    aria-label={`${label} by ${selectedLabel}`}
-                    title={`Sort: ${selectedLabel}`}
-                    className={cn(
-                        "polli:min-h-10 polli:shrink-0",
-                        compact
-                            ? "polli:w-20 polli:gap-1 polli:px-2"
-                            : "polli:gap-2 polli:px-3",
-                    )}
+                    aria-label={
+                        selected ? `${label} by ${selected.label}` : label
+                    }
+                    className="polli:min-h-10 polli:shrink-0 polli:gap-2 polli:px-3"
                 >
-                    <span
-                        aria-hidden="true"
-                        className={cn(
-                            "polli:inline-flex polli:items-center polli:justify-center polli:gap-1",
-                            compact && "polli:w-11",
-                        )}
-                    >
-                        {children}
-                    </span>
+                    <StableLabel
+                        text={selected?.label ?? "Sort"}
+                        options={choices.map(([, { label }]) => label)}
+                        prefix={<Icon className="polli:size-4" />}
+                    />
                     <ChevronIcon expanded={open} />
                 </Button>
             )}
@@ -94,7 +91,7 @@ export function SortMenu<T extends string>({
                     onKeyDown={handleSortMenuKeyDown}
                     className="polli:flex polli:flex-col"
                 >
-                    {(Object.keys(labels) as T[]).map((option) => (
+                    {choices.map(([option, { label }]) => (
                         <DropdownItem
                             key={option}
                             type="button"
@@ -106,7 +103,7 @@ export function SortMenu<T extends string>({
                             }}
                             className="polli:min-h-8 polli:rounded-md polli:px-2.5 polli:py-1.5 polli:font-normal"
                         >
-                            {labels[option]}
+                            {label}
                             <CheckIcon
                                 aria-hidden="true"
                                 className={`polli:ml-auto polli:size-3.5 polli:shrink-0 ${value === option ? "" : "polli:invisible"}`}

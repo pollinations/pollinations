@@ -1171,13 +1171,13 @@ const AUDIO_BASE_SERVICES = {
     },
     "zyphra/zonos3-mini": {
         aliases: [],
-        provider: "vast",
+        provider: "cloudflare",
         publisher: "Zyphra",
         category: "audio",
         addedDate: new Date("2026-11-17").getTime(),
-        paidOnly: true,
+        paidOnly: false,
         priceMultiplier: 31.25,
-        // Loaded cost measured on a Vast RTX 3060.
+        // Keep the existing per-byte billing basis. Container time is billed separately.
         cost: { completionAudioTokens: 0.16 / 1_000_000 },
         priceUnits: { completionAudioTokens: { unit: "byte" } },
         title: "ZONOS3-Mini",

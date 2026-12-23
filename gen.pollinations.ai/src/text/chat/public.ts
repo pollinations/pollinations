@@ -94,17 +94,19 @@ export function publicChatStream(
                     },
                     onEvent(event) {
                         let data = event.data;
+                        let choices: ChatCompletion["choices"];
                         if (data.trim() !== "[DONE]") {
                             try {
                                 const chunk = withoutPayg(
                                     JSON.parse(data) as ChatCompletion,
                                 );
+                                choices = publicChatChoices(chunk.choices);
                                 data = JSON.stringify({
                                     ...chunk,
                                     ...(chunk.usage && {
                                         usage: publicUsage(chunk.usage),
                                     }),
-                                    choices: publicChatChoices(chunk.choices),
+                                    choices,
                                 });
                             } catch {
                                 // Leave non-JSON events unchanged; validation happens before the tee.

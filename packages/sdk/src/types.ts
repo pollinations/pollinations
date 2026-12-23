@@ -343,6 +343,8 @@ export interface ChatOptions extends RequestOptions {
     repetitionPenalty?: number;
     /** Stop sequences (max 4) */
     stop?: string | string[];
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
     /** Seed for reproducible generation */
     seed?: number;
     /** @deprecated Ignored. Use `chatStream()` for streaming. */
@@ -530,6 +532,8 @@ export interface AudioGenerateOptions extends RequestOptions {
     duration?: number;
     /** Seed for reproducibility */
     seed?: number;
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
     /** Output format; defaults and supported formats depend on the model */
     responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
     /** Music without vocals (ElevenLabs Music v2 and v2.5) */
@@ -1200,8 +1204,8 @@ export interface UsageOptions {
     period?: string;
 }
 
-/** Options for fetching current-key usage. CSV export is not supported here. */
-export type KeyUsageOptions = Omit<UsageOptions, "format">;
+/** Options for fetching current-key usage */
+export type KeyUsageOptions = UsageOptions;
 
 /** Options for fetching daily usage */
 export interface DailyUsageOptions {
@@ -1261,10 +1265,10 @@ export interface DeveloperEarningsResponse {
     perEntity: DeveloperEarningsRow[];
 }
 
-/** Options for fetching developer earnings (time-window selection) */
+/** Options for fetching developer earnings (response format and time window) */
 export type EarningsOptions = Pick<
     DailyUsageOptions,
-    "days" | "granularity" | "period"
+    "format" | "days" | "granularity" | "period"
 >;
 
 /** API key validation response */
@@ -1410,6 +1414,7 @@ export const MODEL_CATEGORIES = [
     "3d",
     "embedding",
     "realtime",
+    "safety",
 ] as const;
 
 /** Model category */

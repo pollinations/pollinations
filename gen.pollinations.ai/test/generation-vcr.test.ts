@@ -4,7 +4,9 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { QUEST_BACKUP_DAILY_CAP } from "@shared/billing/hold-limits.ts";
 import { INTERNAL_AUTOMATION_USER_ID } from "@shared/billing/internal-automation.ts";
+import { recordQuestBackupSpend } from "@shared/billing/quest-backup-budget.ts";
 import { apikey as apiKeyTable } from "@shared/db/better-auth.ts";
 import { remapUpstreamStatus } from "@shared/error.ts";
 import {
@@ -100,6 +102,7 @@ function createGenerationMocks() {
     env.OPENAI_API_KEY = "openai-test-key";
     env.OPENROUTER_API_KEY = "openrouter-test-key";
     env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
+    env.AZURE_MYCELI_PROD_EASTUS_B_API_KEY = "azure-test-key";
     env.DEEPINFRA_API_KEY = "deepinfra-test-key";
     env.NOVITA_API_KEY = "novita-test-key";
     env.REPLICATE_API_TOKEN = "replicate-test-key";
@@ -978,9 +981,12 @@ test("media protocol envelopes report the serving caller alternative", async ({
 test("media Responses and Chat share native generation, cache and one debit", async ({
     mocks,
 }) => {
+    // Today's Quest backup budget is spent, so DeepInfra charges Paid.
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     await mocks.enable("tinybird", "deepInfra");
     const { key, userId } = await createTestApiKey({
-        user: { tierBalance: 100 },
+        // DeepInfra is the only available route in this scenario.
+        user: { tierBalance: 100, packBalance: 0.01 },
     });
     const before = await getUserBalance(drizzle(env.DB), userId);
     const prompt = `media wrapper 100% literal %2F ${crypto.randomUUID()}`;
@@ -1044,7 +1050,8 @@ test("media Responses and Chat share native generation, cache and one debit", as
         resolvedModelRequested: "black-forest-labs/flux.1-schnell",
     });
     const after = await getUserBalance(drizzle(env.DB), userId);
-    expect(after.tierBalance).toBeLessThan(before.tierBalance);
+    expect(after.tierBalance).toBe(before.tierBalance);
+    expect(after.packBalance).toBeLessThan(before.packBalance);
     for (const protocol of ["responses", "chat/completions"]) {
         const repeated = await fetchWorker(
             `/v1/${protocol}`,
@@ -1980,10 +1987,11 @@ test("Chat uses a native Responses target and preserves billing usage", async ({
 });
 
 test.for([
-    { model: "openai/gpt-6-astra", questAccess: false },
-    { model: "openai/gpt-6.2-astra", questAccess: false },
-    { model: "openai/gpt-6.3-astra", questAccess: false },
+    { model: "openai/gpt-6-astra", questAccess: true },
+    { model: "openai/gpt-6.2-astra", questAccess: true },
+    { model: "openai/gpt-6.3-astra", questAccess: true },
     { model: "openai/gpt-6.2-sol", questAccess: true },
+    { model: "openai/gpt-5-nano", questAccess: false },
 ])(
     "Quest-only Chat access for $model is $questAccess",
     async ({ model, questAccess }, { mocks }) => {
@@ -2734,6 +2742,162 @@ test.for([
             events[1].totalPrice,
             12,
         );
+    },
+);
+
+test.for(["chat/completions", "responses"] as const)(
+    "Gemma inlines remote images on direct DeepInfra fallback and bills the Chutes rate (%s)",
+    async (protocol) => {
+        const model = "google/gemma-4-26b-a4b-it";
+        const remoteImage = "https://gemma-reference.test/example.png";
+        const text = "What color is the image?";
+        const calls: string[] = [];
+        const mocks = createFetchMock({
+            tinybird: createMockTinybird(),
+            upstreams: {
+                state: {},
+                reset: () => {},
+                handlerMap: {
+                    "openrouter.ai": async (request) => {
+                        calls.push("openrouter");
+                        expect(await request.json()).toMatchObject({
+                            provider: {
+                                only: ["chutes/fp4"],
+                                allow_fallbacks: false,
+                            },
+                        });
+                        return Response.json(
+                            { error: { message: "Chutes unavailable" } },
+                            { status: 503 },
+                        );
+                    },
+                    "gemma-reference.test": async (request) => {
+                        calls.push("image");
+                        expect(request.url).toBe(remoteImage);
+                        return new Response(
+                            Buffer.from(png1x1Base64, "base64"),
+                            {
+                                headers: { "content-type": "image/png" },
+                            },
+                        );
+                    },
+                    [deepInfraHost]: async (request) => {
+                        calls.push("deepinfra");
+                        expect(new URL(request.url).pathname).toBe(
+                            "/v1/openai/chat/completions",
+                        );
+                        expect(await request.json()).toMatchObject({
+                            model: "google/gemma-4-26B-A4B-it",
+                            messages: [
+                                {
+                                    role: "user",
+                                    content: [
+                                        { type: "text", text },
+                                        {
+                                            type: "image_url",
+                                            image_url: {
+                                                url: `data:image/png;base64,${png1x1Base64}`,
+                                            },
+                                        },
+                                    ],
+                                },
+                            ],
+                        });
+                        return Response.json({
+                            id: "gemma-fallback-test",
+                            object: "chat.completion",
+                            created: 1,
+                            model: "google/gemma-4-26B-A4B-it",
+                            choices: [
+                                {
+                                    index: 0,
+                                    message: {
+                                        role: "assistant",
+                                        content: "Red",
+                                    },
+                                    finish_reason: "stop",
+                                },
+                            ],
+                            usage: {
+                                prompt_tokens: 283,
+                                completion_tokens: 2,
+                                total_tokens: 285,
+                            },
+                        });
+                    },
+                },
+            },
+        });
+        await mocks.enable("tinybird", "upstreams");
+        const caller = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 100 },
+        });
+        const { response, wait } = await fetchWorker(
+            `/v1/${protocol}`,
+            {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json",
+                    authorization: `Bearer ${caller.key}`,
+                },
+                body: JSON.stringify({
+                    model,
+                    ...(protocol === "responses"
+                        ? {
+                              input: [
+                                  {
+                                      role: "user",
+                                      content: [
+                                          { type: "input_text", text },
+                                          {
+                                              type: "input_image",
+                                              image_url: remoteImage,
+                                              detail: "auto",
+                                          },
+                                      ],
+                                  },
+                              ],
+                          }
+                        : {
+                              messages: [
+                                  {
+                                      role: "user",
+                                      content: [
+                                          { type: "text", text },
+                                          {
+                                              type: "image_url",
+                                              image_url: { url: remoteImage },
+                                          },
+                                      ],
+                                  },
+                              ],
+                          }),
+                }),
+            },
+            withInlineGenerationCoordinator({
+                ...env,
+                OPENROUTER_API_KEY: "test-openrouter",
+                DEEPINFRA_API_KEY: "test-deepinfra",
+            }),
+        );
+
+        expect(response.status).toBe(200);
+        expect(response.headers.get("x-model-used")).toBe(`${model}:deepinfra`);
+        expect(await response.text()).toContain("Red");
+        await wait();
+        expect(calls).toEqual(["openrouter", "image", "deepinfra"]);
+        const billed = mocks.tinybird.state.events.filter(
+            (event) => event.isBilledUsage,
+        );
+        expect(billed).toHaveLength(1);
+        expect(billed[0]).toMatchObject({
+            modelUsed: `${model}:deepinfra`,
+            modelProviderUsed: "deepinfra",
+            totalPrice: 0.0000098,
+        });
+        expect(billed[0].totalCost).toBeCloseTo(0.00002049, 12);
+        const balance = await getUserBalance(drizzle(env.DB), caller.userId);
+        expect(balance.packBalance).toBeCloseTo(100 - billed[0].totalPrice, 12);
     },
 );
 
@@ -3924,15 +4088,91 @@ test("a comma-separated model list serves with its first entry", async ({
     });
 });
 
-test("flux falls back to DeepInfra when the Vast pool is empty", async ({
+test.for([
+    ["openai/gpt-6.2-astra", "responsesDirect", 1],
+    // Azure DataZone is still available to Quest callers before direct xAI.
+    ["x-ai/grok-4.7", "portkeyDirect", 2],
+] as const)(
+    "%s tries only Quest-eligible routes before explaining the paid backup",
+    async ([model, provider, attempts], { mocks }) => {
+        // Today's Quest backup budget is spent.
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+        await mocks.enable("tinybird", provider);
+        mocks[provider].state.failStatus = 503;
+        const caller = await createTestApiKey({
+            user: { tierBalance: 100, packBalance: 0 },
+        });
+        const { response, wait } = await fetchWorker("/v1/chat/completions", {
+            method: "POST",
+            headers: {
+                "content-type": "application/json",
+                authorization: `Bearer ${caller.key}`,
+            },
+            body: JSON.stringify({
+                model,
+                messages: [{ role: "user", content: crypto.randomUUID() }],
+            }),
+        });
+        const body = await response.text();
+        expect(response.status, body).toBe(503);
+        expect(body).toContain("backup route needs paid credit");
+        expect(body).toContain("charges your paid balance");
+        expect(body).toContain("/top-up");
+        await wait();
+        expect(mocks[provider].state.requests).toHaveLength(attempts);
+        expect(
+            mocks.tinybird.state.events.some((event) => event.isBilledUsage),
+        ).toBe(false);
+    },
+);
+
+test.for([
+    ["a Quest-only key", true, 1, "/edit-key"],
+    ["insufficient paid credit", false, 0.00000001, "/top-up"],
+] as const)(
+    "%s skips DeepInfra before dispatch",
+    async ([, questPollenOnly, packBalance, fix], { mocks }) => {
+        // Today's Quest backup budget is spent.
+        await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
+        const existing = await env.KV.list({
+            prefix: "image:server:test:flux:",
+        });
+        await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
+        await mocks.enable("tinybird", "deepInfra");
+        const { key, userId } = await createTestApiKey({
+            questPollenOnly,
+            user: { tierBalance: 100, packBalance },
+        });
+        const before = await getUserBalance(drizzle(env.DB), userId);
+        const { response, wait } = await fetchWorker(
+            "/image/quest%20backup?model=flux&width=1280&height=720&seed=42",
+            { headers: { authorization: `Bearer ${key}` } },
+        );
+        expect(response.status).toBe(503);
+        const { error } = await response.json<{
+            error: { message: string; fixUrl: string };
+        }>();
+        expect(error.message).toContain("backup route needs paid credit");
+        expect(error.fixUrl).toContain(fix);
+        await wait();
+        expect(mocks.deepInfra.state.requests).toHaveLength(0);
+        expect(mocks.tinybird.state.events.some((e) => e.isBilledUsage)).toBe(
+            false,
+        );
+        expect(await getUserBalance(drizzle(env.DB), userId)).toEqual(before);
+    },
+);
+
+test("flux charges the paid balance on DeepInfra once the Quest backup budget is spent", async ({
     mocks,
 }) => {
+    await recordQuestBackupSpend(drizzle(env.DB), QUEST_BACKUP_DAILY_CAP);
     const existing = await env.KV.list({ prefix: "image:server:test:flux:" });
     await Promise.all(existing.keys.map((k) => env.KV.delete(k.name)));
     await mocks.enable("tinybird", "deepInfra");
-    const { key } = await createTestApiKey({
+    const { key, userId } = await createTestApiKey({
         allowedModels: ["black-forest-labs/flux.1-schnell"],
-        user: { tierBalance: 100 },
+        user: { tierBalance: 100, packBalance: 0.01 },
     });
 
     const { response, wait } = await fetchWorker(
@@ -3954,6 +4194,13 @@ test("flux falls back to DeepInfra when the Vast pool is empty", async ({
     await response.arrayBuffer();
     await wait();
 
+    const balance = await getUserBalance(drizzle(env.DB), userId);
+    expect(balance.tierBalance).toBe(100);
+    expect(balance.packBalance).toBeLessThan(0.01);
+    expect(balance.packBalance).toBeCloseTo(
+        0.01 - mocks.tinybird.state.events[1].totalPrice,
+        8,
+    );
     expect(mocks.deepInfra.state.requests).toEqual([
         {
             prompt: "vcr red square",
@@ -3982,6 +4229,7 @@ test("flux falls back to DeepInfra when the Vast pool is empty", async ({
         modelProviderUsed: "deepinfra",
         responseStatus: 200,
         fallbackUsed: true,
+        selectedMeterSlug: "v1:meter:pack",
         isFinal: true,
         isBilledUsage: true,
     });
@@ -4585,6 +4833,39 @@ test("malformed image edit multipart bodies return tracked 400", async ({
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         eventType: "generate.image",
         responseStatus: 400,
+    });
+});
+
+test("image edit bodies that are neither JSON nor multipart return tracked 400", async ({
+    paidApiKey,
+    mocks,
+}) => {
+    await mocks.enable("tinybird");
+
+    const { response, wait } = await fetchWorker("/v1/images/edits", {
+        method: "POST",
+        headers: {
+            "content-type": "application/x-www-form-urlencoded",
+            authorization: `Bearer ${paidApiKey}`,
+        },
+        body: "prompt=cat&image=https%3A%2F%2Fexample.com%2Fcat.png",
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toMatchObject({
+        success: false,
+        error: {
+            code: "BAD_REQUEST",
+            message: "Send a JSON or multipart/form-data body",
+        },
+    });
+    await wait();
+
+    expect(mocks.tinybird.state.events).toHaveLength(1);
+    expect(mocks.tinybird.state.events[0]).toMatchObject({
+        eventType: "generate.image",
+        responseStatus: 400,
+        modelRequested: "openai/gpt-image-1-mini",
     });
 });
 

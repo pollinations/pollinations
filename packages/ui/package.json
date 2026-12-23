@@ -1,6 +1,6 @@
 {
     "name": "@pollinations/ui",
-    "version": "0.1.0-alpha.65",
+    "version": "0.1.0-alpha.76",
     "description": "Design primitives and UI modules for Pollinations apps.",
     "license": "MIT",
     "type": "module",
@@ -30,6 +30,14 @@
         "./gen": {
             "types": "./dist/gen/index.d.ts",
             "default": "./dist/gen/index.js"
+        },
+        "./hooks": {
+            "types": "./dist/hooks/index.d.ts",
+            "default": "./dist/hooks/index.js"
+        },
+        "./hooks/sdk": {
+            "types": "./dist/hooks/sdk.d.ts",
+            "default": "./dist/hooks/sdk.js"
         },
         "./markdown": {
             "types": "./dist/markdown.d.ts",

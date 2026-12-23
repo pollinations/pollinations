@@ -3,6 +3,7 @@ DESCRIPTION >
     library, optionally within one connected app.
 
 TOKEN tinybird_read READ
+TOKEN tinybird_enter_read READ
 
 NODE media_library_removals_node
 SQL >

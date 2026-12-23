@@ -2,11 +2,20 @@ import {
     ClockIcon,
     PulseIcon,
     SearchInput,
+    SortIcon,
     SortMenu,
+    type SortOption,
     WalletIcon,
 } from "@pollinations/ui";
 import type { FC } from "react";
-import { KEY_SORT_LABELS, type KeySort } from "./key-filter-sort.ts";
+import type { KeySort } from "./key-filter-sort.ts";
+
+const KEY_SORTS: Record<KeySort, SortOption> = {
+    created: { label: "New", icon: ClockIcon },
+    "recently-used": { label: "Last used", icon: PulseIcon },
+    budget: { label: "Budget left", icon: WalletIcon },
+    name: { label: "Name", icon: SortIcon },
+};
 
 export const KeyListToolbar: FC<{
     query: string;
@@ -22,23 +31,10 @@ export const KeyListToolbar: FC<{
             onChange={onQueryChange}
         />
         <SortMenu
-            compact
             label="Sort keys"
-            labels={KEY_SORT_LABELS}
+            options={KEY_SORTS}
             value={sort}
             onChange={onSortChange}
-        >
-            {sort === "created" ? (
-                <ClockIcon className="h-5 w-5" />
-            ) : sort === "recently-used" ? (
-                <PulseIcon className="h-5 w-5" />
-            ) : sort === "budget" ? (
-                <WalletIcon className="h-5 w-5" />
-            ) : (
-                <span className="text-xs font-medium whitespace-nowrap">
-                    A–Z
-                </span>
-            )}
-        </SortMenu>
+        />
     </div>
 );

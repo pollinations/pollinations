@@ -1,8 +1,10 @@
-import { UpstreamError } from "@shared/error.ts";
+import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import { detectImageMimeType } from "@shared/image-mime.ts";
 import debug from "debug";
+import { tryGpuTunnel } from "../availableServers.ts";
 import type { ImageGenerationResult } from "../createAndReturnImages.ts";
-import { getImageEnv } from "../env.ts";
+import { getGpuTokens, getImageEnv } from "../env.ts";
+import { validBackupOrigin } from "../gpuBackup.ts";
 import type { ImageParams } from "../params.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import {
@@ -15,6 +17,7 @@ const logOps = debug("pollinations:flux-klein:ops");
 const logError = debug("pollinations:flux-klein:error");
 
 let kleinVpc: Fetcher | undefined;
+let kleinBackup: string | undefined;
 
 const PNG_IEND = Buffer.from("0000000049454e44ae426082", "hex");
 
@@ -29,8 +32,13 @@ function isCompleteImage(buffer: Buffer): boolean {
     return false;
 }
 
-export function setKleinVpcBinding(binding: Fetcher | undefined): void {
+export function setKleinVpcBinding(
+    binding: Fetcher | undefined,
+    backup?: string,
+): void {
     kleinVpc = binding;
+    kleinBackup =
+        binding && backup && validBackupOrigin(backup) ? backup : undefined;
 }
 
 // Production uses the private Vast tunnel; other environments retain KLEIN_URL.
@@ -77,22 +85,31 @@ export const callFluxKleinAPI = async (
         const headers: Record<string, string> = {
             "Content-Type": "application/json",
         };
-        const backendToken = getImageEnv("PLN_GPU_TOKEN");
+        const backendToken = getGpuTokens()[0];
         if (backendToken) {
             headers["x-backend-token"] = backendToken;
         }
 
         const kleinUrl = getKleinGenerateUrl();
-        const response = await fetchUpstream(
-            kleinUrl,
-            {
-                method: "POST",
-                headers,
-                body: JSON.stringify(body),
-                errorLabel: "Klein API request failed",
-            },
-            kleinVpc?.fetch.bind(kleinVpc),
-        );
+        const vpc = kleinVpc?.fetch.bind(kleinVpc);
+        const init = { method: "POST", headers, body: JSON.stringify(body) };
+        const errorLabel = "Klein API request failed";
+        let response: Response;
+        if (vpc && kleinBackup && backendToken) {
+            // Klein has no pool heartbeat. Only a VPC failure permits a replay.
+            const backupUrl = `${kleinBackup}/generate`;
+            const options = { ...init, redirect: "manual" as const };
+            const primary = await tryGpuTunnel("klein", kleinUrl, options, vpc);
+            response = primary
+                ? await ensureUpstreamOk(primary, kleinUrl)
+                : await fetchUpstream(backupUrl, { ...options, errorLabel });
+        } else {
+            response = await fetchUpstream(
+                kleinUrl,
+                { ...init, errorLabel },
+                vpc,
+            );
+        }
 
         const result = await response.json();
         const item = Array.isArray(result) ? result[0] : result;

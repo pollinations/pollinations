@@ -1,14 +1,20 @@
+import { env } from "cloudflare:test";
 import {
     calculatePrice,
     getRegistryModelDefinition,
     isFreeModel,
 } from "@shared/registry/registry.ts";
-import { expect, test } from "vitest";
+import type { Context } from "hono";
+import { afterEach, expect, test, vi } from "vitest";
+import type { Env } from "@/env.ts";
 import {
+    callSandflow,
     sandflowBilling,
+    sandflowFailure,
     sandflowInput,
     sandflowRetryDelay,
 } from "../../src/model3d/models/sandflowModel.ts";
+import { chargedError } from "../../src/model3d/modelUtils.ts";
 import { Model3dParamsSchema } from "../../src/model3d/params.ts";
 import {
     Generate3dRequestBodySchema,
@@ -78,6 +84,59 @@ test("actual microdollar charges survive registry pricing", () => {
         expect(() => sandflowBilling(n, true)).toThrow();
 });
 
+test("a failure after the provider charged still bills that charge", () => {
+    const error = chargedError(
+        new Error("mesh download failed"),
+        sandflowBilling(199040, true),
+    );
+    expect(error.status).toBe(500);
+    expect(
+        calculatePrice(
+            agent,
+            error.billedUsage ?? {},
+            undefined,
+            error.billedPricingInput,
+        ).totalPrice,
+    ).toBe(0.19904);
+    for (const free of [sandflowBilling(0, false), undefined])
+        expect(chargedError(new Error("x"), free).billedUsage).toBeUndefined();
+});
+
+afterEach(() => {
+    vi.restoreAllMocks();
+});
+
+test("Sandflow bills its charge when the finished mesh is not a GLB", async () => {
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) =>
+        String(input).endsWith("/generations")
+            ? // A job that finishes at once needs no id to bill its charge.
+              Response.json({
+                  status: "succeeded",
+                  cost: { charged: { usd_micro: 199040 } },
+                  files: [
+                      { name: "model.glb", url: "https://cdn.example/m.glb" },
+                  ],
+              })
+            : new Response("not a mesh"),
+    );
+    const c = {
+        var: { auth: { user: { id: "charged-user" } } },
+        env,
+        header: () => {},
+    } as unknown as Context<Env>;
+    const error = await callSandflow(
+        c,
+        "lamp",
+        Model3dParamsSchema.parse({ model: agent }),
+    ).catch((error) => error);
+    expect(error).toMatchObject({
+        billedUsage: { completionImageTokens: 1 },
+        billedPricingInput: {
+            providerBilling: { units: 0.19904, unitCost: 1 },
+        },
+    });
+});
+
 test("retries lost responses and transient errors, but never repeats rejected submissions", () => {
     for (const status of [undefined, 500, 502, 503, 504]) {
         expect(sandflowRetryDelay(status, 0, "read")).toBe(2000);
@@ -89,4 +148,26 @@ test("retries lost responses and transient errors, but never repeats rejected su
     for (const status of [400, 403, 429])
         expect(sandflowRetryDelay(status, 0, "submit")).toBeUndefined();
     expect(sandflowRetryDelay(404, 0, "read")).toBeUndefined();
+});
+
+test("Sandflow content refusals are client errors without provider details", () => {
+    const failure = {
+        error: { code: "input_refused", message: "private input" },
+    };
+    const error = sandflowFailure(failure, "Generation failed.");
+    expect(error).toMatchObject({
+        status: 422,
+        errorCode: "content_policy_violation",
+    });
+    expect(error.message).not.toContain("private input");
+    expect(error.responseBody).toBeUndefined();
+});
+
+test("unknown and program failures still count as upstream errors", () => {
+    for (const failure of [
+        null,
+        { error: null },
+        { error: { code: "program_failed" } },
+    ])
+        expect(sandflowFailure(failure, "Generation failed.").status).toBe(502);
 });

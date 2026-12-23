@@ -1603,7 +1603,7 @@ const models: ModelDefinition[] = [
     },
     {
         name: "nvidia/nemotron-3.5-lightning:classic",
-        config: portkeyConfig["azure/Nemotron-3.5-Lightning"],
+        config: portkeyConfig["nvidia/nemotron-3.5-lightning:classic"],
         transform: fireworksThinkingWithoutCacheControl,
     },
     {

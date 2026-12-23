@@ -4295,14 +4295,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "nvidia/nemotron-3.5-lightning:classic": {
     "cost": {
-      "completionTextTokens": 0.00000022,
+      "completionTextTokens": 0.0000002,
       "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.00000006,
+      "promptTextTokens": 0.00000005,
     },
     "price": {
-      "completionTextTokens": 0.00000022,
+      "completionTextTokens": 0.0000002,
       "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.00000006,
+      "promptTextTokens": 0.00000005,
     },
   },
   "nvidia/nemotron-3.5-lightning:deepinfra": {

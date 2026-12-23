@@ -6,8 +6,8 @@ DESCRIPTION >
     first-party app keys, so its keys
     are classified by exact ID and anything unlisted counts as regular. Add new
     operations keys here. Keep deleted IDs for historical reporting. Changing
-    these rules requires repopulating the dependent usage, BYOP and
-    first-activity aggregates.
+    these rules requires repopulating weekly_health_events and the
+    dependent usage, BYOP and first-activity aggregates.
 
 NODE classified_events
 SQL >

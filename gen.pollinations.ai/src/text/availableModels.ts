@@ -219,7 +219,7 @@ const separateNovitaReasoning: TransformFn = (messages, options) => {
 };
 
 // Alibaba and DeepInfra Kimi reject (or garble) forced tool selection while
-// thinking is enabled.
+// thinking is enabled. DeepInfra DeepSeek V4 Pro ignores it.
 const forcedToolWithoutReasoning: TransformFn = (messages, options) => {
     const toolChoice = options.tool_choice;
     const forcesTool =
@@ -240,6 +240,20 @@ const toggleReasoningExceptForcedTools: TransformFn = async (
     const toggled = await fireworksThinking(messages, options);
     return forcedToolWithoutReasoning(toggled.messages, toggled.options);
 };
+
+// DeepInfra leaves DeepSeek V4 Pro's reasoning off unless a level is sent; its
+// other routes reason by default.
+const deepinfraDeepSeekReasoning = pipe(
+    reasoningAsEffort,
+    (messages, options) => ({
+        messages,
+        options: {
+            ...options,
+            reasoning_effort: options.reasoning_effort ?? "high",
+        },
+    }),
+    toggleReasoningExceptForcedTools,
+);
 
 // Perplexity's Agent API rejects penalties, and takes Sonar's search options
 // on its web_search tool instead of as request fields.
@@ -841,8 +855,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "deepseek/deepseek-v4-pro",
-        config: portkeyConfig["deepseek-v4-pro-openrouter-alibaba"],
-        transform: fireworksThinking,
+        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Pro-0813"],
+        transform: deepinfraDeepSeekReasoning,
+    },
+    {
+        name: "deepseek/deepseek-v4-pro:vercel:alibaba",
+        config: portkeyConfig["deepseek/deepseek-v4-pro:vercel:alibaba"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
     },
     {
         name: "x-ai/grok-4.20",

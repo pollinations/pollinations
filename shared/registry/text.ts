@@ -1757,23 +1757,21 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "deepseek/deepseek-v4-pro": {
-        supportedParameters: CHAT_PARAMETERS.openRouterDeepseekV4Pro,
+        supportedParameters: CHAT_PARAMETERS.deepseekV4Pro,
         aliases: ["deepseek-v4-pro", "deepseek-pro"],
-        provider: "openrouter",
+        provider: "deepinfra",
         publisher: "DeepSeek",
         category: "text",
         addedDate: new Date("2026-04-24").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter base Alibaba peak rates (00:00–14:00 UTC, verified
-            // 2026-12-23), including the account's 5.5% credit-purchase fee.
-            // Charges use the provider receipt, about half off-peak.
-            promptTextTokens: perMillion(1.122) * 1.055,
-            promptCachedTokens: perMillion(0.1122) * 1.055,
-            completionTextTokens: perMillion(3.366) * 1.055,
+            // DeepInfra standard tier (2026-12-23): the same rate all day.
+            promptTextTokens: perMillion(1.3),
+            promptCachedTokens: perMillion(0.1),
+            completionTextTokens: perMillion(2.6),
         },
-        billing: { resolveTotalCost: reportedTextCost(1.055) },
+        billing: { resolveTotalCost: reportedTextCost(1, "deepinfra") },
         title: "DeepSeek V4 Pro 0813",
         description:
             "Work through difficult programming problems with room for extensive code and documentation.",

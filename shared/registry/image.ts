@@ -1,7 +1,7 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { flux31VideoCost, perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -13,12 +13,6 @@ const museVideoRate = () => {
         : 0.08;
 };
 const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-const FLUX31_VIDEO_PROMO_END = Date.parse("2027-01-06T08:00:00Z");
-const flux31VideoCost = (listPrice: number) => ({
-    get completionVideoSeconds() {
-        return listPrice * (Date.now() < FLUX31_VIDEO_PROMO_END ? 0.75 : 1);
-    },
-});
 function flux31OpenRouterCost(listPrice: number) {
     return {
         get completionImageTokens() {

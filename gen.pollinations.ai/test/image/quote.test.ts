@@ -46,6 +46,11 @@ describe("quoteMediaRequest", () => {
                 expect(
                     quote(model, { resolution, reference_images }),
                 ).toBeCloseTo(hdReference, 8);
+                // Quotes cover 5 s; the fallback adds OpenRouter's 5.5% fee.
+                expect(
+                    IMAGE_SERVICES[`${model}:openrouter`].cost
+                        .completionVideoSeconds,
+                ).toBeCloseTo((sd / 5) * 1.055, 8);
             } finally {
                 now.mockRestore();
             }

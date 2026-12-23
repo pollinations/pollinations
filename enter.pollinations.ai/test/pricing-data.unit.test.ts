@@ -1158,6 +1158,18 @@ test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
     }
 });
 
+test("DeepSeek V4 Pro charges the off-peak receipt plus the OpenRouter fee", () => {
+    const model = "deepseek/deepseek-v4-pro";
+    const billed = calculateUsageBilling({
+        model,
+        usage: { promptTextTokens: 1_000_000 },
+        servedBy: getRegistryModelDefinition(model),
+        output: { usage: { cost: 0.5808 } },
+    });
+    expect(billed.cost.totalCost).toBeCloseTo(0.612744, 8);
+    expect(billed.price.totalPrice).toBeCloseTo(0.612744, 8);
+});
+
 test("search fallback bills Vercel counters once and retains the OpenRouter quote", () => {
     const model = "google/gemini-2.5-flash-lite:search";
     const metadata = { gateway: { gatewayToolCalls: { exa_search: 2 } } };

@@ -1775,7 +1775,7 @@ test.for(["/v1/chat/completions", "/v1/responses"])(
             body: JSON.stringify({
                 stream: true,
                 ...(path === "/v1/responses"
-                    ? { model: "qwen/qwen3.7-plus", input: prompt }
+                    ? { model: "qwen/qwen3.8-flash", input: prompt }
                     : {
                           model: "openai/gpt-5-nano",
                           messages: [{ role: "user", content: prompt }],
@@ -2173,7 +2173,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "direct responses json",
             text: {
                 format: {
@@ -2193,7 +2193,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     });
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("qwen/qwen3.7-plus");
+    expect(response.headers.get("x-model-used")).toBe("qwen/qwen3.8-flash");
     expect(response.headers.get("x-usage-prompt-text-tokens")).toBe("9");
     expect(response.headers.get("x-usage-prompt-cached-tokens")).toBe("2");
     expect(response.headers.get("x-usage-prompt-cache-write-tokens")).toBe("1");
@@ -2211,7 +2211,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     expect(mocks.responsesDirect.state.requests).toHaveLength(1);
     expect(mocks.responsesDirect.state.requests[0]).toMatchObject({
         body: {
-            model: "qwen3.7-plus",
+            model: "qwen3.8-flash",
             input: "direct responses json",
             store: false,
             text: { format: { type: "json_schema" } },
@@ -2225,8 +2225,8 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         eventType: "generate.text",
-        modelRequested: "qwen/qwen3.7-plus",
-        modelUsed: "qwen/qwen3.7-plus",
+        modelRequested: "qwen/qwen3.8-flash",
+        modelUsed: "qwen/qwen3.8-flash",
         tokenCountPromptText: 9,
         tokenCountPromptCached: 2,
         tokenCountPromptCacheWrite: 1,
@@ -2309,7 +2309,7 @@ test("direct Responses JSON rejects a successful envelope without usage", async 
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "missing usage must fail",
         }),
     });
@@ -2346,7 +2346,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "direct responses stream",
             stream: true,
         }),
@@ -2362,7 +2362,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
     expect(mocks.responsesDirect.state.requests).toHaveLength(1);
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
-        modelUsed: "qwen/qwen3.7-plus",
+        modelUsed: "qwen/qwen3.8-flash",
         tokenCountPromptText: 9,
         tokenCountPromptCached: 2,
         tokenCountCompletionText: 4,
@@ -2388,7 +2388,7 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
             authorization: `Bearer ${caller.key}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "provider failure",
             stream: true,
         }),
@@ -2403,8 +2403,8 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         responseStatus: 502,
-        modelRequested: "qwen/qwen3.7-plus",
-        modelUsed: "qwen/qwen3.7-plus",
+        modelRequested: "qwen/qwen3.8-flash",
+        modelUsed: "qwen/qwen3.8-flash",
         isBilledUsage: false,
         totalPrice: 0,
         errorResponseCode: "upstream_finish_reason_error",
@@ -2431,7 +2431,7 @@ test("Responses streaming without usage fails closed and remains unbilled", asyn
             authorization: `Bearer ${caller.key}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "missing Responses stream usage",
             stream: true,
         }),
@@ -2470,7 +2470,7 @@ test("direct Responses tracks terminal type supplied only by the SSE event field
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "event field terminal",
             stream: true,
         }),
@@ -2501,7 +2501,7 @@ test("direct Responses rejects a non-SSE upstream before rewriting content-type"
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "wrong content type",
             stream: true,
         }),
@@ -2535,7 +2535,7 @@ test("direct Responses returns 400 for reusable input state", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: [{ type: "item_reference", id: "item_123" }],
         }),
     });

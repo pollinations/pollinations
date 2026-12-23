@@ -6345,10 +6345,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000032,
     },
     "costVariants": {
+      "explicit_cache": {
+        "promptCachedTokens": 0.000000032,
+      },
       "long_context": {
         "completionTextTokens": 0.00000384,
         "promptCacheWriteTokens": 0.0000012,
         "promptCachedTokens": 0.000000192,
+        "promptImageTokens": 0.00000096,
+        "promptTextTokens": 0.00000096,
+      },
+      "long_context_explicit_cache": {
+        "completionTextTokens": 0.00000384,
+        "promptCacheWriteTokens": 0.0000012,
+        "promptCachedTokens": 0.000000096,
         "promptImageTokens": 0.00000096,
         "promptTextTokens": 0.00000096,
       },

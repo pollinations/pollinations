@@ -4685,8 +4685,7 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         // Direct Alibaba (International), limited-time 20% off list, verified
-        // 2026-12-23. Explicit-cache reads cost 10% of input; recorded at the
-        // implicit 20%.
+        // 2026-12-23. Implicit cache reads cost 20% of input, explicit 10%.
         cost: {
             promptTextTokens: perMillion(0.32),
             promptCachedTokens: perMillion(0.064),
@@ -4703,24 +4702,58 @@ const TEXT_BASE_SERVICES = {
                     promptImageTokens: perMillion(0.96),
                     completionTextTokens: perMillion(3.84),
                 },
+                explicit_cache: { promptCachedTokens: perMillion(0.032) },
+                long_context_explicit_cache: {
+                    promptTextTokens: perMillion(0.96),
+                    promptCachedTokens: perMillion(0.096),
+                    promptCacheWriteTokens: perMillion(1.2),
+                    promptImageTokens: perMillion(0.96),
+                    completionTextTokens: perMillion(3.84),
+                },
             },
-            longContextAbove(256_000),
+            (context) => {
+                const tier = longContextAbove(256_000)(context);
+                if (!context.input?.hasExplicitCacheHit) return tier;
+                return tier ? "long_context_explicit_cache" : "explicit_cache";
+            },
             {
                 long_context: {
                     label: "Long context (>256K)",
                     description:
                         "More than 256,000 prompt tokens; the higher rates apply to the whole request.",
                 },
+                explicit_cache: {
+                    label: "Explicit cache, ≤256K context",
+                    description:
+                        "Explicit-cache reads cost 10% of input; creation costs 125%.",
+                },
+                long_context_explicit_cache: {
+                    label: "Explicit cache, >256K context",
+                    description:
+                        ">256K rates with explicit-cache reads at 10% of input.",
+                },
             },
-            "≤256K context",
+            "≤256K context, implicit/no cache",
             [
                 {
-                    "key": "context",
-                    "label": "Context",
-                    "unit": "tokens",
-                    "values": {
+                    key: "context",
+                    label: "Context",
+                    unit: "tokens",
+                    values: {
                         "": "≤256K",
-                        "long_context": ">256K",
+                        long_context: ">256K",
+                        explicit_cache: "≤256K",
+                        long_context_explicit_cache: ">256K",
+                    },
+                },
+                {
+                    key: "cache",
+                    label: "Cache",
+                    values: {
+                        "": "Default",
+                        long_context: "Default",
+                        explicit_cache: "Explicit",
+                        long_context_explicit_cache: "Explicit",
                     },
                 },
             ],

@@ -272,6 +272,28 @@ describe("long-context cost variants", () => {
         },
     );
 
+    it.each([
+        [256_000, false, undefined, 0.064],
+        [256_000, true, "explicit_cache", 0.032],
+        [256_001, false, "long_context", 0.192],
+        [256_001, true, "long_context_explicit_cache", 0.096],
+    ] as const)(
+        "Qwen3.7 Plus bills %s cached tokens (explicit: %s) from the %s sheet",
+        (promptCachedTokens, hasExplicitCacheHit, variant, rate) => {
+            const billing = fallbackBill(
+                "qwen/qwen3.7-plus",
+                "qwen/qwen3.7-plus",
+                { promptCachedTokens },
+                { hasExplicitCacheHit },
+            );
+            expect(billing.costVariant).toBe(variant);
+            expect(billing.price.totalPrice).toBeCloseTo(
+                (promptCachedTokens * rate) / 1e6,
+                7,
+            );
+        },
+    );
+
     it("records OpenRouter fallback cost while retaining the direct explicit-cache quote", () => {
         const billing = fallbackBill(
             "qwen/qwen3.7-flash",

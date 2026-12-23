@@ -743,34 +743,32 @@ describe("static provider fallbacks", () => {
         );
     });
 
-    it.each([
-        "qwen/qwen3.7-plus",
-        "qwen/qwen3.7-flash",
-        "qwen/qwen3.8-flash",
-        "qwen/qwen3.8-max",
-    ])("preserves direct Responses support for %s", (model) => {
-        const request = {
-            model,
-            input: "Hello",
-            stream: false,
-            store: false as const,
-            safe: undefined,
-        };
-        expect(resolveDirectResponsesTarget(model, request)).toMatchObject({
-            endpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
-            model: model.slice("qwen/".length),
-        });
-        expect(
-            resolveDirectResponsesTarget(
-                `${model}:openrouter:alibaba`,
-                request,
-            ),
-        ).toMatchObject({
-            endpoint: "https://openrouter.ai/api/v1/responses",
-            model,
-        });
-    });
+    it.each(["qwen/qwen3.7-flash", "qwen/qwen3.8-flash", "qwen/qwen3.8-max"])(
+        "preserves direct Responses support for %s",
+        (model) => {
+            const request = {
+                model,
+                input: "Hello",
+                stream: false,
+                store: false as const,
+                safe: undefined,
+            };
+            expect(resolveDirectResponsesTarget(model, request)).toMatchObject({
+                endpoint:
+                    "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
+                model: model.slice("qwen/".length),
+            });
+            expect(
+                resolveDirectResponsesTarget(
+                    `${model}:openrouter:alibaba`,
+                    request,
+                ),
+            ).toMatchObject({
+                endpoint: "https://openrouter.ai/api/v1/responses",
+                model,
+            });
+        },
+    );
 
     it("keeps the Azure Kimi K2.6 quote on direct DeepInfra recovery", () => {
         const model = "moonshotai/kimi-k2.6";

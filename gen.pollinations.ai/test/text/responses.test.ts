@@ -39,7 +39,7 @@ function request(
     overrides: Partial<CreateResponseRequest> = {},
 ): CreateResponseRequest {
     return {
-        model: "qwen-large",
+        model: "qwen/qwen3.8-flash",
         input: "Hello",
         stream: false,
         store: false,
@@ -51,7 +51,10 @@ function request(
 function authorizedTarget(
     directRequest: CreateResponseRequest,
 ): DirectResponsesTarget {
-    const target = resolveDirectResponsesTarget("qwen-large", directRequest);
+    const target = resolveDirectResponsesTarget(
+        "qwen/qwen3.8-flash",
+        directRequest,
+    );
     if (!target) throw new Error("expected direct target");
     return {
         ...target,
@@ -513,7 +516,7 @@ describe("direct Responses transport", () => {
     ])("rejects unsupported state or fan-out: %s", (_name, field) => {
         expect(() =>
             CreateResponseRequestSchema.parse({
-                model: "qwen-large",
+                model: "qwen/qwen3.8-flash",
                 input: "Hello",
                 ...field,
             }),
@@ -540,7 +543,7 @@ describe("direct Responses transport", () => {
     it("rejects hosted tools without adapting or dropping them", () => {
         expect(() =>
             CreateResponseRequestSchema.parse({
-                model: "qwen-large",
+                model: "qwen/qwen3.8-flash",
                 input: "Hello",
                 tools: [{ type: "web_search_preview" }],
             }),
@@ -565,7 +568,7 @@ describe("direct Responses transport", () => {
     it("accepts harmless stateless include and truncation options", () => {
         expect(
             CreateResponseRequestSchema.parse({
-                model: "qwen-large",
+                model: "qwen/qwen3.8-flash",
                 input: "Hello",
                 include: ["message.output_text.logprobs"],
                 truncation: "auto",
@@ -595,7 +598,7 @@ describe("direct Responses transport", () => {
 
     it("accepts replayed encrypted reasoning but not stored item references", () => {
         const parsed = CreateResponseRequestSchema.parse({
-            model: "qwen-large",
+            model: "qwen/qwen3.8-flash",
             input: [
                 {
                     type: "reasoning",
@@ -607,7 +610,10 @@ describe("direct Responses transport", () => {
             client_metadata: { session_id: "codex-session" },
         });
         expect(() => validateDirectResponsesRequest(parsed)).not.toThrow();
-        const target = resolveDirectResponsesTarget("qwen-large", parsed);
+        const target = resolveDirectResponsesTarget(
+            "qwen/qwen3.8-flash",
+            parsed,
+        );
         if (!target) throw new Error("expected direct target");
         const body = buildDirectResponsesRequestBody(parsed, target);
         expect(body).toMatchObject({
@@ -641,12 +647,14 @@ describe("direct Responses transport", () => {
     });
 
     it("resolves only explicit direct Responses targets", () => {
-        expect(resolveDirectResponsesTarget("qwen-large", request())).toEqual(
+        expect(
+            resolveDirectResponsesTarget("qwen/qwen3.8-flash", request()),
+        ).toEqual(
             expect.objectContaining({
                 authConfigured: false,
                 endpoint:
                     "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
-                model: "qwen3.7-plus",
+                model: "qwen3.8-flash",
                 defaults: expect.objectContaining({
                     max_output_tokens: 64000,
                 }),
@@ -657,6 +665,10 @@ describe("direct Responses transport", () => {
                 "step-flash",
                 request({ model: "step-flash" }),
             ),
+        ).toBeNull();
+        // Alibaba's Responses API ignores this model's reasoning limits.
+        expect(
+            resolveDirectResponsesTarget("qwen/qwen3.7-plus", request()),
         ).toBeNull();
     });
 
@@ -691,7 +703,7 @@ describe("direct Responses transport", () => {
         const body = {
             id: "resp_test",
             object: "response",
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             status: "completed",
             output: [],
             usage: {
@@ -706,7 +718,7 @@ describe("direct Responses transport", () => {
             async (_input: RequestInfo | URL, init?: RequestInit) => {
                 const upstreamBody = JSON.parse(String(init?.body));
                 expect(upstreamBody).toMatchObject({
-                    model: "qwen3.7-plus",
+                    model: "qwen3.8-flash",
                     input: "Hello",
                     store: false,
                     max_output_tokens: 64000,
@@ -752,7 +764,7 @@ describe("direct Responses transport", () => {
             CreateResponseResponseSchema.parse({
                 id: "resp_without_usage",
                 object: "response",
-                model: "qwen/qwen3.7-plus",
+                model: "qwen/qwen3.8-flash",
                 status: "completed",
                 output: [],
             }),
@@ -764,7 +776,7 @@ describe("direct Responses transport", () => {
             CreateResponseResponseSchema.parse({
                 id: "resp_failed",
                 object: "response",
-                model: "qwen/qwen3.7-plus",
+                model: "qwen/qwen3.8-flash",
                 status: "failed",
                 output: [],
                 usage: null,
@@ -786,7 +798,7 @@ describe("direct Responses transport", () => {
     it("preserves semantic Responses SSE without a Chat done marker", async () => {
         const upstream =
             'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"ok"}\n\n' +
-            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.7-plus","status":"completed","usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}}\n';
+            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.8-flash","status":"completed","usage":{"input_tokens":2,"output_tokens":1,"total_tokens":3}}}\n';
         const directRequest = request({ stream: true });
         const result = await callDirectResponses(
             directRequest,
@@ -804,7 +816,7 @@ describe("direct Responses transport", () => {
     it("fails a Responses stream whose terminal event omits usage", () => {
         const upstream =
             'event: response.output_text.delta\ndata: {"type":"response.output_text.delta","delta":"ok"}\n\n' +
-            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.7-plus","status":"completed"}}\n\n';
+            'event: response.completed\ndata: {"type":"response.completed","response":{"object":"response","model":"qwen/qwen3.8-flash","status":"completed"}}\n\n';
         const validator = createResponsesStreamUsageValidator();
 
         expect(() => validator.feed(encoder.encode(upstream))).toThrow(
@@ -914,7 +926,7 @@ describe("direct Responses transport", () => {
         const event = normalizeResponsesTerminalEvent(
             {
                 response: {
-                    model: "qwen/qwen3.7-plus",
+                    model: "qwen/qwen3.8-flash",
                     usage: {
                         input_tokens: 2,
                         output_tokens: 1,
@@ -926,7 +938,7 @@ describe("direct Responses transport", () => {
         );
 
         expect(getResponsesEventUsage(event)).toEqual({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             hasExplicitCacheHit: false,
             usage: expect.objectContaining({
                 promptTextTokens: 2,

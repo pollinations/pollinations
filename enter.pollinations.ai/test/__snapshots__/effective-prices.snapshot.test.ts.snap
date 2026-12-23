@@ -1300,9 +1300,11 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "bytedance/seedream-5.0-pro": {
     "cost": {
       "completionImageTokens": 0.09,
+      "promptImageTokens": 0.003,
     },
     "price": {
       "completionImageTokens": 0.09,
+      "promptImageTokens": 0.003,
     },
   },
   "bytedance/seedream-5.0-pro:replicate": {

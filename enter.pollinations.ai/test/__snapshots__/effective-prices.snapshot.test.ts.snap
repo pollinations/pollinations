@@ -6724,10 +6724,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "stability-ai/stable-audio-3": {
     "cost": {
-      "completionAudioTokens": 0.26,
+      "completionAudioTokens": 0.08,
     },
     "price": {
-      "completionAudioTokens": 0.26,
+      "completionAudioTokens": 0.08,
     },
   },
   "stability-ai/stable-audio-3-medium": {

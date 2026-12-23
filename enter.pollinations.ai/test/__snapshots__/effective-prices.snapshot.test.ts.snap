@@ -6638,6 +6638,22 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioSeconds": 0.009,
     },
   },
+  "sourceful/riverflow-v2.7-pro": {
+    "cost": {
+      "completionImageTokens": 0.13715,
+    },
+    "costVariants": {
+      "2k": {
+        "completionImageTokens": 0.15825,
+      },
+      "4k": {
+        "completionImageTokens": 0.17935,
+      },
+    },
+    "price": {
+      "completionImageTokens": 0.13715,
+    },
+  },
   "stability-ai/sf3d": {
     "cost": {
       "completionImageTokens": 0.07,

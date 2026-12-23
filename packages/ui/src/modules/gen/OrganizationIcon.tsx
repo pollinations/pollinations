@@ -70,6 +70,7 @@ import logoSandflow from "../../brand/organizations/sandflow.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
 import logoSesame from "../../brand/organizations/sesame.svg";
 import logoSonilo from "../../brand/organizations/sonilo.svg";
+import logoSourceful from "../../brand/organizations/sourceful.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
@@ -161,6 +162,7 @@ const logos: Record<string, string> = {
     "Scaleway": logoScaleway,
     "Sesame": logoSesame,
     "Sonilo": logoSonilo,
+    "Sourceful": logoSourceful,
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,

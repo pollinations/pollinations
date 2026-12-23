@@ -1692,8 +1692,8 @@ Returns available embedding models with pricing, capabilities, and supported inp
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -1819,7 +1819,7 @@ To search or narrow a list instead of fetching the whole catalog, add any of:
 | Parameter | Effect |
 |-----------|--------|
 | `query` | Case-insensitive search of the name, aliases, title, description and publisher; every word must match |
-| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`); `type` is an alias |
+| `category` | Model category (`text`, `image`, `audio`, `video`, `3d`, `embedding`, `realtime`, `decision`, `safety`); `type` is an alias |
 | `capabilities` | Comma-separated list (`tool_calling`, `reasoning`, `web_search`, `code_execution`, `pollinations_models`); a model needs all of them |
 | `agent` | `true`/`1` for agents only, `false`/`0` to exclude agents |
 | `free` | `true`/`1` for zero-price models that accept a Quest balance and have no surcharges. Excludes agents. |
@@ -1907,7 +1907,7 @@ Community models and agents use a canonical `community/owner/model` id and appea
 
 The old `owner/model` IDs remain generation aliases in each model's `aliases` array.
 
-API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime` or `decision`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. A model ID or alias allows only that model and is stored as its canonical ID. Fallback models configured by a community publisher are skipped unless the key also allows them. Internal provider routes use the public model’s permission.
+API key model permissions list model categories and model IDs. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision` or `safety`) allows every model in it, including models added later. Decision models need `decision` on `/alpha/decisions`; on chat endpoints `text` also allows them. `text` also allows every safety model. A model ID or alias allows only that model and is stored as its canonical ID. Fallback models configured by a community publisher are skipped unless the key also allows them. Internal provider routes use the public model’s permission.
 
 The `source=community` and `source=official` filters are equivalent source filters
 for discovery. Source, access, and status filters combine with AND semantics.
@@ -2025,7 +2025,7 @@ curl "https://gen.pollinations.ai/stats/weekly_health_stats"
 
 #### `GET` `/v1/models` — List Models (OpenAI-compatible)
 
-Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.
+Returns available models in the OpenAI-compatible format (`{object: "list", data: [...]}`), with Pollinations pricing and capability extensions. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding, safety), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. Use `/models`, `/text/models`, `/image/models`, `/audio/models`, or `/embeddings/models` for richer metadata. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.
 
 ⚙️ **Parameters**
 
@@ -2035,8 +2035,8 @@ Returns available models in the OpenAI-compatible format (`{object: "list", data
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -2058,7 +2058,7 @@ Returns available models in the OpenAI-compatible format (`{object: "list", data
 | `data[].created` * | `number` | — |
 | `data[].owned_by` * | `string` | — |
 | `data[].aliases` * | `string`[] | — |
-| `data[].category` * | enum (8) — `"text"`, `"image"`, `"audio"`, … | — |
+| `data[].category` * | enum (9) — `"text"`, `"image"`, `"audio"`, … | — |
 | `data[].community` * | `boolean` | — |
 | `data[].tags` * | `object`[] | Filter tags in Open WebUI's model tag format: the model category, plus `community` for community models and `agent` for agents. |
 | `data[].title` * | `string` | — |
@@ -2189,7 +2189,7 @@ Returns a single model by ID or alias in the OpenAI-compatible format, resolved 
 | `created` * | `number` | — |
 | `owned_by` * | `string` | — |
 | `aliases` * | `string`[] | — |
-| `category` * | enum (8) — `"text"`, `"image"`, `"audio"`, … | — |
+| `category` * | enum (9) — `"text"`, `"image"`, `"audio"`, … | — |
 | `community` * | `boolean` | — |
 | `tags` * | `object`[] | Filter tags in Open WebUI's model tag format: the model category, plus `community` for community models and `agent` for agents. |
 | `tags[].name` * | `string` | — |
@@ -2293,7 +2293,7 @@ curl "https://gen.pollinations.ai/v1/models/openai%2Fgpt-5.4-nano"
 
 #### `GET` `/models` — List Models
 
-Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.
+Returns all available models with pricing, capabilities, and metadata. Official models are ordered by modality (text, decision, image, video, 3D, audio, realtime, embedding, safety), with each configured default first, followed by stable and then alpha/preview models from newest to oldest. Community models follow from newest to oldest. When authenticated: the owner's private community models are included, models are filtered by key permissions, and `paid_only` models are hidden if the account has no paid balance or the key only spends the Quest balance. Each entry includes a `health` field (`status`, `success_rate`, `requests`, `listed`) summarizing the last 50 eligible final requests within seven days for community models and agents and the last 24 hours for other models, refreshed roughly every 60s. Public community models and agents with at least 5 requests at or below 80% success, and agents whose base model no longer exists, are omitted from lists; a hidden model returns only above 85%; official models and models with fewer than 5 requests remain listed. Use `?reliability=all` to bypass this reliability filter. Pass `?community=false` to exclude community models or `?community=true` to return only community models.
 
 ⚙️ **Parameters**
 
@@ -2303,8 +2303,8 @@ Returns all available models with pricing, capabilities, and metadata. Official 
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -2354,8 +2354,8 @@ Returns all available 3D model generation models with pricing, capabilities, and
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -2405,8 +2405,8 @@ Returns all available image and video generation models with pricing, capabiliti
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -2456,8 +2456,8 @@ Returns all available video generation models with pricing, capabilities, and me
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -2507,8 +2507,8 @@ Returns all available text generation and community text models with pricing, ca
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -2558,8 +2558,8 @@ Returns all available audio models (text-to-speech, music generation, and transc
 | `source` | `query` | `"official"` \| `"community"` | Filter by source. Omit for both official and community models. |
 | `community` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | Legacy source filter: `true`/`1` for community, `false`/`0` for official. |
 | `query` | `query` | `string` | Search the canonical name, aliases, title, description and publisher. Case-insensitive; every whitespace-separated word must match. |
-| `category` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
-| `type` | `query` | enum (8) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
+| `category` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Filter by model category. |
+| `type` | `query` | enum (9) — `"text"`, `"image"`, `"audio"`, … | Alias for `category`. |
 | `capabilities` | `query` | `string` | Comma-separated capabilities (tool_calling, reasoning, web_search, code_execution, pollinations_models). A model must have all of them. |
 | `agent` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only agents, `false`/`0` excludes agents. Omit for both. |
 | `free` | `query` | `"0"` \| `"1"` \| `"true"` \| `"false"` | `true`/`1` returns only free models. Every price must be zero, with no surcharge. The filter excludes agents and paid-only models. Generation requires a positive Quest or paid balance. Zero-price paid-only models require a positive paid balance and share the same limits. Each account gets 20 requests per minute and 2,000 in any 24 hours across all free models. `false`/`0` returns the rest. Prices can change before a request is made. |
@@ -5125,7 +5125,7 @@ Create a new API key. Each account can create one key every 10 seconds across cl
 | `name` * | `string` | Name for the API key · length: `1…253` |
 | `type` | `"secret"` \| `"publishable"` | Key type: secret (sk_) or publishable app key (pk_). Use publishable to create an app key. · default: `"secret"` |
 | `expiresIn` | `integer` | Expiry in seconds from now |
-| `allowedModels` | `string`[] \| `null` | Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models |
+| `allowedModels` | `string`[] \| `null` | Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision, safety) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models |
 | `pollenBudget` | `number` \| `null` | Remaining key budget in US dollars. A request’s estimate must fit the budget to start. Its final charge can exceed the budget. Secret keys use null for unlimited. Publishable keys accept null, omission, or 0 and always use 0. |
 | `questPollenOnly` | `boolean` | Use only the Quest balance. It must cover the request estimate, and paid-only models are unavailable. Keys created by a Quest-balance-only key inherit this restriction. |
 | `accountPermissions` | `"profile"` \| `"usage"` \| `"keys"` \| `"machines"`[] \| `null` | Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes. |
@@ -5169,7 +5169,7 @@ Update an API key's name, model access, budget, account permissions, expiry, des
 
 | Field | Type | Description |
 |---|---|---|
-| `allowedModels` | `string`[] \| `null` | Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models |
+| `allowedModels` | `string`[] \| `null` | Models this key can use. A category (text, image, video, audio, 3d, embedding, realtime, decision, safety) allows every model in it, including models added later; a model ID or alias from /models allows only that model and is stored as its canonical ID. null = all models |
 | `pollenBudget` | `number` \| `null` | Remaining key budget in US dollars. A request’s estimate must fit the budget to start. Its final charge can exceed the budget. Secret keys use null for unlimited. Publishable keys accept null, omission, or 0 and always use 0. |
 | `questPollenOnly` | `boolean` | Use only the Quest balance. It must cover the request estimate, and paid-only models are unavailable. Keys created by a Quest-balance-only key inherit this restriction. |
 | `accountPermissions` | `"profile"` \| `"usage"` \| `"keys"` \| `"machines"`[] \| `null` | Account permissions (e.g. ["usage"]). Include "keys" to let the new key create keys too, and "machines" to let it run hosted sandboxes. |
@@ -5278,7 +5278,7 @@ Returns information about the API key used in the request: validity, expiry, per
 | `expiresAt` * | `any` | Expiry timestamp in ISO 8601 format, null if never expires |
 | `expiresIn` * | `any` | Seconds until expiry, null if never expires |
 | `permissions` * | `object` | API key permissions |
-| `permissions.models` * | `string`[] \| `null` | Model categories (text, image, video, audio, 3d, embedding, realtime, decision) and model IDs this key can use, null = all models allowed |
+| `permissions.models` * | `string`[] \| `null` | Model categories (text, image, video, audio, 3d, embedding, realtime, decision, safety) and model IDs this key can use, null = all models allowed |
 | `permissions.account` * | `string`[] \| `null` | List of account permissions, null = no account access |
 | `pollenBudget` * | `any` | Remaining budget for this key in US dollars, null = unlimited (uses user balance) |
 | `questPollenOnly` * | `boolean` | Whether this key spends only the Quest balance, never the paid balance |

@@ -3021,7 +3021,7 @@ const IMAGE_BASE_SERVICES = {
         defaultDuration: 5,
     },
     "bytedance/seedance-2.6-flash": {
-        aliases: ["seedance-2.6-flash"],
+        aliases: [],
         provider: "vercel",
         publisher: "ByteDance",
         category: "video",
@@ -3040,7 +3040,11 @@ const IMAGE_BASE_SERVICES = {
         },
         // Vercel AI Gateway rates per million video tokens (2026-12-22), which
         // cover input and output video.
-        cost: { completionVideoTokens: perMillion(3.76) },
+        cost: {
+            // Clip duration is tracked separately and is included in video tokens.
+            completionVideoSeconds: 0,
+            completionVideoTokens: perMillion(3.76),
+        },
         ...defineCostVariants(
             {
                 "1080p": {

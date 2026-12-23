@@ -1193,6 +1193,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "bytedance/seedance-2.6-flash": {
     "cost": {
+      "completionVideoSeconds": 0,
       "completionVideoTokens": 0.00000376,
     },
     "costVariants": {
@@ -1207,11 +1208,13 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
     },
     "price": {
+      "completionVideoSeconds": 0,
       "completionVideoTokens": 0.00000376,
     },
   },
   "bytedance/seedance-2.6-flash:openrouter": {
     "cost": {
+      "completionVideoSeconds": 0,
       "completionVideoTokens": 0.0000049585,
     },
     "costVariants": {
@@ -1226,6 +1229,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       },
     },
     "price": {
+      "completionVideoSeconds": 0,
       "completionVideoTokens": 0.0000049585,
     },
   },

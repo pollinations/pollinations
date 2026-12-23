@@ -70,7 +70,10 @@ export const IMAGE_FALLBACKS = {
             addedDate: new Date("2026-12-22").getTime(),
             // OpenRouter Seed rates (2026-12-22), plus its 5.5% fee. They are
             // 25% above Vercel's.
-            cost: { completionVideoTokens: perMillion(4.7 * 1.055) },
+            cost: {
+                completionVideoSeconds: 0,
+                completionVideoTokens: perMillion(4.7 * 1.055),
+            },
             costVariants: {
                 "1080p": { completionVideoTokens: perMillion(4.2 * 1.055) },
                 video_in_720p: {

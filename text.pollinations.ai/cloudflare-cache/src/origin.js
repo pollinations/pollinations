@@ -848,7 +848,10 @@ async function generate(env, job, cacheControl, ended) {
         });
 
         if (!response.ok) {
-            const failed = failure(response.status);
+            const failed =
+                response.status === 502 && (await regionBlocked(response))
+                    ? genAnswer(502, REFUSED.region)
+                    : failure(response.status);
             if (failed) {
                 logFailure(job.route, {
                     error: "gen",
@@ -908,6 +911,19 @@ async function generate(env, job, cacheControl, ended) {
     } finally {
         ended();
     }
+}
+
+/**
+ * Whether gen's 502 is the provider refusing the Cloudflare location the call
+ * left from: a 403 with an HTML page, which the gateway wraps in
+ * "html-message", where its other refusals are JSON
+ */
+async function regionBlocked(response) {
+    const body = await response.json().catch(() => undefined);
+    const { upstreamStatus, upstreamBody } = body?.error?.details ?? {};
+    return (
+        upstreamStatus === 403 && /^{"html-message":.*<html/i.test(upstreamBody)
+    );
 }
 
 /** An answer in gen's error body from shared/messages.js, sent as Express sent errors */

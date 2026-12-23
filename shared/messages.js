@@ -79,6 +79,12 @@ const SCREENS = {
         alt: "Polli the bee fixes the robot with a tiny wrench.",
         reload: 10,
     },
+    region: {
+        scene: "error",
+        title: "Not available from your region right now",
+        text: "The free text API can't answer from your region at the moment. The current API may work: sign in to use it.",
+        alt: "Polli the bee fixes the robot with a tiny wrench.",
+    },
     refused: {
         title: "This prompt can't be used",
         text: "It didn't pass our filters, or its settings aren't supported. Try a different prompt.",
@@ -150,6 +156,7 @@ const SCREEN_OF_STATUS = {
     422: "cutoff",
     429: "running",
     500: "error",
+    502: "region",
     503: "busy",
 };
 
@@ -258,6 +265,7 @@ const CODES = {
     422: "OUTPUT_TOO_LONG",
     429: "RATE_LIMITED",
     500: "INTERNAL_ERROR",
+    502: "BAD_GATEWAY",
     503: "SERVICE_UNAVAILABLE",
 };
 
@@ -328,6 +336,7 @@ export const REFUSED = {
     imageBusy: `Your previous image is still being made. The Classic API makes 1 image at a time per network. Wait for it to finish, or make images in parallel with a Pollinations API key at ${ENTER.image}`,
     badMessages:
         "messages must be a list of {role, content} objects. See https://github.com/pollinations/pollinations/blob/master/APIDOCS.md",
+    region: `Classic text isn't available from your region right now. The current API at https://gen.pollinations.ai may work: get a Pollinations API key at ${ENTER.text}`,
     jsonTooLong: (maxTokens) =>
         `The JSON reply hit the free Classic API's ${maxTokens}-token limit before it was complete. Ask for shorter output, or use longer replies with a Pollinations API key at ${ENTER.text}`,
     unknownModel: (model) =>

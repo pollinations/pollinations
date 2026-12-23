@@ -4668,7 +4668,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "qwen/qwen3.7-plus": {
-        supportedParameters: CHAT_PARAMETERS.qwen37,
+        supportedParameters: CHAT_PARAMETERS.alibabaQwen,
         aliases: [
             "qwen3.7",
             "qwen3.7-plus",
@@ -4678,50 +4678,49 @@ const TEXT_BASE_SERVICES = {
             "qwen3p6-plus",
             "qwen-large",
         ],
-        provider: "openrouter",
+        provider: "alibaba",
         publisher: "Qwen",
         category: "text",
         addedDate: new Date("2026-06-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter's Alibaba endpoint, verified 2026-12-08. It raises all
-        // token rates at 256K prompt tokens. It folds image tokens into
-        // prompt tokens; the direct Alibaba fallback reports them separately
-        // at the same rate.
+        // Direct Alibaba (International), limited-time 20% off list, verified
+        // 2026-12-23. Explicit-cache reads cost 10% of input; recorded at the
+        // implicit 20%.
         cost: {
-            promptTextTokens: perMillion(0.2208) * 1.055,
-            promptCachedTokens: perMillion(0.0448) * 1.055,
-            promptCacheWriteTokens: perMillion(0.2752) * 1.055,
-            promptImageTokens: perMillion(0.2208) * 1.055,
-            completionTextTokens: perMillion(0.8808) * 1.055,
+            promptTextTokens: perMillion(0.32),
+            promptCachedTokens: perMillion(0.064),
+            promptCacheWriteTokens: perMillion(0.4),
+            promptImageTokens: perMillion(0.32),
+            completionTextTokens: perMillion(1.28),
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(0.6608) * 1.055,
-                    promptCachedTokens: perMillion(0.1328) * 1.055,
-                    promptCacheWriteTokens: perMillion(0.8256) * 1.055,
-                    promptImageTokens: perMillion(0.6608) * 1.055,
-                    completionTextTokens: perMillion(2.6408) * 1.055,
+                    promptTextTokens: perMillion(0.96),
+                    promptCachedTokens: perMillion(0.192),
+                    promptCacheWriteTokens: perMillion(1.2),
+                    promptImageTokens: perMillion(0.96),
+                    completionTextTokens: perMillion(3.84),
                 },
             },
-            longContextAtLeast(256_000),
+            longContextAbove(256_000),
             {
                 long_context: {
-                    label: "Long context (256K+)",
+                    label: "Long context (>256K)",
                     description:
-                        "At least 256,000 prompt tokens; the higher rates apply to the whole request.",
+                        "More than 256,000 prompt tokens; the higher rates apply to the whole request.",
                 },
             },
-            "<256K context",
+            "≤256K context",
             [
                 {
                     "key": "context",
                     "label": "Context",
                     "unit": "tokens",
                     "values": {
-                        "": "<256K",
-                        "long_context": "≥256K",
+                        "": "≤256K",
+                        "long_context": ">256K",
                     },
                 },
             ],

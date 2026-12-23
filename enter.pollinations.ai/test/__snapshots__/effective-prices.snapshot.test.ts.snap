@@ -6338,31 +6338,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "qwen/qwen3.7-plus": {
     "cost": {
-      "completionTextTokens": 0.000000929244,
-      "promptCacheWriteTokens": 0.000000290336,
-      "promptCachedTokens": 0.000000047264,
-      "promptImageTokens": 0.000000232944,
-      "promptTextTokens": 0.000000232944,
-    },
-    "costVariants": {
-      "long_context": {
-        "completionTextTokens": 0.000002786044,
-        "promptCacheWriteTokens": 0.000000871008,
-        "promptCachedTokens": 0.000000140104,
-        "promptImageTokens": 0.000000697144,
-        "promptTextTokens": 0.000000697144,
-      },
-    },
-    "price": {
-      "completionTextTokens": 0.000000929244,
-      "promptCacheWriteTokens": 0.000000290336,
-      "promptCachedTokens": 0.000000047264,
-      "promptImageTokens": 0.000000232944,
-      "promptTextTokens": 0.000000232944,
-    },
-  },
-  "qwen/qwen3.7-plus:alibaba": {
-    "cost": {
       "completionTextTokens": 0.00000128,
       "promptCacheWriteTokens": 0.0000004,
       "promptCachedTokens": 0.000000064,
@@ -6384,6 +6359,31 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.000000064,
       "promptImageTokens": 0.00000032,
       "promptTextTokens": 0.00000032,
+    },
+  },
+  "qwen/qwen3.7-plus:openrouter:alibaba": {
+    "cost": {
+      "completionTextTokens": 0.000001688,
+      "promptCacheWriteTokens": 0.0000005275,
+      "promptCachedTokens": 0.0000000844,
+      "promptImageTokens": 0.000000422,
+      "promptTextTokens": 0.000000422,
+    },
+    "costVariants": {
+      "long_context": {
+        "completionTextTokens": 0.000005064,
+        "promptCacheWriteTokens": 0.0000015825,
+        "promptCachedTokens": 0.0000002532,
+        "promptImageTokens": 0.000001266,
+        "promptTextTokens": 0.000001266,
+      },
+    },
+    "price": {
+      "completionTextTokens": 0.000001688,
+      "promptCacheWriteTokens": 0.0000005275,
+      "promptCachedTokens": 0.0000000844,
+      "promptImageTokens": 0.000000422,
+      "promptTextTokens": 0.000000422,
     },
   },
   "qwen/qwen3.8-2.4t-a95b": {

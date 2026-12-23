@@ -629,12 +629,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "qwen/qwen3.7-plus",
-        config: portkeyConfig["qwen/qwen3.7-plus"],
+        config: portkeyConfig["qwen3.7-plus-alibaba"],
         transform: createReasoningEffortTransform("toggle"),
     },
     {
-        name: "qwen/qwen3.7-plus:alibaba",
-        config: portkeyConfig["qwen3.7-plus-alibaba"],
+        name: "qwen/qwen3.7-plus:openrouter:alibaba",
+        config: portkeyConfig["qwen/qwen3.7-plus"],
         transform: createReasoningEffortTransform("toggle"),
     },
     {

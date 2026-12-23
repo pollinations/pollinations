@@ -56,7 +56,7 @@ function authorizedTarget(
     return {
         ...target,
         authConfigured: true,
-        headers: { Authorization: "Bearer openrouter-test-key" },
+        headers: { Authorization: "Bearer dashscope-test-key" },
     };
 }
 
@@ -644,15 +644,11 @@ describe("direct Responses transport", () => {
         expect(resolveDirectResponsesTarget("qwen-large", request())).toEqual(
             expect.objectContaining({
                 authConfigured: false,
-                endpoint: "https://openrouter.ai/api/v1/responses",
-                model: "qwen/qwen3.7-plus",
+                endpoint:
+                    "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
+                model: "qwen3.7-plus",
                 defaults: expect.objectContaining({
                     max_output_tokens: 64000,
-                    provider: {
-                        only: ["Alibaba"],
-                        ignore: ["alibaba/us-east-1"],
-                        allow_fallbacks: false,
-                    },
                 }),
             }),
         );
@@ -710,16 +706,11 @@ describe("direct Responses transport", () => {
             async (_input: RequestInfo | URL, init?: RequestInit) => {
                 const upstreamBody = JSON.parse(String(init?.body));
                 expect(upstreamBody).toMatchObject({
-                    model: "qwen/qwen3.7-plus",
+                    model: "qwen3.7-plus",
                     input: "Hello",
                     store: false,
                     max_output_tokens: 64000,
                     max_tool_calls: 4,
-                    provider: {
-                        only: ["Alibaba"],
-                        ignore: ["alibaba/us-east-1"],
-                        allow_fallbacks: false,
-                    },
                     tools: [
                         {
                             type: "function",
@@ -730,7 +721,7 @@ describe("direct Responses transport", () => {
                 });
                 expect(upstreamBody).not.toHaveProperty("messages");
                 expect(new Headers(init?.headers).get("Authorization")).toBe(
-                    "Bearer openrouter-test-key",
+                    "Bearer dashscope-test-key",
                 );
                 expect(init?.signal).toBeUndefined();
                 expect(init?.redirect).toBe("manual");

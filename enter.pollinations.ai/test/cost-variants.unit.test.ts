@@ -146,14 +146,14 @@ describe("long-context cost variants", () => {
         ).toBe("long_context");
     });
 
-    it("Qwen uses OpenRouter's inclusive 256K boundary", () => {
+    it("Qwen3.7 Plus uses Alibaba's exclusive 256K boundary and its fallback OpenRouter's inclusive one", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 255_999,
+                promptTextTokens: 256_000,
             }).costVariant,
         ).toBeUndefined();
         expect(
-            bill("qwen/qwen3.7-plus", {
+            bill("qwen/qwen3.7-plus:openrouter:alibaba", {
                 promptTextTokens: 256_000,
             }).costVariant,
         ).toBe("long_context");
@@ -459,13 +459,13 @@ describe("long-context cost variants", () => {
     it("Qwen applies its advertised long-context sheet", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 256_000,
+                promptTextTokens: 256_001,
             }).priceDefinition,
         ).toMatchObject({
-            promptTextTokens: (0.6608 / 1e6) * 1.055,
-            promptCachedTokens: (0.1328 / 1e6) * 1.055,
-            promptCacheWriteTokens: (0.8256 / 1e6) * 1.055,
-            completionTextTokens: (2.6408 / 1e6) * 1.055,
+            promptTextTokens: 0.96 / 1e6,
+            promptCachedTokens: 0.192 / 1e6,
+            promptCacheWriteTokens: 1.2 / 1e6,
+            completionTextTokens: 3.84 / 1e6,
         });
     });
 

@@ -5807,7 +5807,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.000015,
     },
     "price": {
-      "completionAudioTokens": 0.000015,
+      "completionAudioTokens": 0.00001125,
     },
   },
   "openai/tts-1-hd": {
@@ -5815,7 +5815,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.0000363,
     },
     "price": {
-      "completionAudioTokens": 0.0000363,
+      "completionAudioTokens": 0.000027225,
     },
   },
   "openai/tts-1-hd:openai": {
@@ -5823,7 +5823,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.00003,
     },
     "price": {
-      "completionAudioTokens": 0.00003,
+      "completionAudioTokens": 0.0000225,
     },
   },
   "openai/tts-1:openai": {
@@ -5831,7 +5831,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.000015,
     },
     "price": {
-      "completionAudioTokens": 0.000015,
+      "completionAudioTokens": 0.00001125,
     },
   },
   "openai/whisper-large-v3": {

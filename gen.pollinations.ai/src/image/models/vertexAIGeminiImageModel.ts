@@ -129,6 +129,7 @@ export type VertexGeminiImageUsage = {
 };
 
 type VertexResponse = {
+    promptFeedback?: { blockReason?: string };
     candidates?: Array<{
         content?: {
             parts?: Array<{
@@ -164,6 +165,7 @@ function isTokenCount(value: unknown): value is number {
 function invalidVertexUsage(usage: VertexGeminiImageUsage | undefined): never {
     logError("Vertex returned invalid image billing usage");
     throw UpstreamError.fromProvider(502, {
+        diagnostic: "gemini_invalid_usage",
         message: "Vertex AI returned invalid image billing usage metadata",
         requestUrl: new URL("https://aiplatform.googleapis.com"),
         responseBody: JSON.stringify(usage),
@@ -195,6 +197,7 @@ function mapModalityDetails(
 export function mapVertexGeminiImageUsage(
     usage: VertexGeminiImageUsage | undefined,
     cachedInput = false,
+    hasTextOutput = false,
 ): Usage {
     if (
         !usage ||
@@ -216,9 +219,30 @@ export function mapVertexGeminiImageUsage(
         PROMPT_USAGE_KEYS,
         usage,
     );
+    // AI Studio can leave TEXT out of the details when the answer has text
+    // parts; candidatesTokenCount still counts it. Without text parts a gap
+    // stays invalid, since it could be an unlisted image.
+    const candidateDetails =
+        !hasTextOutput ||
+        usage.candidatesTokensDetails.some(
+            (detail) => detail.modality === "TEXT",
+        )
+            ? usage.candidatesTokensDetails
+            : [
+                  ...usage.candidatesTokensDetails,
+                  {
+                      modality: "TEXT" as const,
+                      tokenCount:
+                          usage.candidatesTokenCount -
+                          usage.candidatesTokensDetails.reduce(
+                              (sum, detail) => sum + (detail.tokenCount ?? NaN),
+                              0,
+                          ),
+                  },
+              ];
     const candidateTokens = mapModalityDetails(
         mapped,
-        usage.candidatesTokensDetails,
+        candidateDetails,
         COMPLETION_USAGE_KEYS,
         usage,
     );
@@ -288,12 +312,47 @@ export function geminiImageConfig(
     return { aspectRatio, imageSize };
 }
 
+// Gemini and the OpenAI-compatible gateway expose different finish reasons.
+// Unknown values may contain user content. Only return literal labels.
+export function geminiMissingImageDiagnostic(reason: unknown) {
+    switch (reason) {
+        case "STOP":
+        case "stop":
+            return "gemini_stop_without_image";
+        case "MAX_TOKENS":
+        case "length":
+            return "gemini_max_tokens";
+        case "NO_IMAGE":
+            return "gemini_no_image";
+        case "IMAGE_OTHER":
+            return "gemini_image_other";
+        case "RECITATION":
+        case "IMAGE_RECITATION":
+            return "gemini_recitation";
+        case "SAFETY":
+        case "IMAGE_SAFETY":
+            return "gemini_safety";
+        case "BLOCKLIST":
+        case "SPII":
+        case "PROHIBITED_CONTENT":
+        case "IMAGE_PROHIBITED_CONTENT":
+            return "gemini_prohibited_content";
+        case "content_filter":
+            return "gemini_content_filter";
+        default:
+            return "gemini_missing_image_unknown";
+    }
+}
+
 function noImageError(
     response: VertexResponse,
     endpoint: string,
 ): UpstreamError {
     const candidate = response.candidates?.[0];
-    const finishReason = candidate?.finishReason?.toUpperCase();
+    const finishReason =
+        typeof candidate?.finishReason === "string"
+            ? candidate.finishReason.toUpperCase()
+            : undefined;
     const explanation = candidate?.content?.parts
         ?.filter((part) => !part.thought)
         .map((part) => part.text)
@@ -318,6 +377,11 @@ function noImageError(
         ].includes(finishReason ?? "");
 
     return UpstreamError.fromProvider(contentRejection ? 400 : 502, {
+        diagnostic: response.promptFeedback?.blockReason
+            ? "gemini_prompt_blocked"
+            : hasBlockedSafetyRating
+              ? "gemini_safety"
+              : geminiMissingImageDiagnostic(finishReason),
         requestUrl: new URL(endpoint),
         message:
             explanation ||
@@ -452,6 +516,7 @@ async function callGoogleGeminiImageAPI(
     const usage = mapVertexGeminiImageUsage(
         data.usageMetadata,
         config.cachedInput,
+        candidate?.content?.parts?.some((part) => !part.thought && part.text),
     );
     const imageBuffer = base64ToBuffer(imagePart.data);
     let finalImageBuffer = imageBuffer;

@@ -6,12 +6,12 @@ const TEXT_TIMEOUT_MS = 45_000;
 const IMAGE_TIMEOUT_MS = 150_000;
 
 // Retry budget only: this state never decides model visibility or health.
-// A model is probed again 12 hours after its last probe, doubling with each
+// A model is probed again 24 hours after its last probe, doubling with each
 // server or protocol failure up to 6 days.
 export function nextProbeAt(previous) {
     if (!previous) return 0;
     return (
-        previous.lastAt + Math.min(12 * 2 ** previous.failures, 144) * HOUR_MS
+        previous.lastAt + Math.min(24 * 2 ** previous.failures, 144) * HOUR_MS
     );
 }
 
@@ -21,6 +21,8 @@ export function nextProbeAt(previous) {
 export function recordProbe(previous, result) {
     return {
         lastAt: result.timestamp,
+        // Absent from records saved before owner failure cards: those never ping.
+        at: result.timestamp,
         failures:
             result.ok ||
             result.status === "ERR" ||
@@ -33,6 +35,7 @@ export function recordProbe(previous, result) {
         protocolError: result.protocolError,
         modelUsed: result.modelUsed,
         before: previous && {
+            at: previous.at,
             status: previous.status,
             protocolError: previous.protocolError,
             modelUsed: previous.modelUsed,
@@ -41,14 +44,15 @@ export function recordProbe(previous, result) {
 }
 
 // The community text and image proxies to probe now: public (gen's catalog
-// lists no private model) and not agents, due by their backoff, and either
-// at 80% catalog health or less or hidden from listings (probes help a
-// hidden model earn its way back), or without real traffic or at 80% final
-// success or less in the last 4 hours. `rows` are gen's status rows for
-// regular traffic over those 4 hours, which leaves the probes out, and
-// legacy-API and other internal traffic too. A model's rollup counts
-// final outcomes, so fallback rescues are successes; final 4xx say nothing
-// of the model and are left out.
+// lists no private model) and not agents, due by their backoff, with real
+// traffic in the last 4 hours, and either at 80% catalog health or less,
+// hidden from listings (probes help a hidden model earn its way back), or
+// at 80% final success or less over those 4 hours. A model nobody calls is
+// never probed: paid probes would only pay its owner. `rows` are gen's
+// status rows for regular traffic over those 4 hours, which leaves the
+// probes out, and legacy-API and other internal traffic too. A model's
+// rollup counts final outcomes, so fallback rescues are successes; final
+// 4xx say nothing of the model and are left out.
 export function dueProbes(catalog, rows, schedule, now) {
     const recent = new Map(
         rows
@@ -64,9 +68,9 @@ export function dueProbes(catalog, rows, schedule, now) {
             !m.agent &&
             ["text", "image"].includes(m.category) &&
             now >= nextProbeAt(schedule[m.name]) &&
+            recent.has(m.name) &&
             ((m.health?.success_rate ?? 100) <= 80 ||
                 m.health?.listed === false ||
-                !recent.has(m.name) ||
                 recent.get(m.name) <= 0.8),
     );
 }
@@ -247,6 +251,7 @@ const decodedSize = (base64) => {
 
 // An image probe passes with a real image in `b64_json`; a successful
 // response without one is INVALID. A fallback's image is still a success.
+// `modelUsed` is the model that answered, from gen's header.
 export function imageProbeResult(response, body) {
     let parsed;
     try {
@@ -260,6 +265,7 @@ export function imageProbeResult(response, body) {
     return {
         ok: response.ok && hasImage,
         status: response.ok && !hasImage ? "INVALID" : response.status,
+        modelUsed: response.headers.get("x-model-used"),
         requestId: response.headers.get("x-request-id"),
     };
 }
@@ -278,11 +284,12 @@ export async function probe(gen, key, model, previous) {
         ? imageProbeRequest(model, marker, operation)
         : textProbeRequest(model, marker);
     const base = { model: model.name, operation };
+    let res;
     try {
         const result = await withTimeout(
             image ? IMAGE_TIMEOUT_MS : TEXT_TIMEOUT_MS,
             async (signal) => {
-                const res = await fetch(`${gen}${requestPath}`, {
+                res = await fetch(`${gen}${requestPath}`, {
                     method: "POST",
                     headers: {
                         authorization: `Bearer ${key}`,
@@ -299,7 +306,16 @@ export async function probe(gen, key, model, previous) {
         );
         return { ...base, timestamp, ...result };
     } catch {
-        return { ...base, timestamp, ok: false, status: "ERR" };
+        // A body that failed to read keeps what its headers said: a refusal
+        // stays one, and a fallback's failure stays the fallback's.
+        return {
+            ...base,
+            timestamp,
+            ok: false,
+            status: res && !res.ok ? res.status : "ERR",
+            modelUsed: res?.headers.get("x-model-used"),
+            requestId: res?.headers.get("x-request-id"),
+        };
     }
 }
 

@@ -1,22 +1,16 @@
 import type { ModelDefinition } from "./registry";
 
 /**
- * An internal fallback route, stated as the difference from the model it stands
- * in for.
+ * Each fallback declares its provider and paid balance requirement explicitly.
  *
- * Everything left out is inherited from that model, so the public identity a
- * caller sees — title, publisher, modalities — can never drift from the model they
- * asked for. `provider` is required because it is the one thing a route must
- * not inherit: it is what makes the route a route, and what the spend is
- * attributed to. The omitted fields are owned by the merge — a route is always
- * hidden and fallback-only, carries no aliases, and never chains further.
+ * Other fields inherit from the requested model unless the route overrides them.
+ * The merge hides each route, marks it fallback-only and removes aliases and
+ * further fallbacks.
  */
 export type FallbackDefinition = Partial<
-    Omit<
-        ModelDefinition,
-        "aliases" | "fallbacks" | "fallbackOnly" | "hidden" | "provider"
-    >
-> & { provider: string };
+    Omit<ModelDefinition, "aliases" | "fallbacks" | "fallbackOnly" | "hidden">
+> &
+    Pick<ModelDefinition, "provider" | "paidOnly">;
 
 /**
  * Fallback routes, keyed by the model they serve and then by the id each route

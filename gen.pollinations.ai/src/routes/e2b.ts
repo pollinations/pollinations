@@ -13,8 +13,12 @@ import {
 import { isUserBanned } from "@shared/auth/ban.ts";
 import { payerBucketToMeter } from "@shared/billing/balance.ts";
 import { roundPollenLedgerAmount } from "@shared/billing/precision.ts";
-import { handleBalanceDeduction } from "@shared/billing/track-helpers.ts";
+import {
+    handleBalanceDeduction,
+    paidBalanceBeforeCharge,
+} from "@shared/billing/track-helpers.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
+import { withoutD1Retry } from "@shared/d1-calls.ts";
 import { apikey, user } from "@shared/db/better-auth.ts";
 import { sandboxKeep, sandboxPort } from "@shared/db/sandbox.ts";
 import { handleError } from "@shared/error.ts";
@@ -473,6 +477,7 @@ async function charge(
     }
     // Whatever the charge didn't settle goes back.
     await releaseFunds(c, hold);
+    const paidBefore = paidBalanceBeforeCharge(deduction);
     const endTime = new Date();
     c.executionCtx.waitUntil(
         sendToTinybird(
@@ -490,6 +495,9 @@ async function charge(
                 ...(deduction.payerBucket
                     ? payerBucketToMeter(deduction.payerBucket)
                     : {}),
+                ...(paidBefore != null && {
+                    balances: { "v1:meter:pack": paidBefore },
+                }),
                 modelRequested: "sandbox",
                 resolvedModelRequested: "sandbox",
                 modelUsed: "sandbox",
@@ -1387,7 +1395,11 @@ async function cachedSharedPort(
     const known = portShares.get(key);
     if (known && known.until > Date.now()) return known.share;
     const until = Date.now() + SHARE_CACHE_MS;
-    const share = await findSharedPort(env, sandboxID, port);
+    // A Discord interaction must be answered within 3 s, so a refused
+    // lookup fails at once instead of waiting to retry.
+    const share = await withoutD1Retry(
+        async () => await findSharedPort(env, sandboxID, port),
+    );
     if (portShares.size > 10_000) portShares.clear();
     portShares.set(key, { share, until });
     return share;
@@ -1870,14 +1882,14 @@ async function forwardPort(
     noteRequestActivity(env, ctx, sandboxID);
     const replay = woken === cached ? replayable(request) : null;
     const response = await send(request, woken.origin, woken.token);
-    // E2B answers 502 "The sandbox was not found" for a sandbox that stopped
-    // inside the cached lease: paused idle or by its owner, or killed. A
-    // request that can be sent again wakes it and tries again; any other, the
-    // next one.
+    // A sandbox that stopped inside the cached lease, paused idle or by its
+    // owner or killed, answers 502 from E2B's edge, and so may its app: the
+    // provider says which. A request that can be sent again wakes it and
+    // tries again; any other, the next one.
     if (
         woken !== cached ||
         response.status !== 502 ||
-        !(await response.clone().text()).includes("sandbox was not found")
+        (await getSandbox(env, sandboxID))?.state === "running"
     ) {
         return response;
     }

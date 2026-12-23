@@ -120,7 +120,7 @@ describe("happyWanVideoModel", () => {
         expect(calls[0].input).not.toHaveProperty("aspect_ratio");
         expect(calls[0].input).not.toHaveProperty("first_frame_image");
         expect(calls[0].input).not.toHaveProperty("seed");
-        expect(calls[0].cancelAfter).toBe("15m");
+        expect(calls[0].cancelAfter).toBe("60m");
         expect(result.mimeType).toBe("video/mp4");
         expect(result.trackingData).toEqual({
             actualModel: "alibaba/happywan",

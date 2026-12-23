@@ -146,22 +146,12 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     ).toMatchObject({ aliases: [] });
 });
 
-// The Legacy Text API is switched off: even its owner's key is refused.
-test("the switched-off Classic text model refuses its owner", async () => {
-    const { ownerUserId } = getRegistryModelDefinition(
-        "openai/gpt-6-luna:classic",
-    );
-    await expect(
-        resolveModelDefinition(
-            "openai/gpt-6-luna:classic",
-            "generate.text",
-            env,
-            ownerUserId,
-        ),
-    ).rejects.toThrow("Invalid model or alias");
-});
-
 test.for([
+    [
+        "nvidia/nemotron-3.5-lightning:classic",
+        "nvidia/nemotron-3.5-lightning:classic",
+        "text",
+    ],
     // The Classic image API asks for DreamShaper by this alias
     ["lykon/dreamshaper-8-lcm", "sana", "image"],
 ] as const)(
@@ -350,6 +340,31 @@ test("a category allows every model in it and nothing else", async () => {
     expect(await denied.text()).toBe(
         "Model 'openai' is not allowed for this API key, which is limited to image. Allow it at https://enter.pollinations.ai/grant?id=test&category=text&ref=agent_grant",
     );
+});
+
+test("a text key lists the safety models and a safety key lists only them", async () => {
+    const safetyModels = [
+        "amazon/bedrock-guardrails",
+        "qwen/qwen3guard-gen-8b",
+    ];
+    const listed = async (category: string, path: string) => {
+        const { key } = await createTestApiKey({
+            allowedModels: [category],
+            user: { packBalance: 1 },
+        });
+        const response = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+        const models = (await response.json()) as { name: string }[];
+        return models.map(({ name }) => name);
+    };
+    for (const path of ["/models", "/text/models"]) {
+        expect(await listed("text", path)).toEqual(
+            expect.arrayContaining(safetyModels),
+        );
+        expect((await listed("safety", path)).sort()).toEqual(safetyModels);
+    }
+    expect(await listed("image", "/models")).not.toContain(safetyModels[0]);
 });
 
 test("a model ID allows only that model, also after a rename keeps it as an alias", async () => {
@@ -541,11 +556,7 @@ test("filters paid-only text models by paid balance", async ({
         data: { id: string }[];
     };
     // Approved quest credit exceptions outside Azure and Fireworks.
-    const questExceptions = [
-        "qwen/qwen3guard-gen-8b",
-        "respan/span-01-lite",
-        "vllm-sr/d3",
-    ];
+    const questExceptions = ["respan/span-01-lite"];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
         return (

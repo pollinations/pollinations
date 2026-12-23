@@ -7,11 +7,13 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import requests
+import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
 import common
@@ -93,12 +95,13 @@ class NotesAndIndexTest(unittest.TestCase):
         node = {"number": 7, "title": "Add a model", "url": "https://github.com/example/repo/pull/7",
                 "body": "| `old/model` | RETIRE | Availability | Available | Retired | 2026-12-01 |",
                 "mergedAt": "2026-10-14T10:00:00Z", "baseRefName": "main", "headRefName": "auto/app-42-thing",
-                "author": {"login": "someone"}, "labels": {"nodes": [{"name": "chore"}]},
+                "author": {"login": "someone"}, "authorAssociation": "MEMBER", "labels": {"nodes": [{"name": "chore"}]},
                 "mergeCommit": {"oid": "after", "parents": {"nodes": [{"oid": "before"}]}},
                 "projectItems": {"nodes": [item("PVT_other", "Wrong"), item(prs.DEV_PROJECT_ID, "Models")]}}
         reply = {"summary": "Adds a model.", "category": "feature", "importance": "major",
                  "user_facing": False, "keywords": ["models"], "publish_tier": "daily", "image_prompt": "Bee"}
-        files = ("  modified: APIDOCS.md (+1/-1)", ["APIDOCS.md", "operations/app-management/app.json"])
+        files = ("  modified: APIDOCS.md (+1/-1)",
+                 ["APIDOCS.md", "operations/app-management/app.json", "shared/registry/text.ts"])
         docs = {"before": "#### `GET` `/a` — A\n", "after": "#### `GET` `/b` — B\n"}
         catalog = [{"name": "old/model", "title": "Old model", "category": "text"}]
         with tempfile.TemporaryDirectory() as directory:
@@ -346,6 +349,19 @@ class NotesAndIndexTest(unittest.TestCase):
         cancel = {**pr, "body": "| `x-ai/grok-imagine` | RETIRE | Availability | Retiring | Available | Cancelled |"}
         self.assertEqual(announced_retirements(cancel, catalog)[0]["effective_status"], "cancelled")
 
+    def test_only_the_teams_registry_prs_announce_retirements(self):
+        registry, docs = ["shared/registry/text.ts"], ["README.md"]
+        for node, files, announces in (
+            ({"authorAssociation": "MEMBER"}, registry, True),
+            # GitHub lists some of the team as Contributor; their ID still counts.
+            ({"authorAssociation": "CONTRIBUTOR", "author": {"login": "ElliotEtag", "databaseId": 36901823}}, registry, True),
+            ({"authorAssociation": "CONTRIBUTOR", "author": {"login": "someone", "databaseId": 1}}, registry, False),
+            ({"authorAssociation": "NONE", "author": None}, registry, False),
+            ({"authorAssociation": "MEMBER"}, docs, False),
+        ):
+            with self.subTest(node=node, files=files):
+                self.assertEqual(prs.announces_retirements(node, files), announces)
+
     def test_index_keeps_the_latest_announcement_until_the_model_is_removed(self):
         def announcing(number, merged_at, *announcements):
             return {"pr_number": number, "merged_at": merged_at, "announcements": list(announcements),
@@ -418,7 +434,7 @@ class NotesAndIndexTest(unittest.TestCase):
 
 
 EMPTY_CATALOG = {"text": [], "image": [], "video": [], "audio": [], "embeddings": [], "3d": [], "realtime": [],
-                 "decision": []}
+                 "decision": [], "safety": []}
 
 # One reply carrying every field any post reads.
 REPLY = {
@@ -444,9 +460,9 @@ def note(number, merged_at, tier="daily"):
 class ReadmeTest(unittest.TestCase):
     def test_the_readme_lists_the_10_newest_daily_items_but_apps_with_badge_date_and_text(self):
         items = [{"date": "2026-10-06", "emoji": "🎵", "title": f"Item {n}", "kind": "model",
-                       "text": f"Try it. [Open it](https://example.com/{n})."} for n in range(14)]
+                       "text": f"Try it. [Open it](https://pollinations.ai/{n})."} for n in range(14)]
         items[1] = {"date": "2026-10-16", "title": "No link", "text": "Plain.", "kind": "product"}
-        items[2] = {**items[2], "kind": "api", "text": "Use [the store](https://example.com/s) now."}
+        items[2] = {**items[2], "kind": "api", "text": "Use [the store](https://pollinations.ai/s) now."}
         items[3] = {**items[3], "kind": "app"}
         del items[4]["kind"]
         with tempfile.TemporaryDirectory() as directory:
@@ -460,17 +476,38 @@ class ReadmeTest(unittest.TestCase):
         badge = '<img src="https://img.shields.io/badge/{}?style=flat-square" alt="{}" align="top">'.format
         self.assertEqual(len(lines), 10)
         self.assertEqual(lines[:4], [
-            f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://example.com/0) <sub>Oct 6</sub><br>Try it.",
+            f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://pollinations.ai/0) <sub>Oct 6</sub><br>Try it.",
             f"- {badge('Feature-f59e0b', 'Feature')} **No link** <sub>Oct 16</sub><br>Plain.",
-            f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://example.com/s) <sub>Oct 6</sub>"
-            "<br>Use [the store](https://example.com/s) now.",
-            f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://example.com/5) <sub>Oct 6</sub><br>Try it."])
+            f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://pollinations.ai/s) <sub>Oct 6</sub>"
+            "<br>Use &#91;the store&#93;(https:&#47;&#47;pollinations.ai/s) now.",
+            f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://pollinations.ai/5) <sub>Oct 6</sub><br>Try it."])
         self.assertTrue(text.startswith("intro\n") and text.endswith("outro\n") and "- old" not in text)
         # Bullets in an item's text stay inside its README list item.
         self.assertEqual(readme.news_lines({"daily": [{"date": "2026-12-18", "title": "Fee", "kind": "product",
-                                                      "text": "A fee.\n\n- **$1** each\n\n[Read the docs](https://example.com/d)."}]}),
-                         [f"- [{badge('Feature-f59e0b', 'Feature')} **Fee**](https://example.com/d) <sub>Dec 18</sub>"
+                                                      "text": "A fee.\n\n- **$1** each\n\n[Read the docs](https://pollinations.ai/d)."}]}),
+                         [f"- [{badge('Feature-f59e0b', 'Feature')} **Fee**](https://pollinations.ai/d) <sub>Dec 18</sub>"
                           "<br>A fee.\n  \n  - **$1** each"])
+
+
+    def test_model_written_text_cannot_add_html_pictures_or_links(self):
+        badge = '<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top">'
+        item = {"date": "2026-12-18", "kind": "product", "title": "Fee <b>now</b> [x](https://evil.example)",
+                "text": "A fee <!-- news:end --> ![p](https://evil.example/p.png) [[a](https://evil.example)](https://evil.example)."
+                        " See https://evil.example or WWW.evil.example or _www.evil.example_.\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
+        self.assertEqual(readme.news_lines({"daily": [item]}), [
+            f"- {badge} **Fee &lt;b&gt;now&lt;/b&gt; &#91;x&#93;(https:&#47;&#47;evil.example)** <sub>Dec 18</sub>"
+            "<br>A fee &lt;!-- news:end --&gt; !&#91;p&#93;(https:&#47;&#47;evil.example/p.png) "
+            "&#91;&#91;a&#93;(https:&#47;&#47;evil.example)&#93;(https:&#47;&#47;evil.example). "
+            "See https:&#47;&#47;evil.example or WWW&#46;evil.example or _www&#46;evil.example_.\n  \n  &#91;x&#93;: https:&#47;&#47;evil.example"])
+        # Brackets in a title keep its link working.
+        self.assertEqual(readme.news_lines({"daily": [{**item, "title": "Models [beta]", "text": "[Try](https://pollinations.ai/m)."}]}),
+                         [f"- [{badge} **Models &#91;beta&#93;**](https://pollinations.ai/m) <sub>Dec 18</sub><br>"])
+        # The title links only to pollinations.ai.
+        for url, linked in (("https://enter.pollinations.ai/models", True), ("https://pollinations.ai", True),
+                            ("https://pollinations.ai.evil.example/", False), ("https://evil.example/pollinations.ai/", False)):
+            with self.subTest(url=url):
+                line = readme.news_lines({"daily": [{**item, "title": "T", "text": f"Try it. [Open]({url})."}]})[0]
+                self.assertEqual(line.startswith(f"- [{badge} **T**]({url})"), linked)
 
 
 class TextCallTest(unittest.TestCase):
@@ -953,6 +990,18 @@ class PostsTest(unittest.TestCase):
         self.assertFalse((self.news / summary_file).exists())
         self.assertTrue(delivery.exists())
 
+    def test_a_post_carries_only_its_own_pictures(self):
+        # Picture links in the model's reply are dropped, on a one-picture post and on a carousel.
+        theirs = {"image": {"url": "https://evil.example/one.jpg"},
+                  "images": [{"prompt": f"Bee scene {n}", "url": f"https://evil.example/{n}.jpg"} for n in range(4)]}
+        self.notes["2026-10-06"] = [note(1, "2026-10-06T10:00:00Z")]
+        self.assertDeliverable("daily", "2026-10-06", self.new("daily", "2026-10-06", **theirs)[2])
+        self.put("data/summaries/daily/2026-09-30.json", {"date": "2026-09-30", "title": "Day", "pr_count": 1,
+                                                          "summary": "PR 1 shipped.", "prs": [{"number": 1, "date": "2026-09-30"}]})
+        saved = self.new("weekly", "2026-10-04", **theirs)[2]
+        self.assertDeliverable("weekly", "2026-10-04", saved)
+        self.assertEqual(len(json.loads(saved[posts.post_path("instagram", "weekly", "2026-10-04")])["images"]), 3)
+
     def test_weekly_with_and_without_the_linkedin_rewrite(self):
         for long_linkedin, temperatures in ((False, [0.3, 0.7, 0.7, 0.7, 0.8]),
                                             (True, [0.3, 0.7, 0.7, 0.7, 0.7, 0.8])):
@@ -1048,14 +1097,16 @@ class PostsTest(unittest.TestCase):
         with patch("posts.fetch_all_snapshots", return_value=copy.deepcopy(recorded)):
             self.assertEqual(list(self.new("catalog", today)[2]), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
 
-    def test_the_catalog_keeps_3d_realtime_and_decision_models(self):
+    def test_the_catalog_keeps_3d_realtime_decision_and_safety_models(self):
         models = [{"name": "a", "category": "3d"}, {"name": "b", "category": "realtime"},
-                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"}]
+                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"},
+                  {"name": "e", "category": "safety"}]
         with patch("common.requests.get", return_value=SimpleNamespace(json=lambda: models,
                                                                        raise_for_status=lambda: None)):
             snapshot = fetch_all_snapshots()
-        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"]),
-                         ([models[0]], [models[1]], [models[2]], [models[3]]))
+        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"],
+                          snapshot["safety"]),
+                         ([models[0]], [models[1]], [models[2]], [models[3]], [models[4]]))
 
     def test_catalog_records_a_new_category_even_without_model_changes(self):
         today = str(datetime.now(UTC).date())
@@ -1643,6 +1694,15 @@ class DeploymentReadinessTest(unittest.TestCase):
                          ["deploy-e2b-templates.yml:build"])
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
+
+    def test_application_targets_are_reachable_from_the_push_trigger(self):
+        # A deploy post waits for this target, so a push of the shared file the
+        # hosted MCP Worker watches must start Deploy / Applications.
+        file = "shared/mcp-request.ts"
+        self.assertIn("deploy-applications.yml:Deploy apps/mcp", deploy_posts.required_targets([file]))
+        workflow = Path(deploy_posts.get_repo_root()) / ".github/workflows/deploy-applications.yml"
+        paths = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["on"]["push"]["paths"]
+        self.assertTrue(any(fnmatchcase(file, pattern) for pattern in paths), paths)
 
     def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
         files = [{

@@ -50,6 +50,18 @@
         "source": "gen.pollinations.ai/src/image/models/seedance25VideoModel.ts",
         "soundToggleDefault": true
     },
+    "bytedance/seedance-2.6": {
+        "reason": "Expose the optional soundtrack; start in landscape when omitted dimensions would yield a square.",
+        "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
+        "defaultRatio": "16:9",
+        "soundToggleDefault": true
+    },
+    "bytedance/seedance-2.6-flash": {
+        "reason": "Expose the optional soundtrack; start in landscape when omitted dimensions would yield a square.",
+        "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts",
+        "defaultRatio": "16:9",
+        "soundToggleDefault": true
+    },
     "bytedance/seedance-2.5-flash": {
         "reason": "Enable optional sound by default.",
         "source": "gen.pollinations.ai/src/image/models/seedanceFlashVercelModel.ts, gen.pollinations.ai/src/image/models/openRouterVideoModel.ts, gen.pollinations.ai/src/image/params.ts",
@@ -115,12 +127,6 @@
         "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
         "defaultRatio": "16:9"
     },
-    "kandinskylab/kandinsky-6.0-lite": {
-        "reason": "Start in landscape when omitted dimensions would yield a square. Expose the optional soundtrack.",
-        "source": "gen.pollinations.ai/src/image/models/falFallbackMediaModel.ts",
-        "defaultRatio": "16:9",
-        "soundToggleDefault": true
-    },
     "kwaivgi/kling-v3.0-std": {
         "reason": "Start in landscape when omitted dimensions would yield a square. Leave the optional soundtrack off by default because it costs extra.",
         "source": "gen.pollinations.ai/src/image/models/klingVideoModel.ts",
@@ -143,6 +149,11 @@
         "defaultRatio": "16:9"
     },
     "prunaai/p-video-2-pro-replace": {
+        "reason": "Keep the source soundtrack by default.",
+        "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
+        "soundToggleDefault": true
+    },
+    "prunaai/p-video-edit": {
         "reason": "Keep the source soundtrack by default.",
         "source": "gen.pollinations.ai/src/image/models/prunaModel.ts",
         "soundToggleDefault": true

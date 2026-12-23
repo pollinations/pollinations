@@ -30,6 +30,7 @@ const EXPORT_COLUMNS = [
     ["registrations", "Registrations"],
     ["totalAccounts", "Total accounts"],
     ["unbannedAccounts", "Total accounts excl. banned"],
+    ["unheldAccounts", "Total accounts excl. held"],
     ["discordMembers", "Discord members"],
     ["discordMemberGrowth", "Discord net new members"],
     ["discordOnline", "Discord online at snapshot"],

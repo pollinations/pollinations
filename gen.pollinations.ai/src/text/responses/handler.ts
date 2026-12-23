@@ -15,6 +15,7 @@ import {
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { withSafetyHeaders } from "@/middleware/safety.ts";
+import type { StreamProtocol } from "@/middleware/track.ts";
 import {
     type FallbackCandidate,
     fallbackCandidates,
@@ -35,7 +36,7 @@ import {
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
-    supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "../fallbackCompatibility.js";
 import { generateChatAttempt } from "../handler.ts";
@@ -92,8 +93,11 @@ function directResponsesCandidates(
         c.var.model,
     ).entries()) {
         if (
-            index > 0 &&
-            !supportsTextFallbackRequest(candidate.definition, request)
+            !supportsTextRouteRequest(
+                candidate.definition,
+                request,
+                index === 0,
+            )
         ) {
             continue;
         }
@@ -333,16 +337,19 @@ async function handleDirectResponse(
         let trackingResponse = result.trackingBody
             ? new Response(result.trackingBody, { headers })
             : undefined;
+        let streamProtocol: StreamProtocol | undefined;
         if (request.stream && responseBody && !trackingResponse) {
             // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] =
                 requireResponsesStreamUsage(responseBody).tee();
             responseBody = clientBody;
             trackingResponse = new Response(trackingBody, { headers });
+            streamProtocol = "responses";
         }
         const response = new Response(responseBody, { headers });
         c.var.track?.overrideResponseTracking(
             trackingResponse ?? response.clone(),
+            streamProtocol,
         );
         return response;
     } catch (thrown) {

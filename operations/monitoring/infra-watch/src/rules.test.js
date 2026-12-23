@@ -20,6 +20,7 @@ import {
     paymentsFailing,
     pings,
     recordSignInProbes,
+    renderCard,
     STALE_MS,
     signInFailing,
     signInProbeError,
@@ -34,6 +35,7 @@ const row = (model, ok, total, extra = {}) => ({
     total_requests: total,
     status_2xx: ok,
     errors_4xx: 0,
+    errors_429: 0,
     retried_503s: 0,
     fallback_rescues: 0,
     ...extra,
@@ -142,7 +144,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_499: 30,
             accounts_499: 4,
             fallback_rescues: 25,
-            primary_spills: 0,
         },
         {
             model: "b/model",
@@ -150,7 +151,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_2xx: 1000,
             final_5xx: 0,
             fallback_rescues: 300,
-            primary_spills: 0,
         },
         {
             // One account's repeated 400s should never make a 5xx row.
@@ -161,15 +161,14 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             after_4xx: 43_490,
             accounts_after_4xx: 1,
             fallback_rescues: 0,
-            primary_spills: 0,
         },
         {
             model: "d/model",
             final_requests: 1000,
             final_2xx: 1000,
             final_5xx: 0,
-            fallback_rescues: 200,
-            primary_spills: 200,
+            // Rescues of 503 spills are excluded in the pipe.
+            fallback_rescues: 0,
         },
         {
             model: "black-forest-labs/flux.1.1-pro",
@@ -178,7 +177,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_5xx: 100,
             accounts_5xx: 2,
             fallback_rescues: 0,
-            primary_spills: 0,
         },
         {
             model: "community/model",
@@ -187,7 +185,6 @@ test("the daily reports final server failures, final 4xx, and accounts separatel
             final_5xx: 1000,
             accounts_5xx: 4,
             fallback_rescues: 0,
-            primary_spills: 0,
         },
     ];
     const official = new Set(rows.slice(0, -1).map((row) => row.model));
@@ -230,6 +227,57 @@ test("platform drop against the previous 50 minutes", () => {
         official,
     });
     assert.equal(found.platform.kind, "PLATFORM_DROP");
+});
+
+// A row of `served` requests plus `refused` 429s.
+const limited = (model, served, refused) =>
+    row(model, served, served + refused, {
+        errors_4xx: refused,
+        errors_429: refused,
+    });
+
+test("a 429 flood ending is not a platform drop", () => {
+    // Dec 22, 2026: 8,348 requests in 10 minutes after a flood averaging
+    // 17,743, with served traffic flat throughout.
+    const after = {
+        recent: [],
+        last10: [limited("a/model", 7323, 1025)],
+        last60: [limited("a/model", 43545, 53520)],
+        official,
+    };
+    assert.deepEqual(conditions(after), {});
+    // Served traffic halving still counts, even while 429s hide it.
+    const hidden = { ...after, last10: [limited("a/model", 3000, 4900)] };
+    assert.equal(conditions(hidden).platform.kind, "PLATFORM_DROP");
+});
+
+test("a 429 flood opens its own card after 3 checks, without a ping", () => {
+    const flood = (model, refused) =>
+        conditions({
+            recent: [],
+            last10: [limited(model, 7150, refused)],
+            last60: [limited(model, 43000, refused + 5000)],
+            official,
+        });
+    assert.deepEqual(flood("a/model", 4999), {});
+    const found = flood("a/model", 16158);
+    assert.deepEqual(Object.keys(found), ["flood"]);
+    let r = {};
+    for (let t = 1; t <= CONFIRM_CHECKS; t++) {
+        r = step(r.state ?? {}, found, t * MIN);
+        assert.equal(r.actions.length, t < CONFIRM_CHECKS ? 0 : 1);
+    }
+    const card = renderCard("flood", r.state.open.flood);
+    assert.match(plain(card.text), /429 FLOOD: rate limits/);
+    assert.match(plain(card.text), /16158 last 10m/);
+    assert.match(plain(card.text), /a\/model/);
+    assert.equal(card.ping, false);
+    r = step(r.state, {}, 10 * MIN);
+    assert.equal(r.actions[0].type, "close");
+    const closed = renderCard("flood", r.actions[0].incident);
+    assert.match(plain(closed.text), /RECOVERED/);
+    // Community model names are chosen by their owners: never on the card.
+    assert.equal(flood("x/own", 9000).flood.model, "a community model");
 });
 
 test("hostname split tells Worker down from domain down", () => {
@@ -539,10 +587,11 @@ test("confirmed R2 writes name the generation result failure and preserve mixed 
     assert.doesNotMatch(text, /API keys|sign-in|billing/);
 });
 
-const gh = (started, returned, completed) => ({
+const gh = (started, returned, completed, rejected = 0) => ({
     provider: "github",
     started,
     returned,
+    rejected,
     completed,
 });
 const google = (started, returned, completed) => ({
@@ -563,10 +612,26 @@ test("sign-in fails under 60% sessions with 10+ returns, never at a week's worst
                 provider: "github",
                 stage: "callback",
                 returned: 10,
+                rejected: 0,
                 completed: 5,
             },
         ],
     });
+});
+
+test("sign-in leaves out returns that failed on the user's side, but not most of them", () => {
+    // 18 Dec 2026 08:19: 13 returns, 7 of them stale links, 4 sessions.
+    assert.deepEqual(signInFailing([gh(8, 13, 4, 7)]), {});
+    // 6 of our own 10 returns failed.
+    assert.equal(
+        signInFailing([gh(20, 20, 4, 10)]).signin.providers[0].stage,
+        "callback",
+    );
+    // Broken state handling shows as user-side reasons: under 20% of all.
+    assert.equal(
+        signInFailing([gh(20, 20, 3, 17)]).signin.providers[0].stage,
+        "callback",
+    );
 });
 
 test("sign-in fails per provider when the provider sends under 5% back, never at a month's worst", () => {
@@ -1303,6 +1368,22 @@ test("an account refused at the limit is locked out only with 5 old holds; three
     assert.equal(red.color, 0xe24b4a);
     assert.match(red.text, /4 accounts affected.*20 holds.*160 refusals/s);
     assert.match(red.text, /5 concurrent paid requests per account/);
+    // The D1 checks take turns and reorder the accounts; the card stays put.
+    const card4 = (accounts) =>
+        compactCard(
+            "lockout",
+            {
+                kind: "LOCKOUT",
+                openedAt: 0,
+                info: { ...many.lockout, accounts },
+                start: many.lockout,
+            },
+            { now: 60_000 },
+        ).text;
+    assert.equal(
+        card4(many.lockout.accounts.toReversed()),
+        card4(many.lockout.accounts),
+    );
 });
 
 test("rolling memory counts keep the peak and last failure through recovery", () => {

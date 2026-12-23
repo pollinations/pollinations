@@ -2,6 +2,25 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.64] - 2026-12-23
+
+### Fixed
+
+- `chat()`, `audio()` and `audioSpeech()` send `safe`, typed as `boolean | string` like the API (#23249 by @patbing).
+
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Added
+- `safety` model category for the models served at `/v1/moderations`.
+
+## [5.1.0-alpha.61] - 2026-12-19
+
+### Fixed
+
+- `consumeOAuthCallback()` leaves a page's own `?code=` or `?error=` in the
+  URL when no login is pending and no `state` came back, instead of stripping
+  it and reporting an invalid state (#23468 by @patbing).
+
 ## [5.1.0-alpha.60] - 2026-12-17
 
 ### Fixed

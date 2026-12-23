@@ -31,7 +31,6 @@ const QUOTA_BOUND_MODELS = new Set([
     // Azure Global Standard currently allows 36 requests per minute per deployment.
     "microsoft/mai-image-2.7",
     "microsoft/mai-image-2.7-flash",
-    "vllm-sr/d3",
     "meta/muse-image-2",
     ...IMAGE_SERVICES["meta/muse-image-2"].fallbacks,
     "meta/muse-video-2",

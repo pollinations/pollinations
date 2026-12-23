@@ -316,6 +316,16 @@ describe("direct Responses transport", () => {
             false,
         ],
         [
+            {
+                message:
+                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            },
+            // A stream failure carries no provider status: keep its fallback.
+            502,
+            undefined,
+            true,
+        ],
+        [
             { message: "Too many tokens, please wait before trying again." },
             503,
             "provider_rate_limit",
@@ -331,7 +341,56 @@ describe("direct Responses transport", () => {
                 { ...authorizedTarget(input), streamUpstream: true },
                 async () => new Response(`data: ${event}\n\n`),
             ).catch((thrown) => thrown);
-            expect(error).toMatchObject({ status, errorCode: code });
+            expect(error.status).toBe(status);
+            expect(error.errorCode).toBe(code);
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
+
+    it("rejects a limit below the route minimum before calling the provider", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                { ...authorizedTarget(input), minOutputTokens: 16 },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [400, 400, "output_token_limit_exceeded", false],
+        [429, 502, undefined, true],
+        [500, 500, undefined, true],
+    ] as const)(
+        "types a provider %s output-limit rejection only as a 400",
+        async (providerStatus, status, code, retryable) => {
+            const input = request({ max_output_tokens: 1 });
+            const error = await callDirectResponses(
+                input,
+                authorizedTarget(input),
+                async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message:
+                                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+                            },
+                        },
+                        { status: providerStatus },
+                    ),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({
+                status,
+                upstreamStatus: providerStatus,
+            });
+            expect(error.errorCode).toBe(code);
             expect(isRetryableFallbackError(error)).toBe(retryable);
         },
     );

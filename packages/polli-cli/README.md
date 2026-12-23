@@ -87,6 +87,8 @@ polli gen chat --model openai/gpt-5.4-nano            # interactive multi-turn
 
 `gen text` streams by default. File-output commands pick a sensible default path if `--output` is omitted.
 
+On Windows, `cmd.exe` ends a quoted argument at the first newline, so a multi-line `polli gen text "..."` prompt can lose every flag after the first line. Pipe multi-line prompts through stdin instead (`echo ... | polli gen text "question" --image <url>`), or call `polli` from a wrapper that passes an argv array without a shell.
+
 ## Discover
 
 ```bash
@@ -157,9 +159,11 @@ polli agents delete <id>
 }
 ```
 
+For a community model, use `polli my-models update <id> --required-safety privacy,secrets` to select safety checks or `--required-safety none` to clear them. For an agent, set `requiredSafetyFeatures` in the JSON passed to `--config`. Callers pay for these checks on top of the model price, at the rates on the Safety tab of the model list.
+
 Creating an agent also creates its callable model listing. See [Publish an Agent](https://github.com/pollinations/pollinations/blob/main/BUILD_YOUR_OWN_AGENT.md) for visibility, billing, and lifecycle details.
 
-`polli auth login` creates a key with all account permissions Polli needs: `profile`, `usage`, `keys`, and `machines`. Use `account:usage` for narrow read-only account state like usage and quests. Use `account:keys` to manage keys, agents, and my-models. Quest claiming remains in the dashboard.
+`polli auth login` creates a key with the account permissions Polli needs: `profile`, `usage`, and `machines`. It does not request `account:keys`; use a key with `account:keys` (for example via `polli auth login --with-token`) or the dashboard to manage keys, agents, and my-models. Use `account:usage` for narrow read-only account state like usage and quests. Quest claiming remains in the dashboard.
 
 ## Coding harnesses
 
@@ -176,6 +180,7 @@ polli harness bloom on            # creates a dedicated key for Bloom CLI
 polli harness claude-code on      # Anthropic Messages settings; launch with claude --settings
 polli harness codex on            # Codex via Codex Router
 polli harness dsh on              # DeepSeek Harness → Pollinations
+polli harness crumb on            # dedicated key for Crumb's default models and connectors
 polli harness dsh on --model moonshotai/kimi-k2.6
 polli harness dsh on --no-mcp     # skip MCP tool configuration
 polli harness hermes on           # adds the Pollinations provider + Polli skill to Hermes Agent
@@ -191,12 +196,16 @@ polli harness <harness> status
 polli harness <harness> off
 ```
 
+Which key a harness gets depends on how Polli is logged in. `on` creates a dedicated `polli-harness-<harness>` key only when you logged in with `polli auth login --with-token` using a key that has the `keys` permission. A device login (`polli auth login`, the default) can't create keys, so `on` gives the harness the login key itself and refuses `--expires-in`, `--budget` and `--models`.
+
 Bloom stores its dedicated key in `$BLOOM_HOME/.env` (default `~/.bloom/.env`).
 Claude Code writes `~/.pollinations/claude-code.json` for gen's Anthropic
 Messages API; launch with `claude --settings` so native Claude login stays
 untouched. Codex goes through Codex Router (`>=0.6.0`) with a Polli-owned
 provider and curated model; native Codex ChatGPT login is left alone.
 tgpt stores its provider, dedicated key, and model in `~/.config/tgpt/config.conf`.
+Crumb reads its dedicated key from `~/.crumb/pollinations.key` (Crumb 1.8.0+); its
+`agent.json` and model packs are left as they are.
 The DSH adapter configures the Pollinations provider, hosted Pollinations MCP,
 and Polli CLI skill globally under `$DSH_HOME` (default `~/.dsh`). Hermes Agent
 stores its provider and skill under `$HERMES_HOME` (default `~/.hermes`, or

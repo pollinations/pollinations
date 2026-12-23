@@ -1,6 +1,6 @@
 # Service Providers
 
-**Last updated: 2026-12-18**
+**Last updated: 2026-12-22**
 
 These providers process personal data for us. Some process it outside the EEA, including in the United States; see the [Privacy Policy](/privacy) for transfer safeguards.
 
@@ -21,7 +21,7 @@ These providers process personal data for us. Some process it outside the EEA, i
 
 Your request may reach the provider of your selected model and any fallback providers. When you request safety checks or a model requires them, Amazon Bedrock may process your prompt for those checks. OpenRouter, Vercel AI Gateway, and InferencePort pass requests on to the model's host.
 
-Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, vLLM Semantic Router, xAI.
+Alibaba Cloud, Amazon Bedrock, Anthropic, AssemblyAI, Cloudflare, DeepInfra, ElevenLabs, fal.ai, Fireworks AI, Google, Inception Labs, InferencePort, Microsoft Azure, Mistral AI, Novita AI, OpenAI, OpenRouter, OVHcloud, Perplexity, QuiverAI, Replicate, Sandflow, Stability AI, Vast.ai, Vercel AI Gateway, xAI.
 
 Meshy hosts Meshy 7.5 requests routed by fal.ai.
 
@@ -35,11 +35,11 @@ Chutes hosts Gemma 4 26B requests routed by OpenRouter. Google Vertex AI hosts G
 
 Subquadratic hosts SubQ Savant requests routed by Vercel AI Gateway.
 
+Sourceful hosts Riverflow 2.7 Pro requests routed by OpenRouter.
+
 Inference.net hosts MiniMax M3.1 Flash fallback requests routed by Vercel AI Gateway.
 
 Baseten hosts GLM-5.3, GLM-5.3-Flash, and Kimi K3 requests routed by Microsoft Azure, under Baseten's own data processing terms. Baseten also hosts Muse Spark Open fallback requests routed by Vercel AI Gateway.
-
-The [vLLM Semantic Router Decision API](https://decision.vllm-sr.ai/docs#logging) may log requests and outputs and use them for model training. Do not send confidential data to this provider.
 
 **Community models.** Independent providers host external community models and their fallbacks. Check each provider’s data use and retention policies before sending sensitive information. See the [Privacy Policy](/privacy) for details.
 

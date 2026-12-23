@@ -16,7 +16,6 @@ import {
     calculateUsageBilling,
     getModels,
     getRegistryModelDefinition,
-    getVisibleTextModels,
     isFreeModel,
 } from "@shared/registry/registry.ts";
 import { DEFAULT_TEXT_MODEL } from "@shared/registry/text.ts";
@@ -40,8 +39,7 @@ import {
 } from "../src/text/availableModels.ts";
 import { resetGenerationModelRegistryCache } from "./helpers/catalog-cache.ts";
 
-// Routes whose configured upstream stopped serving them: still callable for
-// pinned clients, but hidden from every discovery listing (#21180).
+// Routes retired after their upstream stopped serving them (#21180).
 const RETIRED_ROUTES = [
     "meituan/longcat-2.0",
     "poolside/laguna-s-2.1",
@@ -105,6 +103,51 @@ async function insertCatalogAgent(description?: string) {
         });
     return { owner, model: communityModelId("catalog-owner", "test-agent") };
 }
+
+describe("dead OpenRouter route retirement", () => {
+    const modelsLink =
+        "See https://gen.pollinations.ai/v1/models for current models.";
+    it.each([
+        ["meituan/longcat-2.0", modelsLink],
+        ["longcat", modelsLink],
+        ["poolside/laguna-s-2.1", modelsLink],
+        ["laguna", modelsLink],
+        ["stepfun/step-3.5-flash", 'Use "stepfun/step-3.7-flash" instead.'],
+        ["step-3.5-flash", 'Use "stepfun/step-3.7-flash" instead.'],
+        ["xiaomi/mimo-v2.5", 'Use "xiaomi/mimo-v2.6-flash" instead.'],
+        ["mimo", 'Use "xiaomi/mimo-v2.6-flash" instead.'],
+    ])("returns retirement guidance for %s", async (model, hint) => {
+        const { key } = await createTestApiKey({
+            user: { tierBalance: 0, packBalance: 0 },
+        });
+        const headers = {
+            authorization: `Bearer ${key}`,
+            "content-type": "application/json",
+        };
+        const chat = await SELF.fetch(
+            "https://gen.pollinations.ai/v1/chat/completions",
+            {
+                method: "POST",
+                headers,
+                body: JSON.stringify({
+                    model,
+                    messages: [{ role: "user", content: "Hello" }],
+                }),
+            },
+        );
+        const metadata = await SELF.fetch(
+            `https://gen.pollinations.ai/v1/models/${model}`,
+            { headers },
+        );
+        expect(chat.status).toBe(400);
+        expect(metadata.status).toBe(404);
+        const error = {
+            error: { message: `Model "${model}" has been retired. ${hint}` },
+        };
+        await expect(chat.json()).resolves.toMatchObject(error);
+        await expect(metadata.json()).resolves.toMatchObject(error);
+    });
+});
 
 describe("Qwen3 VL 235B Thinking retirement", () => {
     it.each([
@@ -209,9 +252,7 @@ describe("getGenerationModelRegistry", () => {
             "openmoss/moss-image",
             "black-forest-labs/flux.1-schnell",
             "black-forest-labs/flux.2-klein-4b",
-            "qwen/qwen3guard-gen-8b",
             "respan/span-01-lite",
-            "vllm-sr/d3",
             "openai/whisper-large-v3",
             "lykon/dreamshaper-8-lcm",
             "zyphra/zonos3-mini",
@@ -219,33 +260,13 @@ describe("getGenerationModelRegistry", () => {
         const questModels = [];
         for (const id of getModels()) {
             const definition = getRegistryModelDefinition(id);
-            // Access follows the requested public model, including its internal fallbacks.
+            // Internal backups have their own access requirements.
             if (definition.fallbackOnly) continue;
             if (["azure", "fireworks"].includes(definition.provider)) continue;
             expect(definition.paidOnly, id).toBe(!exceptions.has(id));
             if (!definition.paidOnly) questModels.push(id);
         }
         expect(new Set(questModels)).toEqual(exceptions);
-    });
-
-    it("keeps retired upstream routes out of discovery while still resolving them", async () => {
-        const registry = await getGenerationModelRegistry(env);
-        const listed = new Set(registry.visibleEntries().map((e) => e.id));
-        const text = new Set<string>(getVisibleTextModels());
-        for (const id of RETIRED_ROUTES) {
-            expect(listed.has(id), `${id} should not be listed`).toBe(false);
-            expect(
-                text.has(id),
-                `${id} should not be a visible text model`,
-            ).toBe(false);
-            expect(registry.resolve(id)?.id, `${id} should still resolve`).toBe(
-                id,
-            );
-            expect(
-                getRegistryModelDefinition(id).hidden,
-                `${id} should stay hidden`,
-            ).toBe(true);
-        }
     });
 
     it("keeps retired routes out of the advertised catalogs", async () => {
@@ -470,6 +491,26 @@ describe("getGenerationModelRegistry", () => {
         }
     });
 
+    it("lists Guardrails only for moderation alongside Qwen", async () => {
+        const registry = await getGenerationModelRegistry(env);
+        const guardrails = registry.resolve("guardrails");
+        expect(guardrails?.visible).toBe(true);
+        expect(guardrails?.info.supported_endpoints).toEqual([
+            "/v1/moderations",
+        ]);
+        expect(guardrails?.info.pricing_adjustments).toMatchObject([
+            { name: "safety.content.v1", price: "0.00015" },
+        ]);
+        expect(
+            registry.resolve("qwen-safety")?.info.supported_endpoints,
+        ).toContain("/v1/moderations");
+        // Safety models are billed, cached and tracked as text.
+        for (const entry of [guardrails, registry.resolve("qwen-safety")]) {
+            expect(entry?.info.category).toBe("safety");
+            expect(entry?.eventType).toBe("generate.text");
+        }
+    });
+
     it("advertises Responses on every text model that serves Chat", async () => {
         const registry = await getGenerationModelRegistry(env);
         const text = registry
@@ -485,7 +526,7 @@ describe("getGenerationModelRegistry", () => {
             expect(entry.info.supported_endpoints).toContain("/v1/messages");
         }
         expect(
-            registry.resolve("vllm-sr/d3")?.info.supported_endpoints,
+            registry.resolve("respan/span-01-lite")?.info.supported_endpoints,
         ).toEqual([
             "/alpha/decisions",
             "/v1/chat/completions",
@@ -651,6 +692,35 @@ describe("getGenerationModelRegistry", () => {
         expect(
             registry.visibleEntries().every((e) => !e.communityEndpoint),
         ).toBe(true);
+    });
+
+    it("keeps community models when a catalog read stalls", async () => {
+        await resetGenerationModelRegistryCache(env);
+        const { model } = await insertCatalogAgent();
+        const ctx = createExecutionContext();
+        await worker.scheduled(
+            createScheduledController({ cron: "* * * * *" }),
+            env,
+            ctx,
+        );
+        await waitOnExecutionContext(ctx);
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeTruthy();
+
+        // Past the registry's 30-second cache, KV stops answering in time.
+        const now = Date.now();
+        vi.spyOn(Date, "now").mockReturnValue(now + 31_000);
+        vi.spyOn(env.KV, "get").mockReturnValue(new Promise(() => {}));
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeTruthy();
+
+        // Once its snapshot expires, the stalled isolate drops them.
+        vi.spyOn(Date, "now").mockReturnValue(now + 11 * 60_000);
+        expect(
+            (await getGenerationModelRegistry(env)).resolve(model),
+        ).toBeFalsy();
     });
 
     it("keeps the published catalog and heartbeat when the KV write fails", async () => {

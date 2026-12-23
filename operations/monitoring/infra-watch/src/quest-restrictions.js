@@ -95,11 +95,14 @@ export async function restrictDomain(db, kv, domain, since) {
 // Save work before publishing a new hold, so a restart cannot lose the cohort
 // sweep. Existing domains are covered by the backfill and Enter's signup hook.
 // `since` is the first sign-up in the burst's 24-hour window, saved once so
-// the follow-up and retries sweep from the same start.
+// the follow-up, retries and a later release all cover the same accounts.
+// Sign-up events are logged up to a few seconds after the account is created,
+// so it starts a minute early to include the burst's first account.
 export async function holdDomains(kv, storage, signups, now) {
     const pending = (await storage.get("quest-sweeps")) ?? {};
     const rows = [];
-    for (const row of signups) {
+    for (const signup of signups) {
+        const row = { ...signup, since: signup.since - 60 };
         const [hold, release] = await Promise.all([
             kv.get(`hold:${row.domain}`),
             kv.get(`release:${row.domain}`),

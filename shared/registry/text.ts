@@ -671,12 +671,12 @@ const TEXT_BASE_SERVICES = {
     "openai/gpt-6.3-astra": {
         supportedParameters: CHAT_PARAMETERS.azureResponses,
         aliases: [],
-        provider: "openai",
+        provider: "azure",
         publisher: "OpenAI",
         category: "text",
         addedDate: new Date("2026-12-11").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
+        paidOnly: false,
+        priceMultiplier: 0.75,
         cost: {
             promptTextTokens: perMillion(8),
             promptCachedTokens: perMillion(0.4),
@@ -953,40 +953,6 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 1050000,
-        isSpecialized: false,
-    },
-    // Classic API (text.pollinations.ai) only: its own capped Azure deployment
-    // and no fallback, so free traffic never uses the official route's quota
-    "openai/gpt-6-luna:classic": {
-        supportedParameters: CHAT_PARAMETERS.azureResponses,
-        aliases: [],
-        hidden: true,
-        // Off: the Legacy Text API is switched off while Azure reviews this
-        // deployment's traffic. Remove to serve the Classic API again.
-        fallbackOnly: true,
-        // polli@pollinations.ai, which owns the Classic API's key
-        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
-        provider: "azure",
-        publisher: "OpenAI",
-        category: "text",
-        addedDate: new Date("2026-11-26").getTime(),
-        paidOnly: false,
-        priceMultiplier: 1,
-        // Azure Flex tier: half the Standard rates
-        cost: {
-            promptTextTokens: perMillion(0.05),
-            promptCachedTokens: perMillion(0.005),
-            promptCacheWriteTokens: perMillion(0.0625),
-            completionTextTokens: perMillion(0.25),
-        },
-        title: "GPT-6 Luna (Classic)",
-        description: "Answer free Classic API requests on a capped deployment.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        // Below the 272K long-context price tier
-        contextLength: 272000,
         isSpecialized: false,
     },
     "inception/mercury-2": {
@@ -1408,14 +1374,14 @@ const TEXT_BASE_SERVICES = {
     },
     "google/gemini-helium": {
         supportedParameters: CHAT_PARAMETERS.vertexGemini35,
-        aliases: ["gemini-4-helium"],
-        provider: "google",
+        aliases: [],
+        provider: "vercel",
         publisher: "Google",
         category: "text",
         addedDate: new Date("2026-12-18").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Vertex global list rates (2026-12-18), the same as Gemini 4 Hydrogen.
+        // Vercel and global Vertex publish the same rates.
         cost: {
             promptTextTokens: perMillion(1.5),
             promptCachedTokens: perMillion(0.075),
@@ -1435,6 +1401,7 @@ const TEXT_BASE_SERVICES = {
         maxReferenceVideos: 10,
         tools: true,
         search: true,
+        primarySupportsSearch: false,
         reasoning: true,
         contextLength: 1048576,
         isSpecialized: false,
@@ -2028,32 +1995,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
-    "vllm-sr/d3": {
-        supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        aliases: [],
-        provider: "vllm-sr",
-        publisher: "vLLM Semantic Router",
-        category: "decision",
-        addedDate: new Date("2026-10-18").getTime(),
-        priceMultiplier: 1,
-        paidOnly: false,
-        // One shared free key: 16 concurrent requests, 540 per minute.
-        perUserRpm: 30,
-        cost: {
-            promptTextTokens: perMillion(0),
-            completionTextTokens: perMillion(0),
-        },
-        title: "D3",
-        description:
-            "Classify or route text by picking an option, assigning a score, or estimating the chance of a yes answer. Inputs may be logged and used for training.",
-        supportedEndpoints: ["/alpha/decisions", "/v1/chat/completions"],
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: false,
-        reasoning: false,
-        contextLength: 65536,
-        isSpecialized: true,
-    },
     "respan/span-01-lite": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
         aliases: [],
@@ -2215,22 +2156,27 @@ const TEXT_BASE_SERVICES = {
         contextLength: 8192,
         isSpecialized: true,
     },
-    "perplexity/pplx-decider-v1.2": {
+    "perplexity/pplx-decider-v1.3": {
         supportedParameters: CHAT_PARAMETERS.typesafeJev,
-        // Perplexity retired V1.1 in favour of V1.2.
-        aliases: ["perplexity/pplx-decider-v1.1-27b"],
+        // Perplexity's successors keep resolving here: V1.3 replaced V1.2,
+        // which replaced V1.1.
+        aliases: [
+            "perplexity/pplx-decider-v1.2",
+            "perplexity/pplx-decider-v1.1-27b",
+        ],
         provider: "vercel",
         publisher: "Perplexity",
         category: "decision",
-        addedDate: new Date("2026-10-24").getTime(),
+        addedDate: new Date("2026-12-18").getTime(),
         priceMultiplier: 1, // Billed at cost, no margin.
         paidOnly: true,
         cost: {
-            // Vercel AI Gateway list price, the cheapest route.
+            // Vercel AI Gateway list price, the cheapest route. Perplexity
+            // keeps V1.3 at the V1.2 rates.
             promptTextTokens: perMillion(0.02),
             completionTextTokens: perMillion(0),
         },
-        title: "Decider V1.2 27B",
+        title: "Decider V1.3",
         description:
             "Score or classify long passages of text with a 262K-token context window.",
         // Same request shape as Jev: decisions route and chat adapter only.
@@ -2951,6 +2897,33 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1000000,
         isSpecialized: false,
     },
+    "anthropic/claude-sonnet-5.6": {
+        supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoForcedTools,
+        aliases: [],
+        provider: "anthropic",
+        publisher: "Anthropic",
+        category: "text",
+        addedDate: new Date("2026-12-21").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        cost: {
+            // Anthropic global standard rates; 5-minute cache writes.
+            promptTextTokens: perMillion(2),
+            promptCachedTokens: perMillion(0.1),
+            promptCacheWriteTokens: perMillion(2.5),
+            completionTextTokens: perMillion(10),
+        },
+        title: "Claude Sonnet 5.6",
+        description:
+            "Balance speed and intelligence on everyday coding and agentic work, with tools and adaptive reasoning.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.
+        tools: true,
+        reasoning: true,
+        contextLength: 1000000,
+        isSpecialized: false,
+    },
     "anthropic/claude-opus-4.6": {
         supportedParameters: CHAT_PARAMETERS.bedrockClaudeSampling,
         aliases: ["claude-opus-4.5", "claude-opus-4.6"],
@@ -3082,6 +3055,32 @@ const TEXT_BASE_SERVICES = {
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         maxReferenceImages: 20, // Same image limit as Opus 5.5.
+        tools: true,
+        contextLength: 1000000,
+        isSpecialized: false,
+    },
+    "anthropic/claude-opus-5.6": {
+        supportedParameters: CHAT_PARAMETERS.bedrockClaudeNoForcedTools,
+        aliases: [],
+        provider: "anthropic",
+        publisher: "Anthropic",
+        category: "text",
+        addedDate: new Date("2026-12-21").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Anthropic global standard rates; 5-minute cache writes.
+        cost: {
+            promptTextTokens: perMillion(4),
+            promptCachedTokens: perMillion(0.2),
+            promptCacheWriteTokens: perMillion(5),
+            completionTextTokens: perMillion(20),
+        },
+        title: "Claude Opus 5.6",
+        description:
+            "Run long agentic coding and knowledge-work tasks, with tools and adaptive reasoning.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        maxReferenceImages: 20, // Preserve the image limit across the AWS fallback.
         tools: true,
         contextLength: 1000000,
         isSpecialized: false,
@@ -3370,38 +3369,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 1048576,
         isSpecialized: false,
     },
-    "poolside/laguna-s-2.1": {
-        supportedParameters: CHAT_PARAMETERS.laguna,
-        aliases: [
-            "laguna-s-2.1",
-            "laguna-s2.1",
-            "poolside-laguna-s-2.1",
-            "laguna",
-        ],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "Poolside",
-        category: "text",
-        addedDate: new Date("2026-07-22").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter Poolside route rates (2026-08-22).
-            promptTextTokens: perMillion(0.09) * 1.055,
-            promptCachedTokens: perMillion(0.009) * 1.055,
-            completionTextTokens: perMillion(0.18) * 1.055,
-        },
-        title: "Laguna S 2.1",
-        description:
-            "Trace a software change across long stretches of code and plan its implementation.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 1048576,
-        isSpecialized: false,
-    },
     "tencent/hy4-flash": {
         supportedParameters: CHAT_PARAMETERS.fireworksReasoning,
         aliases: [],
@@ -3615,33 +3582,6 @@ const TEXT_BASE_SERVICES = {
         contextLength: 131072,
         isSpecialized: false,
     },
-    "meituan/longcat-2.0": {
-        supportedParameters: CHAT_PARAMETERS.longcat,
-        aliases: ["longcat-2.0", "longcat-2", "longcat"],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "Meituan",
-        category: "text",
-        addedDate: new Date("2026-07-23").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter AtlasCloud FP8 route rates (2026-07-23).
-            promptTextTokens: perMillion(0.3) * 1.055,
-            promptCachedTokens: perMillion(0.006) * 1.055,
-            completionTextTokens: perMillion(1.2) * 1.055,
-        },
-        title: "LongCat 2.0",
-        description:
-            "Plan changes across many files by reasoning over a large codebase.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 1048576,
-        isSpecialized: false,
-    },
     "reflection/beam-1.0": {
         supportedParameters: CHAT_PARAMETERS.vercelGlm54,
         aliases: [],
@@ -3838,6 +3778,37 @@ const TEXT_BASE_SERVICES = {
         contextLength: 262144,
         isSpecialized: false,
     },
+    // Classic API (text.pollinations.ai) only, with reasoning off, on
+    // Fireworks direct. No per-user RPM limit, because every Classic request
+    // arrives as one user
+    "nvidia/nemotron-3.5-lightning:classic": {
+        supportedParameters: CHAT_PARAMETERS.fireworksReasoningNoPrediction,
+        aliases: [],
+        hidden: true,
+        // polli@pollinations.ai, which owns the Classic API's key
+        ownerUserId: "LJVtOPiUl0C4uRku8kL8prpp95m8jLnt",
+        provider: "fireworks",
+        publisher: "NVIDIA",
+        category: "text",
+        addedDate: new Date("2026-12-18").getTime(),
+        paidOnly: false,
+        priceMultiplier: 1,
+        cost: {
+            // Fireworks Standard rates (2026-12-23).
+            // https://docs.fireworks.ai/serverless/pricing
+            promptTextTokens: perMillion(0.05),
+            promptCachedTokens: perMillion(0.01),
+            completionTextTokens: perMillion(0.2),
+        },
+        title: "Nemotron 3.5 Lightning (Classic)",
+        description: "Answer free Classic API requests.",
+        inputModalities: ["text"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 262144,
+        isSpecialized: false,
+    },
     "nvidia/nemotron-3.5-super-vl": {
         supportedParameters: CHAT_PARAMETERS.openRouterNemotronSuperVl,
         aliases: [],
@@ -3861,33 +3832,6 @@ const TEXT_BASE_SERVICES = {
         tools: true,
         reasoning: true,
         contextLength: 262144,
-        isSpecialized: false,
-    },
-    "xiaomi/mimo-v2.5": {
-        supportedParameters: CHAT_PARAMETERS.mimo,
-        aliases: ["mimo", "mimo-2.5", "mimo-v2.5"],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "Xiaomi",
-        category: "text",
-        addedDate: new Date("2026-07-18").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            promptTextTokens: perMillion(0.14) * 1.055,
-            promptCachedTokens: perMillion(0.0028) * 1.055,
-            completionTextTokens: perMillion(0.28) * 1.055,
-        },
-        title: "MiMo V2.5",
-        description:
-            "Write code and plan tool calls using written instructions and images.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        maxReferenceImages: 10,
-        tools: true,
-        reasoning: true,
-        contextLength: 1048576,
         isSpecialized: false,
     },
     "xiaomi/mimo-v2.6-flash": {
@@ -4478,6 +4422,33 @@ const TEXT_BASE_SERVICES = {
         title: "Muse Ember",
         description:
             "Multimodal agent model with a 1M-token context, implicit prompt caching and tool use",
+        inputModalities: ["text", "image"],
+        outputModalities: ["text"],
+        tools: true,
+        reasoning: true,
+        contextLength: 1048576,
+        isSpecialized: false,
+    },
+    "meta/muse-ember-1.1": {
+        supportedParameters: CHAT_PARAMETERS.vercelMuseWonder,
+        aliases: [],
+        provider: "vercel",
+        publisher: "Meta",
+        category: "text",
+        addedDate: new Date("2026-12-18").getTime(),
+        paidOnly: true,
+        priceMultiplier: 1,
+        // Vercel AI Gateway list rates with no gateway fee (2026-12-18). Only
+        // cache reads are priced; cache writes bill at no charge.
+        cost: {
+            promptTextTokens: perMillion(0.07),
+            promptCachedTokens: perMillion(0.002),
+            promptCacheWriteTokens: 0,
+            completionTextTokens: perMillion(0.35),
+        },
+        title: "Muse Ember 1.1",
+        description:
+            "Run high-volume coding subtasks, routing and document analysis with tool calls and images across a 1M-token context",
         inputModalities: ["text", "image"],
         outputModalities: ["text"],
         tools: true,
@@ -5212,7 +5183,8 @@ const TEXT_BASE_SERVICES = {
     },
     "stepfun/step-5": {
         supportedParameters: CHAT_PARAMETERS.step5,
-        aliases: [],
+        // OpenRouter removed Step 5 Preview; keep its ID callable.
+        aliases: ["stepfun/step-5-preview"],
         provider: "vercel",
         publisher: "StepFun",
         category: "text",
@@ -5231,34 +5203,6 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         // Reasoning is mandatory, at low through max effort (default max).
-        reasoning: true,
-        contextLength: 1000000,
-        isSpecialized: false,
-    },
-    "stepfun/step-5-preview": {
-        supportedParameters: CHAT_PARAMETERS.step5,
-        aliases: [],
-        provider: "openrouter",
-        publisher: "StepFun",
-        category: "text",
-        addedDate: new Date("2026-10-08").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1, // Billed at cost, no margin.
-        cost: {
-            // OpenRouter stepfun/fp8 endpoint rates (2026-10-24): prompt
-            // $1.00/M, cache read $0.10/M, completion $2.70/M, plus
-            // OpenRouter's 5.5% credit fee.
-            promptTextTokens: perMillion(1) * 1.055,
-            promptCachedTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(2.7) * 1.055,
-        },
-        title: "Step 5 Preview",
-        description:
-            "Analyze long documents or write code with help from screenshots and tools.",
-        inputModalities: ["text", "image"],
-        outputModalities: ["text"],
-        tools: true,
-        // Reasoning is mandatory, at low, medium or high effort (default medium).
         reasoning: true,
         contextLength: 1000000,
         isSpecialized: false,
@@ -5296,50 +5240,29 @@ const TEXT_BASE_SERVICES = {
         contextLength: 256000,
         isSpecialized: false,
     },
-    "stepfun/step-3.5-flash": {
-        supportedParameters: CHAT_PARAMETERS.step35,
-        aliases: ["stepfun-3.5-flash", "step-flash-3.5", "step-3.5-flash"],
-        // Retired upstream (#21180): hidden from discovery, still callable.
-        hidden: true,
-        provider: "openrouter",
-        publisher: "StepFun",
-        category: "text",
-        addedDate: new Date("2026-05-29").getTime(),
-        paidOnly: true,
-        priceMultiplier: 1,
-        cost: {
-            // OpenRouter stepfun/step-3.5-flash posted rates (2026-07-10):
-            // prompt $0.10/M, completion $0.30/M
-            promptTextTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(0.3) * 1.055,
-        },
-        title: "Step 3.5 Flash",
-        description:
-            "Work through everyday text questions quickly and at low cost.",
-        inputModalities: ["text"],
-        outputModalities: ["text"],
-        tools: true,
-        reasoning: true,
-        contextLength: 262144,
-        isSpecialized: false,
-    },
     "qwen/qwen3guard-gen-8b": {
         supportedParameters: CHAT_PARAMETERS.qwenGuard,
+        supportedEndpoints: [
+            "/v1/chat/completions",
+            "/text",
+            "/text/{prompt}",
+            "/v1/moderations",
+        ],
         aliases: ["qwen3guard-gen-8b", "qwen-safety"],
         provider: "ovhcloud",
         publisher: "Qwen",
-        category: "text",
+        category: "safety",
         addedDate: new Date("2026-02-15").getTime(),
         priceMultiplier: 1,
-        paidOnly: false,
+        paidOnly: true,
         cost: {
-            // OVHcloud lists this moderation endpoint as free (2026-10-12).
-            promptTextTokens: perMillion(0),
+            // OVHcloud Kepler catalog lists USD 0.12/M input, free output (2026-12-18).
+            promptTextTokens: perMillion(0.12),
             completionTextTokens: perMillion(0),
         },
         title: "Qwen3Guard 8B",
         description:
-            "Check text for unsafe content to help moderate conversations.",
+            "Flags unsafe text in chat or at /v1/moderations. Nothing is blocked.",
         inputModalities: ["text"],
         outputModalities: ["text"],
         contextLength: 32768,

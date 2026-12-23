@@ -1,4 +1,5 @@
 import { UpstreamError } from "@shared/error.ts";
+import { HTTPException } from "hono/http-exception";
 import { describe, expect, it } from "vitest";
 import { collectErrorData } from "@/middleware/track.ts";
 import { UserImageError } from "@/userImage.ts";
@@ -120,6 +121,33 @@ describe("collectErrorData", () => {
         expect(data.upstreamStatus).toBeUndefined();
         expect(JSON.stringify(data)).not.toContain("private-marker");
     });
+
+    it.each([
+        ["overloaded", "internal error", { overloaded: true }],
+        ["reset", "Durable Object reset", { durableObjectReset: true }],
+        ["connection lost", "Network connection lost.", { retryable: true }],
+        ["other", "RPC failed", {}],
+    ])(
+        "labels a coordination failure as %s without its text, for official models only",
+        (label, message, flags) => {
+            const error = new HTTPException(503, {
+                message: "Generation coordination is unavailable",
+                cause: Object.assign(
+                    new Error(`${message} private-marker`),
+                    flags,
+                ),
+            });
+
+            const data = collectErrorData(503, error);
+            expect(data.errorSource).toBe(label);
+            expect(data.errorMessage).toBe(error.message);
+            expect(JSON.stringify(data)).not.toContain("private-marker");
+
+            // My Models would show the label to the owner as a hostname.
+            const community = collectErrorData(503, error, true);
+            expect(community).toEqual({ ...data, errorSource: undefined });
+        },
+    );
 
     it("falls back to the status-derived code when no errorCode is set", () => {
         const data = collectErrorData(500, new Error("boom"));

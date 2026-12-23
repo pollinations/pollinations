@@ -6,9 +6,15 @@ import {
     staticFallbackRejection,
     usesAgentRunToken,
 } from "@shared/community-endpoints.ts";
+import {
+    extractUpstreamMessage,
+    getDefaultErrorMessage,
+    typedContentRefusal,
+} from "@shared/error.ts";
 import { PaymentRequiredError } from "@shared/http/payment-required-error.ts";
 import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
+import { HTTPException } from "hono/http-exception";
 import {
     firstContentPolicyMessage,
     providerErrorText,
@@ -225,7 +231,50 @@ export function isRetryableFallbackError(error: unknown): boolean {
     ) {
         return false;
     }
+    const refusal =
+        typedContentRefusal(failure.details) ??
+        typedContentRefusal(failure.responseBody);
+    if (refusal !== undefined) return !refusal;
     return !firstContentPolicyMessage(upstreamFailureText(failure));
+}
+
+/**
+ * When a later model ends the request, its error alone hides why the first one
+ * failed, which is usually the error worth reading. Append the first failure's
+ * model, provider, status and message, the text the caller would have seen
+ * without a fallback, to a copy of the error that answers.
+ */
+function withFirstFailure(
+    error: unknown,
+    first: FallbackAttempt | undefined,
+): unknown {
+    if (!first || first.error === error || !(error instanceof Error))
+        return error;
+    const cause = first.error as UpstreamFailure;
+    const provider = first.candidate.definition?.provider;
+    const model = provider
+        ? `${first.candidate.id} via ${provider}`
+        : first.candidate.id;
+    const status = upstreamStatus(cause);
+    // Only HTTP errors carry public text. Any other error stays as hidden as
+    // it would be without a fallback.
+    const reason = isNetworkFailure(cause)
+        ? "could not reach the provider"
+        : first.error instanceof HTTPException
+          ? `failed with ${status}: ${first.error.message}`
+          : "failed";
+    const own = error.message.trim();
+    // A copy, not a mutation: a cached rejection can reach several requests.
+    const copy: Error = Object.create(
+        Object.getPrototypeOf(error),
+        Object.getOwnPropertyDescriptors(error),
+    );
+    Object.defineProperty(copy, "message", {
+        value: `${own ? `${own.replace(/\.?$/, ".")} ` : ""}First attempt (${model}) ${reason}`,
+        writable: true,
+        configurable: true,
+    });
+    return copy;
 }
 
 /** Exclude local 400s (including billed token limits) and reclassified refusals. */
@@ -238,6 +287,30 @@ function isRouteRejection(error: unknown): boolean {
         failure.status === 400 &&
         !firstContentPolicyMessage(upstreamFailureText(failure))
     );
+}
+
+const NO_REASON = /^(?:400)?\s*(?:bad request|provider returned error)?\.?$/i;
+
+/**
+ * A route's 400 that gives no reason at all. Anything else, including provider
+ * detail nested under OpenRouter's generic message, may name a caller mistake.
+ */
+function isUnexplainedRouteRejection(error: unknown): boolean {
+    if (!isRouteRejection(error)) return false;
+    const { errorCode, message, responseBody } = error as UpstreamFailure & {
+        errorCode?: string;
+        message: string;
+    };
+    if (errorCode) return false;
+    const body = typeof responseBody === "string" ? responseBody.trim() : "";
+    const reason = (body ? extractUpstreamMessage(body) : message).trim();
+    if (reason !== getDefaultErrorMessage(400) && !NO_REASON.test(reason))
+        return false;
+    try {
+        return !JSON.parse(body).error?.metadata?.raw;
+    } catch {
+        return true;
+    }
 }
 
 /**
@@ -407,7 +480,12 @@ export async function withModelFallback<
 ): Promise<{ result: T; candidate: Candidate; index: number }> {
     let refusal: unknown;
     let failure: FallbackAttempt | undefined;
+    let first: FallbackAttempt | undefined;
     for (const [index, candidate] of candidates.entries()) {
+        // Internal routes share the primary's wallet hold. Only an upstream
+        // failure can trigger one. Caller-listed alternatives have their own holds.
+        if (index > 0 && !failure && candidate.definition?.fallbackOnly)
+            continue;
         const statuses = candidate.definition?.fallbackOnStatuses;
         if (statuses) {
             const status =
@@ -456,15 +534,25 @@ export async function withModelFallback<
                 endedAt: new Date(),
                 settled: !retry,
             };
+            first ??= failure;
             attempts?.push(failure);
-            if (failure.settled) throw error;
+            if (failure.settled) throw withFirstFailure(error, first);
         }
     }
     // The last model that ran ends the request. Only when every model was
     // skipped does the first refusal answer.
     if (failure) {
         failure.settled = true;
-        throw failure.error;
+        const error = withFirstFailure(failure.error, first);
+        // The requested model's provider broke, so an internal route's
+        // unexplained 400 does not make this the caller's mistake.
+        if (
+            failure !== first &&
+            failure.candidate.definition?.fallbackOnly &&
+            isUnexplainedRouteRejection(failure.error)
+        )
+            Object.assign(error as Error, { status: 502 });
+        throw error;
     }
     if (refusal) {
         skippedModels.get(refusal as object)?.();
@@ -480,12 +568,14 @@ export async function withModelFallbackResponse(
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     attempts?: FallbackAttempt[],
     beforeAttempt?: (candidate: FallbackCandidate) => Promise<void>,
+    shouldFallback?: (error: unknown, candidate: FallbackCandidate) => boolean,
 ): Promise<Response> {
     const { result, index } = await withModelFallback(
         fallbackCandidates(model),
         attempt,
         attempts,
         beforeAttempt,
+        shouldFallback,
     );
     if (index > 0) {
         result.headers.set(FALLBACK_TARGET_HEADER, formatFallbackTarget(index));

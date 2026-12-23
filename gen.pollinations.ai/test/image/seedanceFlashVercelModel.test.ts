@@ -2,7 +2,7 @@ import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import { calculateUsageBilling } from "@shared/registry/registry.ts";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syncImageEnv } from "../../src/image/env.ts";
-import { callVercelSeedance25FlashAPI } from "../../src/image/models/seedanceFlashVercelModel.ts";
+import { callVercelSeedanceAPI } from "../../src/image/models/seedanceFlashVercelModel.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 
 const params: ImageParams = {
@@ -25,6 +25,95 @@ const video = "https://example.com/ref.mp4";
 const audio = "https://example.com/ref.wav";
 
 afterEach(() => vi.restoreAllMocks());
+
+describe("Vercel Seedance 2.6", () => {
+    it.each([
+        {
+            model: "bytedance/seedance-2.6-flash",
+            resolution: "1080p",
+            size: "1920x1080",
+            variant: "1080p",
+            rate: 3.36,
+        },
+        {
+            model: "bytedance/seedance-2.6",
+            resolution: undefined,
+            size: "1280x720",
+            variant: undefined,
+            rate: 11.7,
+        },
+        {
+            model: "bytedance/seedance-2.6",
+            resolution: "1080p",
+            size: "1920x1080",
+            variant: "1080p",
+            rate: 12.8,
+        },
+    ] as const)(
+        "$model requests $size and bills $rate per million tokens",
+        async ({ model, resolution, size, rate }) => {
+            syncImageEnv({ AI_GATEWAY_API_KEY: "test" } as CloudflareBindings, [
+                "AI_GATEWAY_API_KEY",
+            ]);
+            let body: Record<string, unknown> = {};
+            vi.spyOn(globalThis, "fetch").mockImplementation(
+                async (url, init) => {
+                    if (String(url).endsWith("/video-model/start")) {
+                        body = JSON.parse(String(init?.body));
+                        return Response.json({
+                            operation: { gatewayJobId: "test-job" },
+                        });
+                    }
+                    return Response.json({
+                        status: "completed",
+                        videos: [
+                            {
+                                type: "base64",
+                                data: "AAAA",
+                                mediaType: "video/mp4",
+                            },
+                        ],
+                        providerMetadata: {
+                            bytedance: {
+                                usage: { completion_tokens: 100_000 },
+                            },
+                        },
+                    });
+                },
+            );
+            const result = await callVercelSeedanceAPI("a boat", {
+                ...params,
+                model,
+                resolution,
+            });
+            expect(body).toMatchObject({ resolution: size });
+            const billing = calculateUsageBilling({
+                model,
+                servedBy: IMAGE_SERVICES[model],
+                usage: result.trackingData.usage,
+                input: { resolution },
+            });
+            expect(billing.cost.totalCost).toBeCloseTo(rate / 10, 10);
+        },
+    );
+});
+
+it.each([{ completionVideoTokens: 100_000 }, {}])(
+    "quotes Vercel's rate when OpenRouter serves Seedance 2.6 Flash (%o)",
+    (usage) => {
+        const model = "bytedance/seedance-2.6-flash";
+        const billing = calculateUsageBilling({
+            model,
+            usage,
+            servedBy: IMAGE_SERVICES[`${model}:openrouter`],
+            quotedBy: IMAGE_SERVICES[model],
+            // 100k tokens at OpenRouter's $4.70/M, before its 5.5% fee.
+            input: { providerBilling: { units: 0.47, unitCost: 1.055 } },
+        });
+        expect(billing.price.totalPrice).toBeCloseTo(0.376, 10);
+        expect(billing.cost.totalCost).toBeCloseTo(0.47 * 1.055, 10);
+    },
+);
 
 describe("Vercel Seedance Flash input modes", () => {
     it.each([
@@ -82,7 +171,7 @@ describe("Vercel Seedance Flash input modes", () => {
                 },
             });
         });
-        const result = await callVercelSeedance25FlashAPI("a boat", {
+        const result = await callVercelSeedanceAPI("a boat", {
             ...params,
             ...inputs,
         });
@@ -171,7 +260,7 @@ describe("Vercel Seedance Flash input modes", () => {
                     });
                 },
             );
-            const result = await callVercelSeedance25FlashAPI(
+            const result = await callVercelSeedanceAPI(
                 "Edit @Video1: make the sky red",
                 {
                     ...params,
@@ -226,7 +315,7 @@ describe("Vercel Seedance Flash input modes", () => {
                 },
             });
         });
-        const result = await callVercelSeedance25FlashAPI("a boat", params);
+        const result = await callVercelSeedanceAPI("a boat", params);
         expect(starts).toBe(1);
         expect(polled).toEqual([operation, operation]);
         expect(result.trackingData.usage.completionVideoTokens).toBe(24500);
@@ -243,9 +332,7 @@ describe("Vercel Seedance Flash input modes", () => {
                     { status: 503 },
                 ),
             );
-        await expect(
-            callVercelSeedance25FlashAPI("a boat", params),
-        ).rejects.toThrow();
+        await expect(callVercelSeedanceAPI("a boat", params)).rejects.toThrow();
         expect(submit).toHaveBeenCalledTimes(1);
     });
 });

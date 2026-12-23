@@ -94,6 +94,7 @@ for (const modern of [false, true])
                 "checksum_crc32",
                 "id_inspect",
                 "url_parse",
+                "url_build",
                 "levenshtein",
                 "transform_encoding",
                 "text_stats",
@@ -3235,6 +3236,53 @@ test("url_parse ignores a base when the URL is already absolute", async (t) => {
     });
     assert.equal(withGoodBase.absolute, true);
     assert.equal(withGoodBase.host, "example.com");
+});
+
+test("url_build constructs encoded URLs, repeated query keys and IPv6 hosts", async (t) => {
+    const client = await clientFor(t);
+    const built = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        path: "/a b",
+        query: { q: ["x y", "z"], tag: "v" },
+        fragment: "top",
+    });
+    assert.equal(built.url, "https://example.com/a%20b?q=x+y&q=z&tag=v#top");
+    assert.equal(built.host, "example.com");
+    assert.equal(built.path, "/a%20b");
+    assert.deepEqual(built.query.q, ["x y", "z"]);
+    assert.equal(built.fragment, "top");
+
+    const ipv6 = await call(client, "url_build", {
+        scheme: "https",
+        host: "::1",
+        port: 8443,
+        path: "/",
+    });
+    assert.equal(ipv6.url, "https://[::1]:8443/");
+    assert.equal(ipv6.host, "::1");
+    assert.equal(ipv6.port, 8443);
+
+    const defaultPort = await call(client, "url_build", {
+        scheme: "https",
+        host: "example.com",
+        port: 443,
+    });
+    assert.equal(defaultPort.url, "https://example.com/");
+    assert.equal(defaultPort.port, 443);
+
+    for (const args of [
+        { scheme: "https", host: "example.com/path" },
+        { scheme: "https", host: "example.com", path: "//evil" },
+        { scheme: "https", host: "example.com", port: 0 },
+    ]) {
+        assert.equal(
+            (await client.callTool({ name: "url_build", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
 });
 
 test("url_parse keeps query keys that collide with object properties", async (t) => {

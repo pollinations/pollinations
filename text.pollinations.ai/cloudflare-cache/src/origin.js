@@ -864,12 +864,14 @@ async function generate(env, job, cacheControl, ended) {
                 headers["Cache-Control"] = cacheControl ?? "no-store";
             return await send(await response.text(), response.status, headers);
         }
-        if (job.stream) {
-            return sse(response.body, job.finished);
-        }
         // gen's notice (a key not allowed, an empty balance) is a 200 that
         // answers nothing: never stored, so the prompt works once it is fixed
         const notice = response.headers.has("X-Pollinations-Notice");
+        if (job.stream) {
+            const stream = sse(response.body, job.finished);
+            if (notice) stream.headers.set("Cache-Control", UNPAID);
+            return stream;
+        }
         const completion = completionOf(await response.json());
         if (completion.error) {
             // handleRequest: an error object in gen's answer

@@ -66,7 +66,13 @@ async function gen(req, res) {
         return res.end("data: [DONE]\n\n");
     }
     if (body.stream) {
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            // gen streams its notice as a complete answer
+            ...(prompt === "gen:notice" && {
+                "X-Pollinations-Notice": "PERMISSION_REQUIRED",
+            }),
+        });
         const pause = prompt === "gen:long" ? 1000 : 5;
         for (const chunk of SSE_CHUNKS) {
             res.write(chunk);

@@ -413,6 +413,7 @@ test("a busy or rate-limited gen gets gen's 503 with a retry time; a request the
     // Nor gen's 200 notice, which answers nothing until the key is fixed
     for (const [path, method] of [
         ["/gen:notice", "GET"],
+        ["/gen:notice?stream=true", "GET"],
         ["/openaigen:notice", "POST"],
     ]) {
         const notice = await call(path, { method });

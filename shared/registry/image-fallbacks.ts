@@ -525,9 +525,9 @@ export const IMAGE_FALLBACKS = {
             provider: "deepinfra",
             paidOnly: true,
             addedDate: new Date("2026-09-01").getTime(),
-            // Per 1024² image; the handler records DeepInfra's reported
-            // charge, which scales with image area.
-            cost: { completionImageTokens: 0.0005 },
+            // Per 1024² image at 4 steps; the handler records DeepInfra's
+            // reported charge, which scales with image area.
+            cost: { completionImageTokens: 0.002 },
         },
     },
     "krea/krea-2-medium": {

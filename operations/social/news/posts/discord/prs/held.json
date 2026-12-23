@@ -13,8 +13,20 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "24116": {
+      "merge_sha": "e94435d904cf64149ab3854b7274b04c5cfb4205",
+      "merged_at": "2026-12-23T20:59:09Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/dashboards/economics"
+      ]
+    },
+    "24121": {
+      "merge_sha": "14b16dacea7b9a7d31b79bfbb85c7e3af14d90ff",
+      "merged_at": "2026-12-23T21:34:01Z",
+      "required": []
     }
   },
-  "production": "c8c458e7116fbc106c3c650f0dc2f84988d0edbd",
+  "production": "514af5a9d439f121c6b61dca5489b3e5a77bef69",
   "master": "ac10846ffe4d34274636ee75d8e32eb419f03737"
 }

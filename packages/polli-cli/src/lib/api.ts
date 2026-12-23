@@ -1,5 +1,5 @@
 import { POLLI_CLIENT } from "./client.js";
-import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
+import { BASE_URL, ENTER_URL, MEDIA_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";
 
 export class ApiError extends Error {
@@ -109,6 +109,10 @@ const request = async <T>(
 
 export const gen = <T>(path: string, options?: RequestOptions) =>
     request<T>(BASE_URL, path, options);
+
+/** Same as `gen`, against the media service (media.pollinations.ai). */
+export const media = <T>(path: string, options?: RequestOptions) =>
+    request<T>(MEDIA_URL, path, options);
 
 /** Same as `gen`, but returns the raw response body for non-JSON formats
  * (e.g. `format=csv` exports). */

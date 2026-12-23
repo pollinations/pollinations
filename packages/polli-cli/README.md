@@ -166,6 +166,25 @@ Creating an agent also creates its callable model listing. See [Publish an Agent
 
 `polli auth login` creates a key with the account permissions Polli needs: `profile`, `usage`, and `machines`. It does not request `account:keys`; use a key with `account:keys` (for example via `polli auth login --with-token`) or the dashboard to manage keys, agents, and my-models. Use `account:usage` for narrow read-only account state like usage and quests. Quest claiming remains in the dashboard.
 
+## Media
+
+```bash
+polli media list                       # uploads and generated files with their expiry
+polli media list --source uploaded --type image --search cat
+polli media list --all --json          # every page as JSON for scripts
+polli media extend <id>                # renew a file with 15 days or less left
+polli media delete <id>                # delete an upload, or remove a generated file from your list
+polli media delete <id> --yes          # skip the confirmation prompt for scripts
+```
+
+`media list` reads `GET /media/mine` from `media.pollinations.ai` (secret `sk_` key). The table shows name, id, source, upload date, `expiresAt`, days left, and URL. Expired files are red, files with 15 days or less left are yellow, and the rest are green. `--limit` takes 1–25 items per page and `--cursor` continues from `nextCursor`; `--all` follows every page. `ls` and `rm` are aliases for `list` and `delete`.
+
+`media extend` looks up the file's current `storedAt` from your library (or takes `--stored-at <iso>` directly), calls `POST /media/{id}/extend`, and shows the previous and new expiry. The API only renews a file when 15 days or less remain; it does not revive an expired file. `polli` does not refresh links in the background.
+
+`media delete` asks for confirmation with the file name and id unless you pass `--yes`. An upload is removed with `DELETE /media/{id}` and its URL stops working at once. A generated file cannot be deleted because it is shared; `media delete` only removes it from your list with `DELETE /media/mine/{id}`, and its URL keeps working until it expires. When stdin is not a terminal, `delete` refuses without `--yes`.
+
+Every media command supports `--json`. `list` prints the API page (`items`, `nextCursor`, `hasMore`); `extend` prints `{ id, previousExpiresAt, expiresAt }`; `delete` prints the API result (`{ id, deleted: true }` or `{ id, removed: true }`) or `{ id, cancelled: true }` when you cancel the prompt. Listing, extending, and deleting share a limit of 60 requests per minute per account.
+
 ## Coding harnesses
 
 Point an agentic coding tool at Pollinations. `on` logs in if needed, mints a

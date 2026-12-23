@@ -1120,7 +1120,7 @@ test("Perplexity bills each web search it reports", () => {
     }
 });
 
-test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
+test("GLM 5.2 charges the DeepInfra receipt and keeps its own rates on the Z.AI fallback", () => {
     const model = "z-ai/glm-5.2";
     const primary = getRegistryModelDefinition(model);
     const fallback = getRegistryModelDefinition(
@@ -1132,18 +1132,18 @@ test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
         completionTextTokens: 3,
         completionReasoningTokens: 4,
     };
-    const quote = 0.00005275;
     const directCost = 0.000020325;
     const receipt = { usage: { estimated_cost: 0.000021 } };
-    for (const [servedBy, output, cost] of [
+    for (const [servedBy, output, cost, price] of [
         [
             primary,
             { response: { usage: { input_tokens: 30, output_tokens: 7 } } },
             directCost,
+            0.00002033,
         ],
-        [primary, receipt, 0.000021],
-        [primary, { streamEvents: [{}, receipt] }, 0.000021],
-        [fallback, { usage: { cost: 0.00005 } }, 0.00005275],
+        [primary, receipt, 0.000021, 0.000021],
+        [primary, { streamEvents: [{}, receipt] }, 0.000021, 0.000021],
+        [fallback, { usage: { cost: 0.00005 } }, 0.00005275, 0.00002033],
     ] as const) {
         const billed = calculateUsageBilling({
             model,
@@ -1153,7 +1153,7 @@ test("GLM 5.2 retains its quote for DeepInfra usage and Z.AI fallback", () => {
             output,
         });
         expect(billed.cost.totalCost).toBeCloseTo(cost, 12);
-        expect(billed.price.totalPrice).toBeCloseTo(quote, 9);
+        expect(billed.price.totalPrice).toBeCloseTo(price, 12);
         expect(billed.priceDefinition).toEqual(getPriceDefinition(model));
     }
 });

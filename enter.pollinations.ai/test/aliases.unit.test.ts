@@ -128,19 +128,11 @@ test("gemini-search resolves to the dedicated search variant", () => {
     );
 });
 
-test("public prices follow provider costs and multipliers except the fixed GLM 5.2 tariff", () => {
+test("public prices follow provider costs and multipliers", () => {
     for (const model of getModels()) {
         const cost = getCostDefinition(model);
         const price = getPriceDefinition(model);
         if (!cost || !price) continue; // no cost block → nothing billed
-        if (model === "z-ai/glm-5.2") {
-            expect(price).toEqual({
-                promptTextTokens: 1.477 / 1e6,
-                promptCachedTokens: 0.2743 / 1e6,
-                completionTextTokens: 4.642 / 1e6,
-            });
-            continue;
-        }
         const { priceMultiplier } = getRegistryModelDefinition(model);
         for (const [field, rate] of Object.entries(cost)) {
             const priceRate = price[field as keyof typeof price] as number;

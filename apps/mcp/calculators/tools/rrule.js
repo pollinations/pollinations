@@ -550,14 +550,16 @@ function evaluateRRule({ rrule, dtstart, timezone, after, count, exdates }) {
             week0Start,
             startYm,
         );
-        if (anchorDate.year > maxYear) {
-            truncated = true;
-            break;
-        }
+        // UNTIL can end the series before the safety horizon, which is not
+        // a truncation: no later occurrence is allowed anyway.
         if (
             untilCutoffDate &&
             Temporal.PlainDate.compare(anchorDate, untilCutoffDate) > 0
         ) {
+            break;
+        }
+        if (anchorDate.year > maxYear) {
+            truncated = true;
             break;
         }
 

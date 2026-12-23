@@ -252,5 +252,11 @@ export function supportsTextFallbackRequest(
             hasPromptCacheBreakpoint(request.messages ?? request.input))
     )
         return false;
+    if (
+        !definition?.fallbackOnly &&
+        definition?.primarySupportsSearch === false &&
+        requestsGoogleSearch(request)
+    )
+        return false;
     return textCapabilityError(definition, request) === undefined;
 }

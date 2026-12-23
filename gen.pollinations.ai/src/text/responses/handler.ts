@@ -308,6 +308,10 @@ async function handleDirectResponse(
                 candidates = native;
             }
         }
+        if (candidates.length === 0)
+            throw new ResponsesInvalidRequestError(
+                "No requested model supports this request",
+            );
         const { result, candidate } = await withModelFallback(
             candidates,
             async (attempt): Promise<DirectResponsesResult> => {

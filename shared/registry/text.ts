@@ -1685,11 +1685,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Chutes FP4, including the 5.5% credit fee.
-            promptTextTokens: perMillion(0.032) * 1.055,
-            promptCachedTokens: perMillion(0.00864) * 1.055,
-            promptImageTokens: perMillion(0.032) * 1.055,
-            completionTextTokens: perMillion(0.117) * 1.055,
+            // OpenRouter Chutes FP4 (2026-12-23), including the 5.5% credit fee.
+            promptTextTokens: perMillion(0.04) * 1.055,
+            promptCachedTokens: perMillion(0.0108) * 1.055,
+            promptImageTokens: perMillion(0.04) * 1.055,
+            completionTextTokens: perMillion(0.146) * 1.055,
         },
         title: "Gemma 4 26B A4B",
         description:

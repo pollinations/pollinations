@@ -4078,12 +4078,6 @@ const TEXT_BASE_SERVICES = {
         },
         billing: {
             resolveTotalCost: reportedTextCost(1, "deepinfra"),
-            // Preserve the public quote from the previous Z.AI route.
-            priceFromUsage: {
-                promptTextTokens: perMillion(1.477),
-                promptCachedTokens: perMillion(0.2743),
-                completionTextTokens: perMillion(4.642),
-            },
         },
         title: "GLM-5.2",
         description:

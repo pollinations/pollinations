@@ -4668,7 +4668,7 @@ const TEXT_BASE_SERVICES = {
         isSpecialized: false,
     },
     "qwen/qwen3.7-plus": {
-        supportedParameters: CHAT_PARAMETERS.alibabaQwen,
+        supportedParameters: CHAT_PARAMETERS.qwen37,
         aliases: [
             "qwen3.7",
             "qwen3.7-plus",

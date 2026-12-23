@@ -440,3 +440,31 @@ describe("processParameters", () => {
         expect(processParameters(messages, options).options).toEqual(options);
     });
 });
+
+describe("Qwen3.7 Plus reasoning on Alibaba", () => {
+    it.each([
+        [{ reasoning: { enabled: false } }, "none", undefined],
+        [{ reasoning: { enabled: false, effort: "high" } }, "none", undefined],
+        [{ reasoning: { effort: "high" } }, "high", undefined],
+        [{ reasoning: { effort: "max" } }, "xhigh", undefined],
+        [{ reasoning: { max_tokens: 64 } }, undefined, 64],
+        // Alibaba rejects these levels when the limit is under their budget.
+        [{ reasoning: { effort: "low" }, max_tokens: 3000 }, "low", 600],
+        [
+            { reasoning_effort: "medium", max_completion_tokens: 3000 },
+            "medium",
+            1500,
+        ],
+        [{ reasoning_effort: "low" }, "low", undefined],
+        [{ max_tokens: 3000 }, undefined, undefined],
+    ])("translates %j", async (request, effort, budget) => {
+        const transform = findModelByName("qwen/qwen3.7-plus")?.transform;
+        if (!transform) throw new Error("expected catalog transform");
+        const { options } = await transform(messages, {
+            model: "qwen/qwen3.7-plus",
+            ...request,
+        });
+        expect(options.reasoning_effort).toBe(effort);
+        expect(options.thinking_budget).toBe(budget);
+    });
+});

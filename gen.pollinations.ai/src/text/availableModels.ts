@@ -69,6 +69,31 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
     };
 };
 const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
+// Alibaba gives Qwen3.7 `low` and `medium` fixed thinking budgets (8192 and
+// 32768 tokens) and answers 400 when the caller's token limit is not above
+// them, so size the budget from that limit, with OpenRouter's shares.
+const effortBudgetShare: Record<string, number> = { low: 0.2, medium: 0.5 };
+const alibabaQwen37Reasoning = pipe(
+    reasoningAsEffort,
+    fireworksThinking,
+    effortMaxToXhigh,
+    (messages, options) => {
+        const reasoning = options.reasoning as
+            | { max_tokens?: number }
+            | undefined;
+        const limit = options.max_tokens ?? options.max_completion_tokens;
+        const share = effortBudgetShare[options.reasoning_effort ?? ""];
+        const budget =
+            reasoning?.max_tokens ??
+            (limit && share
+                ? Math.max(1, Math.floor(limit * share))
+                : undefined);
+        return {
+            messages,
+            options: { ...options, thinking_budget: budget },
+        };
+    },
+);
 // Azure DeepSeek V4 accepts only none, high and max.
 const azureDeepSeekEffort = remapReasoningEffort({
     none: "none", // Preserve case-insensitive requests to disable reasoning.
@@ -630,7 +655,7 @@ const models: ModelDefinition[] = [
     {
         name: "qwen/qwen3.7-plus",
         config: portkeyConfig["qwen3.7-plus-alibaba"],
-        transform: createReasoningEffortTransform("toggle"),
+        transform: alibabaQwen37Reasoning,
     },
     {
         name: "qwen/qwen3.7-plus:openrouter:alibaba",

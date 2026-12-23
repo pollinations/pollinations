@@ -2209,6 +2209,20 @@ it("opens a community monitor card when no cycle gets done for 90 minutes, says 
     expect(over(edits(card.messageId).at(-1))).toBe(true);
 });
 
+it("opens the community monitor card for a revoked key with one model due", async () => {
+    const stub = watch();
+    let clock = Date.UTC(2026, 10, 2, 10, 5);
+    vi.spyOn(Date, "now").mockImplementation(() => clock);
+    world.catalog = [community("community/o/a")];
+    world.probe = () => Response.json({}, { status: 401 });
+    for (let i = 0; i < 4; i++) {
+        await cycled(stub);
+        clock += 30 * 60_000;
+    }
+    const [post] = posts(INFRA);
+    expect(post.text).toContain("probe key refused (401)");
+});
+
 it("counts a cycle whose post Discord rejects as failed, and says so", async () => {
     const stub = watch();
     let clock = Date.UTC(2026, 10, 2, 10, 5);

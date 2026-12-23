@@ -648,7 +648,7 @@ describe("text requests through the gateway", () => {
         return { status: response.status, headers: response.headers, text };
     }
 
-    /** Classic's Nemotron deployment, and the usage events sent. */
+    /** Classic's Nemotron on Fireworks, and the usage events sent. */
     function mockNemotronClassic() {
         const events: Record<string, unknown>[] = [];
         const dispatched: string[] = [];
@@ -660,8 +660,8 @@ describe("text requests through the gateway", () => {
                     return new Response(null, { status: 202 });
                 }
                 if (
-                    req.headers.get("x-portkey-azure-deployment-id") !==
-                    "Nemotron-3.5-Lightning"
+                    req.headers.get("x-portkey-model") !==
+                    "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b"
                 )
                     return Response.json({ data: [] });
                 dispatched.push(req.url);
@@ -772,11 +772,7 @@ describe("text requests through the gateway", () => {
             const azure =
                 hostname.endsWith(".azure.com") ||
                 req.headers.get("x-portkey-azure-resource-name");
-            if (
-                azure &&
-                req.headers.get("x-portkey-azure-deployment-id") !==
-                    "Nemotron-3.5-Lightning"
-            ) {
+            if (azure) {
                 failed.push(req.url);
                 return Response.json(
                     { error: { message: "Unavailable" } },

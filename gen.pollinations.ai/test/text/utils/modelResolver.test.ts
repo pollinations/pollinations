@@ -251,15 +251,21 @@ describe("resolveModelConfig", () => {
         expect(result.options.model).toBe("claude-opus-5");
     });
 
-    it("routes Classic to the Nemotron 3.5 Lightning deployment with reasoning off", async () => {
+    it("routes Classic to Nemotron 3.5 Lightning on the second Fireworks account with reasoning off", async () => {
+        vi.stubEnv("FIREWORKS_NEO_API_KEY", "first-account");
+        vi.stubEnv("FIREWORKS_API_KEY_2", "second-account");
         const result = resolveModelConfig(messages, {
             model: "nvidia/nemotron-3.5-lightning:classic",
         });
+        vi.unstubAllEnvs();
 
+        expect(result.options.model).toBe(
+            "accounts/fireworks/models/nemotron-lightning-3p5-30b-a3b",
+        );
         expect(result.options.modelConfig).toMatchObject({
-            provider: "azure-openai",
-            "azure-resource-name": "myceli-prod-eastus",
-            "azure-deployment-id": "Nemotron-3.5-Lightning",
+            provider: "openai",
+            "custom-host": "https://api.fireworks.ai/inference/v1",
+            authKey: "second-account",
         });
         const transformed = await findModelByName(
             "nvidia/nemotron-3.5-lightning:classic",

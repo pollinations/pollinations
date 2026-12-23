@@ -846,40 +846,40 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux-3.1-video": {
     "cost": {
-      "completionVideoSeconds": 0.06,
+      "completionVideoSeconds": 0.09,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.11,
+        "completionVideoSeconds": 0.165,
       },
       "1080p_reference": {
-        "completionVideoSeconds": 0.1192,
+        "completionVideoSeconds": 0.1725,
       },
       "reference": {
-        "completionVideoSeconds": 0.065,
+        "completionVideoSeconds": 0.0975,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.06,
+      "completionVideoSeconds": 0.09,
     },
   },
   "black-forest-labs/flux-3.1-video:openrouter": {
     "cost": {
-      "completionVideoSeconds": 0.0633,
+      "completionVideoSeconds": 0.09495,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.11605,
+        "completionVideoSeconds": 0.174075,
       },
       "1080p_reference": {
-        "completionVideoSeconds": 0.121325,
+        "completionVideoSeconds": 0.1819875,
       },
       "reference": {
-        "completionVideoSeconds": 0.068575,
+        "completionVideoSeconds": 0.1028625,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.0633,
+      "completionVideoSeconds": 0.09495,
     },
   },
   "black-forest-labs/flux.1-kontext-pro": {

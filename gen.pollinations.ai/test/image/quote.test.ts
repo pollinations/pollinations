@@ -27,19 +27,30 @@ const referenceVideo = "https://example.com/clip.mp4";
 const referenceImage = "https://example.com/frame.png";
 
 describe("quoteMediaRequest", () => {
-    it("quotes FLUX 3.1 Video references at fal's reference rate", () => {
-        const model = "black-forest-labs/flux-3.1-video";
-        expect(quote(model)).toBeCloseTo(0.3);
-        expect(
-            quote(model, { reference_audios: [referenceVideo] }),
-        ).toBeCloseTo(0.325);
-        expect(
-            quote(model, {
-                resolution: "1080p",
-                reference_images: [referenceImage],
-            }),
-        ).toBeCloseTo(0.596);
-    });
+    it.each([
+        ["2027-01-06T07:59:59Z", 0.45, 0.825, 0.4875, 0.8625],
+        ["2027-01-06T08:00:00Z", 0.6, 1.1, 0.65, 1.15],
+    ] as const)(
+        "quotes FLUX 3.1 Video at fal's published rates at %s",
+        (date, sd, hd, sdReference, hdReference) => {
+            const now = vi.spyOn(Date, "now").mockReturnValue(Date.parse(date));
+            const model = "black-forest-labs/flux-3.1-video";
+            const resolution = "1080p";
+            const reference_images = [referenceImage];
+            try {
+                expect(quote(model)).toBeCloseTo(sd, 8);
+                expect(quote(model, { resolution })).toBeCloseTo(hd, 8);
+                expect(
+                    quote(model, { reference_audios: [referenceVideo] }),
+                ).toBeCloseTo(sdReference, 8);
+                expect(
+                    quote(model, { resolution, reference_images }),
+                ).toBeCloseTo(hdReference, 8);
+            } finally {
+                now.mockRestore();
+            }
+        },
+    );
 
     it.each([
         ["2026-12-20T12:00:00Z", 0.16],

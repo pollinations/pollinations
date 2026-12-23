@@ -859,10 +859,9 @@ export const portkeyConfig: PortkeyConfigMap = {
         createAlibabaModelConfig({
             model: "qwen3.7-plus",
             supportsMaxCompletionTokens: true,
-            responsesEndpoint:
-                "https://dashscope-intl.aliyuncs.com/compatible-mode/v1/responses",
-            responsesApiKeyBinding: "DASHSCOPE_API_KEY",
-            responsesDisableReasoningForForcedTools: true,
+            // No responsesEndpoint: Alibaba's Responses API leaves reasoning
+            // out of max_output_tokens and ignores reasoning levels, so
+            // /v1/responses goes through Chat.
             defaultOptions: { max_tokens: 64000 },
         }),
     "qwen/qwen3.7-max": () =>

@@ -1556,11 +1556,13 @@ const TEXT_BASE_SERVICES = {
             promptTextTokens: perMillion(0.1), // per 1M tokens
             promptCachedTokens: perMillion(0.01), // per 1M tokens
             promptCacheWriteTokens: perMillion(0.1), // per 1M tokens
-            promptAudioTokens: perMillion(0.1), // per 1M tokens
+            promptAudioTokens: perMillion(0.3), // per 1M tokens
             promptImageTokens: perMillion(0.1), // per 1M tokens
             promptVideoTokens: perMillion(0.1), // per 1M tokens
             completionTextTokens: perMillion(0.4), // per 1M tokens
         },
+        // Vercel counts audio as text tokens; only its receipt has the audio rate.
+        billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
         title: "Gemini 2.5 Flash Lite",
         description:
             "Ask everyday questions about photos, recordings, video, or text at low cost.",
@@ -1683,11 +1685,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Chutes FP4, including the 5.5% credit fee.
-            promptTextTokens: perMillion(0.032) * 1.055,
-            promptCachedTokens: perMillion(0.00864) * 1.055,
-            promptImageTokens: perMillion(0.032) * 1.055,
-            completionTextTokens: perMillion(0.117) * 1.055,
+            // OpenRouter Chutes FP4 (2026-12-23), including the 5.5% credit fee.
+            promptTextTokens: perMillion(0.04) * 1.055,
+            promptCachedTokens: perMillion(0.0108) * 1.055,
+            promptImageTokens: perMillion(0.04) * 1.055,
+            completionTextTokens: perMillion(0.146) * 1.055,
         },
         title: "Gemma 4 26B A4B",
         description:
@@ -1764,18 +1766,14 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter base Alibaba peak rates (00:00–14:00 UTC, 2026-09-23),
-            // including the account's 5.5% credit-purchase fee. Keep the
-            // deliberate peak-price quote; recorded cost uses the provider
-            // receipt, including its cheaper off-peak tariff.
+            // OpenRouter base Alibaba peak rates (00:00–14:00 UTC, verified
+            // 2026-12-23), including the account's 5.5% credit-purchase fee.
+            // Charges use the provider receipt, about half off-peak.
             promptTextTokens: perMillion(1.122) * 1.055,
             promptCachedTokens: perMillion(0.1122) * 1.055,
             completionTextTokens: perMillion(3.366) * 1.055,
         },
-        billing: {
-            resolveTotalCost: reportedTextCost(1.055),
-            priceFromUsage: true,
-        },
+        billing: { resolveTotalCost: reportedTextCost(1.055) },
         title: "DeepSeek V4 Pro 0813",
         description:
             "Work through difficult programming problems with room for extensive code and documentation.",
@@ -3966,10 +3964,11 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // Vercel AI Gateway list rates (2026-12-02), with no added fee.
-            promptTextTokens: perMillion(0.1),
-            promptCachedTokens: perMillion(0.01),
-            completionTextTokens: perMillion(0.5),
+            // Vercel AI Gateway rates (2026-12-23), with no added fee: a 50%
+            // promotion with no published end date; list is double.
+            promptTextTokens: perMillion(0.05),
+            promptCachedTokens: perMillion(0.005),
+            completionTextTokens: perMillion(0.25),
         },
         title: "SubQ Savant 1.4",
         description:
@@ -4079,12 +4078,6 @@ const TEXT_BASE_SERVICES = {
         },
         billing: {
             resolveTotalCost: reportedTextCost(1, "deepinfra"),
-            // Preserve the public quote from the previous Z.AI route.
-            priceFromUsage: {
-                promptTextTokens: perMillion(1.477),
-                promptCachedTokens: perMillion(0.2743),
-                completionTextTokens: perMillion(4.642),
-            },
         },
         title: "GLM-5.2",
         description:
@@ -4105,10 +4098,11 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-02").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Public rates. The Baseten receipt records its lower cache-read cost.
+        // Vercel's Baseten rates, verified 2026-12-23. The price stays on them
+        // when OpenRouter serves.
         cost: {
             promptTextTokens: perMillion(1.4),
-            promptCachedTokens: perMillion(0.26),
+            promptCachedTokens: perMillion(0.18),
             completionTextTokens: perMillion(4.4),
         },
         billing: {
@@ -4678,50 +4672,82 @@ const TEXT_BASE_SERVICES = {
             "qwen3p6-plus",
             "qwen-large",
         ],
-        provider: "openrouter",
+        provider: "alibaba",
         publisher: "Qwen",
         category: "text",
         addedDate: new Date("2026-06-12").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // OpenRouter's Alibaba endpoint, verified 2026-12-08. It raises all
-        // token rates at 256K prompt tokens. It folds image tokens into
-        // prompt tokens; the direct Alibaba fallback reports them separately
-        // at the same rate.
+        // Direct Alibaba (International), limited-time 20% off list, verified
+        // 2026-12-23. Implicit cache reads cost 20% of input, explicit 10%.
         cost: {
-            promptTextTokens: perMillion(0.2208) * 1.055,
-            promptCachedTokens: perMillion(0.0448) * 1.055,
-            promptCacheWriteTokens: perMillion(0.2752) * 1.055,
-            promptImageTokens: perMillion(0.2208) * 1.055,
-            completionTextTokens: perMillion(0.8808) * 1.055,
+            promptTextTokens: perMillion(0.32),
+            promptCachedTokens: perMillion(0.064),
+            promptCacheWriteTokens: perMillion(0.4),
+            promptImageTokens: perMillion(0.32),
+            completionTextTokens: perMillion(1.28),
         },
         ...defineCostVariants(
             {
                 long_context: {
-                    promptTextTokens: perMillion(0.6608) * 1.055,
-                    promptCachedTokens: perMillion(0.1328) * 1.055,
-                    promptCacheWriteTokens: perMillion(0.8256) * 1.055,
-                    promptImageTokens: perMillion(0.6608) * 1.055,
-                    completionTextTokens: perMillion(2.6408) * 1.055,
+                    promptTextTokens: perMillion(0.96),
+                    promptCachedTokens: perMillion(0.192),
+                    promptCacheWriteTokens: perMillion(1.2),
+                    promptImageTokens: perMillion(0.96),
+                    completionTextTokens: perMillion(3.84),
+                },
+                explicit_cache: { promptCachedTokens: perMillion(0.032) },
+                long_context_explicit_cache: {
+                    promptTextTokens: perMillion(0.96),
+                    promptCachedTokens: perMillion(0.096),
+                    promptCacheWriteTokens: perMillion(1.2),
+                    promptImageTokens: perMillion(0.96),
+                    completionTextTokens: perMillion(3.84),
                 },
             },
-            longContextAtLeast(256_000),
+            (context) => {
+                const tier = longContextAbove(256_000)(context);
+                if (!context.input?.hasExplicitCacheHit) return tier;
+                return tier ? "long_context_explicit_cache" : "explicit_cache";
+            },
             {
                 long_context: {
-                    label: "Long context (256K+)",
+                    label: "Long context (>256K)",
                     description:
-                        "At least 256,000 prompt tokens; the higher rates apply to the whole request.",
+                        "More than 256,000 prompt tokens; the higher rates apply to the whole request.",
+                },
+                explicit_cache: {
+                    label: "Explicit cache, ≤256K context",
+                    description:
+                        "Explicit-cache reads cost 10% of input; creation costs 125%.",
+                },
+                long_context_explicit_cache: {
+                    label: "Explicit cache, >256K context",
+                    description:
+                        ">256K rates with explicit-cache reads at 10% of input.",
                 },
             },
-            "<256K context",
+            "≤256K context, implicit/no cache",
             [
                 {
-                    "key": "context",
-                    "label": "Context",
-                    "unit": "tokens",
-                    "values": {
-                        "": "<256K",
-                        "long_context": "≥256K",
+                    key: "context",
+                    label: "Context",
+                    unit: "tokens",
+                    values: {
+                        "": "≤256K",
+                        long_context: ">256K",
+                        explicit_cache: "≤256K",
+                        long_context_explicit_cache: ">256K",
+                    },
+                },
+                {
+                    key: "cache",
+                    label: "Cache",
+                    values: {
+                        "": "Default",
+                        long_context: "Default",
+                        explicit_cache: "Explicit",
+                        long_context_explicit_cache: "Explicit",
                     },
                 },
             ],
@@ -4798,14 +4824,14 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Chutes FP8 route rates (2026-12-12), including the
+            // OpenRouter Chutes FP8 route rates (2026-12-23), including the
             // account's 5.5% credit-purchase fee. OpenRouter publishes one
             // prompt rate and no separate image/video rates.
-            promptTextTokens: perMillion(0.06) * 1.055,
-            promptCachedTokens: perMillion(0.01632) * 1.055,
-            promptImageTokens: perMillion(0.06) * 1.055,
-            promptVideoTokens: perMillion(0.06) * 1.055,
-            completionTextTokens: perMillion(1.25) * 1.055,
+            promptTextTokens: perMillion(0.075) * 1.055,
+            promptCachedTokens: perMillion(0.0204) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
+            promptVideoTokens: perMillion(0.075) * 1.055,
+            completionTextTokens: perMillion(1.56) * 1.055,
         },
         title: "Qwen3.8 27B",
         description:

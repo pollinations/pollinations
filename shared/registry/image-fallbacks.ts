@@ -1,6 +1,6 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import type { FallbackMap } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { flux31VideoCost, perMillion } from "./price-helpers";
 
 /**
  * Fallback routes for the image catalog, keyed by the model they serve and
@@ -86,16 +86,15 @@ export const IMAGE_FALLBACKS = {
         },
     },
     "black-forest-labs/flux-3.1-video": {
-        // OpenRouter high-tier launch rates plus its 5.5% fee (2026-12-09);
-        // list is double.
+        // OpenRouter high-tier list rates plus its 5.5% fee (2026-12-23).
         "black-forest-labs/flux-3.1-video:openrouter": {
             provider: "openrouter",
             paidOnly: true,
-            cost: { completionVideoSeconds: 0.06 * 1.055 },
+            cost: flux31VideoCost(0.12 * 1.055),
             costVariants: {
-                "1080p": { completionVideoSeconds: 0.11 * 1.055 },
-                reference: { completionVideoSeconds: 0.065 * 1.055 },
-                "1080p_reference": { completionVideoSeconds: 0.115 * 1.055 },
+                "1080p": flux31VideoCost(0.22 * 1.055),
+                reference: flux31VideoCost(0.13 * 1.055),
+                "1080p_reference": flux31VideoCost(0.23 * 1.055),
             },
         },
     },

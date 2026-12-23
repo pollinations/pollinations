@@ -3231,7 +3231,7 @@ fixtureTest(
         expect(response.headers.get("x-model-used")).toBe(
             "stability-ai/stable-audio-3",
         );
-        // a2a bills the same flat fee as text-to-audio ($0.26 = 1 unit).
+        // a2a bills the same flat fee as text-to-audio ($0.08 = 1 unit).
         expect(response.headers.get("x-usage-completion-audio-tokens")).toBe(
             "1",
         );

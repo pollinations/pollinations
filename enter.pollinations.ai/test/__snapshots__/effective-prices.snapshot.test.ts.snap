@@ -846,40 +846,40 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "black-forest-labs/flux-3.1-video": {
     "cost": {
-      "completionVideoSeconds": 0.06,
+      "completionVideoSeconds": 0.09,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.11,
+        "completionVideoSeconds": 0.165,
       },
       "1080p_reference": {
-        "completionVideoSeconds": 0.1192,
+        "completionVideoSeconds": 0.1725,
       },
       "reference": {
-        "completionVideoSeconds": 0.065,
+        "completionVideoSeconds": 0.0975,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.06,
+      "completionVideoSeconds": 0.09,
     },
   },
   "black-forest-labs/flux-3.1-video:openrouter": {
     "cost": {
-      "completionVideoSeconds": 0.0633,
+      "completionVideoSeconds": 0.09495,
     },
     "costVariants": {
       "1080p": {
-        "completionVideoSeconds": 0.11605,
+        "completionVideoSeconds": 0.174075,
       },
       "1080p_reference": {
-        "completionVideoSeconds": 0.121325,
+        "completionVideoSeconds": 0.1819875,
       },
       "reference": {
-        "completionVideoSeconds": 0.068575,
+        "completionVideoSeconds": 0.1028625,
       },
     },
     "price": {
-      "completionVideoSeconds": 0.0633,
+      "completionVideoSeconds": 0.09495,
     },
   },
   "black-forest-labs/flux.1-kontext-pro": {
@@ -1299,10 +1299,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "bytedance/seedream-5.0-pro": {
     "cost": {
-      "completionImageTokens": 0.035,
+      "completionImageTokens": 0.09,
     },
     "price": {
-      "completionImageTokens": 0.035,
+      "completionImageTokens": 0.09,
     },
   },
   "bytedance/seedream-5.0-pro:replicate": {
@@ -1709,7 +1709,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "google/gemini-2.5-flash-lite": {
     "cost": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -1718,7 +1718,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -1769,7 +1769,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "google/gemini-2.5-flash-lite:search:vercel": {
     "cost": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -1778,7 +1778,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -2664,16 +2664,16 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "google/gemma-4-26b-a4b-it": {
     "cost": {
-      "completionTextTokens": 0.000000123435,
-      "promptCachedTokens": 0.0000000091152,
-      "promptImageTokens": 0.00000003376,
-      "promptTextTokens": 0.00000003376,
+      "completionTextTokens": 0.00000015403,
+      "promptCachedTokens": 0.000000011394,
+      "promptImageTokens": 0.0000000422,
+      "promptTextTokens": 0.0000000422,
     },
     "price": {
-      "completionTextTokens": 0.000000123435,
-      "promptCachedTokens": 0.0000000091152,
-      "promptImageTokens": 0.00000003376,
-      "promptTextTokens": 0.00000003376,
+      "completionTextTokens": 0.00000015403,
+      "promptCachedTokens": 0.000000011394,
+      "promptImageTokens": 0.0000000422,
+      "promptTextTokens": 0.0000000422,
     },
   },
   "google/gemma-4-26b-a4b-it:deepinfra": {
@@ -6338,31 +6338,6 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "qwen/qwen3.7-plus": {
     "cost": {
-      "completionTextTokens": 0.000000929244,
-      "promptCacheWriteTokens": 0.000000290336,
-      "promptCachedTokens": 0.000000047264,
-      "promptImageTokens": 0.000000232944,
-      "promptTextTokens": 0.000000232944,
-    },
-    "costVariants": {
-      "long_context": {
-        "completionTextTokens": 0.000002786044,
-        "promptCacheWriteTokens": 0.000000871008,
-        "promptCachedTokens": 0.000000140104,
-        "promptImageTokens": 0.000000697144,
-        "promptTextTokens": 0.000000697144,
-      },
-    },
-    "price": {
-      "completionTextTokens": 0.000000929244,
-      "promptCacheWriteTokens": 0.000000290336,
-      "promptCachedTokens": 0.000000047264,
-      "promptImageTokens": 0.000000232944,
-      "promptTextTokens": 0.000000232944,
-    },
-  },
-  "qwen/qwen3.7-plus:alibaba": {
-    "cost": {
       "completionTextTokens": 0.00000128,
       "promptCacheWriteTokens": 0.0000004,
       "promptCachedTokens": 0.000000064,
@@ -6370,10 +6345,20 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000032,
     },
     "costVariants": {
+      "explicit_cache": {
+        "promptCachedTokens": 0.000000032,
+      },
       "long_context": {
         "completionTextTokens": 0.00000384,
         "promptCacheWriteTokens": 0.0000012,
         "promptCachedTokens": 0.000000192,
+        "promptImageTokens": 0.00000096,
+        "promptTextTokens": 0.00000096,
+      },
+      "long_context_explicit_cache": {
+        "completionTextTokens": 0.00000384,
+        "promptCacheWriteTokens": 0.0000012,
+        "promptCachedTokens": 0.000000096,
         "promptImageTokens": 0.00000096,
         "promptTextTokens": 0.00000096,
       },
@@ -6384,6 +6369,31 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptCachedTokens": 0.000000064,
       "promptImageTokens": 0.00000032,
       "promptTextTokens": 0.00000032,
+    },
+  },
+  "qwen/qwen3.7-plus:openrouter:alibaba": {
+    "cost": {
+      "completionTextTokens": 0.000001688,
+      "promptCacheWriteTokens": 0.0000005275,
+      "promptCachedTokens": 0.0000000844,
+      "promptImageTokens": 0.000000422,
+      "promptTextTokens": 0.000000422,
+    },
+    "costVariants": {
+      "long_context": {
+        "completionTextTokens": 0.000005064,
+        "promptCacheWriteTokens": 0.0000015825,
+        "promptCachedTokens": 0.0000002532,
+        "promptImageTokens": 0.000001266,
+        "promptTextTokens": 0.000001266,
+      },
+    },
+    "price": {
+      "completionTextTokens": 0.000001688,
+      "promptCacheWriteTokens": 0.0000005275,
+      "promptCachedTokens": 0.0000000844,
+      "promptImageTokens": 0.000000422,
+      "promptTextTokens": 0.000000422,
     },
   },
   "qwen/qwen3.8-2.4t-a95b": {
@@ -6400,18 +6410,18 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "qwen/qwen3.8-27b": {
     "cost": {
-      "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000000172176,
-      "promptImageTokens": 0.0000000633,
-      "promptTextTokens": 0.0000000633,
-      "promptVideoTokens": 0.0000000633,
+      "completionTextTokens": 0.0000016458,
+      "promptCachedTokens": 0.000000021522,
+      "promptImageTokens": 0.000000079125,
+      "promptTextTokens": 0.000000079125,
+      "promptVideoTokens": 0.000000079125,
     },
     "price": {
-      "completionTextTokens": 0.00000131875,
-      "promptCachedTokens": 0.0000000172176,
-      "promptImageTokens": 0.0000000633,
-      "promptTextTokens": 0.0000000633,
-      "promptVideoTokens": 0.0000000633,
+      "completionTextTokens": 0.0000016458,
+      "promptCachedTokens": 0.000000021522,
+      "promptImageTokens": 0.000000079125,
+      "promptTextTokens": 0.000000079125,
+      "promptVideoTokens": 0.000000079125,
     },
   },
   "qwen/qwen3.8-flash": {
@@ -6724,10 +6734,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "stability-ai/stable-audio-3": {
     "cost": {
-      "completionAudioTokens": 0.26,
+      "completionAudioTokens": 0.08,
     },
     "price": {
-      "completionAudioTokens": 0.26,
+      "completionAudioTokens": 0.08,
     },
   },
   "stability-ai/stable-audio-3-medium": {
@@ -6830,14 +6840,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "subquadratic/subq-savant-1.4": {
     "cost": {
-      "completionTextTokens": 0.0000005,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
+      "completionTextTokens": 0.00000025,
+      "promptCachedTokens": 0.000000005,
+      "promptTextTokens": 0.00000005,
     },
     "price": {
-      "completionTextTokens": 0.0000005,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
+      "completionTextTokens": 0.00000025,
+      "promptCachedTokens": 0.000000005,
+      "promptTextTokens": 0.00000005,
     },
   },
   "tencent/hy3": {
@@ -7413,9 +7423,9 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.0000005625,
     },
     "price": {
-      "completionTextTokens": 0.000004642,
-      "promptCachedTokens": 0.0000002743,
-      "promptTextTokens": 0.000001477,
+      "completionTextTokens": 0.0000018,
+      "promptCachedTokens": 0.000000105,
+      "promptTextTokens": 0.0000005625,
     },
   },
   "z-ai/glm-5.2:openrouter:z-ai-fp8": {
@@ -7497,12 +7507,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "z-ai/glm-5.4": {
     "cost": {
       "completionTextTokens": 0.0000044,
-      "promptCachedTokens": 0.00000026,
+      "promptCachedTokens": 0.00000018,
       "promptTextTokens": 0.0000014,
     },
     "price": {
       "completionTextTokens": 0.0000044,
-      "promptCachedTokens": 0.00000026,
+      "promptCachedTokens": 0.00000018,
       "promptTextTokens": 0.0000014,
     },
   },

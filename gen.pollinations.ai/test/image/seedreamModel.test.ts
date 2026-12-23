@@ -396,7 +396,7 @@ describe("seedreamReplicateModel - seedream5 5.0 Pro", () => {
             quotedBy: IMAGE_SERVICES["bytedance/seedream-5.0-pro"],
         });
         expect(billed.cost.totalCost).toBe(0.09);
-        expect(billed.price.totalPrice).toBe(0.035);
+        expect(billed.price.totalPrice).toBe(0.09);
     });
     it("posts to bytedance/seedream-5-pro with paid pro tracking label", async () => {
         const requests: ReplicateRequest[] = [];

@@ -1086,6 +1086,82 @@ describe("media.pollinations.ai", () => {
         );
         expect(unknownFeature.status).toBe(400);
 
+        const base64 = btoa(String.fromCharCode(...GPS_ORIENTATION_JPEG));
+        const stripped = await removeMetadata(GPS_ORIENTATION_JPEG, {
+            preserveOrientation: true,
+            preserveColorProfile: true,
+        });
+        const untypedMultipart = new FormData();
+        untypedMultipart.append(
+            "file",
+            new File([GPS_ORIENTATION_JPEG], "photo.bin", {
+                type: "application/octet-stream",
+            }),
+        );
+        const disguisedRequests = [
+            () =>
+                SELF.fetch(
+                    "https://media.pollinations.ai/upload?safe=privacy",
+                    {
+                        method: "POST",
+                        body: GPS_ORIENTATION_JPEG,
+                        headers: {
+                            Authorization: `Bearer ${VALID_KEY}`,
+                            "Content-Type": "application/octet-stream",
+                            "Content-Length": String(
+                                GPS_ORIENTATION_JPEG.length,
+                            ),
+                        },
+                    },
+                ),
+            () =>
+                SELF.fetch(
+                    "https://media.pollinations.ai/upload?safe=privacy",
+                    {
+                        method: "POST",
+                        body: untypedMultipart,
+                        headers: { Authorization: `Bearer ${VALID_KEY}` },
+                    },
+                ),
+            () =>
+                SELF.fetch(
+                    "https://media.pollinations.ai/upload?safe=privacy",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${VALID_KEY}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({ data: base64 }),
+                    },
+                ),
+            () =>
+                SELF.fetch(
+                    "https://media.pollinations.ai/upload?safe=privacy",
+                    {
+                        method: "POST",
+                        headers: {
+                            Authorization: `Bearer ${VALID_KEY}`,
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            data: `data:image/jpeg;base64,${base64}`,
+                            contentType: "application/octet-stream",
+                        }),
+                    },
+                ),
+        ];
+        for (const send of disguisedRequests) {
+            const res = await send();
+            expect(res.status).toBe(200);
+            expect(res.headers.get("X-Safety-Applied")).toBe("privacy");
+            const uploaded = (await res.json()) as UploadResponse;
+            const stored = await SELF.fetch(uploaded.url);
+            expect(new Uint8Array(await stored.arrayBuffer())).toEqual(
+                stripped.data,
+            );
+        }
+
         const oversized = await app.fetch(
             new Request("https://media.pollinations.ai/upload", {
                 method: "POST",

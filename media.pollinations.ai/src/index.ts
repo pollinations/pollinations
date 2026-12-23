@@ -4,6 +4,7 @@ import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
 import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
+import { detectImageMimeType } from "@shared/image-mime.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
     MEDIA_TYPES,
@@ -94,8 +95,74 @@ const DEFAULT_MAX_SIZE = 104857600; // 100 MB
 const MAX_BUFFERED_SIZE = 25 * 1024 * 1024;
 const MAX_PRIVACY_IMAGE_SIZE = 32 * 1024 * 1024;
 
+const IMAGE_SNIFF_BYTES = 32;
+
 function isImage(contentType: string): boolean {
     return contentType.toLowerCase().startsWith("image/");
+}
+
+function isImageBytes(bytes: Uint8Array | undefined): boolean {
+    return bytes !== undefined && detectImageMimeType(bytes) !== null;
+}
+
+function decodeBase64Prefix(base64Data: string): Uint8Array | undefined {
+    try {
+        const binary = atob(base64Data.trimStart().slice(0, 48));
+        const bytes = new Uint8Array(binary.length);
+        for (let i = 0; i < binary.length; i++) {
+            bytes[i] = binary.charCodeAt(i);
+        }
+        return bytes;
+    } catch {
+        return undefined;
+    }
+}
+
+async function peekStreamHead(
+    source: ReadableStream<Uint8Array>,
+    maxBytes = IMAGE_SNIFF_BYTES,
+): Promise<{ head: Uint8Array; stream: ReadableStream<Uint8Array> }> {
+    const reader = source.getReader();
+    const chunks: Uint8Array[] = [];
+    let total = 0;
+    let done = false;
+    while (total < maxBytes) {
+        const result = await reader.read();
+        if (result.done) {
+            done = true;
+            break;
+        }
+        chunks.push(result.value);
+        total += result.value.byteLength;
+    }
+    const head = new Uint8Array(Math.min(total, maxBytes));
+    let offset = 0;
+    for (const chunk of chunks) {
+        const remaining = head.byteLength - offset;
+        if (remaining <= 0) break;
+        head.set(chunk.subarray(0, remaining), offset);
+        offset += Math.min(chunk.byteLength, remaining);
+    }
+    const stream = new ReadableStream<Uint8Array>({
+        start(controller) {
+            for (const chunk of chunks) {
+                controller.enqueue(chunk);
+            }
+            if (done) controller.close();
+        },
+        async pull(controller) {
+            const result = await reader.read();
+            if (result.done) {
+                controller.close();
+                return;
+            }
+            controller.enqueue(result.value);
+        },
+        cancel(reason) {
+            return reader.cancel(reason);
+        },
+    });
+    return { head, stream };
 }
 
 async function stripImageMetadata(bytes: Uint8Array): Promise<Uint8Array> {
@@ -768,8 +835,16 @@ api.post(
 
             let body: ReadableStream<Uint8Array> = c.req.raw.body;
             let bodySize = size;
-            if (privacyRequested && isImage(requestContentType)) {
+            let shouldStripPrivacy =
+                privacyRequested && isImage(requestContentType);
+            if (privacyRequested && !shouldStripPrivacy) {
+                const peeked = await peekStreamHead(c.req.raw.body);
+                body = peeked.stream;
+                shouldStripPrivacy = isImageBytes(peeked.head);
+            }
+            if (shouldStripPrivacy) {
                 if (size > MAX_PRIVACY_IMAGE_SIZE) {
+                    await body.cancel().catch(() => {});
                     return c.json(
                         fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),
                         413,
@@ -778,7 +853,7 @@ api.post(
                 let cleaned: Uint8Array;
                 try {
                     cleaned = await stripImageMetadata(
-                        new Uint8Array(await c.req.raw.arrayBuffer()),
+                        new Uint8Array(await new Response(body).arrayBuffer()),
                     );
                 } catch {
                     return c.json(
@@ -918,7 +993,8 @@ api.post(
                     "application/octet-stream";
                 if (
                     privacyRequested &&
-                    isImage(contentType) &&
+                    (isImage(contentType) ||
+                        isImageBytes(decodeBase64Prefix(base64Data))) &&
                     base64Data.length >
                         Math.ceil((MAX_PRIVACY_IMAGE_SIZE * 4) / 3)
                 ) {
@@ -997,7 +1073,19 @@ api.post(
                     ? UNCACHED_CACHE_CONTROL
                     : DELETABLE_CACHE_CONTROL;
 
-            if (privacyRequested && isImage(contentType)) {
+            const uploadHead = fileBuffer
+                ? new Uint8Array(
+                      fileBuffer,
+                      0,
+                      Math.min(IMAGE_SNIFF_BYTES, fileBuffer.byteLength),
+                  )
+                : stagedUpload?.bytes
+                  ? stagedUpload.bytes.subarray(0, IMAGE_SNIFF_BYTES)
+                  : stagedUpload?.head;
+            if (
+                privacyRequested &&
+                (isImage(contentType) || isImageBytes(uploadHead))
+            ) {
                 if (fileSize > MAX_PRIVACY_IMAGE_SIZE) {
                     return c.json(
                         fileTooLargeError(MAX_PRIVACY_IMAGE_SIZE),

@@ -4105,10 +4105,11 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-12-02").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
-        // Public rates. The Baseten receipt records its lower cache-read cost.
+        // Vercel's Baseten rates, verified 2026-12-23. The price stays on them
+        // when OpenRouter serves.
         cost: {
             promptTextTokens: perMillion(1.4),
-            promptCachedTokens: perMillion(0.26),
+            promptCachedTokens: perMillion(0.18),
             completionTextTokens: perMillion(4.4),
         },
         billing: {

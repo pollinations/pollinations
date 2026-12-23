@@ -20,7 +20,7 @@ column. `/stats/*` responses are cached for 5 minutes.
 
 `/models/status` windows longer than 24 hours (`minutes > 1440`) and all
 `/stats/weekly_health_stats` requests share a limit of **5 requests per minute**
-per client IP at each edge location. On HTTP 429, wait for the number of
+per IPv4 address or IPv6 /64 at each edge location. On HTTP 429, wait for the number of
 seconds in the `Retry-After` header before retrying.
 
 ```bash

@@ -1276,6 +1276,7 @@ describe("model status", () => {
             expect(response.status).toBe(429);
             expect(response.headers.get("Retry-After")).toBe("60");
         }
+        expect((await request(weekly, "::ffff:192.0.2.41")).status).toBe(429);
         expect(upstream).toHaveBeenCalledTimes(5);
         for (const path of [
             status,
@@ -1285,6 +1286,23 @@ describe("model status", () => {
             expect((await request(path)).status).toBe(200);
         }
         expect((await request(weekly, "192.0.2.42")).status).toBe(200);
+    });
+
+    it("shares the health limit within an IPv6 /64 and keeps adjacent networks separate", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+        const request = (ip: string) =>
+            fetchWorker("/models/status?minutes=10080", env, {
+                headers: { "CF-Connecting-IP": ip },
+            });
+
+        for (let i = 0; i < 5; i++) {
+            expect((await request("2001:db8:1:2::1")).status).toBe(200);
+        }
+        expect((await request("2001:db8:1:2::2")).status).toBe(429);
+        expect((await request("2001:db8:1:3::1")).status).toBe(200);
+        expect(upstream).toHaveBeenCalledTimes(6);
     });
 
     it.each(["all", "regular"])(

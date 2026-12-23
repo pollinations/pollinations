@@ -1,4 +1,8 @@
-import { clientBucket } from "@shared/client-ip.ts";
+import {
+    clientBucket,
+    rateLimitAddress,
+    stripIPv4MappedPrefix,
+} from "@shared/client-ip.ts";
 import { COMMUNITY_MODEL_PREFIX } from "@shared/community-endpoints.ts";
 import type { ModelHealthRow } from "@shared/model-health.ts";
 import { limit } from "@shared/rate-limit.ts";
@@ -13,12 +17,13 @@ import {
 
 function limitHealth(c: Context<Env>) {
     const client = clientBucket(c.req.raw.headers) ?? "unknown";
-    return limit(c, "HEALTH_RATE_LIMITER", client, 60);
+    const key = rateLimitAddress(stripIPv4MappedPrefix(client));
+    return limit(c, "HEALTH_RATE_LIMITER", key, 60);
 }
 
 const healthRateLimit = {
     description:
-        "Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per client IP at each edge location.",
+        "Requests to /models/status with minutes > 1440 and all /stats/weekly_health_stats requests share a limit of 5 per minute per IPv4 address or IPv6 /64 at each edge location.",
     headers: {
         "Retry-After": {
             description: "Seconds to wait before retrying.",

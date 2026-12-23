@@ -1,8 +1,12 @@
-import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
+import {
+    CreateChatCompletionRequestSchema,
+    CreateResponseRequestSchema,
+} from "@shared/schemas/openai.ts";
 import { describe, expect, it } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
 import { portkeyConfig } from "../../../src/text/configs/modelConfigs.js";
 import { getChatRequestData } from "../../../src/text/requestUtils.js";
+import { responsesToChatRequest } from "../../../src/text/responses/adaptedChat.js";
 import { processParameters } from "../../../src/text/transforms/parameterProcessor.js";
 import {
     omitParameters,
@@ -438,5 +442,53 @@ describe("processParameters", () => {
             modelDef,
         };
         expect(processParameters(messages, options).options).toEqual(options);
+    });
+});
+
+describe("Qwen3.7 Plus reasoning on Alibaba", () => {
+    it.each([
+        [{ reasoning: { enabled: false } }, "none", undefined],
+        [{ reasoning: { enabled: false, effort: "high" } }, "none", undefined],
+        [
+            { reasoning_effort: "high", reasoning: { enabled: false } },
+            "none",
+            undefined,
+        ],
+        [{ reasoning: { effort: "high" } }, "high", undefined],
+        [{ reasoning: { effort: "max" } }, "xhigh", undefined],
+        [{ reasoning: { max_tokens: 64 } }, undefined, 64],
+        // Alibaba rejects these levels when the limit is under their budget.
+        [{ reasoning: { effort: "low" }, max_tokens: 3000 }, "low", 600],
+        [
+            { reasoning_effort: "medium", max_completion_tokens: 3000 },
+            "medium",
+            1500,
+        ],
+        [{ reasoning_effort: "low" }, "low", undefined],
+        [{ max_tokens: 3000 }, undefined, undefined],
+    ])("translates %j", async (request, effort, budget) => {
+        const transform = findModelByName("qwen/qwen3.7-plus")?.transform;
+        if (!transform) throw new Error("expected catalog transform");
+        const { options } = await transform(messages, {
+            model: "qwen/qwen3.7-plus",
+            ...request,
+        });
+        expect(options.reasoning_effort).toBe(effort);
+        expect(options.thinking_budget).toBe(budget);
+    });
+
+    it("keeps reasoning off through Responses when a level is also sent", async () => {
+        const model = "qwen/qwen3.7-plus";
+        const { messages: chat, ...request } = responsesToChatRequest(
+            CreateResponseRequestSchema.parse({
+                model,
+                input: "Hello",
+                reasoning: { enabled: false, effort: "high" },
+            }),
+        );
+        const transform = findModelByName(model)?.transform;
+        if (!transform) throw new Error("expected catalog transform");
+        const { options } = await transform(chat, request);
+        expect(options.reasoning_effort).toBe("none");
     });
 });

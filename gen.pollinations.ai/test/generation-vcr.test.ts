@@ -101,6 +101,7 @@ function createGenerationMocks() {
         "azure-gpt-image-2-eastus2-test-key";
     env.OPENAI_API_KEY = "openai-test-key";
     env.OPENROUTER_API_KEY = "openrouter-test-key";
+    env.DASHSCOPE_API_KEY = "test-dashscope-key";
     env.AZURE_MYCELI_PROD_API_KEY = "azure-test-key";
     env.AZURE_MYCELI_PROD_EASTUS_B_API_KEY = "azure-test-key";
     env.DEEPINFRA_API_KEY = "deepinfra-test-key";
@@ -252,6 +253,14 @@ function createGenerationMocks() {
         }
         return Response.json(response);
     };
+    const chatOrResponsesHandler = async (request: Request) => {
+        if (!new URL(request.url).pathname.endsWith("/chat/completions"))
+            return responsesHandler(request);
+        portkeyState.requests.push(
+            (await request.clone().json()) as Record<string, unknown>,
+        );
+        return fakePortkeyResponse(request);
+    };
     const gptImageState: {
         azureStatus: number;
         openAIRequests: Record<string, unknown>[];
@@ -383,26 +392,11 @@ function createGenerationMocks() {
         responsesDirect: {
             state: responsesState,
             handlerMap: {
-                "openrouter.ai": async (request) => {
-                    if (
-                        !new URL(request.url).pathname.endsWith(
-                            "/chat/completions",
-                        )
-                    )
-                        return responsesHandler(request);
-                    portkeyState.requests.push(
-                        (await request.clone().json()) as Record<
-                            string,
-                            unknown
-                        >,
-                    );
-                    return fakePortkeyResponse(request);
-                },
+                "openrouter.ai": chatOrResponsesHandler,
                 "myceli-prod-eastus.openai.azure.com": responsesHandler,
                 "myceli-prod-eastus-b.openai.azure.com": responsesHandler,
                 "api.perplexity.ai": responsesHandler,
-                // Qwen3.7 Plus falls back to Alibaba direct.
-                "dashscope-intl.aliyuncs.com": responsesHandler,
+                "dashscope-intl.aliyuncs.com": chatOrResponsesHandler,
             },
             reset: () => {
                 responsesState.requests = [];
@@ -873,13 +867,6 @@ function usageHeaders(headers: Record<string, string>) {
         "content-type": "application/json; charset=utf-8",
         ...headers,
     };
-}
-
-function withAlibabaFallbackKey() {
-    return withInlineGenerationCoordinator({
-        ...env,
-        DASHSCOPE_API_KEY: "test-dashscope-key",
-    } as unknown as CloudflareBindings);
 }
 
 async function fetchWorker(
@@ -1788,7 +1775,7 @@ test.for(["/v1/chat/completions", "/v1/responses"])(
             body: JSON.stringify({
                 stream: true,
                 ...(path === "/v1/responses"
-                    ? { model: "qwen/qwen3.7-plus", input: prompt }
+                    ? { model: "qwen/qwen3.8-flash", input: prompt }
                     : {
                           model: "openai/gpt-5-nano",
                           messages: [{ role: "user", content: prompt }],
@@ -2186,7 +2173,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "direct responses json",
             text: {
                 format: {
@@ -2206,7 +2193,7 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     });
 
     expect(response.status).toBe(200);
-    expect(response.headers.get("x-model-used")).toBe("qwen/qwen3.7-plus");
+    expect(response.headers.get("x-model-used")).toBe("qwen/qwen3.8-flash");
     expect(response.headers.get("x-usage-prompt-text-tokens")).toBe("9");
     expect(response.headers.get("x-usage-prompt-cached-tokens")).toBe("2");
     expect(response.headers.get("x-usage-prompt-cache-write-tokens")).toBe("1");
@@ -2224,13 +2211,13 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     expect(mocks.responsesDirect.state.requests).toHaveLength(1);
     expect(mocks.responsesDirect.state.requests[0]).toMatchObject({
         body: {
-            model: "qwen/qwen3.7-plus",
+            model: "qwen3.8-flash",
             input: "direct responses json",
             store: false,
             text: { format: { type: "json_schema" } },
             tools: [{ type: "function", name: "lookup" }],
         },
-        headers: { authorization: "Bearer openrouter-test-key" },
+        headers: { authorization: "Bearer test-dashscope-key" },
     });
     expect(mocks.responsesDirect.state.requests[0].body).not.toHaveProperty(
         "messages",
@@ -2238,8 +2225,8 @@ test("direct Responses JSON preserves protocol and bills once", async ({
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         eventType: "generate.text",
-        modelRequested: "qwen/qwen3.7-plus",
-        modelUsed: "qwen/qwen3.7-plus",
+        modelRequested: "qwen/qwen3.8-flash",
+        modelUsed: "qwen/qwen3.8-flash",
         tokenCountPromptText: 9,
         tokenCountPromptCached: 2,
         tokenCountPromptCacheWrite: 1,
@@ -2315,21 +2302,17 @@ test("direct Responses JSON rejects a successful envelope without usage", async 
     await mocks.enable("tinybird", "responsesDirect");
     mocks.responsesDirect.state.omitUsage = true;
 
-    const { response, wait } = await fetchWorker(
-        "/v1/responses",
-        {
-            method: "POST",
-            headers: {
-                "content-type": "application/json",
-                authorization: `Bearer ${paidApiKey}`,
-            },
-            body: JSON.stringify({
-                model: "qwen/qwen3.7-plus",
-                input: "missing usage must fail",
-            }),
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${paidApiKey}`,
         },
-        withAlibabaFallbackKey(),
-    );
+        body: JSON.stringify({
+            model: "qwen/qwen3.8-flash",
+            input: "missing usage must fail",
+        }),
+    });
 
     expect(response.status).toBe(502);
     await expect(response.json()).resolves.toMatchObject({
@@ -2363,7 +2346,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "direct responses stream",
             stream: true,
         }),
@@ -2379,7 +2362,7 @@ test("direct Responses SSE is unchanged and terminal usage bills once", async ({
     expect(mocks.responsesDirect.state.requests).toHaveLength(1);
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
-        modelUsed: "qwen/qwen3.7-plus",
+        modelUsed: "qwen/qwen3.8-flash",
         tokenCountPromptText: 9,
         tokenCountPromptCached: 2,
         tokenCountCompletionText: 4,
@@ -2405,7 +2388,7 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
             authorization: `Bearer ${caller.key}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "provider failure",
             stream: true,
         }),
@@ -2420,8 +2403,8 @@ test("direct Responses stream failure remains unbilled", async ({ mocks }) => {
     expect(mocks.tinybird.state.events).toHaveLength(1);
     expect(mocks.tinybird.state.events[0]).toMatchObject({
         responseStatus: 502,
-        modelRequested: "qwen/qwen3.7-plus",
-        modelUsed: "qwen/qwen3.7-plus",
+        modelRequested: "qwen/qwen3.8-flash",
+        modelUsed: "qwen/qwen3.8-flash",
         isBilledUsage: false,
         totalPrice: 0,
         errorResponseCode: "upstream_finish_reason_error",
@@ -2448,7 +2431,7 @@ test("Responses streaming without usage fails closed and remains unbilled", asyn
             authorization: `Bearer ${caller.key}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "missing Responses stream usage",
             stream: true,
         }),
@@ -2487,7 +2470,7 @@ test("direct Responses tracks terminal type supplied only by the SSE event field
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: "event field terminal",
             stream: true,
         }),
@@ -2511,22 +2494,18 @@ test("direct Responses rejects a non-SSE upstream before rewriting content-type"
     await mocks.enable("tinybird", "responsesDirect");
     mocks.responsesDirect.state.wrongStreamContentType = true;
 
-    const { response, wait } = await fetchWorker(
-        "/v1/responses",
-        {
-            method: "POST",
-            headers: {
-                "content-type": "application/json",
-                authorization: `Bearer ${paidApiKey}`,
-            },
-            body: JSON.stringify({
-                model: "qwen/qwen3.7-plus",
-                input: "wrong content type",
-                stream: true,
-            }),
+    const { response, wait } = await fetchWorker("/v1/responses", {
+        method: "POST",
+        headers: {
+            "content-type": "application/json",
+            authorization: `Bearer ${paidApiKey}`,
         },
-        withAlibabaFallbackKey(),
-    );
+        body: JSON.stringify({
+            model: "qwen/qwen3.8-flash",
+            input: "wrong content type",
+            stream: true,
+        }),
+    });
 
     expect(response.status).toBe(502);
     await expect(response.json()).resolves.toMatchObject({
@@ -2556,7 +2535,7 @@ test("direct Responses returns 400 for reusable input state", async ({
             authorization: `Bearer ${paidApiKey}`,
         },
         body: JSON.stringify({
-            model: "qwen/qwen3.7-plus",
+            model: "qwen/qwen3.8-flash",
             input: [{ type: "item_reference", id: "item_123" }],
         }),
     });

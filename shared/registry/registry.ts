@@ -254,6 +254,8 @@ export type ModelDefinition = {
     supportedParameters?: string[];
     reasoning?: boolean;
     search?: boolean;
+    /** False when search is available through a fallback only. */
+    primarySupportsSearch?: boolean;
     codeExecution?: boolean;
     contextLength?: number;
     voices?: string[];

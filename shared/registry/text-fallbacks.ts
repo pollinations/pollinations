@@ -1566,6 +1566,36 @@ export const TEXT_FALLBACKS = {
             },
         },
     },
+    "google/gemini-helium": {
+        "google/gemini-helium:google": {
+            provider: "google",
+            paidOnly: true,
+        },
+        "google/gemini-helium:openrouter:vertex-global": {
+            supportedParameters: CHAT_PARAMETERS.gemini35,
+            provider: "openrouter",
+            paidOnly: true,
+            priceMultiplier: 1,
+            addedDate: new Date("2026-12-18").getTime(),
+            // Global Vertex rates plus the OpenRouter fee. The receipt includes Exa search.
+            cost: {
+                promptTextTokens: perMillion(1.5) * 1.055,
+                promptCachedTokens: perMillion(0.075) * 1.055,
+                promptCacheWriteTokens: perMillion(1.5) * 1.055,
+                promptAudioTokens: perMillion(1.5) * 1.055,
+                promptImageTokens: perMillion(1.5) * 1.055,
+                promptVideoTokens: perMillion(1.5) * 1.055,
+                completionTextTokens: perMillion(7.5) * 1.055,
+            },
+            billing: {
+                ...openRouterGeminiBilling({
+                    searchCostPerThousandRequests: 7 * 1.055,
+                    storageCostPerMillionTokenHours: 1 * 1.055,
+                }),
+                resolveTotalCost: reportedTextCost(1.055),
+            },
+        },
+    },
     "google/gemini-4-neon": {
         "google/gemini-4-neon:openrouter:vertex-global": {
             supportedParameters: CHAT_PARAMETERS.gemini35,

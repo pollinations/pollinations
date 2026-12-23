@@ -67,6 +67,7 @@ for (const modern of [false, true])
                 "compare_versions",
                 "to_fraction",
                 "convert_number_base",
+                "roman_numeral",
                 "check_digit",
                 "integer_math",
                 "loan_payment",
@@ -1070,6 +1071,63 @@ test("convert_number_base rejects digits that do not exist in the source base", 
             JSON.stringify(args),
         );
     }
+});
+
+test("roman_numeral converts in both directions, subtractive pairs included", async (t) => {
+    const client = await clientFor(t);
+    for (const [value, roman] of [
+        [1, "I"],
+        [4, "IV"],
+        [9, "IX"],
+        [44, "XLIV"],
+        [99, "XCIX"],
+        [400, "CD"],
+        [944, "CMXLIV"],
+        [1994, "MCMXCIV"],
+        [2026, "MMXXVI"],
+        [3999, "MMMCMXCIX"],
+    ]) {
+        assert.deepEqual(
+            await call(client, "roman_numeral", { value }),
+            { value, roman },
+            `${value}`,
+        );
+        assert.deepEqual(
+            await call(client, "roman_numeral", { roman }),
+            { value, roman },
+            roman,
+        );
+    }
+    // Case is normalized, not significant.
+    assert.deepEqual(await call(client, "roman_numeral", { roman: "xiv" }), {
+        value: 14,
+        roman: "XIV",
+    });
+});
+
+test("roman_numeral rejects non-canonical spellings and out-of-range values", async (t) => {
+    const client = await clientFor(t);
+    for (const args of [
+        {},
+        { value: 14, roman: "XIV" },
+        { value: 0 },
+        { value: 4000 },
+        { value: 2.5 },
+        { roman: "" },
+        { roman: "IIII" },
+        { roman: "VV" },
+        { roman: "IC" },
+        { roman: "IL" },
+        { roman: "IXI" },
+        { roman: "MMMM" },
+        { roman: "ABC" },
+    ])
+        assert.equal(
+            (await client.callTool({ name: "roman_numeral", arguments: args }))
+                .isError,
+            true,
+            JSON.stringify(args),
+        );
 });
 
 test("check_digit validates published test numbers", async (t) => {

@@ -43,6 +43,8 @@ const VIDEO_FRAME_LIMITS = [
     ["bytedance/seedance-2.5-flash:openrouter", 2],
     ["bytedance/seedance-2.6", 2],
     ["bytedance/seedance-2.6:openrouter", 2],
+    ["bytedance/seedance-2.6-flash", 2],
+    ["bytedance/seedance-2.6-flash:openrouter", 2],
     ["alibaba/happyhorse-1.1", 1],
     ["kwaivgi/kling-v3.0-std", 2],
     ["kwaivgi/kling-v3.0-pro", 2],

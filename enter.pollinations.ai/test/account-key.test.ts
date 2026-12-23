@@ -306,7 +306,7 @@ test("mounted account routes look the key up once and keep their permissions", {
         });
     const allowed = await createApiKeyViaApi(accountToken, {
         name: "agents-reader",
-        accountPermissions: ["keys"],
+        accountPermissions: ["publish"],
     });
     const prepare = vi.spyOn(env.DB, "prepare");
     try {
@@ -320,6 +320,7 @@ test("mounted account routes look the key up once and keep their permissions", {
     }
     const refused = await createApiKeyViaApi(accountToken, {
         name: "agents-no-permission",
+        accountPermissions: ["keys", "machines"],
     });
     expect((await agents(refused.key)).status).toBe(403);
 });

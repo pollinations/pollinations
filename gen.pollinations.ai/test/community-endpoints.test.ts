@@ -8554,17 +8554,18 @@ fixtureTest(
 );
 
 fixtureTest(
-    "manages my-models through account API with a key that has account keys permission",
+    "manages my-models through account API with a key that has account publish permission",
     async () => {
         const ownerGithubUsername = `pk-${crypto.randomUUID().slice(0, 8)}`;
         const { key, userId } = await createTestApiKey({
-            accountPermissions: ["keys"],
+            accountPermissions: ["publish"],
             user: {
                 githubId: nextAllowedGithubId(),
                 githubUsername: ownerGithubUsername,
             },
         });
         const denied = await createTestApiKey({
+            accountPermissions: ["keys", "machines"],
             user: {
                 githubId: nextAllowedGithubId(),
                 githubUsername: `denied-${crypto.randomUUID().slice(0, 8)}`,

@@ -1403,7 +1403,7 @@ test("anyone can read the prices, and they match what gen charges", async () => 
 test("the pollinations templates come logged in with a key from enter's key API", async () => {
     const e2b = stubE2b();
     const owner = await createTestApiKey({
-        accountPermissions: ["profile", "usage", "machines", "keys"],
+        accountPermissions: ["profile", "usage", "machines", "publish", "keys"],
         user: { tierBalance: 10 },
     });
 
@@ -1445,6 +1445,33 @@ test("the pollinations templates come logged in with a key from enter's key API"
         sandboxID,
         largeID,
     ]);
+});
+
+test("a sandbox's login gets publish only when the create asks and the caller has it", async () => {
+    const e2b = stubE2b();
+    const body = { templateID: "pollinations", publish: true };
+    const owner = await createTestApiKey({
+        accountPermissions: ["machines", "publish", "keys"],
+        user: { tierBalance: 10 },
+    });
+    expect((await createSandbox(owner.key, body)).status).toBe(201);
+    const { apiKey } = JSON.parse(e2b.files[0].content);
+    expect(JSON.parse(apiKey).body.accountPermissions).toEqual([
+        "machines",
+        "publish",
+    ]);
+
+    // Without `keys` the box couldn't get a login, so it isn't created.
+    for (const missing of ["publish", "keys"]) {
+        const other = await createTestApiKey({
+            accountPermissions: ["machines", "publish", "keys"].filter(
+                (permission) => permission !== missing,
+            ),
+            user: { tierBalance: 10 },
+        });
+        expect((await createSandbox(other.key, body)).status).toBe(403);
+    }
+    expect(e2b.sandboxes).toHaveLength(1);
 });
 
 test("a caller with a budget logs the box in with its own permissions and a budget of 0", async () => {

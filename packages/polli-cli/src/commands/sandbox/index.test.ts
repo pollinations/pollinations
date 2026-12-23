@@ -177,6 +177,26 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
         );
     });
 
+    it("asks for a login that can publish with --publish", async () => {
+        const command = await prepare(
+            Response.json({ sandboxID: "created123" }),
+        );
+
+        await command.run("--publish");
+
+        expect(command.fetch).toHaveBeenCalledWith(
+            expect.stringContaining("/alpha/e2b/sandboxes"),
+            expect.objectContaining({
+                body: JSON.stringify({
+                    templateID: "pollinations",
+                    timeout: 600,
+                    autoPause: true,
+                    publish: true,
+                }),
+            }),
+        );
+    });
+
     it("asks for E2B's largest timeout with --timeout 0", async () => {
         const command = await prepare(
             Response.json({ sandboxID: "created123" }),
@@ -236,7 +256,7 @@ describe.each(["human", "json"] as const)("sandbox create (%s)", (mode) => {
 
         const { stderr } = command.output();
         expect(stderr).toContain(
-            'Run `polli auth login` again and tick "Run hosted sandboxes".',
+            'Run `polli auth login` again and tick "Run hosted sandboxes and manage sites".',
         );
         expect(stderr).toContain(`Or allow it for this login: ${grant}`);
         expect(stderr).not.toContain("403");

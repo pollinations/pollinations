@@ -2515,7 +2515,7 @@ export class Pollinations {
 
     /**
      * List your static sites and the account's site limits.
-     * Needs a key with the `machines` account permission.
+     * Needs a key with the `publish` or `machines` account permission.
      *
      * @example
      * ```ts

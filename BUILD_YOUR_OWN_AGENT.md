@@ -93,7 +93,7 @@ Example `code-agent.json`:
 
 Create it with `npx @pollinations/cli agents create --config code-agent.json`. Add `--visibility public` to publish after your account has community publisher access. The API stores the GitHub-derived listing fields, repository, and deployed commit SHA. It does not store the source code. The repository binding and model ID are fixed after creation; syncing refreshes the code, title, and description.
 
-To deploy the newest default-branch revision after a push, save an API key with `account:keys` as the repository secret `POLLINATIONS_API_KEY` and add this step to a GitHub Action (replace `AGENT_ID`):
+To deploy the newest default-branch revision after a push, save an API key with `account:publish` as the repository secret `POLLINATIONS_API_KEY` and add this step to a GitHub Action (replace `AGENT_ID`):
 
 ```yaml
 - run: |
@@ -174,4 +174,4 @@ npx @pollinations/cli agents delete <agent-id>
 
 Deleting an agent also deletes its model listing. Prompt-agent updates can change its runtime configuration and listing. Code-agent updates can change visibility and safety policy; `sync` deploys new code and refreshes GitHub metadata.
 
-The Account API exposes the same operations under `/account/agents`. API keys need the `account:keys` permission. See the [Community Agents API reference](https://gen.pollinations.ai/docs/tag/community-agents) for request and response schemas.
+The Account API exposes the same operations under `/account/agents`. API keys need the `account:publish` permission. See the [Community Agents API reference](https://gen.pollinations.ai/docs/tag/community-agents) for request and response schemas.

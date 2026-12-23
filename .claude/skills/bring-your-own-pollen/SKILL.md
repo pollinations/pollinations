@@ -70,7 +70,7 @@ https://enter.pollinations.ai/authorize
 Optional restrictions: `models=image,text` (or individual IDs),
 `budget=10` (spending cap in dollars, default 5, at most 10 from a link), `expiry=7` (days,
 default 7). The user can change these on the consent screen. A requested
-`keys` or `machines` scope starts unticked there; the user ticks it on purpose.
+`keys`, `machines` or `publish` scope starts unticked there; the user ticks it on purpose.
 
 Handle the callback — validate `state`, then exchange the single-use code
 (10-minute TTL). Send the same `client_id` as on the auth link, or none:
@@ -103,8 +103,9 @@ await fetch('https://gen.pollinations.ai/v1/chat/completions', {
 Generation needs **no scope** — spending is bounded by the `budget` and
 `expiry` the user approved. Scopes gate account data only:
 `profile` (name + email), `usage` (balance + usage), `keys` (account admin:
-list keys, create/edit/revoke keys within its own limits, manage agents and
-models; starts unticked).
+list keys, create/edit/revoke keys within its own limits, manage connectors),
+`machines` (hosted sandboxes and sites) and `publish` (agents, community models and
+sites, including private ones). The last three start unticked.
 
 ## Device flow — the headless path
 

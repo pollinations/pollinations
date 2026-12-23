@@ -371,7 +371,7 @@ describe("docs routes", () => {
                     get: {
                         tags: ["🧩 Community Models"],
                         description:
-                            "List invite-only community text models. API keys require `account:keys`.",
+                            "List invite-only community text models. API keys require `account:publish`.",
                     },
                 },
                 "/api/account/my-models/{id}/update": {
@@ -381,7 +381,7 @@ describe("docs routes", () => {
                     get: {
                         tags: ["🤖 Community Agents"],
                         description:
-                            "List managed agents. API keys require `account:keys`.",
+                            "List managed agents. API keys require `account:publish`.",
                     },
                 },
                 "/api/account/agents/{id}": {
@@ -648,13 +648,13 @@ describe("docs routes", () => {
         const myModelsGet = (
             schema.paths["/account/my-models"] as Record<string, unknown>
         )?.get as Record<string, unknown> | undefined;
-        expect(myModelsGet?.description).toContain("account:keys");
+        expect(myModelsGet?.description).toContain("account:publish");
         expect(myModelsGet?.tags).toEqual(["Community Models"]);
 
         const agentsGet = (
             schema.paths["/account/agents"] as Record<string, unknown>
         )?.get as Record<string, unknown> | undefined;
-        expect(agentsGet?.description).toContain("account:keys");
+        expect(agentsGet?.description).toContain("account:publish");
         expect(agentsGet?.tags).toEqual(["Community Agents"]);
 
         const integrationsGet = (

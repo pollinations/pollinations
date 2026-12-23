@@ -43,6 +43,7 @@ const accountPermissionLabels: Record<string, string> = {
     usage: "Usage",
     keys: "Admin",
     machines: "Machines",
+    publish: "Publish",
 };
 
 const KEY_TABS = [
@@ -332,8 +333,8 @@ export const ApiKeyList: FC<
                                         return permission === "keys" ? (
                                             <Tooltip
                                                 key={permission}
-                                                content="Manage keys, agents and models."
-                                                ariaLabel="Admin: Manage keys, agents and models."
+                                                content="Manage keys and connectors."
+                                                ariaLabel="Admin: Manage keys and connectors."
                                             >
                                                 {badge}
                                             </Tooltip>

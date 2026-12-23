@@ -16,21 +16,28 @@ export const accountPermissions = [
     {
         id: "keys",
         section: "account",
-        label: "Manage keys, agents and models",
+        label: "Manage keys and connectors",
     },
     {
         id: "machines",
         section: "tools",
-        label: "Run hosted sandboxes",
+        label: "Run hosted sandboxes and manage sites",
+    },
+    {
+        id: "publish",
+        section: "tools",
+        label: "Manage agents, models and sites",
     },
 ] as const;
 
-/**
- * Shown wherever a key can get `keys`. The keys it creates or changes stay
- * within its own limits; its agents and models don't.
- */
-export const keysPermissionWarning =
-    "Only allow this for apps you trust. It can create, change or revoke your keys, agents and models.";
+/** Shown wherever a key can get one of these permissions. */
+export const permissionWarnings: Partial<Record<string, string>> = {
+    // The keys it creates or changes stay within its own limits; its
+    // connectors don't.
+    keys: "Only allow this for apps you trust. It can create, change or revoke your keys and connectors.",
+    publish:
+        "Only allow this for apps you trust. It can edit and delete your agents, models and sites, including private ones.",
+};
 
 /** The same optional grants in dashboard keys and connection consent. */
 export function AccountPermissionsInput({
@@ -57,9 +64,9 @@ export function AccountPermissionsInput({
                 key={id}
                 checked={value?.includes(id) ?? false}
                 disabled={disabled}
-                details={id === "keys" ? keysPermissionWarning : undefined}
+                details={permissionWarnings[id]}
                 info={
-                    id === "keys" ? (
+                    permissionWarnings[id] ? (
                         <WarningIcon
                             className="ml-1.5 inline-block h-3.5 w-3.5 align-[-0.125em] text-intent-warning-text"
                             aria-hidden="true"

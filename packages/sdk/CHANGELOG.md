@@ -2,6 +2,16 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.66] - 2026-12-23
+
+### Changed
+
+- `AccountPermission` and `KeyAccountPermission` include the new `publish`
+  permission. It covers the account's agents, community models and sites.
+  Agents and community models needed `keys` before; existing keys with `keys`
+  also get `publish`. `listSites()`, `deploySite()` and `deleteSite()` accept
+  `publish` or `machines`.
+
 ## [5.1.0-alpha.64] - 2026-12-23
 
 ### Fixed

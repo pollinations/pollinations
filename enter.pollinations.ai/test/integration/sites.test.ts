@@ -8,7 +8,7 @@ import { site as siteTable } from "@shared/db/sites.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect } from "vitest";
-import { test } from "../fixtures.ts";
+import { createApiKeyViaApi, test } from "../fixtures.ts";
 
 const MiB = 1024 * 1024;
 const manifest = {
@@ -371,20 +371,76 @@ describe("/api/account/sites", () => {
         expect(await drizzle(env.DB).select().from(siteTable)).toEqual([]);
     });
 
-    test("API keys need account:machines", async ({ apiKey }) => {
-        const response = await sites(apiKey, "GET");
-        expect(response.status).toBe(403);
+    test("API keys need account:publish or account:machines", async ({
+        apiKey,
+    }) => {
         const { id } = await (
             await SELF.fetch("http://localhost:3000/api/account/key", {
                 headers: { Authorization: `Bearer ${apiKey}` },
             })
         ).json();
         // Enter links to its own origin, localhost in tests.
-        const grant = `http://localhost:3000/grant?id=${id}&permission=machines&ref=agent_grant`;
-        expect((await response.json()).error).toMatchObject({
-            message: `API key does not have 'account:machines' permission. Allow it at ${grant}`,
-            fixUrl: grant,
+        const grant = `http://localhost:3000/grant?id=${id}&permission=publish&ref=agent_grant`;
+        const refused = await Promise.all([
+            sites(apiKey, "GET"),
+            upload(apiKey, "my-site"),
+            sites(apiKey, "PUT", "/my-site", {
+                files: [{ file: "index.html", data: "hi" }],
+            }),
+            sites(apiKey, "DELETE", "/my-site"),
+        ]);
+        for (const response of refused) {
+            expect(response.status).toBe(403);
+            expect((await response.json()).error).toMatchObject({
+                message: `API key does not have 'account:publish' permission. Allow it at ${grant}`,
+                fixUrl: grant,
+            });
+        }
+    });
+
+    test("a key with only account:publish can use sites", async ({
+        accountToken,
+    }) => {
+        const { key } = await createApiKeyViaApi(accountToken, {
+            name: "publish-key",
+            accountPermissions: ["publish"],
         });
+        expect((await sites(key, "GET")).status).toBe(200);
+    });
+
+    // Sandbox logins have `machines`: they keep deploying sites.
+    test("a key with only account:machines manages sites, not agents or models", async ({
+        accountToken,
+    }) => {
+        fakeCloudflare();
+        const { key } = await createApiKeyViaApi(accountToken, {
+            name: "sandbox-key",
+            accountPermissions: ["machines"],
+        });
+        const deployed = await sites(key, "PUT", "/my-site", {
+            files: [{ file: "index.html", data: "hi" }],
+        });
+        expect(deployed.status).toBe(200);
+        expect((await sites(key, "GET")).status).toBe(200);
+        expect((await sites(key, "DELETE", "/my-site")).status).toBe(200);
+
+        for (const path of ["agents", "my-models"]) {
+            const refused = await Promise.all([
+                SELF.fetch(`http://localhost:3000/api/account/${path}`, {
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+                SELF.fetch(`http://localhost:3000/api/account/${path}/any-id`, {
+                    method: "DELETE",
+                    headers: { Authorization: `Bearer ${key}` },
+                }),
+            ]);
+            for (const response of refused) {
+                expect(response.status).toBe(403);
+                expect((await response.json()).error.message).toContain(
+                    "API key does not have 'account:publish' permission.",
+                );
+            }
+        }
     });
 
     test("a request without a valid key says where to get one", async () => {

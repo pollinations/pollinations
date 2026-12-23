@@ -23,7 +23,7 @@ import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import {
     accountPermissions,
-    keysPermissionWarning,
+    permissionWarnings,
 } from "../components/keys/account-permissions-input.tsx";
 import { KeySubject } from "../components/keys/key-subject.tsx";
 import { keyAllowsEntry } from "../components/keys/model-selection.ts";
@@ -347,8 +347,10 @@ function GrantPage() {
                     </Text>
                 </div>
             </Surface>
-            {permission === "keys" && (
-                <Alert intent="advisory">{keysPermissionWarning}</Alert>
+            {permission && permissionWarnings[permission] && (
+                <Alert intent="advisory">
+                    {permissionWarnings[permission]}
+                </Alert>
             )}
             {modelEntry && (
                 <Text size="sm">

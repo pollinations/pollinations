@@ -1064,7 +1064,12 @@ export interface DecisionResponse {
 // ============================================================================
 
 /** Account permission scopes */
-export type AccountPermission = "profile" | "usage" | "keys" | "machines";
+export type AccountPermission =
+    | "profile"
+    | "usage"
+    | "keys"
+    | "machines"
+    | "publish";
 
 /** Options for building a BYOP authorization URL */
 export interface AuthorizeOptions {
@@ -1310,7 +1315,7 @@ export interface AccountKey {
 }
 
 /** Key-scope permissions that can be granted on created keys. */
-export type KeyAccountPermission = "profile" | "usage" | "keys" | string;
+export type KeyAccountPermission = AccountPermission | string;
 
 /** Options for POST /account/keys */
 export interface CreateKeyOptions {

@@ -1389,8 +1389,8 @@ export class Pollinations {
      * for await (const event of pollinations.responsesStream({ input: 'Hi' })) {
      *   if (event.type === 'response.output_text.delta')
      *     process.stdout.write(event.delta);
-     *   if (event.type === 'response.completed')
-     *     console.log(event.response.usage);
+     *   if (event.type === 'response.completed' || event.type === 'response.incomplete')
+     *     console.log(event.response.status, event.response.usage);
      * }
      * ```
      */

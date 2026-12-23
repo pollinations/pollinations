@@ -36,7 +36,8 @@ const send = (res, status, body) => {
 /**
  * Fixed gen responses for POST /v1/chat/completions, picked by the last
  * message: "gen:<status>" answers that error, "gen:empty" an empty content,
- * "gen:length" a reply cut off at max_tokens,
+ * "gen:region" the provider's HTML 403 as gen passes it on, "gen:key" its JSON
+ * 403, "gen:length" a reply cut off at max_tokens,
  * "gen:echo" the request it got, "gen:notice" gen's 200 notice for a key
  * not allowed the model, "gen:stream-error" a stream that ends
  * with an error event, "gen:slow" waits 300 ms. Streams get SSE,
@@ -52,6 +53,25 @@ async function gen(req, res) {
     if (status) {
         return send(res, Number(status), {
             error: { message: `gen answered ${status}` },
+        });
+    }
+    if (prompt === "gen:region" || prompt === "gen:key") {
+        const upstreamBody =
+            prompt === "gen:region"
+                ? { "html-message": "<!DOCTYPE html><html>Forbidden</html>" }
+                : { error: { message: "Forbidden: <html>" } };
+        return send(res, 502, {
+            status: 502,
+            success: false,
+            error: {
+                code: "BAD_GATEWAY",
+                message: "403 Forbidden",
+                details: {
+                    name: "UpstreamError",
+                    upstreamStatus: 403,
+                    upstreamBody: JSON.stringify(upstreamBody),
+                },
+            },
         });
     }
     if (prompt === "gen:slow") await new Promise((r) => setTimeout(r, 300));

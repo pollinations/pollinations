@@ -1209,6 +1209,30 @@ test("a stream gen ends with an error is not stored, so an identical retry reach
     expect(retry.response.headers.get("x-cache")).not.toBe("HIT");
 });
 
+test("a region the provider blocks gets its own error; the provider's other 403s stay a busy gen", async () => {
+    for (const [path, method] of [
+        ["/gen:region", "GET"],
+        ["/gen:region?stream=true", "GET"],
+        ["/openaigen:region", "POST"],
+    ]) {
+        const blocked = await call(path, { method });
+        expect(blocked.response.status, path).toBe(502);
+        expect(blocked.response.headers.get("retry-after"), path).toBeNull();
+        expectGenError(
+            blocked.text,
+            502,
+            "BAD_GATEWAY",
+            "Classic text isn't available from your region right now. The current API at https://gen.pollinations.ai may work: get a Pollinations API key at https://enter.pollinations.ai/?ref=text",
+        );
+        expect(await storedAt(path, method), path).toBeNull();
+    }
+    for (const path of ["/gen:key", "/gen:502"]) {
+        const failed = await call(path);
+        expect(failed.response.status, path).toBe(503);
+        expectGenError(failed.text, 503, "SERVICE_UNAVAILABLE", AT_CAPACITY);
+    }
+});
+
 const BROWSER_ACCEPT =
     "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
 
@@ -1220,6 +1244,7 @@ test("a browser gets each error's page with its status and Retry-After; scripts 
         ["/gen:503", 503, "Busy right now"],
         ["/gen:500", 503, "Busy right now"],
         ["/gen:401", 500, "Something went wrong on our side"],
+        ["/gen:region", 502, "Not available from your region right now"],
         ["/hi?model=gpt-5", 404, "We don&#x27;t know that model"],
         ["/", 413, "That message is too long", long],
         ["/gen:length?json=true", 422, "The reply got too long"],

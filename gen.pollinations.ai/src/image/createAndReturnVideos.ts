@@ -213,10 +213,12 @@ export async function createAndReturnVideo(
             break;
         case "bytedance/seedance-2.5-flash":
         case "bytedance/seedance-2.6":
+        case "bytedance/seedance-2.6-flash":
             result = await callVercelSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5-flash:openrouter":
         case "bytedance/seedance-2.6:openrouter":
+        case "bytedance/seedance-2.6-flash:openrouter":
             result = await callOpenRouterSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5":

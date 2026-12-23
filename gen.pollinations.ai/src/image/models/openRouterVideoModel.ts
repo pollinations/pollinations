@@ -264,7 +264,7 @@ export function seedanceFlashShape(params: ImageParams) {
     };
 }
 
-/** Seedance 2.5 Flash and 2.6 through OpenRouter's ByteDance endpoint. */
+/** Seedance 2.5 Flash, 2.6 and 2.6 Flash through OpenRouter's ByteDance endpoint. */
 export async function callOpenRouterSeedanceAPI(
     prompt: string,
     safeParams: ImageParams,
@@ -274,7 +274,8 @@ export async function callOpenRouterSeedanceAPI(
     const explicitTask = task && task !== "auto" ? task : undefined;
     if (
         explicitTask &&
-        (model !== "bytedance/seedance-2.6" || explicitTask === "reference")
+        (!model.startsWith("bytedance/seedance-2.6") ||
+            explicitTask === "reference")
     ) {
         throw UpstreamError.fromProvider(400, {
             message: `${model} on OpenRouter cannot select task_type=${explicitTask}.`,

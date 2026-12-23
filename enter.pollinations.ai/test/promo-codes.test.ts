@@ -1,4 +1,5 @@
 import { env, SELF } from "cloudflare:test";
+import { signSessionToken } from "@shared/auth/session-token.ts";
 import { recordRewards } from "@shared/billing/rewards.ts";
 import * as schema from "@shared/db/better-auth.ts";
 import { eq } from "drizzle-orm";
@@ -163,6 +164,44 @@ test("a code stops paying out once its redemption limit is reached", async ({
     const response = await redeem(accountToken, code);
     expect(response.status).toBe(410);
     expect(await response.text()).toContain("fully redeemed");
+});
+
+test("simultaneous redemptions can't overshoot the limit", async () => {
+    const created = await createCode({
+        eventId: "hackathon-rush",
+        title: "Hackathon",
+        pollenAmount: 10,
+        maxRedemptions: 1,
+        expiresAt: inOneDay(),
+    });
+    const { code } = (await created.json()) as { code: string };
+
+    const db = drizzle(env.DB, { schema });
+    const ids = ["rush-0", "rush-1", "rush-2", "rush-3", "rush-4"];
+    await db.insert(schema.user).values(
+        ids.map((id, index) => ({
+            id,
+            name: id,
+            email: `${id}@example.com`,
+            githubId: 7_200_000 + index,
+        })),
+    );
+    const tokens = await Promise.all(
+        ids.map((id) => signSessionToken(env, id)),
+    );
+
+    const responses = await Promise.all(
+        tokens.map((token) => redeem(token, code)),
+    );
+    expect(responses.map((response) => response.status).sort()).toEqual([
+        200, 410, 410, 410, 410,
+    ]);
+    expect(
+        await db
+            .select()
+            .from(schema.rewards)
+            .where(eq(schema.rewards.questId, "promo:hackathon-rush")),
+    ).toHaveLength(1);
 });
 
 test("redeeming requires sign-in", async () => {

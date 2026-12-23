@@ -31,6 +31,7 @@ import { useModelMonitor } from "./hooks/useModelMonitor";
 import {
     computeHealthStatus,
     DEGRADED_5XX_PERCENT,
+    isGatewayRoute,
     migrateFavorites,
     modelKey,
     OFF_5XX_PERCENT,
@@ -77,6 +78,7 @@ const MODEL_TYPES = [
     { key: "text", title: "Text" },
     { key: "decision", title: "Decision" },
     { key: "embedding", title: "Embedding" },
+    { key: "safety", title: "Safety" },
 ];
 
 const MODEL_SCOPES = [
@@ -410,6 +412,7 @@ function RouteRow({ route, adminMode }) {
     const avgSec = route.avg_latency_ms ? route.avg_latency_ms / 1000 : null;
     const p95Sec = route.latency_p95_ms ? route.latency_p95_ms / 1000 : null;
     const status = computeHealthStatus(route);
+    const isGateway = isGatewayRoute(route);
     const isPrimary = !route.fallback_used;
 
     return (
@@ -419,10 +422,14 @@ function RouteRow({ route, adminMode }) {
             <TableCell className="w-full min-w-[16rem] max-w-0 overflow-hidden">
                 <div className="flex min-w-0 items-center gap-1.5 pl-4 text-micro">
                     <span className="text-theme-text-muted">
-                        {isPrimary ? "Primary" : "Fallback"}
+                        {isGateway
+                            ? "Gateway"
+                            : isPrimary
+                              ? "Primary"
+                              : "Fallback"}
                     </span>
                     <span className="truncate font-medium text-theme-text-strong">
-                        {route.model_used}
+                        {isGateway ? "Before provider call" : route.model_used}
                     </span>
                     {route.provider && (
                         <span className="truncate text-theme-text-muted">

@@ -6,7 +6,8 @@ import unittest.mock
 from fastapi.testclient import TestClient
 from PIL import Image
 
-import server
+with unittest.mock.patch.dict("os.environ", {"GPU_DIRECT_URL": "https://backup.test"}):
+    import server
 
 
 class MossServerTest(unittest.TestCase):
@@ -28,6 +29,17 @@ class MossServerTest(unittest.TestCase):
         server.pipe = self.orig_pipe
         server.generate_fn = self.orig_generate_fn
 
+    def test_backup_probe_checks_auth_and_readiness_without_generating(self):
+        path = "/generate/health"
+        headers = {"x-backend-token": "test-token"}
+        server.generate_fn = unittest.mock.Mock()
+        self.assertEqual(self.client.post(path).status_code, 403)
+        self.assertEqual(self.client.post(path, headers={"x-backend-token": "bad"}).status_code, 403)
+        self.assertEqual(self.client.post(path, headers=headers).status_code, 204)
+        server.pipe = None
+        self.assertEqual(self.client.post(path, headers=headers).status_code, 503)
+        server.generate_fn.assert_not_called()
+
     def test_rejects_missing_or_invalid_token(self) -> None:
         res = self.client.post("/generate", json={"prompts": ["cat"]})
         self.assertEqual(res.status_code, 403)
@@ -39,8 +51,20 @@ class MossServerTest(unittest.TestCase):
         )
         self.assertEqual(res.status_code, 403)
 
+    def test_accepts_either_token_during_rotation(self) -> None:
+        server.BACKEND_TOKEN = "new-token, test-token, "
+        body = {"prompts": ["cat"], "width": 256, "height": 256}
+        for token in ("new-token", "test-token"):
+            res = self.client.post("/generate", headers={"x-backend-token": token}, json=body)
+            self.assertEqual(res.status_code, 200)
+        for token in ("", "new-token, test-token"):
+            res = self.client.post("/generate", headers={"x-backend-token": token}, json=body)
+            self.assertEqual(res.status_code, 403)
+
     def test_health_returns_503_when_unloaded_and_200_when_loaded(self) -> None:
-        self.assertEqual(self.client.get("/health").status_code, 200)
+        res = self.client.get("/health")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json()["compile_transformer"], server.COMPILE_TRANSFORMER)
         server.pipe = None
         self.assertEqual(self.client.get("/health").status_code, 503)
 

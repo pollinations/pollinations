@@ -4,6 +4,7 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Env } from "../env.ts";
@@ -13,6 +14,8 @@ const GITHUB_KEYS_URL =
 const POLLINATIONS_SECRET_TYPE = "pollinations_api_key";
 // Match the public-key endpoint's one-minute freshness window.
 const PUBLIC_KEY_CACHE_MS = 60 * 1000;
+const GITHUB_KEYS_FETCH_TIMEOUT_MS = 10_000;
+const MAX_WEBHOOK_BODY_BYTES = 256 * 1024;
 
 const GithubPublicKeysSchema = z.object({
     public_keys: z.array(
@@ -47,8 +50,10 @@ async function getGithubPublicKey(keyId: string): Promise<string | undefined> {
             "User-Agent": "pollinations-enter",
             "X-GitHub-Api-Version": "2022-11-28",
         },
+        signal: AbortSignal.timeout(GITHUB_KEYS_FETCH_TIMEOUT_MS),
     });
     if (!response.ok) {
+        await response.body?.cancel();
         throw new HTTPException(503, {
             message: "Unable to verify GitHub signature",
         });
@@ -90,6 +95,10 @@ function hasValidSignature(
 
 export const githubSecretScanningRoutes = new Hono<Env>().post(
     "/github-secret-scanning",
+    bodyLimit({
+        maxSize: MAX_WEBHOOK_BODY_BYTES,
+        onError: (c) => c.json({ error: "Payload too large" }, 413),
+    }),
     async (c) => {
         const keyId = c.req.header("Github-Public-Key-Identifier");
         const signature = c.req.header("Github-Public-Key-Signature");

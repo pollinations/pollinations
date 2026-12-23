@@ -1,4 +1,5 @@
 TOKEN tinybird_ingest APPEND
+TOKEN tinybird_enter_append APPEND
 
 DESCRIPTION >
     Generated files an account removed from its Media library. app_id '' is

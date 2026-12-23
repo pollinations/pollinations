@@ -12,6 +12,12 @@ import {
 const SOURCE = "https://cdn.example.com/speech.mp3";
 const CONTEXT = { http: { authInfo: { token: "sk_test" } } };
 
+// Tools that fetch a source URL first check the key with gen.
+const withKeyCheck = (fetcher) => async (input, init) =>
+    String(input).endsWith("/account/key")
+        ? Response.json({ valid: true })
+        : fetcher(input, init);
+
 test("generateAudio forwards the emotion/style instruction to the API", async (t) => {
     const [, , shape, generateAudio] = audioTools.find(
         ([name]) => name === "generateAudio",
@@ -21,7 +27,7 @@ test("generateAudio forwards the emotion/style instruction to the API", async (t
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = withKeyCheck(async (input) => {
         capturedUrl = new URL(String(input));
         return new Response(null, {
             headers: {
@@ -29,7 +35,7 @@ test("generateAudio forwards the emotion/style instruction to the API", async (t
                 Link: '<https://media.pollinations.ai/abc.mp3>; rel="enclosure"',
             },
         });
-    };
+    });
 
     // The MCP server validates arguments against the tool schema first.
     const args = z.object(shape).parse({
@@ -48,7 +54,7 @@ test("transcribes public audio through the Pollinations API", async (t) => {
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input, init = {}) => {
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
         const url = String(input);
         calls.push({ url, init });
         if (url === SOURCE) {
@@ -72,7 +78,7 @@ test("transcribes public audio through the Pollinations API", async (t) => {
             });
         }
         throw new Error(`Unexpected URL: ${url}`);
-    };
+    });
 
     const result = await transcribeAudio(
         {
@@ -102,13 +108,14 @@ test("rejects private audio URLs before fetching", async (t) => {
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async () => {
+    globalThis.fetch = withKeyCheck(async () => {
         calls += 1;
         return new Response(new Uint8Array([1]));
-    };
+    });
 
     for (const source of [
         "https://127.0.0.1/audio.mp3",
+        "http://cdn.example.com/audio.mp3",
         "https://localhost./audio.mp3",
         "https://a.localhost./audio.mp3",
     ]) {
@@ -127,19 +134,110 @@ test("rejects redirecting audio URLs without following them", async (t) => {
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = withKeyCheck(async (input) => {
         calls.push(String(input));
         return new Response(null, {
             status: 302,
             headers: { Location: "https://127.0.0.1/audio.mp3" },
         });
-    };
+    });
 
     await assert.rejects(
         transcribeAudio({ source: SOURCE }, CONTEXT),
         /redirects/,
     );
     assert.deepEqual(calls, [SOURCE]);
+});
+
+test("refuses source audio over the tool's size limit before calling the gateway", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const MB = 1024 * 1024;
+    const chunk = new Uint8Array(MB);
+    const sources = {
+        // Declared too large: refused from the header.
+        "https://cdn.example.com/declared.mp3": () =>
+            new Response(chunk, {
+                headers: { "Content-Length": String(51 * MB) },
+            }),
+        // No length header: refused once the streamed bytes pass the cap.
+        "https://cdn.example.com/streamed.mp3": () => {
+            let sent = 0;
+            return new Response(
+                new ReadableStream({
+                    pull(controller) {
+                        sent += 1;
+                        if (sent > 55) controller.close();
+                        else controller.enqueue(chunk);
+                    },
+                }),
+            );
+        },
+        "https://cdn.example.com/large.mp3": () =>
+            new Response(chunk, {
+                headers: { "Content-Length": String(51 * MB) },
+            }),
+    };
+    const calls = [];
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
+        const url = String(input);
+        calls.push(url);
+        assert.ok(init.signal instanceof AbortSignal);
+        return sources[url]();
+    });
+
+    for (const source of [
+        "https://cdn.example.com/declared.mp3",
+        "https://cdn.example.com/streamed.mp3",
+    ]) {
+        await assert.rejects(
+            transcribeAudio({ source }, CONTEXT),
+            /50 MB or smaller/,
+        );
+    }
+    await assert.rejects(
+        isolateSpeech({ source: "https://cdn.example.com/large.mp3" }, CONTEXT),
+        /50 MB or smaller/,
+    );
+    assert.deepEqual(calls, Object.keys(sources));
+});
+
+test("uploads the source audio bytes and MIME type intact", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    let uploaded;
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
+        const url = String(input);
+        if (url === SOURCE) {
+            // One-byte views over larger buffers, as a network stream may deliver.
+            let next = 1;
+            return new Response(
+                new ReadableStream({
+                    pull(controller) {
+                        if (next > 3) return controller.close();
+                        const buffer = new Uint8Array(4096);
+                        buffer[0] = next++;
+                        controller.enqueue(buffer.subarray(0, 1));
+                    },
+                }),
+                { headers: { "Content-Type": "audio/mpeg;\tcharset=UTF-8" } },
+            );
+        }
+        uploaded = init.body.get("file");
+        return Response.json({ text: "ok" });
+    });
+
+    await transcribeAudio({ source: SOURCE }, CONTEXT);
+
+    assert.equal(uploaded.type, "audio/mpeg");
+    assert.deepEqual(
+        [...new Uint8Array(await uploaded.arrayBuffer())],
+        [1, 2, 3],
+    );
 });
 
 test("isolateSpeech posts the source audio and returns the gateway link", async (t) => {
@@ -151,7 +249,7 @@ test("isolateSpeech posts the source audio and returns the gateway link", async 
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input, init = {}) => {
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
         const url = String(input);
         calls.push({ url, init });
         if (url === SOURCE) {
@@ -172,7 +270,7 @@ test("isolateSpeech posts the source audio and returns the gateway link", async 
                 Link: '<https://media.pollinations.ai/speech.mp3>; rel="enclosure"',
             },
         });
-    };
+    });
 
     const args = z.object(shape).parse({
         source: SOURCE,
@@ -200,7 +298,7 @@ test("changeVoice sends the target voice and returns the gateway link", async (t
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input, init = {}) => {
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
         const url = String(input);
         calls.push({ url, init });
         if (url === SOURCE) {
@@ -215,7 +313,7 @@ test("changeVoice sends the target voice and returns the gateway link", async (t
                 Link: '<https://media.pollinations.ai/changed.mp3>; rel="enclosure"',
             },
         });
-    };
+    });
 
     const args = z.object(shape).parse({
         source: SOURCE,
@@ -242,7 +340,7 @@ test("separateStems sends the stem variation and returns the ZIP link", async (t
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input, init = {}) => {
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
         const url = String(input);
         calls.push({ url, init });
         if (url === SOURCE) {
@@ -262,7 +360,7 @@ test("separateStems sends the stem variation and returns the ZIP link", async (t
                 Link: '<https://media.pollinations.ai/stems>; rel="enclosure"',
             },
         });
-    };
+    });
 
     const args = z.object(shape).parse({
         source: SOURCE,
@@ -289,7 +387,7 @@ test("speech transforms fail when the gateway returns no stored link", async (t)
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input) => {
+    globalThis.fetch = withKeyCheck(async (input) => {
         if (String(input) === SOURCE) {
             return new Response(new Uint8Array([1]), {
                 headers: { "Content-Type": "audio/mpeg" },
@@ -299,7 +397,7 @@ test("speech transforms fail when the gateway returns no stored link", async (t)
         return new Response(new Uint8Array([1, 2, 3]), {
             headers: { "Content-Type": "audio/mpeg" },
         });
-    };
+    });
 
     await assert.rejects(
         isolateSpeech({ source: SOURCE }, CONTEXT),
@@ -324,7 +422,7 @@ test("transcribeAudio forwards response_format and returns srt as plain text", a
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input, init = {}) => {
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
         const url = String(input);
         calls.push({ url, init });
         if (url === SOURCE) {
@@ -335,7 +433,7 @@ test("transcribeAudio forwards response_format and returns srt as plain text", a
         return new Response("1\n00:00:00,000 --> 00:00:01,000\nHello\n", {
             headers: { "Content-Type": "text/plain" },
         });
-    };
+    });
 
     const result = await transcribeAudio(
         { source: SOURCE, response_format: "srt" },
@@ -352,7 +450,7 @@ test("transcribeAudio returns diarized JSON whole", async (t) => {
     t.after(() => {
         globalThis.fetch = originalFetch;
     });
-    globalThis.fetch = async (input, init = {}) => {
+    globalThis.fetch = withKeyCheck(async (input, init = {}) => {
         const url = String(input);
         calls.push({ url, init });
         if (url === SOURCE) {
@@ -368,7 +466,7 @@ test("transcribeAudio returns diarized JSON whole", async (t) => {
             segments: [{ speaker: "A", start: 0, end: 1.4, text: "hi there" }],
             usage: { type: "duration", seconds: 12.5 },
         });
-    };
+    });
 
     const result = await transcribeAudio(
         {
@@ -400,7 +498,7 @@ test("generateAudio with async=true returns the job id instead of waiting", asyn
         globalThis.fetch = originalFetch;
     });
     let seenPrefer;
-    globalThis.fetch = async (_input, init) => {
+    globalThis.fetch = withKeyCheck(async (_input, init) => {
         seenPrefer = init.headers.Prefer;
         return new Response(
             JSON.stringify({
@@ -413,10 +511,123 @@ test("generateAudio with async=true returns the job id instead of waiting", asyn
                 headers: { "Content-Type": "application/json" },
             },
         );
-    };
+    });
     const args = z.object(shape).parse({ text: "hello", async: true });
     const res = await generateAudio(args, CONTEXT);
     assert.equal(seenPrefer, "respond-async");
     assert.equal(res.content[0].type, "text");
     assert.match(res.content[0].text, /"status": "pending"/);
+});
+
+test("preserves the redirect diagnostic when source body cancellation fails", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const calls = [];
+    let cancellations = 0;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = withKeyCheck(async (input) => {
+        calls.push(String(input));
+        return new Response(
+            new ReadableStream({
+                cancel() {
+                    cancellations += 1;
+                    throw new Error("Source body cancellation failed");
+                },
+            }),
+            {
+                status: 302,
+                headers: { Location: "https://cdn.example.com/final.mp3" },
+            },
+        );
+    });
+
+    await assert.rejects(
+        transcribeAudio({ source: SOURCE }, CONTEXT),
+        /Source audio URL redirects/,
+    );
+    assert.deepEqual(calls, [SOURCE]);
+    assert.equal(cancellations, 1);
+});
+
+test("generateAudio forwards the video reference for sound effects", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const urls = [];
+    globalThis.fetch = withKeyCheck(async (input) => {
+        urls.push(new URL(String(input)));
+        return Response.json(
+            { id: "job_1", status: "pending", status_url: "u" },
+            { status: 202 },
+        );
+    });
+    const [, , shape, generateAudio] = audioTools.find(
+        ([name]) => name === "generateAudio",
+    );
+    const schema = z.object(shape);
+    const reference = "https://example.com/clip.mp4?version=2";
+    const params = {
+        text: "Sound effects",
+        model: "sonilo/sonilo-1.1-sfx",
+        async: true,
+    };
+    await generateAudio(
+        schema.parse({ ...params, reference_video: reference }),
+        CONTEXT,
+    );
+    assert.equal(urls[0].searchParams.get("reference_video"), reference);
+    await generateAudio(schema.parse(params), CONTEXT);
+    assert.equal(urls[1].searchParams.has("reference_video"), false);
+});
+
+test("transcribeAudio preserves explicit sampling temperature", async (t) => {
+    const originalFetch = globalThis.fetch;
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    const [, , shape, transcribe] = audioTools.find(
+        ([name]) => name === "transcribeAudio",
+    );
+    const schema = z.object(shape);
+    const temperatures = [];
+    globalThis.fetch = withKeyCheck(async (input, init) => {
+        if (String(input) === SOURCE) {
+            return new Response(new Uint8Array([1, 2, 3]));
+        }
+        temperatures.push(init.body.get("temperature"));
+        return Response.json({ text: "Hello" });
+    });
+    for (const temperature of [0, 0.5, 1, undefined]) {
+        await transcribe(
+            schema.parse({ source: SOURCE, temperature }),
+            CONTEXT,
+        );
+    }
+    assert.deepEqual(temperatures, ["0", "0.5", "1", null]);
+    for (const temperature of [-0.1, 1.1]) {
+        assert.equal(
+            schema.safeParse({ source: SOURCE, temperature }).success,
+            false,
+        );
+    }
+});
+
+test("fetches no source audio for an invalid key", async (t) => {
+    const originalFetch = globalThis.fetch;
+    const fetched = [];
+    t.after(() => {
+        globalThis.fetch = originalFetch;
+    });
+    globalThis.fetch = async (input) => {
+        fetched.push(String(input));
+        return new Response("Invalid API key", { status: 401 });
+    };
+
+    for (const tool of [transcribeAudio, isolateSpeech]) {
+        await assert.rejects(tool({ source: SOURCE }, CONTEXT));
+    }
+    assert.ok(fetched.length === 2);
+    assert.ok(fetched.every((url) => url.endsWith("/account/key")));
 });

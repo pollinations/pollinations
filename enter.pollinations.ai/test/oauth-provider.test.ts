@@ -4,8 +4,13 @@ import * as schema from "@shared/db/better-auth.ts";
 import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
+import staging from "../../operations/infrastructure/staging/worker.ts";
 import { oauthSignInCallback } from "../frontend/src/lib/oauth-sign-in.ts";
-import { confirmDashboardAccount, test } from "./fixtures.ts";
+import {
+    confirmDashboardAccount,
+    signInWithProvider,
+    test,
+} from "./fixtures.ts";
 
 const BASE = "http://localhost:3000";
 const CLIENT_ID = "pk_vVa38CFt1R1gGScW";
@@ -212,6 +217,58 @@ describe("Better Auth OAuth Provider", () => {
         });
     });
 
+    // The GitHub session above reaches admin too; the role decides, not the provider.
+    test("a Google sign-in reaches the admin role", async ({ mocks }) => {
+        await mocks.enable("google", "tinybird");
+        const login = await signInWithProvider("google");
+        await drizzle(env.DB)
+            .update(schema.user)
+            .set({ role: "admin" })
+            .where(eq(schema.user.email, "test@example.com"));
+        expect((await completeFlow(login)).profile.role).toBe("admin");
+    });
+
+    test("the retired staging client cannot authorize", async ({
+        sessionToken,
+    }) => {
+        const response = await authorize(
+            sessionToken,
+            `${stagingOrigin}/auth/callback`,
+            "pk_internal_staging",
+        );
+        const redirect = new URL(response.headers.get("Location") || "", BASE);
+        expect(redirect.origin).toBe(new URL(BASE).origin);
+        expect(redirect.searchParams.get("error")).toBe("invalid_client");
+    });
+
+    test.for(["signed out", "expired"])(
+        "an admin token loses privileges once its issuing session is %s",
+        async (reason, { sessionToken }) => {
+            const db = drizzle(env.DB);
+            await db
+                .update(schema.user)
+                .set({ role: "admin" })
+                .where(eq(schema.user.email, "test@example.com"));
+            const { token, profile } = await completeFlow(sessionToken);
+            expect(profile.role).toBe("admin");
+            if (reason === "expired")
+                await db
+                    .update(schema.session)
+                    .set({ expiresAt: new Date(Date.now() - 1000) });
+            else await db.delete(schema.session);
+            const info = await SELF.fetch(`${BASE}/api/auth/oauth2/userinfo`, {
+                headers: { Authorization: `Bearer ${token.access_token}` },
+            });
+            // Sign-out clears the token's session, so it reads as a plain user.
+            // An expired session makes Better Auth reject the token itself.
+            if (reason === "expired") expect(info.status).toBe(401);
+            else {
+                expect(info.status).toBe(200);
+                expect(await info.json()).toMatchObject({ role: "user" });
+            }
+        },
+    );
+
     test("authenticates non-admins with a user role", async ({
         sessionToken,
     }) => {
@@ -225,90 +282,134 @@ describe("Better Auth OAuth Provider", () => {
     });
 });
 
-test("fresh GitHub sign-in resumes the signed OAuth request through the actual client plugin", async ({
-    mocks,
-}) => {
-    await mocks.enable("github", "tinybird");
-    const authorization = await authorize();
-    const loginPage = new URL(
-        authorization.headers.get("Location") || "",
-        BASE,
+const stagingOrigin = "https://pollinations.dev";
+function site(path: string, method = "GET") {
+    return staging.fetch(
+        new Request(new URL(path, stagingOrigin), { method }),
+        { WEBSITE: SELF },
     );
-    expect(loginPage.pathname).toBe("/app/sign-in");
-    const onRequest = oauthProviderClient().fetchPlugins[0].hooks.onRequest;
-    const context = {
-        method: "POST",
-        headers: new Headers({ "Content-Type": "application/json" }),
-        body: JSON.stringify({
-            provider: "github",
-            callbackURL: oauthSignInCallback(loginPage.toString()),
-        }),
-    };
-    vi.stubGlobal("window", { location: { search: loginPage.search } });
-    try {
-        await onRequest(context as Parameters<typeof onRequest>[0]);
-    } finally {
-        vi.unstubAllGlobals();
-    }
-    expect(JSON.parse(context.body).oauth_query).toContain("sig=");
-    const metadata = await SELF.fetch(
-        `${BASE}/api/auth/oauth2/public-client-prelogin`,
-        {
-            method: "POST",
-            headers: context.headers,
-            body: JSON.stringify({
-                client_id: CLIENT_ID,
-                oauth_query: JSON.parse(context.body).oauth_query,
-            }),
-        },
-    );
-    expect(metadata.status).toBe(200);
-    expect(await metadata.json()).toMatchObject({
-        client_name: "Pollinations Observability",
-    });
-    const tampered = await SELF.fetch(
-        `${BASE}/api/auth/oauth2/public-client-prelogin`,
-        {
-            method: "POST",
-            headers: context.headers,
-            body: JSON.stringify({
-                client_id: CLIENT_ID,
-                oauth_query: "sig=invalid",
-            }),
-        },
-    );
-    expect(tampered.status).toBe(400);
+}
 
-    const social = await SELF.fetch(`${BASE}/api/auth/sign-in/social`, {
-        method: "POST",
-        headers: context.headers,
-        body: context.body,
-    });
-    expect(social.status).toBe(200);
-    const signup = (await social.json()) as { url: string };
-    const callback = new URL(`${BASE}/api/auth/callback/github`);
-    callback.searchParams.set("code", "test-code");
-    callback.searchParams.set(
-        "state",
-        new URL(signup.url).searchParams.get("state") || "",
-    );
-    const completed = await SELF.fetch(callback, {
-        headers: {
-            Cookie: social.headers.get("Set-Cookie") || "",
-            Accept: "text/html",
-        },
-        redirect: "manual",
-    });
-    expect(completed.status).toBe(302);
-    // The provider plugin resumes the signed request inside the callback, so
-    // GitHub's return lands on the app with a code.
-    const app = new URL(completed.headers.get("Location") || "", BASE);
-    expect(app.origin + app.pathname).toBe(REDIRECT_URI);
-    expect(app.searchParams.get("state")).toBe("test-state");
-    expect(app.searchParams.get("code")).toBeTruthy();
-    const token = await exchangeCode(app.searchParams.get("code") || "");
-    expect(token.status).toBe(200);
+test("staging serves the site without OAuth and retires the team endpoints", async () => {
+    const robots = await site("/robots.txt");
+    expect(await robots.text()).toContain("Allow: /");
+    expect(robots.headers.get("x-robots-tag")).toContain("noindex");
+    for (const path of [
+        "/auth/login",
+        "/auth/enter",
+        "/auth/callback",
+        "/api/auth/ok",
+        "/_gate/login.js",
+        "https://other.pollinations.dev/",
+    ]) {
+        expect((await site(path)).status).toBe(404);
+    }
+    expect((await site("/", "POST")).status).toBe(404);
 });
+
+test("both private image URLs redirect only raster candidates to Enter", async () => {
+    const media = "https://media.pollinations.dev";
+    const id = "a".repeat(64);
+    for (const path of [`${media}/${id}`, `/media/${id}`]) {
+        for (const method of ["GET", "HEAD"]) {
+            const response = await site(`${path}?discard=1`, method);
+            expect(response.status).toBe(302);
+            expect(response.headers.get("location")).toBe(
+                `https://enter.pollinations.dev/api/account/media/${id}`,
+            );
+            expect(response.headers.has("set-cookie")).toBe(false);
+        }
+        expect((await site(path, "POST")).status).toBe(404);
+        expect((await site(`${path}.svg`)).status).toBe(404);
+    }
+    expect((await site(`${media}/auth/login`)).status).toBe(404);
+});
+
+test.for(["google", "github"] as const)(
+    "a %s sign-in resumes the signed OAuth request",
+    async (provider, { mocks }) => {
+        await mocks.enable(provider, "tinybird");
+        const authorization = await authorize();
+        const loginPage = new URL(
+            authorization.headers.get("Location") || "",
+            BASE,
+        );
+        expect(loginPage.pathname).toBe("/app/sign-in");
+        const onRequest = oauthProviderClient().fetchPlugins[0].hooks.onRequest;
+        const context = {
+            method: "POST",
+            headers: new Headers({ "Content-Type": "application/json" }),
+            body: JSON.stringify({
+                provider,
+                callbackURL: oauthSignInCallback(loginPage.toString()),
+            }),
+        };
+        vi.stubGlobal("window", { location: { search: loginPage.search } });
+        try {
+            await onRequest(context as Parameters<typeof onRequest>[0]);
+        } finally {
+            vi.unstubAllGlobals();
+        }
+        expect(JSON.parse(context.body).oauth_query).toContain("sig=");
+        const metadata = await SELF.fetch(
+            `${BASE}/api/auth/oauth2/public-client-prelogin`,
+            {
+                method: "POST",
+                headers: context.headers,
+                body: JSON.stringify({
+                    client_id: CLIENT_ID,
+                    oauth_query: JSON.parse(context.body).oauth_query,
+                }),
+            },
+        );
+        expect(metadata.status).toBe(200);
+        expect(await metadata.json()).toMatchObject({
+            client_name: "Pollinations Observability",
+        });
+        const tampered = await SELF.fetch(
+            `${BASE}/api/auth/oauth2/public-client-prelogin`,
+            {
+                method: "POST",
+                headers: context.headers,
+                body: JSON.stringify({
+                    client_id: CLIENT_ID,
+                    oauth_query: "sig=invalid",
+                }),
+            },
+        );
+        expect(tampered.status).toBe(400);
+
+        context.headers.set("Origin", BASE);
+        const social = await SELF.fetch(`${BASE}/api/auth/sign-in/social`, {
+            method: "POST",
+            headers: context.headers,
+            body: context.body,
+        });
+        expect(social.status).toBe(200);
+        const signup = (await social.json()) as { url: string };
+        const callback = new URL(`${BASE}/api/auth/callback/${provider}`);
+        callback.searchParams.set("code", "test-code");
+        callback.searchParams.set(
+            "state",
+            new URL(signup.url).searchParams.get("state") || "",
+        );
+        const completed = await SELF.fetch(callback, {
+            headers: {
+                Cookie: social.headers.get("Set-Cookie") || "",
+                Accept: "text/html",
+            },
+            redirect: "manual",
+        });
+        expect(completed.status).toBe(302);
+        // The provider plugin resumes the signed request inside the callback.
+        const app = new URL(completed.headers.get("Location") || "", BASE);
+        expect(app.origin + app.pathname).toBe(REDIRECT_URI);
+        expect(app.searchParams.get("state")).toBe("test-state");
+        expect(app.searchParams.get("code")).toBeTruthy();
+        const token = await exchangeCode(app.searchParams.get("code") || "");
+        expect(token.status).toBe(200);
+    },
+);
 
 for (const [app, clientId] of [
     ["kpi", "pk_Bxny9FSNDpousKqW"],

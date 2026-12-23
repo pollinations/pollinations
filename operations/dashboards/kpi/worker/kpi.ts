@@ -17,13 +17,13 @@ const FINISHED_WEEK_CACHE_TTL = 7 * 86400;
 // traffic classification in generation_events_classified, keeps serving old
 // results for up to FINISHED_WEEK_CACHE_TTL because a Worker redeploy does not
 // clear the cache — bump this in the same commit as the change.
-const TINYBIRD_CACHE_VERSION = "8";
+const TINYBIRD_CACHE_VERSION = "9";
 
 async function fetchTinybird(
     env: Env["Bindings"],
     pipe: string,
     params: Record<string, string | number> = {},
-    ttl = TINYBIRD_CACHE_TTL,
+    finishedWeek = false,
 ): Promise<{
     data: unknown[];
     error?: string;
@@ -45,6 +45,32 @@ async function fetchTinybird(
         return { data: json.data };
     }
 
+    const cacheAtEdge = (data: unknown[], ttl: number) =>
+        cache.put(
+            cacheKey,
+            Response.json(
+                { data },
+                {
+                    headers: { "Cache-Control": `public, max-age=${ttl}` },
+                },
+            ),
+        );
+
+    // Share finished weeks across locations without restarting their seven-day TTL.
+    const weeks = finishedWeek ? env.KPI_FINISHED_WEEKS : undefined;
+    if (weeks) {
+        const saved = await weeks
+            .get<{ data: unknown[]; expiresAt: number }>(cacheKey.url, "json")
+            .catch(() => null);
+        if (saved && Array.isArray(saved.data)) {
+            const remaining = saved.expiresAt - Math.floor(Date.now() / 1000);
+            if (remaining > 0 && remaining <= FINISHED_WEEK_CACHE_TTL) {
+                await cacheAtEdge(saved.data, remaining).catch(() => {});
+                return { data: saved.data };
+            }
+        }
+    }
+
     const headers = { Authorization: `Bearer ${env.TINYBIRD_READ_TOKEN}` };
 
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -52,13 +78,20 @@ async function fetchTinybird(
             const res = await fetch(url, { headers });
             if (res.ok) {
                 const json = (await res.json()) as { data: unknown[] };
-                // Cache successful responses at the edge
-                const cacheResponse = new Response(JSON.stringify(json), {
-                    headers: {
-                        "Cache-Control": `public, max-age=${ttl}`,
-                    },
-                });
-                await cache.put(cacheKey, cacheResponse);
+                if (!Array.isArray(json.data))
+                    throw new Error("Missing Tinybird data");
+                const ttl = finishedWeek
+                    ? FINISHED_WEEK_CACHE_TTL
+                    : TINYBIRD_CACHE_TTL;
+                const expiresAt = Math.floor(Date.now() / 1000) + ttl;
+                await Promise.allSettled([
+                    cacheAtEdge(json.data, ttl),
+                    weeks?.put(
+                        cacheKey.url,
+                        JSON.stringify({ data: json.data, expiresAt }),
+                        { expiration: expiresAt },
+                    ),
+                ]);
                 return { data: json.data };
             }
             const body = await res.text();
@@ -137,7 +170,7 @@ async function fetchTinybirdByWeek(
             env,
             pipe,
             { start_date: monday },
-            finished ? FINISHED_WEEK_CACHE_TTL : TINYBIRD_CACHE_TTL,
+            finished,
         );
         if (result.error) {
             errors.push(`${monday}: ${result.error}`);
@@ -154,26 +187,30 @@ export const kpiRoutes = new Hono<Env>();
 // Tinybird: Weekly registrations from the week of Oct 1, 2025, with running
 // account totals. Every week is read so the totals include older accounts; the
 // snapshot holds current accounts only, so deleted ones are not counted.
-// `banned` is the week's signups that are banned now.
+// `banned` and `held` are the week's signups that are banned or held now.
 kpiRoutes.get("/registrations", async (c) => {
     const result = await fetchTinybird(c.env, "kpi_registrations");
     if (result.error) return c.json({ error: result.error, data: [] }, 500);
     const firstWeek = getWeekStart(new Date(DATA_START_TIMESTAMP_SEC * 1000));
     let total = 0;
     let unbanned = 0;
+    let unheld = 0;
     const data = [];
     for (const row of result.data as Array<{
         week_start: string;
         registrations: number;
         banned: number;
+        held: number;
     }>) {
         total += row.registrations;
         unbanned += row.registrations - row.banned;
+        unheld += row.registrations - row.held;
         if (row.week_start < firstWeek) continue;
         data.push({
             ...row,
             total_accounts: total,
             unbanned_accounts: unbanned,
+            unheld_accounts: unheld,
         });
     }
     return c.json({ data });

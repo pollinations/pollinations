@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { withMcpUsageHeaders } from "./mcp-usage.ts";
+import { parseMcpUsageHeaders, withMcpUsageHeaders } from "./mcp-usage.ts";
 import { MCP_USAGE_HEADERS } from "./registry/mcp.ts";
 
 const receipt = {
@@ -47,5 +47,17 @@ describe("withMcpUsageHeaders", () => {
             tool: 42 as unknown as string,
         });
         expect(response.headers.get(MCP_USAGE_HEADERS.tool)).toBe("42");
+    });
+
+    it("writes a receipt Gen can parse for a blank tool name", () => {
+        for (const tool of ["", " ", "\n", [] as unknown as string]) {
+            const response = withMcpUsageHeaders(new Response("body"), {
+                ...receipt,
+                tool,
+            });
+            expect(parseMcpUsageHeaders(response.headers)?.tool).toBe(
+                "unknown",
+            );
+        }
     });
 });

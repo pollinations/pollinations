@@ -95,21 +95,30 @@ export {
     type MultiSelectProps,
 } from "./compositions/MultiSelect.tsx";
 export { NavItem, type NavItemProps } from "./compositions/NavItem.tsx";
+export { NoMatches, type NoMatchesProps } from "./compositions/NoMatches.tsx";
 export {
     OUTAGE_MESSAGE,
     OutageNotice,
     type OutageNoticeProps,
-    useOnline,
 } from "./compositions/OutageNotice.tsx";
 export {
     PeriodPicker,
     type PeriodPickerProps,
 } from "./compositions/PeriodPicker.tsx";
+export {
+    SearchInput,
+    type SearchInputProps,
+} from "./compositions/SearchInput.tsx";
 export { Section, type SectionProps } from "./compositions/Section.tsx";
 export {
     SocialCount,
     type SocialCountProps,
 } from "./compositions/SocialCount.tsx";
+export {
+    SortMenu,
+    type SortMenuProps,
+    type SortOption,
+} from "./compositions/SortMenu.tsx";
 export { StatCard, type StatCardProps } from "./compositions/StatCard.tsx";
 export {
     ToolCallDetails,
@@ -117,8 +126,13 @@ export {
     type ToolCallStatus,
 } from "./compositions/ToolCallDetails.tsx";
 export { UploadedFileTile } from "./compositions/UploadedMedia.tsx";
+export { VideoPlayer } from "./compositions/VideoPlayer.tsx";
+export { setColorMode, useColorMode } from "./hooks/use-color-mode.ts";
+export { useOnline } from "./hooks/use-online.ts";
+export { useScrollLock } from "./hooks/use-scroll-lock.ts";
 export { cn } from "./lib/cn-app.ts";
 export { formatCount } from "./lib/format-count.ts";
+export { matchesSearch } from "./lib/matches-search.ts";
 export {
     currentPeriod,
     getPeriodBucketKeys,
@@ -129,7 +143,6 @@ export {
     periodFromDate,
     periodToWindow,
 } from "./lib/period.ts";
-export { useScrollLock } from "./lib/use-scroll-lock.ts";
 export { BrandMark, type BrandMarkProps } from "./primitives/BrandMark.tsx";
 export {
     Button,
@@ -142,11 +155,7 @@ export {
 } from "./primitives/ButtonGroup.tsx";
 export { ChevronIcon } from "./primitives/ChevronIcon.tsx";
 export { Chip } from "./primitives/Chip.tsx";
-export {
-    ColorModeToggle,
-    setColorMode,
-    useColorMode,
-} from "./primitives/ColorModeToggle.tsx";
+export { ColorModeToggle } from "./primitives/ColorModeToggle.tsx";
 export {
     Dialog,
     DialogBody,

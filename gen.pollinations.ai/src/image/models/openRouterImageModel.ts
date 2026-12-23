@@ -197,10 +197,7 @@ function isTokenCount(value: unknown): value is number {
 function invalidOpenRouterImageUsage(
     usage: OpenRouterImageUsage | undefined,
 ): never {
-    logError(
-        "OpenRouter returned invalid image billing usage:",
-        JSON.stringify(usage),
-    );
+    logError("OpenRouter returned invalid image billing usage");
     throw UpstreamError.fromProvider(502, {
         message: "OpenRouter returned invalid image billing usage",
         responseBody: JSON.stringify(usage),
@@ -412,7 +409,6 @@ export async function callOpenRouterSeedreamProAPI(
 
     logOps("Seedream 4.5 Pro generation complete", {
         referenceImages: safeParams.image.length,
-        providerUsage: data.usage,
     });
 
     return {
@@ -758,7 +754,6 @@ export async function callOpenRouterGrokImagineImage2API(
 
     logOps("Grok Imagine Image 2.0 generation complete", {
         referenceImages: inputReferences.length,
-        providerCost: data.usage?.cost,
     });
 
     return {
@@ -1036,14 +1031,13 @@ export async function callOpenRouterGeminiImageAPI(
                 usage,
             },
         );
-    } catch (error) {
-        logError("Failed to add Gemini image EXIF metadata:", error);
+    } catch {
+        logError("Failed to add Gemini image EXIF metadata");
     }
 
     logOps("Gemini image generation complete", {
         actualModel: safeParams.model,
         referenceImages: safeParams.image.length,
-        providerCost: data.usage?.cost,
     });
 
     return {
@@ -1051,6 +1045,93 @@ export async function callOpenRouterGeminiImageAPI(
         trackingData: {
             actualModel: safeParams.model,
             usage,
+        },
+    };
+}
+
+const RIVERFLOW_PRO_MODEL = "sourceful/riverflow-v2.7-pro";
+const RIVERFLOW_ASPECT_RATIOS = [
+    "1:1",
+    "4:3",
+    "3:4",
+    "3:2",
+    "2:3",
+    "5:4",
+    "4:5",
+    "16:9",
+    "9:16",
+    "21:9",
+] as const;
+
+export async function callOpenRouterRiverflowAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<ImageGenerationResult> {
+    const apiKey = requireOpenRouterImageApiKey();
+    const requested = safeParams.aspectRatio;
+    // With references and no shape from the caller, keep the input's shape.
+    const followsInput =
+        requested === "adaptive" ||
+        (!requested &&
+            !safeParams.dimensionsExplicit &&
+            safeParams.image.length > 0);
+    const requestBody: Record<string, unknown> = {
+        model: RIVERFLOW_PRO_MODEL,
+        prompt,
+        n: 1,
+        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
+        aspect_ratio: followsInput
+            ? "auto"
+            : (requested ??
+              closestRatioLogSpace(
+                  safeParams.width,
+                  safeParams.height,
+                  RIVERFLOW_ASPECT_RATIOS,
+              )),
+        ...(safeParams.transparent && {
+            background: "transparent",
+            output_format: "png",
+        }),
+        provider: { only: ["sourceful"], allow_fallbacks: false },
+    };
+    if (safeParams.image.length > 0) {
+        // URLs go through as they are: Sourceful caps requests at 4.5 MB.
+        requestBody.input_references = safeParams.image.map((url) => ({
+            type: "image_url",
+            image_url: { url },
+        }));
+    }
+
+    const data = await postOpenRouterImage(
+        apiKey,
+        requestBody,
+        "OpenRouter Riverflow request failed",
+    );
+    const encodedImage = data.data?.[0]?.b64_json;
+    if (!encodedImage) {
+        throw buildOpenRouterNoImageError(data);
+    }
+    const providerCost = data.usage?.cost;
+    if (
+        typeof providerCost !== "number" ||
+        !Number.isFinite(providerCost) ||
+        providerCost <= 0
+    ) {
+        invalidOpenRouterImageUsage(data.usage);
+    }
+
+    logOps("Riverflow generation complete", {
+        referenceImages: safeParams.image.length,
+        providerCost,
+    });
+
+    return {
+        buffer: base64ToBuffer(encodedImage),
+        trackingData: {
+            actualModel: RIVERFLOW_PRO_MODEL,
+            // OpenRouter's reported charge plus its 5.5% credit-purchase fee.
+            providerBilling: { units: providerCost, unitCost: 1.055 },
+            usage: { completionImageTokens: 1 },
         },
     };
 }
@@ -1163,7 +1244,6 @@ export async function callOpenRouterRecraftFlashAPI(
     }
     logOps("Recraft Flash generation complete", {
         aspectRatio,
-        providerCost: data.usage?.cost,
     });
 
     return {
@@ -1241,7 +1321,6 @@ export async function callOpenRouterRecraftVectorAPI(
 
     logOps("Recraft vector generation complete", {
         edit: Boolean(referenceImage),
-        providerUsage: data.usage,
     });
 
     return {

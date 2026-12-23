@@ -1,9 +1,11 @@
 TOKEN tinybird_read READ
+TOKEN tinybird_d1_append APPEND
 
 DESCRIPTION >
-    Daily snapshot of D1 community_endpoint table (community model metadata, no secrets)
+    Four-hour snapshots of D1 community_endpoint table (community model metadata, no secrets)
 
 SCHEMA >
+    `snapshot_rows` UInt32 `json:$.snapshot_rows`,
     `id` String `json:$.id`,
     `owner_user_id` String `json:$.owner_user_id`,
     `name` String `json:$.name`,
@@ -28,5 +30,6 @@ SCHEMA >
     `synced_at` DateTime `json:$.synced_at`
 
 ENGINE "MergeTree"
-ENGINE_PARTITION_KEY "toYYYYMM(synced_at)"
-ENGINE_SORTING_KEY "id"
+ENGINE_PARTITION_KEY "toDate(synced_at)"
+ENGINE_SORTING_KEY "synced_at, id"
+ENGINE_TTL "synced_at + toIntervalHour(48)"

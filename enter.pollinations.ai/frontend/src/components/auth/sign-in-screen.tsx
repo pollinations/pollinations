@@ -5,6 +5,7 @@ import { authClient } from "../../auth.ts";
 import { useSocialSignIn } from "../../hooks/use-social-sign-in.ts";
 import { isOutageStatus, useOutageRetry } from "../../lib/outage.ts";
 import { AuthFlowScreen } from "./auth-flow-screen.tsx";
+import { LastUsed } from "./last-used.tsx";
 
 /** The same GitHub or Google sign-in step for Enter's standalone flows. */
 export function SignInScreen({
@@ -22,7 +23,8 @@ export function SignInScreen({
     onCancel?: () => void;
     callbackURL?: string;
 }) {
-    const { signIn, signingInWith, error } = useSocialSignIn(callbackURL);
+    const { signIn, signingInWith, error, lastUsed } =
+        useSocialSignIn(callbackURL);
     // The session read failed because Pollinations is down: the user may
     // well be signed in, and signing in would fail too.
     const session = authClient.useSession();
@@ -46,18 +48,22 @@ export function SignInScreen({
             onClose={onCancel}
             actions={
                 <>
-                    <GitHubSignInButton
-                        className="w-full"
-                        onClick={() => void signIn("github")}
-                        isSigningIn={signingInWith === "github"}
-                        disabled={signingInWith === "google"}
-                    />
-                    <GoogleSignInButton
-                        className="w-full"
-                        onClick={() => void signIn("google")}
-                        isSigningIn={signingInWith === "google"}
-                        disabled={signingInWith === "github"}
-                    />
+                    <LastUsed shown={lastUsed === "github"}>
+                        <GitHubSignInButton
+                            className="w-full"
+                            onClick={() => void signIn("github")}
+                            isSigningIn={signingInWith === "github"}
+                            disabled={signingInWith === "google"}
+                        />
+                    </LastUsed>
+                    <LastUsed shown={lastUsed === "google"}>
+                        <GoogleSignInButton
+                            className="w-full"
+                            onClick={() => void signIn("google")}
+                            isSigningIn={signingInWith === "google"}
+                            disabled={signingInWith === "github"}
+                        />
+                    </LastUsed>
                     {onCancel && (
                         <Button
                             intent="neutral"

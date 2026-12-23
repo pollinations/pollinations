@@ -3,6 +3,7 @@ import {
     collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
+    upstreamRequestIdHeader,
 } from "@shared/error.ts";
 import { pcmToWav } from "@shared/pcm-to-wav.ts";
 import {
@@ -26,16 +27,17 @@ import {
 } from "@shared/registry/usage-headers.ts";
 import { readResponseBytes } from "@shared/response-bytes.ts";
 import { SafeSchema } from "@shared/schemas/safety.ts";
-import { validateUserMediaUrl } from "@shared/user-media-url.ts";
+import {
+    fetchUserMedia,
+    validateUserMediaUrl,
+} from "@shared/user-media-url.ts";
 import {
     errorResponseDescriptions,
     mediaResponseHeaders,
 } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
-import { bodyLimit } from "hono/body-limit";
 import { every } from "hono/combine";
 import { createMiddleware } from "hono/factory";
-import { HTTPException } from "hono/http-exception";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { describeRoute } from "hono-openapi";
 import { z } from "zod";
@@ -55,7 +57,6 @@ import { toUpstreamError } from "@/model3d/modelUtils.ts";
 import googleCloudAuth from "@/text/auth/googleCloudAuth.ts";
 import { arrayBufferToBase64, normalizeSeed } from "@/util.ts";
 import {
-    apiKeyBudgetReservation,
     generationAccess,
     requireGenerationAccess,
 } from "@/utils/generation-access.ts";
@@ -66,15 +67,22 @@ import {
 import { generateLyria35 } from "../audio/lyria.ts";
 import { transcribeMai } from "../audio/mai-transcription.ts";
 import { generateSoniloSfx, SONILO_MODEL } from "../audio/sonilo.ts";
+import { audioUploadCost, stemInputSeconds } from "../audio/stem-separation.ts";
+import { toSimplified } from "../audio/zh-simplified.ts";
 import {
     type FallbackCandidate,
+    isRetryableFallbackError,
     withModelFallbackResponse,
 } from "../fallback.ts";
 import { falBillableUnits } from "../image/utils/falBillableUnits.ts";
 import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 import { audioAttemptCost } from "../utils/wallet-hold.ts";
 import { transcribeWithAssemblyAi } from "./assemblyai-transcription.ts";
-import type { SimpleAudioQuery } from "./generation-handlers.ts";
+import {
+    mediaBodyLimit,
+    type SimpleAudioQuery,
+    urlOnlyBodyLimit,
+} from "./generation-handlers.ts";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -211,12 +219,23 @@ async function withAudioFallback(
     c: AudioContext,
     attempt: (candidate: FallbackCandidate) => Promise<Response>,
     model = c.var.model,
+    beforeHold?: (candidate: FallbackCandidate) => Promise<void>,
 ): Promise<Response> {
     return withModelFallbackResponse(
         model,
         attempt,
         c.var.track?.attempts,
-        (candidate) => requireModelAttemptAccess(c, candidate),
+        (candidate) =>
+            requireModelAttemptAccess(
+                c,
+                candidate,
+                beforeHold && (() => beforeHold(candidate)),
+            ),
+        // Only the attempt that ends the request is billed, so an attempt the
+        // provider already charged for (a paid music reference upload) ends it.
+        (error) =>
+            !(error instanceof UpstreamError && error.billedUsage) &&
+            isRetryableFallbackError(error),
     );
 }
 type AudioRefChunk = {
@@ -273,10 +292,10 @@ async function fetchReferenceAudio(referenceAudioUrl: string): Promise<File> {
 
     let response: Response;
     try {
-        response = await fetch(url, {
-            headers: { "User-Agent": "Pollinations/1.0" },
-            signal: AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
-        });
+        response = await fetchUserMedia(
+            url,
+            AbortSignal.timeout(REFERENCE_AUDIO_FETCH_TIMEOUT_MS),
+        );
     } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         throw new UpstreamError(400 as ContentfulStatusCode, {
@@ -962,10 +981,13 @@ export async function transcribeWithGpt(opts: {
             diarizedSegments: [],
         },
         responseFormat,
-        usageHeaders: buildUsageHeaders(
-            modelId,
-            createAudioSecondsUsage(transcript.usage.seconds),
-        ),
+        usageHeaders: {
+            ...buildUsageHeaders(
+                modelId,
+                createAudioSecondsUsage(transcript.usage.seconds),
+            ),
+            ...upstreamRequestIdHeader(response.headers),
+        },
     });
 }
 
@@ -1144,6 +1166,7 @@ const GEMINI_STT_FORMATS = [
     "aac",
 ] as const;
 const GEMINI_STT_FORMAT_ALIASES: Record<string, string> = {
+    mp4: "m4a",
     mpeg: "mp3",
     mpga: "mp3",
     wave: "wav",
@@ -1157,6 +1180,8 @@ function resolveGeminiSttFormat(file: File): string {
         ?.toLowerCase()
         .replace(/^x-/, "");
     for (const candidate of [extension, subtype ?? ""]) {
+        // MPEG-4 can contain video; preserve rejection of video uploads.
+        if (candidate === "mp4" && file.type.startsWith("video/")) continue;
         const format = GEMINI_STT_FORMAT_ALIASES[candidate] ?? candidate;
         if ((GEMINI_STT_FORMATS as readonly string[]).includes(format)) {
             return format;
@@ -1689,6 +1714,36 @@ function createConditionedCompositionPlan(opts: {
     };
 }
 
+// ElevenLabs composition plans nest a handful of levels.
+const MAX_MUSIC_JSON_DEPTH = 32;
+
+function isNestedTooDeeply(value: unknown, depth = 0): boolean {
+    return (
+        depth > MAX_MUSIC_JSON_DEPTH ||
+        (typeof value === "object" &&
+            value !== null &&
+            Object.values(value).some((child) =>
+                isNestedTooDeeply(child, depth + 1),
+            ))
+    );
+}
+
+// The upload's rejection body is undocumented; ElevenLabs' other music
+// copyright rejections are 4xx JSON naming it under `detail`.
+function isCopyrightRejection({
+    upstreamStatus = 0,
+    responseBody,
+}: UpstreamError) {
+    if (upstreamStatus < 400 || upstreamStatus >= 500) return false;
+    try {
+        return /copyright/i.test(
+            JSON.stringify(JSON.parse(responseBody ?? "").detail) ?? "",
+        );
+    } catch {
+        return false;
+    }
+}
+
 async function uploadMusicReference(opts: {
     file: File;
     modelId: (typeof ELEVENLABS_MUSIC_MODEL_IDS)[ElevenLabsMusicModelName];
@@ -1720,7 +1775,23 @@ async function uploadMusicReference(opts: {
         headers: { "xi-api-key": opts.apiKey },
         body: formData,
     });
-    const response = await ensureUpstreamOk(rawResponse, uploadUrl);
+    const response = await ensureUpstreamOk(rawResponse, uploadUrl).catch(
+        async (error: UpstreamError) => {
+            if (!isCopyrightRejection(error)) throw error;
+            // ElevenLabs keeps half the upload price for a copyright rejection,
+            // which reports no duration. An unreadable file bills nothing.
+            const seconds = await stemInputSeconds(opts.file).catch(() => 0);
+            throw UpstreamError.fromProvider(error.upstreamStatus ?? 400, {
+                message: error.message,
+                requestUrl: error.requestUrl,
+                responseBody: error.responseBody,
+                upstreamHeaders: error.upstreamHeaders,
+                billedUsage: seconds
+                    ? createAudioSecondsUsage(seconds / 2)
+                    : undefined,
+            });
+        },
+    );
     return (await response.json()) as {
         song_id?: string;
         composition_plan?: { chunks?: { duration_ms?: unknown }[] };
@@ -1781,19 +1852,31 @@ export async function generateMusic(
     let conditioningRef = opts.conditioningRef;
 
     if (referenceAudio) {
+        // The compose body embeds these caller fields after the paid upload,
+        // and a value nested deep enough overflows JSON.stringify there, so a
+        // fixed depth limit, far below that, rejects it before the upload.
+        if (isNestedTooDeeply([compositionPlan, conditioningRef])) {
+            throw new UpstreamError(400 as ContentfulStatusCode, {
+                message:
+                    "composition_plan or conditioning_ref is nested too deeply",
+            });
+        }
         const upload = await uploadMusicReference({
             file: referenceAudio,
             modelId,
             apiKey,
             log,
         });
+        // The upload is paid once ElevenLabs answers: read its seconds first,
+        // so a response without a song_id still bills them.
+        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         uploadedSongId = upload.song_id;
         if (!uploadedSongId) {
             throw new UpstreamError(502 as ContentfulStatusCode, {
                 message: "ElevenLabs music upload response missing song_id",
+                billedUsage: createAudioSecondsUsage(uploadedReferenceDuration),
             });
         }
-        uploadedReferenceDuration = getUploadedMusicDurationSeconds(upload);
         if (conditioningRef === undefined) {
             conditioningRef = {
                 song_id: uploadedSongId,
@@ -1860,7 +1943,15 @@ export async function generateMusic(
         },
         body: JSON.stringify(elevenLabsBody),
     });
-    const response = await ensureUpstreamOk(rawResponse, elevenLabsUrl);
+    // The reference upload is already paid, so a failed compose still bills
+    // the reference seconds ElevenLabs reported.
+    const response = await ensureUpstreamOk(
+        rawResponse,
+        elevenLabsUrl,
+        uploadedReferenceDuration === undefined
+            ? undefined
+            : createAudioSecondsUsage(uploadedReferenceDuration),
+    );
 
     const contentType = response.headers.get("content-type") || "audio/mpeg";
 
@@ -1999,7 +2090,7 @@ export async function generateSoundEffect(opts: {
             await fetch(data.audio.url),
             data.audio.url,
         );
-        return new Response(await audio.arrayBuffer(), {
+        return new Response(audio.body, {
             headers: {
                 "Content-Type": "audio/mpeg",
                 ...buildUsageHeaders(
@@ -2026,19 +2117,12 @@ export async function generateSoundEffect(opts: {
         modelName === "elevenlabs/eleven-text-to-sound-v3"
             ? Number(body.duration_seconds ?? 5)
             : getElevenLabsMeteredInputSeconds(response, log);
-    const audioBuffer = await response.arrayBuffer();
-
     const usageHeaders = buildUsageHeaders(
         modelName,
         createCompletionAudioSecondsUsage(meteredSeconds),
     );
 
-    log.info("Sound effect success: {bytes} bytes, {duration}s metered", {
-        bytes: audioBuffer.byteLength,
-        duration: meteredSeconds,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(response.body, {
         status: 200,
         headers: { "Content-Type": contentType, ...usageHeaders },
     });
@@ -2476,7 +2560,6 @@ export async function generateQwenTts(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await audioResponse.arrayBuffer();
 
     const usageHeaders = {
         ...buildUsageHeaders(
@@ -2486,12 +2569,7 @@ export async function generateQwenTts(opts: {
         "x-tts-voice": qwenVoice,
     };
 
-    log.info("Qwen TTS success: {bytes} bytes, {chars} chars", {
-        bytes: audioBuffer.byteLength,
-        chars: data.usage?.characters ?? text.length,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(audioResponse.body, {
         status: 200,
         headers: { "Content-Type": "audio/wav", ...usageHeaders },
     });
@@ -2641,7 +2719,11 @@ export async function generateMaiSpeech(opts: {
                     "'": "&apos;",
                 })[ch] ?? ch,
         );
-    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(text)}</voice></speak>`;
+    // The zh-CN voices misread Traditional characters; they read Simplified well.
+    const spoken = resolvedVoice.startsWith("zh-CN")
+        ? toSimplified(text)
+        : text;
+    const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="${resolvedVoice.slice(0, 5)}"><voice name="${escapeXml(resolvedVoice)}">${escapeXml(spoken)}</voice></speak>`;
     const response = await ensureUpstreamOk(
         await fetch(url, {
             method: "POST",
@@ -2664,7 +2746,7 @@ export async function generateMaiSpeech(opts: {
                   },
             body: gateway
                 ? JSON.stringify({
-                      text,
+                      text: spoken,
                       voice: resolvedVoice.split(":")[0],
                       outputFormat: responseFormat,
                   })
@@ -3185,6 +3267,7 @@ export async function generateOpenAISpeech(opts: {
             "Content-Type":
                 response.headers.get("content-type") || "audio/mpeg",
             ...buildUsageHeaders(modelName, createAudioTokenUsage(characters)),
+            ...upstreamRequestIdHeader(response.headers),
         },
     });
 }
@@ -3288,7 +3371,7 @@ const STABLE_AUDIO_3_LARGE_A2A_ENDPOINT =
 const STABILITY_RESULTS_ENDPOINT = "https://api.stability.ai/v2beta/results";
 
 // fal returns the generated file as a URL (or {url}) on a fal.media CDN, not
-// inline bytes — we fetch it and stream the bytes back to the caller.
+// inline bytes — we fetch it and stream the bytes into Media.
 type FalAudioOutput = {
     audio?: string | { url?: string; content_type?: string };
     seed?: number;
@@ -3378,7 +3461,6 @@ export async function generateStableAudio3Medium(opts: {
         await fetch(audioUrl),
         audioUrl,
     );
-    const audioBuffer = await fileResponse.arrayBuffer();
     // fal SA3 Medium defaults to MP3 output, but its CDN serves the file as
     // application/octet-stream — only trust the header when it's a real audio/*
     // type, otherwise label it audio/mpeg so clients play it correctly.
@@ -3398,11 +3480,7 @@ export async function generateStableAudio3Medium(opts: {
         },
     );
 
-    log.info("Stable Audio 3 Medium success: {bytes} bytes", {
-        bytes: audioBuffer.byteLength,
-    });
-
-    return new Response(audioBuffer, {
+    return new Response(fileResponse.body, {
         status: 200,
         headers: {
             "Content-Type": contentType,
@@ -3542,16 +3620,11 @@ export async function generateStableAudio3Large(opts: {
             continue;
         }
 
-        const audioBuffer = await pollResponse.arrayBuffer();
         const usageHeaders = buildUsageHeaders("stability-ai/stable-audio-3", {
             completionAudioTokens: 1,
         });
 
-        log.info("Stable Audio 3 Large success: {bytes} bytes", {
-            bytes: audioBuffer.byteLength,
-        });
-
-        return new Response(audioBuffer, {
+        return new Response(pollResponse.body, {
             status: 200,
             headers: {
                 "Content-Type":
@@ -3833,7 +3906,7 @@ async function dispatchAudioGeneration(
             return withSafetyHeaders(
                 c,
                 await generateZonosSpeech(
-                    c.env.ZONOS3_VPC,
+                    c.env.ZONOS3_CONTAINER,
                     text,
                     voice,
                     responseFormat,
@@ -3990,7 +4063,7 @@ async function generateAudioFromSpeechRequest(
               }
             : requestedModel;
 
-    const attempt = async (candidate: FallbackCandidate) => {
+    const prepareAttempt = async (candidate: FallbackCandidate) => {
         // Declared provider routes retain their public model's options; caller
         // alternatives use their own model's defaults and validation.
         const model = candidate.definition?.fallbackOnly
@@ -4046,57 +4119,72 @@ async function generateAudioFromSpeechRequest(
                     text: safeTexts[index],
                 }));
             })();
-            return withSafetyHeaders(
-                c,
-                await generateElevenLabsDialogue({
-                    inputs: await safeDialogueInputs,
-                    responseFormat,
-                    seed,
-                    apiKey: c.env.ELEVENLABS_API_KEY,
-                    log,
-                }),
-            );
+            const inputs = await safeDialogueInputs;
+            return async () =>
+                withSafetyHeaders(
+                    c,
+                    await generateElevenLabsDialogue({
+                        inputs,
+                        responseFormat,
+                        seed,
+                        apiKey: c.env.ELEVENLABS_API_KEY,
+                        log,
+                    }),
+                );
         }
 
         safeInput ??= applySafetyToInput(c, input, safe);
         const text = await safeInput;
-        if (reference_audio) {
-            referenceAudio ??= fetchReferenceAudio(reference_audio);
-        }
-        return dispatchAudioGeneration(c, candidate.id, {
-            text,
-            voice,
-            responseFormat,
-            communityEndpoint: candidate.communityEndpoint,
-            seed,
-            duration,
-            steps,
-            negativePrompt: negative_prompt,
-            instrumental,
-            storeForInpainting: store_for_inpainting,
-            conditioningRef: conditioning_ref,
-            compositionPlan: composition_plan,
-            referenceAudio: await referenceAudio,
-            referenceVideo: reference_video,
-            strength,
-            instructions,
-            speed,
-            loop,
-            promptInfluence: prompt_influence,
-            apiKey: c.env.ELEVENLABS_API_KEY,
-            dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
-            deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
-            xaiApiKey: c.env.XAI_API_KEY,
-            openRouterApiKey: c.env.OPENROUTER_API_KEY,
-            falKey: c.env.FAL_KEY,
-            stabilityApiKey: c.env.STABILITY_API_KEY,
-            log,
-        });
+        return async () => {
+            if (reference_audio) {
+                referenceAudio ??= fetchReferenceAudio(reference_audio);
+            }
+            return dispatchAudioGeneration(c, candidate.id, {
+                text,
+                voice,
+                responseFormat,
+                communityEndpoint: candidate.communityEndpoint,
+                seed,
+                duration,
+                steps,
+                negativePrompt: negative_prompt,
+                instrumental,
+                storeForInpainting: store_for_inpainting,
+                conditioningRef: conditioning_ref,
+                compositionPlan: composition_plan,
+                referenceAudio: await referenceAudio,
+                referenceVideo: reference_video,
+                strength,
+                instructions,
+                speed,
+                loop,
+                promptInfluence: prompt_influence,
+                apiKey: c.env.ELEVENLABS_API_KEY,
+                dashScopeApiKey: c.env.DASHSCOPE_API_KEY,
+                deepInfraApiKey: c.env.DEEPINFRA_API_KEY,
+                xaiApiKey: c.env.XAI_API_KEY,
+                openRouterApiKey: c.env.OPENROUTER_API_KEY,
+                falKey: c.env.FAL_KEY,
+                stabilityApiKey: c.env.STABILITY_API_KEY,
+                log,
+            });
+        };
     };
     c.set("attemptCost", ({ definition }) =>
         audioAttemptCost(definition, request),
     );
-    return withAudioFallback(c, attempt, eligibleModel);
+    // Speech learns which text to scan from the candidate (dialogue has
+    // separate turns). Settle any scan fee before reserving generation funds:
+    // an unsized generation may set aside the account's entire balance.
+    let prepared!: () => Promise<Response>;
+    return withAudioFallback(
+        c,
+        () => prepared(),
+        eligibleModel,
+        async (candidate) => {
+            prepared = await prepareAttempt(candidate);
+        },
+    );
 }
 
 export const speechAudioCache = every(
@@ -4559,6 +4647,14 @@ export async function handleTranscription(c: AudioContext): Promise<Response> {
 
 export const audioRoutes = new Hono<Env>()
     .use("*", edgeRateLimit)
+    // resolveModel parses the body before auth, so cap it first: JSON speech
+    // requests at the URL-only limit, uploads at the media limit.
+    .use("*", (c, next) =>
+        (c.req.path.includes("/speech") ? urlOnlyBodyLimit : mediaBodyLimit)(
+            c,
+            next,
+        ),
+    )
     .use("*", auth(), balance)
     .post(
         "/voice-changer",
@@ -4634,9 +4730,8 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleVoiceChanger,
     )
     .post(
@@ -4690,9 +4785,8 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         audioCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleVoiceIsolator,
     )
     .post(
@@ -4863,7 +4957,6 @@ export const audioRoutes = new Hono<Env>()
         speechAudioCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSpeech,
     )
     .post(
@@ -4989,7 +5082,6 @@ export const audioRoutes = new Hono<Env>()
         textCache,
         generationAccess,
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleSpeechWithTimestamps,
     )
     .post(
@@ -5103,17 +5195,6 @@ export const audioRoutes = new Hono<Env>()
                 ...errorResponseDescriptions(400, 401, 402, 403, 429, 500),
             },
         }),
-        // resolveModel parses the multipart body into memory, so the cap
-        // comes first. 50 MB of audio, like the voice changer and isolator
-        // uploads, plus room for the multipart fields.
-        bodyLimit({
-            maxSize: 51 * 1024 * 1024,
-            onError: () => {
-                throw new HTTPException(413, {
-                    message: "Transcription audio must be 50 MB or smaller.",
-                });
-            },
-        }),
         resolveModel("generate.audio", {
             defaultModel: "openai/whisper-large-v3",
             supportedEndpoint: "/v1/audio/transcriptions",
@@ -5121,9 +5202,8 @@ export const audioRoutes = new Hono<Env>()
         track("generate.audio"),
         prepareGenerationRequest,
         textCache,
-        generationAccess,
+        every(audioUploadCost, generationAccess),
         deduplicateGeneration,
-        apiKeyBudgetReservation,
         handleTranscription,
     );
 

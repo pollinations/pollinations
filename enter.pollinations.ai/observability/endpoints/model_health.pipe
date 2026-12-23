@@ -33,12 +33,13 @@ SQL >
         -- upstream names, so comparing model IDs would misclassify old calls.
         -- A gateway-enforced per-user cap says nothing about whether the
         -- upstream works. Keep the 429 visible without depressing its health.
-        countIf(NOT fallback_used AND error_response_code != 'community_model_rate_limit') as own_calls,
-        countIf(NOT fallback_used AND error_response_code != 'community_model_rate_limit' AND response_status >= 200 AND response_status < 300) as own_calls_ok,
-        countIf(NOT fallback_used AND response_status >= 500) as primary_5xx,
+        -- Gateway refusals have no serving model and are not provider calls.
+        countIf(NOT fallback_used AND NOT (model_provider_used = 'pollinations' AND events.model_used IN ('', 'undefined')) AND error_response_code != 'community_model_rate_limit') as own_calls,
+        countIf(NOT fallback_used AND NOT (model_provider_used = 'pollinations' AND events.model_used IN ('', 'undefined')) AND error_response_code != 'community_model_rate_limit' AND response_status >= 200 AND response_status < 300) as own_calls_ok,
+        countIf(NOT fallback_used AND NOT (model_provider_used = 'pollinations' AND events.model_used IN ('', 'undefined')) AND response_status >= 500) as primary_5xx,
         -- A non-final primary 503 was retried elsewhere. Keep it visible as
         -- capacity pressure without treating it as a caller-visible failure.
-        countIf(NOT is_final AND NOT fallback_used AND response_status = 503) as primary_retried_503s,
+        countIf(NOT is_final AND NOT fallback_used AND NOT (model_provider_used = 'pollinations' AND events.model_used IN ('', 'undefined')) AND response_status = 503) as primary_retried_503s,
         countIf(
             is_final AND fallback_used
             AND response_status >= 200 AND response_status < 300
@@ -79,11 +80,12 @@ SQL >
             ),
             NULL
         ) as tokens_per_second
-    FROM generation_event_v2
+    FROM generation_event_v2 AS events
     -- No is_final filter here: the per-request columns carry their
     -- own, and own_calls needs the per-call rows this PR started emitting.
     -- Latency and throughput gate on 2xx, which a failed call never is.
     WHERE start_time >= now() - interval {{Int32(minutes, 60)}} minute
+        AND event_type != 'safety.scan'  -- the safety fee's receipt, not a request
     GROUP BY model, event_type
     ORDER BY total_requests DESC
 

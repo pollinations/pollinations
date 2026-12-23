@@ -1,11 +1,9 @@
 import { AGENT_RUN_TOKEN_PREFIX } from "@shared/auth/agent-run-token.ts";
 import { extractApiKey } from "@shared/auth/api-key.ts";
+import { PREPAID_KEY_REFUSAL } from "@shared/auth/api-key-metadata.ts";
 import { bytesToHex } from "@shared/client-ip.ts";
 import { nameD1Caller, withD1Calls } from "@shared/d1-calls.ts";
-import {
-    DELETABLE_CACHE_CONTROL,
-    IMMUTABLE_CACHE_CONTROL,
-} from "@shared/http/cache-control.ts";
+import { DELETABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import {
     MEDIA_LIBRARY_PAGE_SIZE,
     MEDIA_TYPES,
@@ -23,6 +21,7 @@ import {
 } from "@shared/schemas/safety.ts";
 import { mediaResponseHeaders } from "@shared/utils/api-docs.ts";
 import { type Context, Hono } from "hono";
+import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
 import { HTTPException } from "hono/http-exception";
 import {
@@ -87,7 +86,7 @@ const DOMAIN = "media.pollinations.ai";
 const KEY_VERIFY_URL = "https://enter.pollinations.ai/api/account/key";
 // Tagged uploads leave galleries on delete, and custom IDs can be reused after
 // expiry; neither should remain in downstream caches. Other user uploads can be
-// deleted and get a short browser cache; ownerless uploads stay immutable.
+// deleted and get a short browser cache.
 const UNCACHED_CACHE_CONTROL = "no-store";
 const DEFAULT_MAX_SIZE = 104857600; // 100 MB
 // JSON base64 uploads are decoded in Worker memory, several copies at once;
@@ -124,8 +123,8 @@ interface Env extends LibraryEnv {
 }
 
 /**
- * Wire shape of `GET /api/account/key`. BYOP attribution arrives nested under
- * `byopApp`, which is null for keys not minted through the BYOP flow.
+ * Wire shape of `GET /api/account/key`. `signInApp` is the app the key acts
+ * for, null for the owner's own keys.
  */
 interface KeyVerifyResponse {
     id: string;
@@ -133,15 +132,16 @@ interface KeyVerifyResponse {
     type: string;
     name: string | null;
     userId: string | null;
-    byopApp: { clientKeyId: string } | null;
+    signInApp: string | null;
 }
 
 interface AuthResult {
     type: string;
     name: string | null;
     keyId: string | null;
-    userId: string | null;
-    byopClientKeyId: string | null;
+    userId: string;
+    /** Media scope: an app sees and changes only what it uploaded. */
+    appId: string | null;
 }
 
 async function verifyApiKey(
@@ -171,21 +171,30 @@ async function verifyApiKey(
     const data = res?.ok
         ? await res.json<KeyVerifyResponse>().catch(() => null)
         : null;
-    if (typeof data?.valid !== "boolean") {
+    // A valid key without its app scope is a malformed check too: reading it
+    // as the owner's would widen an app's access.
+    if (
+        typeof data?.valid !== "boolean" ||
+        (data.valid && data.signInApp === undefined)
+    ) {
         throw new HTTPException(503, {
             message: "API key check unavailable. Please retry.",
         });
     }
     if (!data.valid) return null;
-    // Normalize: an enter deployment that predates the identity fields
-    // omits them, and `undefined` would slip past the `=== null` guards
-    // downstream — never treat an unattested key as user-attached.
+    // Media belongs to an account. Enter reports no user for x402 prepaid
+    // keys, which share one holding account between all buyers.
+    if (!data.userId) {
+        throw new HTTPException(403, {
+            res: Response.json({ error: PREPAID_KEY_REFUSAL }, { status: 403 }),
+        });
+    }
     return {
         type: data.type,
         name: data.name ?? null,
         keyId: data.id ?? null,
-        userId: data.userId ?? null,
-        byopClientKeyId: data.byopApp?.clientKeyId ?? null,
+        userId: data.userId,
+        appId: data.signInApp ?? null,
     };
 }
 
@@ -251,7 +260,7 @@ async function checkCallerKey(
 async function verifyOwnerKey(
     c: Context<{ Bindings: Env }>,
     action: string,
-): Promise<(AuthResult & { userId: string }) | Response> {
+): Promise<AuthResult | Response> {
     const apiKey = extractApiKey(c.req.raw);
     if (!apiKey) {
         return c.json(
@@ -265,19 +274,13 @@ async function verifyOwnerKey(
     if (!auth) {
         return c.json({ error: "Invalid or expired API key" }, 401);
     }
-    if (auth.userId === null) {
-        return c.json(
-            { error: "This API key is not attached to a user account" },
-            403,
-        );
-    }
     if (auth.type !== "secret" || apiKey.startsWith(AGENT_RUN_TOKEN_PREFIX)) {
         return c.json(
             { error: `${action} requires a secret (sk_) API key` },
             403,
         );
     }
-    return { ...auth, userId: auth.userId };
+    return auth;
 }
 
 function fileTooLargeError(maxSize: number): { error: string } {
@@ -610,7 +613,7 @@ api.post(
             },
             400: {
                 description:
-                    "No/empty file, invalid JSON/base64, invalid safety feature, unparseable image when privacy is requested, invalid ID/tags, or custom ID/tags on a key with no user account",
+                    "No/empty file, invalid JSON/base64, invalid safety feature, unparseable image when privacy is requested, or invalid ID/tags",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -622,7 +625,8 @@ api.post(
                 },
             },
             403: {
-                description: "Publishable (pk_) keys can't upload",
+                description:
+                    "Publishable (pk_) keys and x402 prepaid keys can't upload",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -677,19 +681,14 @@ api.post(
         }
         // One account can hold many keys, so uploads are also capped per
         // account; wrangler.toml sets the limit.
-        await limitRequests(
-            c,
-            "UPLOAD_RATE_LIMITER",
-            authResult.userId ?? authResult.keyId ?? "unattributed",
-            60,
-        );
+        await limitRequests(c, "UPLOAD_RATE_LIMITER", authResult.userId, 60);
         // Stored on the file and logged, so finding who uploaded it needs
         // neither the key name nor Enter's D1.
         const uploader = {
             uploadedBy: authResult.name || "unknown",
             keyType: authResult.type,
             keyId: authResult.keyId ?? "",
-            userId: authResult.userId ?? "",
+            userId: authResult.userId,
         };
         const logUpload = (id: string, size: number, contentType: string) =>
             console.log(
@@ -728,37 +727,32 @@ api.post(
         let requestedId: string | undefined;
 
         const requestContentType = c.req.header("content-type") || "";
+        // Media types are case-insensitive and may carry parameters. Compare
+        // the essence so `Application/JSON` is parsed as JSON while
+        // `application/json-patch+json` stays a raw file upload.
+        const mediaType = requestContentType.split(";")[0].trim().toLowerCase();
+        const isMultipart = mediaType === "multipart/form-data";
+        const isJson = mediaType === "application/json";
         const rawTags: string[] = [];
 
         // Reject clearly oversized requests early. The multipart parser also
         // counts file bytes as it streams, including when this header is absent.
         const requestSize = Number(c.req.header("content-length"));
-        const bufferedWireLimit = requestContentType.includes(
-            "application/json",
-        )
+        const bufferedWireLimit = isJson
             ? Math.ceil((jsonMaxSize * 4) / 3) + 1024 * 1024
             : uploadMaxSize + 1024 * 1024;
         if (
-            (requestContentType.includes("multipart/form-data") ||
-                requestContentType.includes("application/json")) &&
+            (isMultipart || isJson) &&
             Number.isSafeInteger(requestSize) &&
             requestSize > bufferedWireLimit
         ) {
             return c.json(
-                fileTooLargeError(
-                    requestContentType.includes("application/json")
-                        ? jsonMaxSize
-                        : uploadMaxSize,
-                ),
+                fileTooLargeError(isJson ? jsonMaxSize : uploadMaxSize),
                 413,
             );
         }
 
-        if (
-            requestContentType &&
-            !requestContentType.includes("multipart/form-data") &&
-            !requestContentType.includes("application/json")
-        ) {
+        if (requestContentType && !isMultipart && !isJson) {
             const size = Number(c.req.header("content-length"));
             if (!Number.isSafeInteger(size) || size <= 0 || !c.req.raw.body) {
                 return c.json(
@@ -801,10 +795,10 @@ api.post(
                 const storedAt = new Date().toISOString();
                 const fileName = rawUploadFileName(c.req.raw.headers);
                 const id = crypto.randomUUID();
-                const record = authResult.userId !== null && {
+                const record = {
                     id,
                     ownerUserId: authResult.userId,
-                    appKeyId: authResult.byopClientKeyId,
+                    appKeyId: authResult.appId,
                     contentType: requestContentType,
                     name: storedFileName(fileName),
                     size: bodySize,
@@ -813,12 +807,10 @@ api.post(
                 };
                 // Written before the bytes, so the cron finds the file if
                 // this Worker stops before its library row.
-                const marker =
-                    record &&
-                    (await deferUploadRecord(c.env, {
-                        ...record,
-                        beforeStore: true,
-                    }));
+                const marker = await deferUploadRecord(c.env, {
+                    ...record,
+                    beforeStore: true,
+                });
                 const upload = await uploadUnlistedMedia(
                     c.env,
                     body,
@@ -827,19 +819,15 @@ api.post(
                         fileName,
                         size: bodySize,
                         ...uploader,
-                        ...(authResult.userId !== null && {
-                            cacheControl: DELETABLE_CACHE_CONTROL,
-                        }),
+                        cacheControl: DELETABLE_CACHE_CONTROL,
                     },
                     storedAt,
                     id,
                 );
                 logUpload(upload.id, upload.size, upload.contentType);
                 if (privacyApplied) c.header("X-Safety-Applied", "privacy");
-                if (record && marker) {
-                    await recordUpload(c.env, record);
-                    await dropUploadMarker(c.env, marker);
-                }
+                await recordUpload(c.env, record);
+                await dropUploadMarker(c.env, marker);
                 return c.json(upload);
             } catch (error) {
                 console.error("Upload error:", error);
@@ -848,7 +836,7 @@ api.post(
         }
 
         try {
-            if (requestContentType.includes("multipart/form-data")) {
+            if (isMultipart) {
                 stagedUpload = await stageMultipartUpload(
                     c.req.raw,
                     c.env.MEDIA_BUCKET,
@@ -878,7 +866,7 @@ api.post(
                         : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
-            } else if (requestContentType.includes("application/json")) {
+            } else if (isJson) {
                 // Counted while reading, as Content-Length can be absent.
                 // Each chunk is decoded as it arrives and then dropped.
                 const decoder = new TextDecoder();
@@ -984,25 +972,10 @@ api.post(
                 throw error;
             }
 
-            if (authResult.userId === null && tags.length > 0) {
-                return c.json(
-                    {
-                        error: "publishing (tags) requires a user-owned API key",
-                    },
-                    400,
-                );
-            }
-
             // One id for everything: the R2 storage key, the retrieval id,
             // and (for user uploads) the catalog row id.
             let id: string = crypto.randomUUID();
             if (requestedId !== undefined) {
-                if (authResult.userId === null) {
-                    return c.json(
-                        { error: "Custom IDs require a user-owned API key" },
-                        400,
-                    );
-                }
                 const namespace = bytesToHex(
                     await crypto.subtle.digest(
                         "SHA-256",
@@ -1020,9 +993,7 @@ api.post(
             const cacheControl =
                 tags.length > 0 || requestedId !== undefined
                     ? UNCACHED_CACHE_CONTROL
-                    : authResult.userId !== null
-                      ? DELETABLE_CACHE_CONTROL
-                      : IMMUTABLE_CACHE_CONTROL;
+                    : DELETABLE_CACHE_CONTROL;
 
             if (privacyRequested && isImage(contentType)) {
                 if (fileSize > MAX_PRIVACY_IMAGE_SIZE) {
@@ -1076,10 +1047,10 @@ api.post(
                     ...uploader,
                 },
             };
-            const record = authResult.userId !== null && {
+            const record = {
                 id,
                 ownerUserId: authResult.userId,
-                appKeyId: authResult.byopClientKeyId,
+                appKeyId: authResult.appId,
                 contentType,
                 name: storedFileName(fileName),
                 size: fileSize,
@@ -1088,12 +1059,10 @@ api.post(
             };
             // Written before the bytes, so the cron finds the file if this
             // Worker stops before its library row.
-            const marker =
-                record &&
-                (await deferUploadRecord(c.env, {
-                    ...record,
-                    beforeStore: true,
-                }));
+            const marker = await deferUploadRecord(c.env, {
+                ...record,
+                beforeStore: true,
+            });
             let stored: R2Object | null;
             if (stagedUpload) {
                 stored = await putStagedMultipartUpload(
@@ -1112,15 +1081,12 @@ api.post(
                 throw new Error("Missing decoded upload body");
             }
             if (requestedId !== undefined && stored === null) {
-                if (marker) await dropUploadMarker(c.env, marker);
+                await dropUploadMarker(c.env, marker);
                 return c.json({ error: "Media ID already exists" }, 409);
             }
 
-            let indexed = true;
-            if (record && marker) {
-                indexed = await recordUpload(c.env, record);
-                await dropUploadMarker(c.env, marker);
-            }
+            const indexed = await recordUpload(c.env, record);
+            await dropUploadMarker(c.env, marker);
 
             logUpload(id, fileSize, contentType);
 
@@ -1280,7 +1246,7 @@ api.get(
             },
             403: {
                 description:
-                    "Key is not a secret (`sk_`) key or is not attached to a user account",
+                    "Key is not a secret (`sk_`) key or is an x402 prepaid key",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -1298,18 +1264,13 @@ api.get(
         const query = c.req.valid("query");
         c.header("Cache-Control", "private, no-store");
         try {
-            const page = await listLibrary(
-                c.env,
-                auth.userId,
-                auth.byopClientKeyId,
-                {
-                    limit: query.limit ?? DEFAULT_LIMIT,
-                    cursor: query.cursor,
-                    q: query.q,
-                    source: query.source,
-                    type: query.type,
-                },
-            );
+            const page = await listLibrary(c.env, auth.userId, auth.appId, {
+                limit: query.limit ?? DEFAULT_LIMIT,
+                cursor: query.cursor,
+                q: query.q,
+                source: query.source,
+                type: query.type,
+            });
             return page === 429 ? mediaLibraryRateLimited(c) : c.json(page);
         } catch (error) {
             if (error instanceof InvalidCursorError)
@@ -1361,6 +1322,9 @@ api.post(
         },
     }),
     keyCheckRateLimit,
+    // The extend body is one datetime; refuse oversized bodies before the
+    // JSON validator buffers and parses them, and before any key is checked.
+    bodyLimit({ maxSize: 4096 }),
     validateInput("json", z.object({ storedAt: z.iso.datetime() })),
     async (c) => {
         const auth = await verifyOwnerKey(c, "Extending media");
@@ -1368,7 +1332,7 @@ api.post(
         const result = await extendLibrary(
             c.env,
             auth.userId,
-            auth.byopClientKeyId,
+            auth.appId,
             c.req.param("id"),
             c.req.valid("json").storedAt,
         );
@@ -1430,7 +1394,7 @@ api.delete(
         const result = await removeFromLibrary(
             c.env,
             auth.userId,
-            auth.byopClientKeyId,
+            auth.appId,
             c.req.param("id"),
         );
         c.header("Cache-Control", "private, no-store");
@@ -1475,7 +1439,7 @@ api.delete(
             },
             403: {
                 description:
-                    "Key is not a secret (`sk_`) key, is not attached to a user account, or the item belongs to someone else or another app. Agent run tokens (`ag_`) can't delete media",
+                    "Key is not a secret (`sk_`) key, is an x402 prepaid key, or the item belongs to someone else or another app. Agent run tokens (`ag_`) can't delete media",
                 content: {
                     "application/json": { schema: resolver(ErrorSchema) },
                 },
@@ -1496,12 +1460,7 @@ api.delete(
         if (auth instanceof Response) return auth;
 
         const id = c.req.param("id");
-        const result = await deleteUpload(
-            c.env,
-            auth.userId,
-            auth.byopClientKeyId,
-            id,
-        );
+        const result = await deleteUpload(c.env, auth.userId, auth.appId, id);
         if ("error" in result)
             return c.json({ error: result.error }, result.status);
         console.log(

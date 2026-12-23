@@ -1,11 +1,8 @@
+import type { ButtonHTMLAttributes, MouseEvent, ReactNode } from "react";
 import {
-    type ButtonHTMLAttributes,
-    type MouseEvent,
-    type ReactNode,
-    useEffect,
-    useRef,
-    useState,
-} from "react";
+    type CopyValue,
+    useCopyToClipboard,
+} from "../hooks/use-copy-to-clipboard.ts";
 import { cn } from "../lib/cn.ts";
 import {
     Button,
@@ -33,11 +30,6 @@ export function CopyStateIcon({
         <ClipboardIcon {...props} className={className} />
     );
 }
-
-type CopyValue = string | (() => string | Promise<string>);
-
-/** How long the check shows, the same for every copy button. */
-const COPIED_MS = 1500;
 
 export type CopyButtonProps = Omit<
     ButtonHTMLAttributes<HTMLButtonElement>,
@@ -82,28 +74,14 @@ export function CopyButton({
     onCopyError,
     ...buttonProps
 }: CopyButtonProps) {
-    const [copied, setCopied] = useState(false);
-    const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const { copied, copy } = useCopyToClipboard({
+        onCopied,
+        onError: onCopyError,
+    });
 
-    useEffect(
-        () => () => {
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-        },
-        [],
-    );
-
-    async function handleCopy(event: MouseEvent<HTMLButtonElement>) {
+    function handleCopy(event: MouseEvent<HTMLButtonElement>) {
         event.stopPropagation();
-        try {
-            const text = typeof value === "function" ? await value() : value;
-            await navigator.clipboard.writeText(text);
-            setCopied(true);
-            onCopied?.();
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-            timeoutRef.current = setTimeout(() => setCopied(false), COPIED_MS);
-        } catch (error) {
-            onCopyError?.(error);
-        }
+        void copy(value);
     }
 
     const Control = variant === "button" ? Button : "button";

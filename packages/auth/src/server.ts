@@ -21,13 +21,12 @@ export type PollinationsUser = {
 };
 
 type Userinfo = PollinationsUser & {
-    role?: string;
+    role: string;
 };
 
-type Session = PollinationsUser & {
+type Session = Userinfo & {
     aud: string;
     exp: number;
-    role: "admin";
     accessToken: string;
     checkedAt: number;
 };
@@ -221,6 +220,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             ),
         );
     }
+
     async function currentUser(accessToken: string): Promise<Userinfo | null> {
         try {
             const response = await requestFetch(userinfoUrl, {
@@ -232,7 +232,7 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             const user = (await response.json()) as Userinfo;
             if (!user?.sub || !user.email || typeof user.role !== "string")
                 throw new AuthUnavailableError();
-            return user.role === "admin" ? user : null;
+            return user;
         } catch (error) {
             if (error instanceof AuthUnavailableError) throw error;
             throw new AuthUnavailableError();
@@ -300,23 +300,10 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         const requestUrl = new URL(request.url);
         const flowCookie = requestCookieName(request, FLOW_COOKIE);
         const clearFlow = cookie(request, flowCookie, "", 0, CALLBACK_PATH);
-        function authError(
-            message: string,
-            status: number,
-            clearCookie: string,
-        ) {
+        function authError(reason: string) {
             const target = new URL("/", requestUrl.origin);
-            target.searchParams.set(
-                "auth_error",
-                status === 403
-                    ? "admin_required"
-                    : message === "Login cancelled"
-                      ? "cancelled"
-                      : status === 400
-                        ? "invalid_state"
-                        : "unavailable",
-            );
-            return redirect(target.toString(), [clearCookie]);
+            target.searchParams.set("auth_error", reason);
+            return redirect(target.toString(), [clearFlow]);
         }
         const code = requestUrl.searchParams.get("code");
         const state = requestUrl.searchParams.get("state");
@@ -326,21 +313,17 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         try {
             flow = decodeJson<Flow>(storedFlow);
         } catch {
-            return authError("Invalid OAuth state", 400, clearFlow);
+            return authError("invalid_state");
         }
         if (!state || state !== flow.state || !flow.verifier) {
-            return authError("Invalid OAuth state", 400, clearFlow);
+            return authError("invalid_state");
         }
         if (error) {
             return authError(
-                error === "access_denied"
-                    ? "Login cancelled"
-                    : "OAuth login failed",
-                400,
-                clearFlow,
+                error === "access_denied" ? "cancelled" : "invalid_state",
             );
         }
-        if (!code) return authError("Invalid OAuth state", 400, clearFlow);
+        if (!code) return authError("invalid_state");
 
         const redirectUri = `${requestUrl.origin}${CALLBACK_PATH}`;
         const tokenResponse = await requestFetch(tokenUrl, {
@@ -359,11 +342,11 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
             expires_in?: number;
         } | null;
         if (!tokenResponse.ok || !token?.access_token) {
-            return authError("OAuth token exchange failed", 502, clearFlow);
+            return authError("unavailable");
         }
 
         const user = await currentUser(token.access_token);
-        if (!user) return authError("Forbidden", 403, clearFlow);
+        if (user?.role !== "admin") return authError("admin_required");
         const maxAge = Math.min(
             SESSION_MAX_AGE_SECONDS,
             typeof token.expires_in === "number" &&
@@ -375,7 +358,6 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
         const session: Session = {
             ...user,
             email: normalizeEmail(user.email),
-            role: "admin",
             aud: requestUrl.origin,
             exp: Math.floor(Date.now() / 1000) + maxAge,
             checkedAt: Math.floor(Date.now() / 1000),
@@ -445,7 +427,13 @@ export function createPollinationsAuth(config: PollinationsAuthConfig) {
                     pendingChecks.set(checkKey, pending);
                 }
                 const current = await pending;
-                if (!current || current.sub !== session.sub) return null;
+                if (
+                    !current ||
+                    current.sub !== session.sub ||
+                    current.role !== "admin"
+                )
+                    return null;
+                session.role = current.role;
                 session.email = normalizeEmail(current.email);
                 session.name = current.name;
                 session.picture = current.picture;

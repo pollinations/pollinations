@@ -36,7 +36,6 @@ async function videoToFile(part: VideoPart, budget: { bytes: number }) {
     const { url, mime_type } = part.video_url;
     const { bytes, mimeType } = await fetchUserImage(url, {
         maxBytes: budget.bytes,
-        redirect: "manual",
     });
     budget.bytes -= bytes.byteLength;
     const declared = (mime_type ?? mimeType).split(";")[0].trim().toLowerCase();

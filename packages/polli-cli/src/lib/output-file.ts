@@ -1,5 +1,5 @@
 import { mkdirSync, statSync } from "node:fs";
-import { dirname } from "node:path";
+import { dirname, sep } from "node:path";
 import { fail } from "./output.js";
 
 /**
@@ -14,8 +14,16 @@ import { fail } from "./output.js";
  */
 export const prepareOutputPath = (path: string): void => {
     if (!path.trim()) fail("Cannot write to an empty output path");
-    const stats = statSync(path, { throwIfNoEntry: false });
-    if (stats?.isDirectory())
+    // A trailing separator names a directory even when it does not exist
+    // yet, so statSync alone would let it through to the final write.
+    if (path.endsWith(sep) || (sep === "\\" && path.endsWith("/")))
         fail(`Cannot write to ${path}: it is a directory, not a file`);
-    mkdirSync(dirname(path), { recursive: true });
+    try {
+        const stats = statSync(path, { throwIfNoEntry: false });
+        if (stats?.isDirectory())
+            fail(`Cannot write to ${path}: it is a directory, not a file`);
+        mkdirSync(dirname(path), { recursive: true });
+    } catch (error) {
+        fail(`Cannot prepare output path ${path}`, error);
+    }
 };

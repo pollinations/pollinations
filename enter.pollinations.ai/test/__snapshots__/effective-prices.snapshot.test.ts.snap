@@ -6011,6 +6011,24 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "completionAudioTokens": 0.000015,
     },
   },
+  "qwen/qwen-audio-3.1-tts-flash": {
+    "cost": {
+      "completionAudioTokens": 0.00000187,
+      "promptTextTokens": 0.00000023,
+    },
+    "price": {
+      "completionAudioTokens": 0.00000187,
+      "promptTextTokens": 0.00000023,
+    },
+  },
+  "qwen/qwen-audio-3.1-tts-plus": {
+    "cost": {
+      "completionAudioTokens": 0.00003,
+    },
+    "price": {
+      "completionAudioTokens": 0.00003,
+    },
+  },
   "qwen/qwen-image": {
     "cost": {
       "completionImageTokens": 0.025,

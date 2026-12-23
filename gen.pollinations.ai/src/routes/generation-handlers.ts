@@ -100,7 +100,7 @@ export const simpleAudioQuerySchema = z.object({
         .optional()
         .meta({
             description:
-                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen TTS currently returns WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only.",
+                "Audio output format. Defaults to mp3 except Gemini TTS (wav). Gemini TTS supports wav and raw 24 kHz pcm; other explicit formats are rejected. Grok TTS supports mp3, wav, and pcm; Fish Audio supports mp3 and pcm; CSM and Kokoro support mp3, opus, flac, wav, and pcm; Qwen-Audio 3.1 supports mp3, opus, wav, and pcm; other Qwen TTS models return WAV regardless of this setting; `google/lyria-3.5`, `google/lyria-3-clip-preview`, ElevenLabs sound effects, and `sonilo/sonilo-1.1-sfx` support mp3 only.",
             example: "mp3",
         }),
     model: z.string().optional().meta({
@@ -142,7 +142,7 @@ export const simpleAudioQuerySchema = z.object({
         }),
     instructions: z.string().optional().meta({
         description:
-            "Emotion/style instruction (Gemini TTS and `qwen/qwen-audio-3.0-tts-flash`)",
+            "Emotion/style instruction (Gemini TTS and Qwen-Audio 3.0 and 3.1)",
         example: "speak softly and warmly",
     }),
     loop: z

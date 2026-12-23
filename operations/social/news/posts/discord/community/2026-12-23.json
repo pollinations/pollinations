@@ -1,0 +1,132 @@
+{
+  "platform": "discord",
+  "scope": "community_weekly",
+  "date": "2026-12-23",
+  "previous_date": "2026-12-16",
+  "generated_at": "2026-12-23T14:03:05.409545+00:00",
+  "messages": [
+    {
+      "content": "## Community model updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 MarcosFRG · 90.8% success**\n- **Gemma 4 31B** · text · reasoning, tool calling · 🌱 Quest\n- **Qwen4-35B-A3B** · text · reasoning, tool calling · 💳 Paid\n\n**👤 scriptsnsenses-sys · 36.0% success**\n- **Gemini 3.1 Pro \\(FREE\\)** · text · 🌱 Quest\n- **Nexus Small V1** · text · 🌱 Quest\n\n**👤 sharktide · 90.1% success**\n- **DeepSeek v4.1 Flash 1214 Ultraflex** · text · reasoning, tool calling · 💳 Paid",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 AkshayCoder48 · 12.1% success**\n- **ChatGPT \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **ChatGPT \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Claude \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Claude \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Claude Fable 5** 🔵 Image input price added\n- **Claude Opus 4.8** 🔵 Image input price added\n- **Claude Opus 5** 🔵 Image input price added\n- **Claude Sonnet 5** 🔵 Image input price added\n- **Codestral** 🔵 Cache writes price added; Image input price added\n- **DeepSeek \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **DeepSeek \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **DeepSeek V3 \\(FreeChat\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **DeepSeek V4 Pro** 🔵 Cache writes price added; Image input price added\n- **Gemini \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GLM 5.2** 🔵 Cache writes price added; Image input price added\n- **GPT-5.4** 🔵 Cache writes price added; Image input price added\n- **GPT-5.4 Mini \\(no-login\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT-5.5** 🔵 Cache writes price added; Image input price added\n- **GPT-5.6 Luna** 🔵 Cache writes price added; Image input price added\n- **GPT-5.6 Sol** 🔵 Image input price added\n- **Grok 4.3** 🔵 Cache writes price added; Image input price added\n- **Grok 4.6** 🔵 Cache writes price added; Image input price added\n- **Grok \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **JollyGen** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Kilo Auto \\(small\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Kimi K3** 🔵 Cache writes price added; Image input price added\n- **LFM-7B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Llama 3 8B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Meta \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Meta \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **MiniMax M2.7** 🔵 Cache writes price added; Image input price added\n- **Nemo** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **o4-mini \\(no-login\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Perplexity \\(auto + search\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Perplexity \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen 3.5 9B \\(Q4\\_K\\_M\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen \\(auto-route\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3 Coder 480B** 🔵 Cache writes price added; Image input price added\n- **Reasoning Chat** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Reasoning Chat + Search** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Vexa** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 Bakhshi7889 · 8.9% success**\n- **Gemma 4 31B IT** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Stepfun ai step 5 preview** 🔵 Cache writes price added; Image input price added",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**👤 Brybod123 · 95.7% success**\n- **DeepSeek Coder V2 16B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **DeepSeek R1 8B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT-OSS 20B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Granite 3.1 MoE 3B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Granite 4.2 8B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Laguna XS 2.1** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Nemotron 3 Nano 30B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Nemotron 3 Nano 4B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Nemotron 3.5 Lightning** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Nemotron Cascade 2 30B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **North Mini Code** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3 30B MoE** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3 Coder 30B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3 Coder 30B MoE** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3.5 2B** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 Catniti · 87.0% success**\n- **Agnes 3.0 flash** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Command A+** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini 4 Carbon** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini 4 Hydrogen** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemma 4 31B Turbo** 🔵 Cache writes price added; Image input price added\n- **GPT-OSS 120B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Hy4 Flash** 🔵 Image input price added\n- **Inkling 2 Mini** 🔵 Image input price added\n- **Muse Glimmer 30B** 🔵 Cache writes price added; Image input price added\n- **Nemotron 3.5 Lightning** 🔵 Cache writes price added; Image input price added\n- **North Mini Code** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3.8 27B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **SenseNova 6.8 Flash-Lite** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 chigwell · 99.2% success**\n- **gemini-4-argon** 🔵 Cache writes price added\n- **gemini-4-carbon** 🔵 Cache writes price added\n- **gemini-4-hydrogen** 🔵 Cache writes price added; Image input price added\n- **gemini-4-neon** 🔵 Cache writes price added; Image input price added\n- **gpt-6-astra** 🔵 Cache writes price added; Image input price added\n- **gpt-6.1-sol** 🔵 Cache writes price added; Image input price added\n- **gpt-6.1-terra** 🔵 Cache writes price added; Image input price added\n- **kimi-k3.1-pro** 🔵 Cache writes price added; Image input price added\n- **minimax-m3** 🔵 Cache writes price added; Image input price added\n\n**👤 Davizigjojo · 14.2% success**\n- **BlazerRouter** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **FreeLLMAPI - Fusion** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **FREELLMAPI - Paid** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 gggff123 · 45.8% success**\n- **Gemini-3.7-Flash** 🔵 Cache writes price added\n\n**👤 immature-yt · 59.4% success**\n- **Alara Nova** 🔵 Cache writes price added; Cached input price added; Image input price added",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**👤 iotserver24 · 64.7% success**\n- **deepseek fast** 🔵 Image input price added\n- **deepseek v4 flash** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **glm 5.3** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **gpt 5.6 sol** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **kimi k2.7 code nitro** 🔵 Cache writes price added; Image input price added\n- **Kimi k3** 🔵 Cache writes price added; Image input price added\n- **model router** 🔵 Cache writes price added; Image input price added\n\n**👤 JustScriptzz · 45.7% success**\n- **Claude Opus 4.5** 🔵 Cache writes price added; Image input price added\n\n**👤 Lorodn4x · 0.0% success**\n- **DeepSeek V4 Pro** 🔵 Cache writes price added; Image input price added\n- **Qwen3.8 Max** 🔵 Cache writes price added; Image input price added\n\n**👤 MarcosFRG · 90.8% success**\n- **DeepSeek V3.2** 🔵 Cache writes price added; Image input price added\n- **DeepSeek V4.1 Flash 1017** 🔵 Cache writes price added\n- **DeepSeek V4.1 Flash 1017 \\(Paid\\)** 🔵 Cache writes price added\n- **FLUX.1 Schnell \\(Paid\\)** 🟢 25% cheaper\n- **Gemma 4 31B \\(Paid\\)** 🔵 Cache writes price added; Cached input price added\n- **GLM 5.3 Flash** 🔴 Reasoning 20% more expensive; Text output 20% more expensive · 🔵 Cache writes price added · 🔴 Cached input 20% more expensive; Image input 20% more expensive; Text input 20% more expensive\n- **GLM 5.3 Flash \\(Paid\\)** 🔵 Cache writes price added; Cached input price added\n- **MiniMax M3 \\(Paid\\)** 🔵 Cache writes price added; Image input price added\n- **Qwen3.8 27B \\(Paid\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 mikl-shortcuts · 82.2% success**\n- **Ministral 3 14B** 🔵 Cache writes price added; Image input price added\n\n**👤 pegalink · 25.7% success**\n- **Sensenova 6.8 Flash Lite** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 Saauf · 89.9% success**\n- **GLM 5.3 Flash** 🔵 Cache writes price added; Image input price added\n- **Grok 4.20 Fast** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Laguna XS 2.1** 🔵 Cache writes price added; Image input price added\n- **Llama 3.1 8b Ultrafast** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **MiniMax M3.1 Flash** 🔵 Cache writes price added; Image input price added\n- **Nemotron 3 Nano Omni** 🔵 Cache writes price added; Image input price added\n- **Nemotron 3 Ultra** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Nemotron 3.5 Bolt** 🔵 Cache writes price added; Image input price added\n- **Nemotron 3.5 Lightning** 🔵 Cache writes price added; Image input price added\n- **Nemotron 3.5 Super VL** 🔵 Cache writes price added; Image input price added\n- **Step 5 Preview** 🔵 Cache writes price added; Image input price added\n\n**👤 scriptsnsenses-sys · 36.0% success**\n- **DeepSeek V4.1 Flash 1017** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 sharktide · 90.1% success**\n- **Deepseek v3.2 Azure Data Zone Standard** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini 2.5 Flash** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT 5.4 Nano 25% off Served by Azure** 🔵 Cache writes price added; Image input price added\n- **GPT-6-Luna \\(Promotion 25% off\\)** 🔵 Image input price added\n- **GPT-OSS 20B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **InferencePort AI Image Ultra** 🔵 Safety required: none → sexual\n- **InferencePort AI Lightning Image Plus** 🔵 Safety required: none → sexual\n- **Kimi K2.7 Code** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Lightning Image Turbo** 🔵 Safety required: none → sexual",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**👤 sharktide · 90.1% success**\n- **Lightning Text V2 \\(Router\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Lightning Text v2.1** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **MiniMax M3** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Mistral Large 4 \\(25% off\\)** 🔵 Cache writes price added; Image input price added\n- **NVIDIA Nemotron 3 Ultra Azure Data Zone** 🔵 Cache writes price added; Image input price added\n- **Qwen 3.8 27B \\(Groq\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 skullcrushercmd · 0.0% success**\n- **Gemini 3.1 Pro Preview \\(Direct\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 smplstuff · 87.2% success**\n- **Falcon H1 Tiny 90M Instruct** 🔵 Cache writes price added; Image input price added\n- **Qwen3 0.6B** 🔵 Cache writes price added; Image input price added\n\n**👤 solarnode-developement · 0.0% success**\n- **Minimax M3** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 Spit-fires · 0.0% success**\n- **Bonsai Image 512p \\(Free, 4-Step\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT-OSS 20B \\(Free, Slow\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Step 3.5 Flash \\(Free, Slow\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 timemachine-studio · 0.0% success**\n- **Mercury 2 \\(\\~300 tok/s\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 tomdacatto · 70.4% success**\n- **Gemini 3.8 flash** 🔵 Cache writes price added\n- **Gemma 4 31B \\(Ultra Fast\\)** 🔵 Cache writes price added; Image input price added\n- **gemma 4 31B uncensored** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Humanish Roleplay Llama-3.1-8B** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Kimi k3.1 pro** 🔵 Cache writes price added; Image input price added\n- **Llama 3 70B uncensored** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen 3.8 27B Fast** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen 3.8 27B uncensored** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen 3.8 Flash Next** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **ULTRAFAST llama 3.1 8B** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 vendouple · 68.2% success**\n- **Claude Opus 5.5** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Claude Sonnet 5.5** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Deepseek v4.1 Flash 1017** 🔵 Image input price added\n- **Deepseek v4.1 Flash 1214** 🔵 Image input price added\n- **Gemini 3.8** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini 3.8 Flash \\(20K, Daily Limit\\)** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini 4 Carbon** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Gemini 4 Neon** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GLM 5.3 Flash** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT 6 Luna** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT 6 Luna** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **GPT 6.1 Sol** 🔵 Cache writes price added; Image input price added\n- **GPT 6.1 Sol** 🔵 Cache writes price added; Image input price added\n- **GPT 6.2 Sol** 🔵 Cache writes price added; Image input price added",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "",
+      "embeds": [
+        {
+          "description": "**👤 vendouple · 68.2% success**\n- **Kimi K3.1 Pro** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Mimo v2.6 Pro** 🔵 Cache writes price added; Image input price added\n- **Qwen 3.8 Max** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 voodoohop · 13.6% success**\n- **DeepSeek Chat via AnyVM** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Grok 4 Fast via Airforce** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **Qwen3 Max via Airforce** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 YoannDev90 · 93.3% success**\n- **Qwen 3.7 Flash** 🔵 Image input price added\n\n**👤 ZapGaming · 77.9% success**\n- **GPT OSS 120B Ultrafast** 🔵 Cache writes price added; Cached input price added; Image input price added\n\n**👤 zero2launch · 33.3% success**\n- **gemini-3.6-flash** 🔵 Cache writes price added; Cached input price added; Image input price added\n- **gemini-3.7-flash** 🔵 Cache writes price added; Cached input price added; Image input price added",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**👤 AkshayCoder48 · 12.1% success**\nClaude Sonnet 4, Cohere North Mini Code, DeepSeek R1, DeepSeek V3, DeepSeek V3.1, Gemini 2.5 Flash, Gemini 2.5 Pro, Gemini 3 Flash, Gemini 3.1 Flash Lite, Gemini 3.5 Flash, Gemini 3.6 Flash, GPT-4o \\(latest\\), GPT-5, GPT-5.2, GPT-OSS 120B, Grok, Grok 4 Fast, Kilo Auto \\(free\\), L3-70B Euryale v2.1, Laguna S 2.1, Laguna S 2.1 \\(free\\), Midnight Rose, NVIDIA Nemotron 3 Nano Omni, NVIDIA Nemotron 3 Super, NVIDIA Nemotron 3 Ultra, o3-mini, Qwen3.6 27B \\(Lorbus, int4\\), SFT 7B, StepFun Step 3.7 Flash, Toolbaz V4, Toolbaz V4.5 Fast\n\n**👤 chigwell · 99.2% success**\nclaude-fable-5-2, claude-haiku-5-5, claude-opus-5-5\n\n**👤 chirag-gamer · No recent samples**\nGPT OSS 120B\n\n**👤 CloudCompile · No recent samples**\nDeepseek v4.1 Flash 1017, Fusion Free\n\n**👤 gggff123 · 45.8% success**\nGlm-5.3, glm-5.3-flash-search:free, gpt-5-nano, inkling, ling-3.0-flash-sante:free, step-3.7-flash\n\n**👤 iotserver24 · 64.7% success**\nShealth code\n\n**👤 Lorodn4x · 0.0% success**\nps5-beta\n\n**👤 lynxleoperd · No recent samples**\nGratisfy.xyz - GPT 5.6 Luna, Gratisfy.xyz - GPT 5.6 Sol, Gratisfy.xyz - GPT 5.6 Terra\n\n**👤 MarcosFRG · 90.8% success**\nQwen3.8 Flash \\(Paid\\)\n\n**👤 meow18838 · No recent samples**\nImage 1\n\n**👤 novastardev · No recent samples**\nOlmo-3.1-32B Instruct\n\n**👤 Saauf · 89.9% success**\nMistral Large 4, Muse Glimmer 30b\n\n**👤 scriptsnsenses-sys · 36.0% success**\nConverse 1.3 \\(FREE\\), Converse 1.4 \\(FREE\\)\n\n**👤 Spit-fires · 0.0% success**\nDiffusionGemma 26B A4B IT \\(Fast\\), Free Multi-Model Router\n\n**👤 Takax62 · No recent samples**\nMinimax M3 429B VML\n\n**👤 tomdacatto · 70.4% success**\nSana Sprint \\(Free\\)\n\n**👤 vendouple · 68.2% success**\nGLM 5.3, Grok 4.6\n\n**👤 voodoohop · 13.6% success**\nDoubao Seed 2.0 Pro via Airforce, Humans API",
+          "color": 14981968
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "## Community agent updates\n### ✨ New",
+      "embeds": [
+        {
+          "description": "**👤 baimoyan2005 · 98.0% success**\nBase: openai/gpt-5.4-nano · reasoning, tool calling · 🌱 Quest\n- **Content Editor**\n- **Design Critic**\n- **Ledger Auditor**\n- **Logistics Planner**\n- **Market Scout**\n- **Outreach Scout**\n- **Research Analyst**\n- **Systems Engineer**",
+          "color": 11104483
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🔄 Updated",
+      "embeds": [
+        {
+          "description": "**👤 AkshayCoder48 · 12.1% success**\n- **Researcher \\(Web\\)** 🔵 Features removed: reasoning, tool calling; Context: 1048576 → unspecified\n\n**👤 fabricetayou · 91.5% success**\n- **Fabel** 🔵 Safety required: sexual, shield, violence → shield\n- **Pica** 🔵 Safety required: sexual, shield, violence → shield\n\n**👤 iotserver24 · 64.7% success**\n- **supercharge** 🔵 Mcp servers: computer, exa, ffmpeg, pollinations → composio, computer, exa, ffmpeg, pollinations\n\n**👤 sharktide · 90.1% success**\n- **Kimi K2.7 Code Deep Logician** 🔵 Mcp servers: computer, exa, ffmpeg, pollinations → composio, computer, exa, ffmpeg, pollinations\n- **Lightning Text v2 \\(Expanded Knowledge\\)** 🔵 Mcp servers: computer, exa, ffmpeg, pollinations → composio, computer, exa, ffmpeg, pollinations\n\n**👤 voodoohop · 13.6% success**\n- **Important Email Finder** 🔵 Mcp servers: none → composio",
+          "color": 5793266
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    },
+    {
+      "content": "### 🗑️ Removed",
+      "embeds": [
+        {
+          "description": "**👤 xiaotian1171 · 67.6% success**\ntriage-router\n\n[Explore community models](https://enter.pollinations.ai/models?q=source%3Acommunity)",
+          "color": 14981968,
+          "footer": {
+            "text": "Publisher success over the last 7 days"
+          }
+        }
+      ],
+      "allowed_mentions": {
+        "parse": []
+      }
+    }
+  ]
+}

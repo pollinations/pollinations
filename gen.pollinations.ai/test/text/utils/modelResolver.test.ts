@@ -537,12 +537,8 @@ describe("resolveModelConfig", () => {
             model: "reflection/beam-1.0",
         });
         expect(primary.options.model).toBe("reflection/beam");
-        // Portkey drops providerOptions, so the pin needs the direct endpoint.
-        expect(primary.options.modelConfig?.directEndpoint).toBe(
-            "https://ai-gateway.vercel.sh/v1/chat/completions",
-        );
-        expect(primary.options.providerOptions).toEqual({
-            gateway: { only: ["reflection"] },
+        expect(primary.options.modelConfig?.defaultOptions).toEqual({
+            providerOptions: { gateway: { only: ["reflection"] } },
         });
 
         const fallback = resolveModelConfig(messages, {

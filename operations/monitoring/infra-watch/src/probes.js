@@ -44,8 +44,8 @@ export function recordProbe(previous, result) {
 }
 
 // The community text and image proxies to probe now: public (gen's catalog
-// lists no private model), not agents and not paid-only (the probe key spends
-// Quest credit, so those answer 402), due by their backoff, with real
+// lists no private model), not agents and not paid-only (the probe key only
+// spends Quest credit, so gen refuses those), due by their backoff, with real
 // traffic in the last 4 hours, and either at 80% catalog health or less,
 // hidden from listings (probes help a hidden model earn its way back), or
 // at 80% final success or less over those 4 hours. A model nobody calls is

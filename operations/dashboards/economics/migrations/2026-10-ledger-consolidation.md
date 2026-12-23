@@ -16,7 +16,7 @@ resource deletion and new credential bindings require their separate approvals.
 | Private-config notes and vendor details | Existing private Drive vendor journals | One file per canonical vendor; rules and notes retained once, no duplicate monetary plans |
 | `economics_stripe_sales` monthly summaries | `economics_stripe_transactions` + `economics_stripe_sync`, queried by the existing Sales API | Exact closed-month financial and count comparison by account/stream/currency |
 
-Bank, Pollen, user balances and revenue-share sources remain. Preserve their
+Bank, credit usage, user balances and revenue-share sources remain. Preserve their
 materializations and the active `economics_stripe_sales_api` endpoint.
 Reconciliation is derived by the app, never migrated into a saved issue table.
 Model IDs and historical mappings stay in the repository. Contract terms,
@@ -35,7 +35,7 @@ out of Git.
   timestamps/numbers. Record row counts and checksums. Export the current private
   config and reference the existing Drive journals; do not copy them into Git.
 - Snapshot every historical month in native currency: Bank movements and cash,
-  Vendor paid/credit totals, sales/fees/refunds/reversals, retained Paid Pollen,
+  Vendor paid/credit totals, sales/fees/refunds/reversals, retained paid credit,
   Quest usage and creator shares. Separately capture forecasts and known gaps.
   Unknown values must remain unknown throughout the comparison.
 - Inspect all actual readers and writers, including the current production

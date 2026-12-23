@@ -80,7 +80,7 @@ describe("runReplicatePrediction", () => {
         const headers = new Headers(init.headers);
         expect(headers.get("Authorization")).toBe("Bearer r8_test_token");
         expect(headers.get("Prefer")).toBe("wait=60");
-        expect(headers.get("Cancel-After")).toBe("6m");
+        expect(headers.get("Cancel-After")).toBe("60m");
         const body = JSON.parse(init.body as string);
         expect(body.input).toEqual({ prompt: "test" });
         expect(body.version).toBeUndefined();
@@ -112,7 +112,7 @@ describe("runReplicatePrediction", () => {
         expect(body.input).toEqual({ prompt: "test" });
     });
 
-    it("uses one custom deadline for Cancel-After and local polling", async () => {
+    it("uses one deadline for Cancel-After and local polling", async () => {
         vi.useFakeTimers();
         const cancelUrl =
             "https://api.replicate.com/v1/predictions/pred_wan_27/cancel";
@@ -146,7 +146,6 @@ describe("runReplicatePrediction", () => {
         const promise = runReplicatePrediction({
             model: "wan-video/wan-2.7-t2v",
             input: { prompt: "test" },
-            predictionDeadlineMinutes: 15,
         });
         const assertion = expect(promise).rejects.toMatchObject({
             name: "ReplicateError",
@@ -154,13 +153,99 @@ describe("runReplicatePrediction", () => {
         });
 
         const [, init] = fetchSpy.mock.calls[0] as [string, RequestInit];
-        expect(new Headers(init.headers).get("Cancel-After")).toBe("15m");
-        await vi.advanceTimersByTimeAsync(15 * 60_000 - 1);
+        expect(new Headers(init.headers).get("Cancel-After")).toBe("60m");
+        await vi.advanceTimersByTimeAsync(60 * 60_000 - 1);
         expect(cancelCalls).toBe(0);
         await vi.advanceTimersByTimeAsync(1);
         await assertion;
         expect(cancelCalls).toBe(1);
     });
+
+    it("does not issue a poll once the wait consumes the remaining deadline", async () => {
+        vi.useFakeTimers();
+        const cancelUrl =
+            "https://api.replicate.com/v1/predictions/pred_deadline/cancel";
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (_url, init) => {
+                if (init?.method === "GET") {
+                    return Response.json({
+                        id: "pred_deadline",
+                        status: "succeeded",
+                        output: "https://replicate.delivery/late.mp4",
+                    });
+                }
+                return Response.json({
+                    id: "pred_deadline",
+                    status: "processing",
+                });
+            });
+        const result = runReplicatePrediction({
+            model: MODEL,
+            input: {},
+        });
+        // The create response arrives with only three seconds left.
+        vi.setSystemTime(Date.now() + 60 * 60_000 - 3000);
+        const settled = result.then(
+            (value) => ({ value }),
+            (error) => ({ error }),
+        );
+        await vi.advanceTimersByTimeAsync(3000);
+        expect(await settled).toMatchObject({
+            error: { name: "ReplicateError", status: 504 },
+        });
+        expect(
+            fetchSpy.mock.calls.some(([, init]) => init?.method === "GET"),
+        ).toBe(false);
+        expect(fetchSpy.mock.calls.at(-1)?.[0]).toBe(cancelUrl);
+    });
+
+    it.each([999, 1000, 1001])(
+        "keeps success from a poll started before the deadline (%i ms)",
+        async (delay) => {
+            vi.useFakeTimers();
+            const output = "https://replicate.delivery/test/video.mp4";
+            const fetchSpy = vi
+                .spyOn(globalThis, "fetch")
+                .mockResolvedValueOnce(
+                    Response.json({
+                        id: "pred_inflight",
+                        status: "processing",
+                    }),
+                )
+                .mockImplementationOnce(
+                    () =>
+                        new Promise<Response>((resolve) => {
+                            setTimeout(
+                                () =>
+                                    resolve(
+                                        Response.json({
+                                            id: "pred_inflight",
+                                            status: "succeeded",
+                                            output,
+                                        }),
+                                    ),
+                                delay,
+                            );
+                        }),
+                );
+            const result = runReplicatePrediction({
+                model: MODEL,
+                input: {},
+            });
+            vi.setSystemTime(Date.now() + 60 * 60_000 - 6000);
+            const assertion = expect(result).resolves.toMatchObject({
+                id: "pred_inflight",
+                output,
+            });
+            await vi.advanceTimersByTimeAsync(5000);
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+            expect(fetchSpy.mock.calls[1]?.[1]?.method).toBe("GET");
+            await vi.advanceTimersByTimeAsync(delay);
+            await assertion;
+            expect(fetchSpy).toHaveBeenCalledTimes(2);
+        },
+    );
 
     it("throws ReplicateError on prediction status: failed", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(
@@ -331,7 +416,7 @@ describe("runReplicatePrediction", () => {
             name: "ReplicateError",
             status: 504,
         });
-        await vi.advanceTimersByTimeAsync(6 * 60_000 + 1_000);
+        await vi.advanceTimersByTimeAsync(60 * 60_000 + 1_000);
         await assertion;
 
         const [requestUrl, init] = fetchSpy.mock.calls.at(-1) as [
@@ -386,7 +471,7 @@ describe("runReplicatePrediction", () => {
             name: "ReplicateError",
             status: 504,
         });
-        await vi.advanceTimersByTimeAsync(6 * 60_000 + 1_000);
+        await vi.advanceTimersByTimeAsync(60 * 60_000 + 1_000);
         await assertion;
 
         const [requestUrl, init] = fetchSpy.mock.calls.at(-1) as [
@@ -428,7 +513,7 @@ describe("runReplicatePrediction", () => {
             name: "ReplicateError",
             status: 504,
         });
-        await vi.advanceTimersByTimeAsync(6 * 60_000 + 5_001);
+        await vi.advanceTimersByTimeAsync(60 * 60_000 + 5_001);
         await assertion;
 
         expect(cancelSignals).toHaveLength(1);

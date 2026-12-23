@@ -295,7 +295,7 @@ export function GpuTab({
                 layout="rows"
                 cards={[
                     {
-                        label: "Pollen used",
+                        label: "Credits used",
                         total: rows.length
                             ? pollenTotal && `${pollenTotal} total`
                             : "No data",
@@ -438,7 +438,7 @@ export function GpuTab({
                                 GPUs
                             </TableHeaderCell>
                             <TableHeaderCell colSpan={2} align="center">
-                                Pollen
+                                Credits
                             </TableHeaderCell>
                             <TableHeaderCell colSpan={3} align="center">
                                 Cost

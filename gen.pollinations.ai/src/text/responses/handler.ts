@@ -15,6 +15,7 @@ import {
 import type { Context } from "hono";
 import type { Env } from "@/env.ts";
 import { withSafetyHeaders } from "@/middleware/safety.ts";
+import type { StreamProtocol } from "@/middleware/track.ts";
 import {
     type FallbackCandidate,
     fallbackCandidates,
@@ -30,11 +31,12 @@ import { requireChatStreamUsage } from "../chat/usage.js";
 import {
     communityEndpointFetch,
     communityEndpointModelConfig,
+    limitCommunityBody,
 } from "../communityEndpoint.js";
 import { syncTextEnvironment } from "../environment.js";
 import { throwTextError } from "../errors.js";
 import {
-    supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "../fallbackCompatibility.js";
 import { generateChatAttempt } from "../handler.ts";
@@ -91,8 +93,11 @@ function directResponsesCandidates(
         c.var.model,
     ).entries()) {
         if (
-            index > 0 &&
-            !supportsTextFallbackRequest(candidate.definition, request)
+            !supportsTextRouteRequest(
+                candidate.definition,
+                request,
+                index === 0,
+            )
         ) {
             continue;
         }
@@ -123,7 +128,7 @@ async function responsesClientForAttempt(
         secret: c.env.BETTER_AUTH_SECRET,
         parentRequestId: c.get("requestId"),
         parentApiKeyId: c.var.auth?.apiKey?.id,
-        parentRunExpiresAt: c.var.auth?.agentRun?.expiresAt,
+        parentRun: c.var.auth?.agentRun,
     });
     if (endpoint.type === "prompt_agent" || endpoint.type === "code_agent") {
         const apiKey = config.authKey;
@@ -155,6 +160,7 @@ async function callAdaptedChat(
 ): Promise<DirectResponsesResult> {
     const completion = await generateChatAttempt(c, chatRequest, attempt);
     const requestUrl = completion.upstreamRequestUrl ?? new URL(c.req.url);
+    const requestId = completion.upstreamRequestId;
     if (request.stream) {
         if (!completion.responseStream) {
             throw new UpstreamError(502, {
@@ -170,6 +176,7 @@ async function callAdaptedChat(
                 chatStreamToResponsesStream(client, request, attempt.id),
             ),
             requestUrl,
+            requestId,
             usage: null,
             trackingBody: tracking,
         };
@@ -178,6 +185,7 @@ async function callAdaptedChat(
     return {
         response: Response.json(data),
         requestUrl,
+        requestId,
         usage: data.usage,
         trackingBody: JSON.stringify(completion),
     };
@@ -204,17 +212,18 @@ async function handleDirectResponse(
             try {
                 chatRequest = responsesToChatRequest(request);
             } catch (error) {
-                // Chat cannot express this request: it fails on an adapted
-                // primary and only skips adapted fallbacks.
+                // Chat cannot express this request: only native Responses
+                // routes can serve it, even when the primary is adapted.
+                const native = candidates.filter(
+                    (candidate) => !candidate.adapted,
+                );
                 if (
                     !(error instanceof ResponsesInvalidRequestError) ||
-                    candidates[0]?.adapted
+                    native.length === 0
                 ) {
                     throw error;
                 }
-                candidates = candidates.filter(
-                    (candidate) => !candidate.adapted,
-                );
+                candidates = native;
             }
         }
         const { result, candidate } = await withModelFallback(
@@ -235,7 +244,12 @@ async function handleDirectResponse(
                 const result = await callDirectResponses(
                     buffered ? { ...request, stream: false } : request,
                     responsesClient.target,
-                    responsesClient.fetcher,
+                    // Only community endpoints and agents bring a fetcher.
+                    responsesClient.fetcher &&
+                        limitCommunityBody(
+                            responsesClient.fetcher,
+                            request.stream === true && !buffered,
+                        ),
                 );
                 if (request.stream && !buffered) {
                     assertStreamContentType(
@@ -289,6 +303,7 @@ async function handleDirectResponse(
             (attempt) => requireModelAttemptAccess(c, attempt),
         );
         c.set("upstreamRequestUrl", result.requestUrl);
+        c.set("upstreamRequestId", result.requestId);
 
         const headers = new Headers({
             "Content-Type": request.stream
@@ -322,16 +337,19 @@ async function handleDirectResponse(
         let trackingResponse = result.trackingBody
             ? new Response(result.trackingBody, { headers })
             : undefined;
+        let streamProtocol: StreamProtocol | undefined;
         if (request.stream && responseBody && !trackingResponse) {
             // Client and billing must see the same validation errors.
             const [clientBody, trackingBody] =
                 requireResponsesStreamUsage(responseBody).tee();
             responseBody = clientBody;
             trackingResponse = new Response(trackingBody, { headers });
+            streamProtocol = "responses";
         }
         const response = new Response(responseBody, { headers });
         c.var.track?.overrideResponseTracking(
             trackingResponse ?? response.clone(),
+            streamProtocol,
         );
         return response;
     } catch (thrown) {

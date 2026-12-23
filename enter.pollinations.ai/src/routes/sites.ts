@@ -2,7 +2,7 @@ import { requireAccountPermission } from "@shared/auth/account-permissions.ts";
 import { site } from "@shared/db/sites.ts";
 import { ValidationError } from "@shared/http/validation-error.ts";
 import { validator } from "@shared/middleware/validator.ts";
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { Hono } from "hono";
 import { bodyLimit } from "hono/body-limit";
@@ -48,7 +48,9 @@ const RESERVED_NAMES = new Set([
     "help",
     "login",
     "mail",
+    "mama-barbara",
     "media",
+    "memory",
     "myceli",
     "polli",
     "pollinations",
@@ -397,8 +399,22 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             const [row] = await db
                 .update(site)
                 .set({ publishedAt: new Date() })
-                .where(and(eq(site.name, name), eq(site.userId, user.id)))
+                .where(
+                    and(
+                        eq(site.name, name),
+                        eq(site.userId, user.id),
+                        isNull(site.blockedAt),
+                    ),
+                )
                 .returning();
+            if (!row) {
+                const current = await findSite(db, name);
+                if (!current || current.userId === user.id) {
+                    await deleteSite(c.env, name);
+                }
+                requireUsable(current, user.id);
+                throw new HTTPException(404, { message: "Site not found" });
+            }
             return c.json(toResponse(c.env, row));
         },
     )
@@ -441,9 +457,16 @@ export const sitesRoutes = new Hono<Env & AuthEnv>()
             }
             requireUsable(row, user.id);
             await deleteSite(c.env, name);
+            // A block that lands during deleteSite keeps its row.
             await db
                 .delete(site)
-                .where(and(eq(site.name, name), eq(site.userId, user.id)));
+                .where(
+                    and(
+                        eq(site.name, name),
+                        eq(site.userId, user.id),
+                        isNull(site.blockedAt),
+                    ),
+                );
             return c.json({ name });
         },
     );

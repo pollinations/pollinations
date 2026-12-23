@@ -112,10 +112,10 @@ function RevenueShareTable({ rows }: { rows: RevenueShareRow[] }) {
                             Sources
                         </TableHeaderCell>
                         <TableHeaderCell colSpan={4} align="center">
-                            Paid Pollen
+                            Paid credit
                         </TableHeaderCell>
                         <TableHeaderCell colSpan={2} align="center">
-                            Quest Pollen
+                            Quest credit
                         </TableHeaderCell>
                         <TableHeaderCell
                             rowSpan={2}
@@ -160,7 +160,7 @@ function RevenueShareTable({ rows }: { rows: RevenueShareRow[] }) {
                             <HeaderHint
                                 hint={{
                                     meaning:
-                                        "Pollinations profit as a proportion of the associated Paid Pollen usage.",
+                                        "Pollinations profit as a proportion of the associated paid credit usage.",
                                     formula: "Pollinations profit ÷ Paid used",
                                 }}
                             >
@@ -268,7 +268,7 @@ export function RevenueShareTab({
             <StatCards
                 items={[
                     {
-                        label: "Paid Pollen",
+                        label: "Paid credit",
                         value: fmtUsd(summary.paidUsageUsd),
                         detail: "used",
                     },

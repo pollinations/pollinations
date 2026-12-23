@@ -14,7 +14,6 @@ import { Hono } from "hono";
 import { createFactory } from "hono/factory";
 import { z } from "zod";
 import type { Env } from "@/env.ts";
-import { prepareGenerationRequest } from "@/middleware/generation-cache.ts";
 import {
     audioExecutionCache,
     imageExecutionCache,
@@ -23,6 +22,7 @@ import {
 import { resolveModel } from "@/middleware/model.ts";
 import { textExecutionCache } from "@/middleware/text-cache.ts";
 import { track } from "@/middleware/track.ts";
+import { model3dRequestCost } from "@/model3d/handler.ts";
 import { CreateEmbeddingRequestSchema } from "@/schemas/embeddings.ts";
 import {
     GenerateImageRequestQueryParamsSchema,
@@ -35,8 +35,10 @@ import {
 import { GenerateTextRequestQueryParamsSchema } from "@/schemas/text.ts";
 import { generateDecision } from "@/text/decisions/handler.ts";
 import { generateCreateResponse } from "@/text/responses/handler.ts";
-import { apiKeyBudgetReservation } from "@/utils/generation-access.ts";
-import { handleStemSeparation } from "../audio/stem-separation.ts";
+import {
+    audioUploadCost,
+    handleStemSeparation,
+} from "../audio/stem-separation.ts";
 import {
     handleSimpleAudio,
     handleSpeech,
@@ -69,7 +71,6 @@ const imageVideoHandlers = factory.createHandlers(
     track("generate.image"),
     imageExecutionCache,
     mediaRequestPrice,
-    apiKeyBudgetReservation,
     generateImageVideo,
 );
 
@@ -77,7 +78,7 @@ const model3dHandlers = factory.createHandlers(
     resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
     track("generate.image"),
     model3dExecutionCache,
-    apiKeyBudgetReservation,
+    model3dRequestCost,
     generateModel3d,
 );
 
@@ -91,7 +92,6 @@ const decisionHandlers = factory.createHandlers(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateDecision,
 );
 
@@ -104,9 +104,8 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/alpha/audio/stem-separation",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
+    audioUploadCost,
     handleStemSeparation,
 );
 
@@ -120,7 +119,6 @@ generationExecutorRoutes.post(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateChatCompletion,
 );
 
@@ -138,7 +136,6 @@ generationExecutorRoutes.post(
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateCreateResponse,
 );
 
@@ -148,9 +145,7 @@ generationExecutorRoutes.post(
     validator("json", CreateEmbeddingRequestSchema),
     resolveModel("generate.embedding"),
     track("generate.embedding"),
-    prepareGenerationRequest,
     textExecutionCache,
-    apiKeyBudgetReservation,
     generateEmbeddingsResponse,
 );
 
@@ -158,11 +153,10 @@ generationExecutorRoutes.post(
     "/text",
     textBodyLimit,
     validator("json", CreateChatCompletionRequestSchema),
-    resolveModel("generate.text"),
+    resolveModel("generate.text", { supportedEndpoint: "/text" }),
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateTextContent,
 );
 
@@ -170,11 +164,10 @@ generationExecutorRoutes.get(
     "/text/:prompt{[\\s\\S]+}",
     validator("param", z.object({ prompt: z.string().min(1) })),
     validator("query", GenerateTextRequestQueryParamsSchema),
-    resolveModel("generate.text"),
+    resolveModel("generate.text", { supportedEndpoint: "/text/{prompt}" }),
     track("generate.text"),
     textExecutionCache,
     textRequestCost,
-    apiKeyBudgetReservation,
     generateSimpleText,
 );
 
@@ -186,12 +179,7 @@ generationExecutorRoutes.post(
         z.object({ key: z.string().optional(), safe: SafeSchema }).strict(),
     ),
     validator("json", Generate3dRequestBodySchema),
-    resolveModel("generate.image", { defaultModel: DEFAULT_3D_MODEL }),
-    track("generate.image"),
-    prepareGenerationRequest,
-    model3dExecutionCache,
-    apiKeyBudgetReservation,
-    generateModel3d,
+    ...model3dHandlers,
 );
 
 generationExecutorRoutes.get(
@@ -226,7 +214,6 @@ generationExecutorRoutes.get(
     }),
     track("generate.audio"),
     audioExecutionCache,
-    apiKeyBudgetReservation,
     handleSimpleAudio,
 );
 
@@ -236,10 +223,8 @@ generationExecutorRoutes.post(
     resolveModel("generate.image"),
     track("generate.image"),
     prepareOpenAIImageGeneration,
-    prepareGenerationRequest,
     imageExecutionCache,
     mediaRequestPrice,
-    apiKeyBudgetReservation,
     handleImageGeneration,
 );
 
@@ -248,10 +233,8 @@ generationExecutorRoutes.post(
     resolveModel("generate.image", { defaultModel: "openai/gpt-image-1-mini" }),
     track("generate.image"),
     prepareOpenAIImageEditReplay,
-    prepareGenerationRequest,
     imageExecutionCache,
     mediaRequestPrice,
-    apiKeyBudgetReservation,
     handleImageGeneration,
 );
 
@@ -262,9 +245,8 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/voice-changer",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
+    audioUploadCost,
     handleVoiceChanger,
 );
 
@@ -275,9 +257,8 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/voice-isolator",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
+    audioUploadCost,
     handleVoiceIsolator,
 );
 
@@ -287,9 +268,7 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/speech",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     audioExecutionCache,
-    apiKeyBudgetReservation,
     handleSpeech,
 );
 
@@ -300,9 +279,7 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/speech/with-timestamps",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     textExecutionCache,
-    apiKeyBudgetReservation,
     handleSpeechWithTimestamps,
 );
 
@@ -313,8 +290,7 @@ generationExecutorRoutes.post(
         supportedEndpoint: "/v1/audio/transcriptions",
     }),
     track("generate.audio"),
-    prepareGenerationRequest,
     textExecutionCache,
-    apiKeyBudgetReservation,
+    audioUploadCost,
     handleTranscription,
 );

@@ -10,6 +10,7 @@ import {
 import { Hono } from "hono";
 import { describe, expect, it, vi } from "vitest";
 import type { Env } from "@/env.ts";
+import { resolveModelDefinition } from "@/middleware/model.ts";
 import {
     callDirectResponses,
     type DirectResponsesTarget,
@@ -127,7 +128,7 @@ describe("direct Responses transport", () => {
         ["openai/gpt-6-astra", "none", "low"],
         ["openai/gpt-6.1-sol", "none", "low"],
         ["openai/gpt-5-nano", "max", "high"],
-        ["openai/gpt-5-nano:openai", "max", "high"],
+        ["openai/gpt-5-nano:openrouter:azure", "max", "high"],
         ["openai/gpt-6-sol", "none", "none"],
         ["openai/gpt-6-sol", "minimal", "low"],
         ["openai/gpt-6-astra:aws", "none", "none"],
@@ -164,17 +165,18 @@ describe("direct Responses transport", () => {
         },
     );
 
-    it("keeps the GPT-5 Nano backup on Standard for native Responses", () => {
+    it("pins the GPT-5 Nano Responses fallback to OpenRouter Azure Standard", () => {
         const input = request({
-            model: "openai/gpt-5-nano:openai",
+            model: "openai/gpt-5-nano:openrouter:azure",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);
-        if (!target) throw new Error("expected direct OpenAI target");
-        expect(target.endpoint).toBe("https://api.openai.com/v1/responses");
+        if (!target) throw new Error("expected direct OpenRouter target");
+        expect(target.endpoint).toBe("https://openrouter.ai/api/v1/responses");
         expect(buildDirectResponsesRequestBody(input, target)).toMatchObject({
-            model: "gpt-5-nano-2025-08-07",
+            model: "openai/gpt-5-nano-2025-08-07",
             service_tier: "default",
+            provider: { only: ["azure"], allow_fallbacks: false },
             store: false,
         });
     });
@@ -261,7 +263,7 @@ describe("direct Responses transport", () => {
 
     it("drops a caller's processing tier on unpinned native Responses routes", () => {
         const input = request({
-            model: "z-ai/glm-5.3-flash",
+            model: "minimax/minimax-m3",
             service_tier: "priority",
         });
         const target = resolveDirectResponsesTarget(input.model, input);
@@ -314,6 +316,16 @@ describe("direct Responses transport", () => {
             false,
         ],
         [
+            {
+                message:
+                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+            },
+            // A stream failure carries no provider status: keep its fallback.
+            502,
+            undefined,
+            true,
+        ],
+        [
             { message: "Too many tokens, please wait before trying again." },
             503,
             "provider_rate_limit",
@@ -329,7 +341,56 @@ describe("direct Responses transport", () => {
                 { ...authorizedTarget(input), streamUpstream: true },
                 async () => new Response(`data: ${event}\n\n`),
             ).catch((thrown) => thrown);
-            expect(error).toMatchObject({ status, errorCode: code });
+            expect(error.status).toBe(status);
+            expect(error.errorCode).toBe(code);
+            expect(isRetryableFallbackError(error)).toBe(retryable);
+        },
+    );
+
+    it("rejects a limit below the route minimum before calling the provider", async () => {
+        const input = request({ max_output_tokens: 1 });
+        const fetcher = vi.fn<typeof fetch>();
+        await expect(
+            callDirectResponses(
+                input,
+                { ...authorizedTarget(input), minOutputTokens: 16 },
+                fetcher,
+            ),
+        ).rejects.toMatchObject({
+            status: 400,
+            errorCode: "output_token_limit_exceeded",
+            message: "This route requires an output token limit of at least 16",
+        });
+        expect(fetcher).not.toHaveBeenCalled();
+    });
+
+    it.each([
+        [400, 400, "output_token_limit_exceeded", false],
+        [429, 502, undefined, true],
+        [500, 500, undefined, true],
+    ] as const)(
+        "types a provider %s output-limit rejection only as a 400",
+        async (providerStatus, status, code, retryable) => {
+            const input = request({ max_output_tokens: 1 });
+            const error = await callDirectResponses(
+                input,
+                authorizedTarget(input),
+                async () =>
+                    Response.json(
+                        {
+                            error: {
+                                message:
+                                    "Invalid 'max_output_tokens': integer below minimum value. Expected a value >= 16, but got 1 instead.",
+                            },
+                        },
+                        { status: providerStatus },
+                    ),
+            ).catch((thrown) => thrown);
+            expect(error).toMatchObject({
+                status,
+                upstreamStatus: providerStatus,
+            });
+            expect(error.errorCode).toBe(code);
             expect(isRetryableFallbackError(error)).toBe(retryable);
         },
     );
@@ -358,6 +419,46 @@ describe("direct Responses transport", () => {
             responseBody: body,
         });
     });
+
+    it("keeps an Azure prompt refusal terminal while preserving its upstream status", async () => {
+        const input = request();
+        await expect(
+            callDirectResponses(input, authorizedTarget(input), async () =>
+                Response.json(
+                    { error: { code: "content_filter" } },
+                    { status: 400 },
+                ),
+            ),
+        ).rejects.toMatchObject({ status: 422, upstreamStatus: 400 });
+    });
+
+    it.each(["openai/gpt-5.6-luna:aws", "openai/gpt-5.6-luna:openai"])(
+        "checks the output cap before sending to %s",
+        async (model) => {
+            const input = request({ model, stream: true });
+            const target = resolveDirectResponsesTarget(model, input);
+            if (!target) throw new Error("expected a direct Responses target");
+            const fetcher = vi.fn(
+                async () => new Response("data: [DONE]\\n\\n"),
+            );
+            const send = (limit: number) =>
+                callDirectResponses(
+                    { ...input, max_output_tokens: limit },
+                    { ...target, aws: undefined, authConfigured: true },
+                    fetcher,
+                );
+            for (const limit of [1, 15]) {
+                await expect(send(limit)).rejects.toMatchObject({
+                    status: 400,
+                    upstreamStatus: undefined,
+                    message: expect.stringContaining("at least 16"),
+                });
+            }
+            expect(fetcher).not.toHaveBeenCalled();
+            await send(16);
+            expect(fetcher).toHaveBeenCalledOnce();
+        },
+    );
 
     it("keeps gpt-5.6-luna recovery on Standard in native Responses", () => {
         const input = request({
@@ -756,6 +857,51 @@ describe("direct Responses transport", () => {
         expect(output).not.toContain("[DONE]");
     });
 
+    it("ends a stream at an output item gen would reject as history", async () => {
+        const done = (item: unknown) =>
+            `event: response.output_item.done\ndata: ${JSON.stringify({
+                type: "response.output_item.done",
+                item,
+            })}\n\n`;
+        const call = {
+            type: "function_call",
+            call_id: "call_1",
+            name: "web_search",
+            arguments: "{}",
+        };
+        const result = {
+            type: "function_call_output",
+            call_id: "call_1",
+            output: "found",
+        };
+        for (const bad of [
+            // An MCP tool result passed through as an object, not text.
+            {
+                ...result,
+                output: { isError: true, content: [{ type: "text" }] },
+            },
+            // A second result for a call that already has one.
+            result,
+        ]) {
+            const source = new Response(done(call) + done(result) + done(bad))
+                .body as ReadableStream<Uint8Array<ArrayBuffer>>;
+            const output = await new Response(
+                requireResponsesStreamUsage(source),
+            ).text();
+            expect(output.split("response.output_item.done")).toHaveLength(
+                // Two valid items, each named in its event and data lines.
+                5,
+            );
+            expect(output).toContain('"code":"invalid_output_item"');
+        }
+        const empty = new Response(
+            "event: response.output_item.done\ndata: null\n\n",
+        ).body as ReadableStream<Uint8Array<ArrayBuffer>>;
+        expect(
+            await new Response(requireResponsesStreamUsage(empty)).text(),
+        ).toContain('"code":"invalid_output_item"');
+    });
+
     it("accepts response.failed with null usage as an unbillable outcome", () => {
         const validator = createResponsesStreamUsageValidator();
         const failed = {
@@ -853,5 +999,86 @@ it.each([
                 message: expect.stringContaining(message),
             },
         });
+    },
+);
+
+it.each([
+    ["z-ai/glm-5.3", "FW-GLM-5.3"],
+    ["z-ai/glm-5.3-flash", "FW-GLM-5.3-Flash"],
+    ["moonshotai/kimi-k3", "FW-Kimi-K3"],
+])(
+    "serves %s requests the Chat adapter cannot express on its native fallback",
+    async (model, deployment) => {
+        const upstream: { url: string; body: Record<string, unknown> }[] = [];
+        const fetchSpy = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async (input, init) => {
+                const request = new Request(input, init);
+                upstream.push({
+                    url: request.url,
+                    body: await request.json(),
+                });
+                const response = {
+                    id: "resp_test",
+                    object: "response",
+                    model: deployment,
+                    status: "completed",
+                    output: [],
+                    usage: {
+                        input_tokens: 3,
+                        output_tokens: 2,
+                        total_tokens: 5,
+                    },
+                };
+                // The Azure route always streams upstream.
+                return new Response(
+                    `event: response.completed\ndata: ${JSON.stringify({ type: "response.completed", response })}\n\n`,
+                    { headers: { "Content-Type": "text/event-stream" } },
+                );
+            });
+        try {
+            const resolved = await resolveModelDefinition(
+                model,
+                "generate.text",
+                env,
+                undefined,
+                "/v1/responses",
+            );
+            const app = new Hono<Env>();
+            app.use("*", async (c, next) => {
+                c.set("model", resolved);
+                await next();
+            });
+            app.post(
+                "/v1/responses",
+                validator("json", CreateResponseRequestSchema),
+                generateCreateResponse,
+            );
+            const response = await app.request(
+                "/v1/responses",
+                {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        model,
+                        input: "Hello",
+                        truncation: "auto",
+                    }),
+                },
+                env,
+            );
+            expect(response.status, await response.clone().text()).toBe(200);
+            expect(upstream).toEqual([
+                {
+                    url: "https://myceli-prod-eastus.openai.azure.com/openai/v1/responses",
+                    body: expect.objectContaining({
+                        model: deployment,
+                        truncation: "auto",
+                    }),
+                },
+            ]);
+        } finally {
+            fetchSpy.mockRestore();
+        }
     },
 );

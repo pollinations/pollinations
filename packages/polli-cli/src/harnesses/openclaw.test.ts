@@ -5,12 +5,12 @@ import {
     mkdtempSync,
     readFileSync,
     rmSync,
-    statSync,
     writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { expectOwnerOnly } from "../testing/file-mode.js";
 import {
     configureOpenClaw,
     disableOpenClaw,
@@ -66,6 +66,17 @@ writeFileSync(config, JSON.stringify({ workspace: join(state, "workspace") }));
 };
 
 describe("openclaw harness", () => {
+    it("names a config file it cannot parse and leaves it alone", () => {
+        mkdirSync(stateDir(), { recursive: true });
+        const original = '{ apiKey: "sk_secret_value", broken: }\n';
+        writeFileSync(configFile(), original);
+        expect(() =>
+            configureOpenClaw(ctx, models, "sk_test_key", "kimi"),
+        ).toThrow(`Cannot parse ${configFile()}`);
+        expect(() => openclaw.status(ctx)).toThrow("Cannot parse");
+        expect(read(configFile())).toBe(original);
+    });
+
     it("writes the provider, key, default model, and skill from scratch", () => {
         const result = configureOpenClaw(ctx, models, "sk_test_key", "kimi");
         expect(result).toMatchObject({
@@ -89,7 +100,7 @@ describe("openclaw harness", () => {
         expect(doc.agents.defaults.model.primary).toBe("pollinations/kimi");
         expect(doc.env.vars.POLLI_OPENCLAW_API_KEY).toBe("sk_test_key");
         expect(read(skillFile())).toContain("name: polli");
-        expect(statSync(configFile()).mode & 0o777).toBe(0o600);
+        expectOwnerOnly(configFile());
         expect(openclaw.status(ctx)).toMatchObject({
             configured: true,
             model: "kimi",

@@ -40,6 +40,7 @@ import logoLightricks from "../../brand/organizations/lightricks.svg";
 import logoLiquidAi from "../../brand/organizations/liquid-ai.svg";
 import logoLykon from "../../brand/organizations/lykon.svg";
 import logoMeituan from "../../brand/organizations/meituan.svg";
+import logoMeshy from "../../brand/organizations/meshy.svg";
 import logoMeta from "../../brand/organizations/meta.svg";
 import logoMicrosoft from "../../brand/organizations/microsoft.svg";
 import logoMinimax from "../../brand/organizations/minimax.svg";
@@ -47,10 +48,12 @@ import logoMirelo from "../../brand/organizations/mirelo.svg";
 import logoMistral from "../../brand/organizations/mistral.svg";
 import logoModal from "../../brand/organizations/modal.svg";
 import logoMoonshot from "../../brand/organizations/moonshot.svg";
+import logoNaceAi from "../../brand/organizations/nace-ai.svg";
 import logoNebius from "../../brand/organizations/nebius.svg";
 import logoNexAgi from "../../brand/organizations/nex-agi.svg";
 import logoNvidia from "../../brand/organizations/nvidia.svg";
 import logoOpenai from "../../brand/organizations/openai.svg";
+import logoOpenmoss from "../../brand/organizations/openmoss.svg";
 import logoOpenrouter from "../../brand/organizations/openrouter.svg";
 import logoOvhcloud from "../../brand/organizations/ovhcloud.svg";
 import logoPerplexity from "../../brand/organizations/perplexity.svg";
@@ -60,11 +63,14 @@ import logoPruna from "../../brand/organizations/pruna.svg";
 import logoQuiverai from "../../brand/organizations/quiverai.svg";
 import logoQwen from "../../brand/organizations/qwen.svg";
 import logoRecraft from "../../brand/organizations/recraft.svg";
+import logoReflection from "../../brand/organizations/reflection.svg";
 import logoRespan from "../../brand/organizations/respan.svg";
 import logoRunpod from "../../brand/organizations/runpod.svg";
+import logoSandflow from "../../brand/organizations/sandflow.svg";
 import logoScaleway from "../../brand/organizations/scaleway.svg";
 import logoSesame from "../../brand/organizations/sesame.svg";
 import logoSonilo from "../../brand/organizations/sonilo.svg";
+import logoSourceful from "../../brand/organizations/sourceful.svg";
 import logoStability from "../../brand/organizations/stability.svg";
 import logoStealth from "../../brand/organizations/stealth.svg";
 import logoStepfun from "../../brand/organizations/stepfun.svg";
@@ -125,6 +131,7 @@ const logos: Record<string, string> = {
     "Liquid AI": logoLiquidAi,
     "Lykon": logoLykon,
     "Meituan": logoMeituan,
+    "Meshy": logoMeshy,
     "Meta": logoMeta,
     "Microsoft": logoMicrosoft,
     "Microsoft Azure": logoAzure,
@@ -133,10 +140,12 @@ const logos: Record<string, string> = {
     "Mistral": logoMistral,
     "Modal": logoModal,
     "Moonshot AI": logoMoonshot,
+    "Nace.AI": logoNaceAi,
     "Nebius": logoNebius,
     "Nex AGI": logoNexAgi,
     "NVIDIA": logoNvidia,
     "OpenAI": logoOpenai,
+    "OpenMOSS": logoOpenmoss,
     "OpenRouter": logoOpenrouter,
     "OVHcloud": logoOvhcloud,
     "Perplexity": logoPerplexity,
@@ -146,11 +155,14 @@ const logos: Record<string, string> = {
     "QuiverAI": logoQuiverai,
     "Qwen": logoQwen,
     "Recraft": logoRecraft,
+    "Reflection": logoReflection,
     "Respan": logoRespan,
     "RunPod": logoRunpod,
+    "Sandflow": logoSandflow,
     "Scaleway": logoScaleway,
     "Sesame": logoSesame,
     "Sonilo": logoSonilo,
+    "Sourceful": logoSourceful,
     "Stability AI": logoStability,
     "Stealth": logoStealth,
     "StepFun": logoStepfun,

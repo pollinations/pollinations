@@ -143,6 +143,7 @@ export function AgentDialog({
             icon={<BotIcon />}
             type="submit"
             intent="commit"
+            loading={isSubmitting}
             disabled={!canSubmit}
         >
             {isSubmitting ? (agent ? "Saving…" : "Creating…") : submitLabel}
@@ -201,7 +202,7 @@ export function AgentDialog({
                                 {!agent && (
                                     <InlineLink
                                         href={genDocsUrl(
-                                            "#tag/publish-an-agent",
+                                            "/tag/publish-an-agent",
                                         )}
                                     >
                                         Read the guide
@@ -323,13 +324,7 @@ export function AgentDialog({
                             />
                         </Surface>
                     )}
-                    <div
-                        className={
-                            form.type === "prompt_agent"
-                                ? "grid gap-3 md:grid-cols-2"
-                                : undefined
-                        }
-                    >
+                    <div className="grid gap-3">
                         {form.type === "prompt_agent" && (
                             <Surface>
                                 <PromptAgentTools

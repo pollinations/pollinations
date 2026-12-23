@@ -14,7 +14,9 @@ on:
   workflow_dispatch:
     inputs:
       ref:
-        description: 'Git ref to regenerate docs from'
+        description: 'Branch to regenerate docs from'
+        type: choice
+        options: [main, production]
         required: false
         default: main
       create_pr:
@@ -26,17 +28,24 @@ on:
     types:
       - regenerate-apidocs
 
+env:
+  DOCS_REF: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
+
 jobs:
   # All three workers contribute to the merged OpenAPI schema. Check each
   # deployment job: the live reference changes after any successful deploy,
   # even when another service was skipped or failed in the same run.
   gate:
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       actions: read
     outputs:
       schema_deployed: ${{ steps.check.outputs.schema_deployed }}
     steps:
+      - name: Check the requested docs branch
+        run: '[[ "$DOCS_REF" == main || "$DOCS_REF" == production ]]'
+
       - name: Check whether a schema service deployed
         id: check
         env:
@@ -78,11 +87,13 @@ jobs:
         with:
           app-id: ${{ secrets.POLLY_BOT_APP_ID }}
           private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
 
-      - name: Checkout main
+      - name: Checkout docs source
         uses: actions/checkout@v5
         with:
-          ref: ${{ github.event.inputs.ref || github.event.client_payload.ref || 'main' }}
+          ref: refs/heads/${{ env.DOCS_REF }}
           token: ${{ steps.token.outputs.token }}
           fetch-depth: 0
 
@@ -167,7 +178,8 @@ jobs:
           # Compare operation identities against the latest published reference,
           # so title/section changes do not require manual review.
           REMOVED=$(node .github/scripts/docs-removed-operations.mjs <(git show HEAD:APIDOCS.md) APIDOCS.md)
-          PR=$(gh pr list --head "$BRANCH" --base main --state open --json id,number,autoMergeRequest --jq '.[0] // {}')
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json id,number,autoMergeRequest,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0] // {}')
           EXISTING=$(jq -r '.number // empty' <<< "$PR")
           BODY="Auto-generated from OpenAPI spec changes after a successful production deploy."
           if [ -n "$REMOVED" ]; then
@@ -202,7 +214,7 @@ jobs:
               --body-file "$RUNNER_TEMP/apidocs-pr-body.md" \
               --base main \
               --head "$BRANCH"
-            EXISTING=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+            EXISTING=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number')
           else
             gh pr edit "$EXISTING" --body-file "$RUNNER_TEMP/apidocs-pr-body.md"
             echo "PR #$EXISTING already open — updated in place."

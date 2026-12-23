@@ -17,17 +17,20 @@ import {
     teardownFetchMock,
 } from "@shared/test/mocks/fetch.ts";
 import { createMockTinybird } from "@shared/test/mocks/tinybird.ts";
+import debug from "debug";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
     hashGenerationCacheIdentity,
     normalizedJsonBody,
 } from "@/middleware/generation-cache.ts";
 import { generateCacheKey } from "@/utils/media-cache.ts";
+import { isRetryableFallbackError } from "../../src/fallback.ts";
 import {
     type AuthResult,
     callGPTImage,
 } from "../../src/image/createAndReturnImages.ts";
 import { syncImageEnv } from "../../src/image/env.ts";
+import { throwImageError } from "../../src/image/handler.ts";
 import type { ImageParams } from "../../src/image/params.ts";
 import worker from "../../src/index.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
@@ -331,6 +334,31 @@ describe("transparent background entrypoint", () => {
 });
 
 describe("openai/gpt-image-2 Azure routing", () => {
+    it("keeps prompts and provider failures out of debug logs", async () => {
+        const previous = debug.disable();
+        const log = vi.spyOn(debug, "log").mockImplementation(() => undefined);
+        vi.spyOn(globalThis, "fetch").mockResolvedValue(
+            new Response("private-marker response", { status: 400 }),
+        );
+        try {
+            debug.enable("pollinations:*");
+            await expect(
+                callGPTImage(
+                    "private-marker prompt",
+                    params,
+                    userInfo,
+                    "openai/gpt-image-2",
+                ),
+            ).rejects.toMatchObject({ upstreamStatus: 400 });
+            expect(log).toHaveBeenCalled();
+            expect(JSON.stringify(log.mock.calls)).not.toContain(
+                "private-marker",
+            );
+        } finally {
+            debug.enable(previous);
+        }
+    });
+
     it("round robins across all Azure endpoints", async () => {
         const urls: string[] = [];
         vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -346,6 +374,23 @@ describe("openai/gpt-image-2 Azure routing", () => {
             EXPECTED_HOSTS,
         );
         expect(urls.every((url) => url.includes("api-version="))).toBe(true);
+    });
+
+    it("keeps a 3:1 request over 4K inside the provider's aspect-ratio cap", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockResolvedValue(successResponse());
+
+        await callGPTImage(
+            "test",
+            { ...params, width: 7392, height: 2464 },
+            userInfo,
+            "openai/gpt-image-2",
+        );
+
+        expect(
+            JSON.parse(String(fetchMock.mock.calls[0][1]?.body)),
+        ).toMatchObject({ size: "3840x1280" });
     });
 
     for (const status of CALLER_ERRORS) {
@@ -430,6 +475,70 @@ describe("openai/gpt-image-2 Azure routing", () => {
             callGPTImage("test", params, userInfo, "openai/gpt-image-2"),
         ).rejects.toMatchObject({ upstreamStatus: 403 });
         expect(fetchMock).toHaveBeenCalledOnce();
+    });
+
+    it("rejects an unsafe input image as a 422 before calling the provider", async () => {
+        syncImageEnv(env, ["AZURE_MYCELI_PROD_API_KEY"]);
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () =>
+                Response.json({
+                    categoriesAnalysis: [{ category: "Sexual", severity: 6 }],
+                }),
+            );
+
+        const error = await callGPTImage(
+            "test",
+            { ...params, image: [`data:image/png;base64,${flareImages.png}`] },
+            userInfo,
+            "openai/gpt-image-2",
+        ).catch((error) => error);
+
+        expect(error).toMatchObject({
+            status: 422,
+            errorCode: "content_policy_violation",
+            message:
+                "Input image 1 contains unsafe content: Sexual (severity: 6)",
+        });
+        // Only the safety check ran: no provider call, so nothing is billed.
+        expect(fetchMock).toHaveBeenCalledOnce();
+        expect(String(fetchMock.mock.calls[0][0])).toContain("/contentsafety/");
+        // The status comes from the error code, not from the wording.
+        error.message = "reworded";
+        expect(isRetryableFallbackError(error)).toBe(false);
+        expect(() => throwImageError(error)).toThrow(
+            expect.objectContaining({
+                status: 422,
+                errorCode: "content_policy_violation",
+            }),
+        );
+    });
+
+    it("tries the other region when a 200 response has no image payload", async () => {
+        const hosts: string[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+            hosts.push(new URL(String(input)).host);
+            return hosts.length === 1 ? Response.json(null) : successResponse();
+        });
+
+        await callGPTImage("test", params, userInfo, "openai/gpt-image-2");
+
+        expect(new Set(hosts).size).toBe(2);
+        expect(hosts.every((host) => EXPECTED_HOSTS.has(host))).toBe(true);
+    });
+
+    it("fails a 200 response without an image as a typed 502 once every region failed", async () => {
+        const fetchMock = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+
+        await expect(
+            callGPTImage("test", params, userInfo, "openai/gpt-image-2"),
+        ).rejects.toMatchObject({
+            status: 502,
+            upstreamStatus: 200,
+        });
+        expect(fetchMock).toHaveBeenCalledTimes(EXPECTED_HOSTS.size);
     });
 });
 
@@ -714,6 +823,22 @@ describe("GPT Image 2.6 fal fallback", () => {
             expect(billing.adjustments).toHaveLength(1);
         });
     }
+
+    it.each(["flare", "sunburst"] as const)(
+        "rejects a null %s fal response body as a typed 502",
+        async (variant) => {
+            const model = `openai/gpt-image-2.6-${variant}:fal` as const;
+            vi.spyOn(globalThis, "fetch").mockResolvedValue(
+                Response.json(null, {
+                    headers: { "x-fal-billable-units": "1" },
+                }),
+            );
+
+            await expect(
+                callGPTImage("test", { ...params, model }, userInfo, model),
+            ).rejects.toMatchObject({ status: 502 });
+        },
+    );
 
     it("rejects a fal response without its billing receipt", async () => {
         vi.spyOn(globalThis, "fetch").mockResolvedValue(

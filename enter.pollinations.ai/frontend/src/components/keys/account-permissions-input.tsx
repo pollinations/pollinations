@@ -26,20 +26,11 @@ export const accountPermissions = [
 ] as const;
 
 /**
- * Shown wherever a key can get `keys`: keys it creates don't inherit its
- * budget, so it can spend the whole balance.
+ * Shown wherever a key can get `keys`. The keys it creates or changes stay
+ * within its own limits; its agents and models don't.
  */
-export function KeysPermissionWarning() {
-    return (
-        <span className="inline-flex items-center gap-1">
-            <WarningIcon
-                className="h-3.5 w-3.5 shrink-0 text-intent-warning-text"
-                aria-hidden="true"
-            />
-            Be careful: only allow this for apps you trust.
-        </span>
-    );
-}
+export const keysPermissionWarning =
+    "Only allow this for apps you trust. It can create, change or revoke your keys, agents and models.";
 
 /** The same optional grants in dashboard keys and connection consent. */
 export function AccountPermissionsInput({
@@ -66,9 +57,14 @@ export function AccountPermissionsInput({
                 key={id}
                 checked={value?.includes(id) ?? false}
                 disabled={disabled}
-                details={id === "keys" ? <KeysPermissionWarning /> : undefined}
+                details={id === "keys" ? keysPermissionWarning : undefined}
                 info={
-                    id === "machines" ? (
+                    id === "keys" ? (
+                        <WarningIcon
+                            className="ml-1.5 inline-block h-3.5 w-3.5 align-[-0.125em] text-intent-warning-text"
+                            aria-hidden="true"
+                        />
+                    ) : id === "machines" ? (
                         <Tooltip
                             content="Alpha. Experimental and may be unstable."
                             ariaLabel="Sandboxes are in alpha"

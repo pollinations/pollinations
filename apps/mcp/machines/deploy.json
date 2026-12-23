@@ -1,10 +1,11 @@
 {
   "target": "worker",
-  "credentials": "myceli",
+  "credentials": "workers",
   "install": "npm ci",
   "build": "npm test",
   "deploy": "npm run deploy",
   "watch": [
+    "shared/mcp-request.ts",
     "shared/registry/mcp.ts"
   ]
 }

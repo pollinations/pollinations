@@ -20,7 +20,6 @@ import type { ModelDefinition } from "@shared/registry/registry.ts";
 import { eq, isNotNull } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type { AgentCatalogConfig } from "./agent-catalog.ts";
-import type { CommunityCatalog } from "./durable-objects/CommunityCatalog.ts";
 
 export type CommunityModelRegistryEntry = {
     id: string;
@@ -31,60 +30,54 @@ export type CommunityModelRegistryEntry = {
     agentConfig?: AgentCatalogConfig;
 };
 
-export type CommunityModelEnv = Pick<
-    CloudflareBindings,
-    "DB" | "KV" | "COMMUNITY_CATALOG"
->;
+export type CommunityModelEnv = Pick<CloudflareBindings, "DB" | "KV">;
 
-// The minute cron refreshes this shared catalog before expiry. Request-driven
-// expiry alone fans out the full-table query across KV's cached misses.
-// Bump the version when the entry shape changes.
+// Only the minute cron scans D1 for this shared catalog; requests read KV and
+// never scan, so D1 load does not grow with traffic. Bump the version when the
+// entry shape changes.
 export const COMMUNITY_CATALOG_CACHE_KEY = "community-catalog:v3";
-export function communityCatalog(env: CommunityModelEnv) {
-    return env.COMMUNITY_CATALOG.getByName(
-        "catalog",
-    ) as DurableObjectStub<CommunityCatalog>;
-}
+// Outlives missed crons and KV's propagation delay, and the 5-minute
+// infra-watch alert. Bounds how long bans, prices and visibility stay stale
+// while the cron is failing.
+const SNAPSHOT_TTL_MS = 10 * 60_000;
+const CATALOG_READ_WAIT_MS = 2_000;
 
 export type CommunityModelSnapshot = {
     entries: CommunityModelRegistryEntry[];
     expiresAt: number;
 };
 
-const CATALOG_READ_WAIT_MS = 2_000;
-
+/**
+ * Null when KV has no unexpired catalog: serve static models only. Undefined
+ * when the read failed or missed its wait: the catalog is several MB, so a
+ * read can stall while the snapshot is still fine.
+ */
 export async function getCommunityModelSnapshot(
     env: CommunityModelEnv,
-): Promise<CommunityModelSnapshot | null> {
-    const deadline = Date.now() + CATALOG_READ_WAIT_MS;
-    async function read() {
-        const cached = await env.KV.get<CommunityModelSnapshot>(
-            COMMUNITY_CATALOG_CACHE_KEY,
-            { type: "json", cacheTtl: 30 },
-        ).catch(() => null);
-        if (cached && cached.expiresAt > Date.now()) return cached;
-        if (Date.now() >= deadline) return null;
-        // A location can still cache a KV miss after another one publishes.
-        const response = await communityCatalog(env).read(deadline);
-        const snapshot = await response?.json<CommunityModelSnapshot>();
-        return snapshot && snapshot.expiresAt > Date.now() ? snapshot : null;
-    }
-
-    return waitForCatalogRead(read(), deadline);
+): Promise<CommunityModelSnapshot | null | undefined> {
+    const cached = await waitForCatalogRead(
+        env.KV.get<CommunityModelSnapshot>(COMMUNITY_CATALOG_CACHE_KEY, {
+            type: "json",
+            cacheTtl: 30,
+        }).catch(() => undefined),
+        Date.now() + CATALOG_READ_WAIT_MS,
+    );
+    if (cached === undefined) return undefined;
+    return cached && cached.expiresAt > Date.now() ? cached : null;
 }
 
-/** The edge and the shared coordinator use the same caller deadline. */
-export async function waitForCatalogRead<T>(
+/** A slow KV read must not hold up the static models. */
+async function waitForCatalogRead<T>(
     read: Promise<T>,
     deadline: number,
-): Promise<T | null> {
+): Promise<T | undefined> {
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
         return await Promise.race([
             read,
-            new Promise<null>((resolve) => {
+            new Promise<undefined>((resolve) => {
                 timer = setTimeout(
-                    () => resolve(null),
+                    () => resolve(undefined),
                     Math.max(0, deadline - Date.now()),
                 );
             }),
@@ -94,13 +87,27 @@ export async function waitForCatalogRead<T>(
     }
 }
 
+export async function refreshCommunityCatalog(
+    env: CommunityModelEnv,
+): Promise<void> {
+    const expiresAt = Date.now() + SNAPSHOT_TTL_MS;
+    const entries = await queryCommunityModelRegistryEntries(env.DB);
+    if (expiresAt <= Date.now())
+        throw new Error("Catalog scan outlived its TTL");
+    const snapshot: CommunityModelSnapshot = { entries, expiresAt };
+    await env.KV.put(COMMUNITY_CATALOG_CACHE_KEY, JSON.stringify(snapshot), {
+        expirationTtl: SNAPSHOT_TTL_MS / 1000,
+    });
+    await env.KV.put("heartbeat:community-catalog", Date.now().toString());
+}
+
 export async function resetCommunityModelRegistryCache(
     env: CommunityModelEnv,
 ): Promise<void> {
     await env.KV.delete(COMMUNITY_CATALOG_CACHE_KEY);
 }
 
-export async function queryCommunityModelRegistryEntries(
+async function queryCommunityModelRegistryEntries(
     dbBinding: CloudflareBindings["DB"],
 ): Promise<CommunityModelRegistryEntry[]> {
     const db = drizzle(dbBinding, { schema });

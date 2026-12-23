@@ -10,7 +10,13 @@ import { ConfirmationDialog } from "../compositions/ConfirmationDialog.tsx";
 import { FieldStack } from "../compositions/FieldStack.tsx";
 import { MultiSelect } from "../compositions/MultiSelect.tsx";
 import { PeriodPicker } from "../compositions/PeriodPicker.tsx";
-import { AuthAccessItem, ErrorBanner } from "../modules/auth/AuthModal.tsx";
+import { SearchInput } from "../compositions/SearchInput.tsx";
+import { SortMenu } from "../compositions/SortMenu.tsx";
+import {
+    AuthAccessItem,
+    AuthModal,
+    ErrorBanner,
+} from "../modules/auth/AuthModal.tsx";
 import { GitHubSignInButton } from "../modules/auth/GitHubSignInButton.tsx";
 import { GoogleSignInButton } from "../modules/auth/GoogleSignInButton.tsx";
 import { PollinationsSignInButton } from "../modules/auth/PollinationsSignInButton.tsx";
@@ -20,26 +26,27 @@ import { DropdownItem } from "./DropdownItem.tsx";
 import { Field } from "./Field.tsx";
 import { IconButton } from "./IconButton.tsx";
 import { Input } from "./Input.tsx";
+import { ClockIcon, SortIcon } from "./icons/index.tsx";
 import { TableHeaderCell } from "./Table.tsx";
 import { Textarea } from "./Textarea.tsx";
 
 describe("shared control accessibility", () => {
     it.each([false, true])(
-        "honors cancelDisabled=%s for dialog dismissal",
-        (cancelDisabled) => {
+        "honors loading=%s for dialog dismissal",
+        (loading) => {
             const onCancel = vi.fn();
             const dialog = ConfirmationDialog({
                 open: true,
                 title: "Delete item?",
                 confirmLabel: "Delete",
-                cancelDisabled,
+                loading,
                 onConfirm: () => {},
                 onCancel,
             });
             dialog.props.onOpenChange(true);
             expect(onCancel).not.toHaveBeenCalled();
             dialog.props.onOpenChange(false);
-            expect(onCancel).toHaveBeenCalledTimes(cancelDisabled ? 0 : 1);
+            expect(onCancel).toHaveBeenCalledTimes(loading ? 0 : 1);
         },
     );
 
@@ -105,6 +112,80 @@ describe("shared control accessibility", () => {
             expect(standalone).toContain('aria-invalid="true"');
         },
     );
+
+    it("names search independently of its hint and announces the current sort", () => {
+        const html = renderToStaticMarkup(
+            <>
+                <SearchInput
+                    label="Search vendors"
+                    placeholder="Vendor or account…"
+                    value="two words "
+                    onChange={vi.fn()}
+                />
+                <SortMenu
+                    label="Sort vendors"
+                    options={{
+                        name: { label: "Name", icon: SortIcon },
+                        added: { label: "New", icon: ClockIcon },
+                    }}
+                    value="added"
+                    onChange={vi.fn()}
+                />
+            </>,
+        );
+        expect(html).toContain('aria-label="Search vendors"');
+        expect(html).toContain('placeholder="Vendor or account…"');
+        expect(html).toContain('value="two words "');
+        expect(html).toContain('aria-label="Clear search"');
+        expect(
+            renderToStaticMarkup(
+                <SearchInput label="Search" value="" onChange={vi.fn()} />,
+            ),
+        ).not.toContain("Clear search");
+        expect(html).toContain('aria-label="Sort vendors by New"');
+    });
+
+    it("moves focus through sort options without intercepting selection or dismissal", () => {
+        const onChange = vi.fn();
+        const dropdown = SortMenu({
+            label: "Sort keys",
+            options: {
+                name: { label: "Name", icon: SortIcon },
+                added: { label: "New", icon: ClockIcon },
+                budget: { label: "Budget", icon: SortIcon },
+            },
+            value: "added",
+            onChange,
+        });
+        const close = vi.fn();
+        const menu = dropdown.props.children(close);
+        const focus = vi.fn();
+        const items = [0, 1, 2].map((index) => ({ focus: () => focus(index) }));
+        for (const [key, from, to] of [
+            ["ArrowDown", 0, 1],
+            ["ArrowDown", 2, 0],
+            ["ArrowUp", 0, 2],
+            ["Home", 1, 0],
+            ["End", 1, 2],
+            ["Enter", 1, null],
+            ["Escape", 1, null],
+        ] as const) {
+            const preventDefault = vi.fn();
+            menu.props.onKeyDown({
+                key,
+                target: items[from],
+                currentTarget: { querySelectorAll: () => items },
+                preventDefault,
+            });
+            expect(preventDefault).toHaveBeenCalledTimes(to === null ? 0 : 1);
+            expect(focus.mock.calls).toEqual(to === null ? [] : [[to]]);
+            focus.mockClear();
+        }
+        expect(onChange).not.toHaveBeenCalled();
+        menu.props.children[2].props.onClick();
+        expect(onChange).toHaveBeenCalledWith("budget");
+        expect(close).toHaveBeenCalledOnce();
+    });
 
     it("names dropdown dialogs from their own triggers", () => {
         const markup = renderToStaticMarkup(
@@ -229,7 +310,7 @@ describe("shared control accessibility", () => {
                 name="Alex Morgan"
                 avatarUrl="/avatar.png"
                 dashboardHref="https://dev.enter.pollinations.ai/pollen"
-                secondaryContent="10 Pollen"
+                secondaryContent="10 credits"
             >
                 <DropdownItem>Disconnect</DropdownItem>
             </AccountMenu>,
@@ -248,7 +329,7 @@ describe("shared control accessibility", () => {
         const descriptionId = button?.match(/aria-describedby="([^"]+)"/)?.[1];
         expect(descriptionId).toBeTruthy();
         expect(button).toContain(`id="${descriptionId}"`);
-        expect(button).toContain("10 Pollen");
+        expect(button).toContain("10 credits");
     });
 
     it("leaves an unlinked avatar inside the menu trigger", () => {
@@ -356,6 +437,14 @@ describe("shared control accessibility", () => {
         expect(footerMarkup).toContain("Cancel");
         expect(footerMarkup).toContain('data-testid="dialog-footer"');
     });
+    it("keeps full-screen sign-in open on outside clicks and allows deliberate dismissal", () => {
+        const onClose = vi.fn();
+        const dialog = AuthModal({ children: "Sign in", onClose });
+        expect(dialog.props.closeOnInteractOutside).toBe(false);
+        dialog.props.onOpenChange(false);
+        expect(onClose).toHaveBeenCalledOnce();
+    });
+
     it("names provider sign-in actions and keeps them focusable while pending", () => {
         const ready = renderToStaticMarkup(<PollinationsSignInButton />);
         expect(ready).toContain("Sign in with Pollinations");

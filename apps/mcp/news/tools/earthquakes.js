@@ -25,7 +25,7 @@ const isoDay = z
 
 /**
  * USGS window for a search. end_date is inclusive, but USGS treats endtime as
- * exclusive, so the endtime sent is the day after. Without end_date there is no
+ * inclusive too, so send the last millisecond of that day. Without end_date there is no
  * endtime, and USGS searches up to now. The start defaults to 7 days before the end.
  */
 function searchWindow({ start_date, end_date }, now) {
@@ -47,7 +47,7 @@ function searchWindow({ start_date, end_date }, now) {
         endtime:
             end_date === undefined
                 ? undefined
-                : dayText(dayMs(end_date) + DAY_MS),
+                : new Date(dayMs(end_date) + DAY_MS - 1).toISOString(),
     };
 }
 
@@ -142,7 +142,7 @@ export const earthquakeTools = [
             id: z
                 .string()
                 .regex(
-                    /^[a-z]{2}[a-z0-9]{6,12}$/,
+                    /^[a-z]{2}[a-z0-9_]{6,30}$/,
                     "Use a USGS event id such as us6000tytg.",
                 ),
         }),

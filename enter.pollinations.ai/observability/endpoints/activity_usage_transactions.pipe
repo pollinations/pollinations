@@ -2,6 +2,7 @@ DESCRIPTION >
     Activity API usage transactions for table pagination and detailed CSV export.
 
 TOKEN "tinybird_read" READ
+TOKEN "tinybird_enter_read" READ
 
 NODE activity_usage_transactions_node
 SQL >

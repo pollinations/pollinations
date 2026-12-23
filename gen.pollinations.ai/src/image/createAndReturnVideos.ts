@@ -10,9 +10,16 @@ import {
     callFalFallbackVideo,
     callMireloSfxAPI,
 } from "./models/falFallbackMediaModel.ts";
-import { callFluxMaxVideoAPI } from "./models/fluxMaxVideoModel.ts";
+import {
+    callFlux31VideoAPI,
+    callFluxMaxVideoAPI,
+} from "./models/fluxMaxVideoModel.ts";
 import { callGeminiOmniAPI } from "./models/geminiOmniVideoModel.ts";
 import { callGrokReplicateVideoAPI } from "./models/grokReplicateVideoModel.ts";
+import {
+    callHappyWanAPI,
+    callHappyWanFalAPI,
+} from "./models/happyWanVideoModel.ts";
 import { callHeygenAvatar6 } from "./models/heygenAvatar6Model.ts";
 import { callKlingVideoAPI } from "./models/klingVideoModel.ts";
 import { callLtxFastVideo } from "./models/ltxFastVideoModel.ts";
@@ -22,20 +29,24 @@ import {
     callMinimaxH3MaxAPI,
     callMinimaxH3MaxTurboAPI,
 } from "./models/minimaxH3Model.ts";
+import { callMuseVideoVercelAPI } from "./models/museVideoVercelModel.ts";
 import {
     callHappyHorseAPI,
     callHeyGenVideoAPI,
+    callOpenRouterFlux31VideoAPI,
+    callOpenRouterGeminiOmniAPI,
     callOpenRouterGrokVideoAPI,
-    callOpenRouterSeedance25FlashAPI,
+    callOpenRouterSeedanceAPI,
 } from "./models/openRouterVideoModel.ts";
 import {
+    callPrunaEditAPI,
     callPrunaLipsyncAPI,
     callPrunaReplaceAPI,
     callPrunaUpscaleTurboAPI,
     callPrunaVideoAPI,
 } from "./models/prunaModel.ts";
 import { callSeedance25API } from "./models/seedance25VideoModel.ts";
-import { callVercelSeedance25FlashAPI } from "./models/seedanceFlashVercelModel.ts";
+import { callVercelSeedanceAPI } from "./models/seedanceFlashVercelModel.ts";
 import { callSeedanceProAPI } from "./models/seedanceReplicateVideoModel.ts";
 import { callSeedanceV2API } from "./models/seedanceV2VideoModel.ts";
 import {
@@ -62,13 +73,15 @@ export async function createAndReturnVideo(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<VideoGenerationResult | StreamedVideoGenerationResult> {
-    logOps("Starting video generation:", { prompt, model: safeParams.model });
+    logOps("Starting video generation", safeParams.model);
 
     let result: VideoGenerationResult | StreamedVideoGenerationResult;
     switch (safeParams.model) {
-        case "google/gemini-omni-1.1-flash":
         case "google/gemini-omni-1.2-flash":
             result = await callGeminiOmniAPI(prompt, safeParams);
+            break;
+        case "google/gemini-omni-1.2-flash:openrouter":
+            result = await callOpenRouterGeminiOmniAPI(prompt, safeParams);
             break;
         case "google/veo-3.1-fast":
             result = await callVeoAPI(prompt, safeParams);
@@ -84,9 +97,12 @@ export async function createAndReturnVideo(
         case "alibaba/wan-2.2-fast":
         case "x-ai/grok-imagine-video:fal":
         case "x-ai/grok-imagine-video-1.5:fal":
-        case "kandinskylab/kandinsky-6.0-lite":
         case "heygen/heygen-video-1":
+        case "meta/muse-video-2":
             result = await callFalFallbackVideo(prompt, safeParams);
+            break;
+        case "meta/muse-video-2:vercel":
+            result = await callMuseVideoVercelAPI(prompt, safeParams);
             break;
         case "heygen/heygen-avatar-6":
         case "heygen/heygen-avatar-6:openrouter":
@@ -120,6 +136,18 @@ export async function createAndReturnVideo(
         case "alibaba/wan-3.0:fal":
             result = await callWan3FalAPI(prompt, safeParams);
             break;
+        case "alibaba/happywan":
+            result = await callHappyWanAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime":
+            result = await callHappyWanAPI(prompt, safeParams, "prime");
+            break;
+        case "alibaba/happywan:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "standard");
+            break;
+        case "alibaba/happywan-prime:fal":
+            result = await callHappyWanFalAPI(prompt, safeParams, "prime");
+            break;
         case "prunaai/p-video":
         case "prunaai/p-video:replicate":
             result = await callPrunaVideoAPI(prompt, safeParams);
@@ -133,6 +161,9 @@ export async function createAndReturnVideo(
         case "prunaai/p-video-2-pro-replace":
             result = await callPrunaReplaceAPI(prompt, safeParams);
             break;
+        case "prunaai/p-video-edit":
+            result = await callPrunaEditAPI(prompt, safeParams);
+            break;
         case "x-ai/grok-imagine-video":
             result = await callGrokReplicateVideoAPI(prompt, safeParams);
             break;
@@ -142,7 +173,7 @@ export async function createAndReturnVideo(
         case "kwaivgi/kling-v3.0-std":
         case "kwaivgi/kling-v3.0-pro":
         case "kwaivgi/kling-v4.0-flash":
-        case "kwaivgi/kling-v3.0-pro:azure":
+        case "kwaivgi/kling-v3.0-pro:fal":
             result = await callKlingVideoAPI(
                 prompt,
                 safeParams,
@@ -160,6 +191,12 @@ export async function createAndReturnVideo(
         case "black-forest-labs/flux-3-max":
             result = await callFluxMaxVideoAPI(prompt, safeParams);
             break;
+        case "black-forest-labs/flux-3.1-video":
+            result = await callFlux31VideoAPI(prompt, safeParams);
+            break;
+        case "black-forest-labs/flux-3.1-video:openrouter":
+            result = await callOpenRouterFlux31VideoAPI(prompt, safeParams);
+            break;
         case "x-ai/grok-imagine-video-1.5":
             result = await callXaiVideoAPI(
                 prompt,
@@ -175,10 +212,14 @@ export async function createAndReturnVideo(
             );
             break;
         case "bytedance/seedance-2.5-flash":
-            result = await callVercelSeedance25FlashAPI(prompt, safeParams);
+        case "bytedance/seedance-2.6":
+        case "bytedance/seedance-2.6-flash":
+            result = await callVercelSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5-flash:openrouter":
-            result = await callOpenRouterSeedance25FlashAPI(prompt, safeParams);
+        case "bytedance/seedance-2.6:openrouter":
+        case "bytedance/seedance-2.6-flash:openrouter":
+            result = await callOpenRouterSeedanceAPI(prompt, safeParams);
             break;
         case "bytedance/seedance-2.5":
             result = await callSeedance25API(prompt, safeParams);

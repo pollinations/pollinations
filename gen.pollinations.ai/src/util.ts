@@ -1,3 +1,5 @@
+import { Buffer } from "node:buffer";
+
 const RANDOM_ID_ALPHABET =
     "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
@@ -12,14 +14,11 @@ export function generateRandomId(): string {
 export function arrayBufferToBase64(buffer: ArrayBuffer | Uint8Array): string {
     const bytes =
         buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    let binary = "";
-    const chunkSize = 0x8000;
-
-    for (let i = 0; i < bytes.length; i += chunkSize) {
-        binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
-    }
-
-    return btoa(binary);
+    return Buffer.from(
+        bytes.buffer,
+        bytes.byteOffset,
+        bytes.byteLength,
+    ).toString("base64");
 }
 
 const TRUE_TOKENS = ["true", "1", "yes", "on"];

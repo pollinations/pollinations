@@ -95,6 +95,31 @@ test("nuget_package reports both the newest and the newest stable version", asyn
     assert.equal(urls.length, 1);
 });
 
+test("nuget_package keeps text and array tags", async (t) => {
+    let tags;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            totalHits: 1,
+            data: [{ id: "Example.Package", version: "1.0.0", tags }],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const [input, expected] of [
+        ["  json   serialization .NET  ", ["json", "serialization", ".NET"]],
+        [
+            ["json", "serialization"],
+            ["json", "serialization"],
+        ],
+        [undefined, []],
+    ]) {
+        tags = input;
+        const result = await call(client, "nuget_package", {
+            id: "Example.Package",
+        });
+        assert.deepEqual(result.tags, expected);
+    }
+});
+
 test("nuget_package confirms a requested version and rejects one that is not listed", async (t) => {
     const versions = [
         { version: "1.0.0" },
@@ -158,15 +183,13 @@ test("nuget_package reports an unknown package and rejects an impossible id with
     assert.equal(requests, 1);
 });
 
-test("private Worker in both environments", () => {
+test("private Worker", () => {
     const config = JSON.parse(
         readFileSync(new URL("./wrangler.jsonc", import.meta.url)),
     );
-    for (const env of [config, config.env.staging]) {
-        assert.equal(env.workers_dev, false);
-        assert.equal(env.preview_urls, false);
-        assert.deepEqual(env.routes, []);
-    }
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
+    assert.deepEqual(config.routes, []);
     assert.ok(
         config.compatibility_flags.includes("global_fetch_strictly_public"),
     );
@@ -266,6 +289,20 @@ test("PyPI exact/latest keeps SPDX license, dependencies, Python and yank inform
         "https://pypi.org/pypi/Example/1.0/json",
     ]);
 });
+test("PyPI packages with a long release history are found", async (t) => {
+    const info = { name: "aiohttp", version: "3.14.0" };
+    let size = 10 * 1024 * 1024;
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({ info, releases: "x".repeat(size) }),
+    );
+    const data = await lookup({ ecosystem: "pypi", name: "aiohttp" });
+    assert.equal(data.version, "3.14.0");
+    size = 16 * 1024 * 1024;
+    await assert.rejects(
+        lookup({ ecosystem: "pypi", name: "aiohttp" }),
+        /16 MiB/,
+    );
+});
 test("Rust sparse index selects highest non-yanked stable and exact versions consistently", async (t) => {
     const releases = [
         {
@@ -350,6 +387,28 @@ test("Rust short-name index paths and no stable release", async (t) => {
         "https://index.crates.io/2/ab",
         "https://index.crates.io/3/a/abc",
     ]);
+});
+test("Rust crate names match with either separator", async (t) => {
+    let status = 404;
+    t.mock.method(globalThis, "fetch", async (url) => {
+        const name = url.split("/").at(-1);
+        return ["async-trait", "clap_derive"].includes(name)
+            ? Response.json({ name, vers: "1.0.0", yanked: false, deps: [] })
+            : new Response("", { status });
+    });
+    const names = [];
+    for (const name of ["async_trait", "async-trait", "clap-derive"])
+        names.push((await lookup({ ecosystem: "crates", name })).name);
+    assert.deepEqual(names, ["async-trait", "async-trait", "clap_derive"]);
+    await assert.rejects(
+        lookup({ ecosystem: "crates", name: "no_such_crate" }),
+        /HTTP 404/,
+    );
+    status = 503;
+    await assert.rejects(
+        lookup({ ecosystem: "crates", name: "async_trait" }),
+        /HTTP 503/,
+    );
 });
 test("Rust stable versions can have hyphens in build metadata", async (t) => {
     t.mock.method(globalThis, "fetch", async () =>
@@ -627,6 +686,23 @@ test("advisories below the result cap remain complete; larger results return an 
     assert.doesNotMatch(result.content[0].text, /x{100}/);
 });
 
+test("PyPI licence comes from the classifiers when the fields hold no name", async (t) => {
+    const classifiers = ["License :: OSI Approved :: BSD License"];
+    const text = "Copyright (c) 2001 Example. ".repeat(50);
+    let info;
+    t.mock.method(globalThis, "fetch", async () => Response.json({ info }));
+    for (const [fields, expected] of [
+        [{ license: text, classifiers }, "BSD License"],
+        [{ license: null, classifiers }, "BSD License"],
+        [{ license: "UNKNOWN", classifiers }, "BSD License"],
+        [{ license: "MIT", classifiers }, "MIT"],
+        [{ license: text, classifiers: [] }, text],
+    ]) {
+        info = { name: "example", version: "1.0", ...fields };
+        const data = await lookup({ ecosystem: "pypi", name: "example" });
+        assert.equal(data.license, expected);
+    }
+});
 test("legacy npm names, platform constraints and Python epoch versions", async (t) => {
     const urls = [];
     t.mock.method(globalThis, "fetch", async (url) => {
@@ -775,6 +851,29 @@ test("Go lookup uses @latest without a version and escapes capitals in path and 
         "https://proxy.golang.org/github.com/!azure/azure-sdk-for-go/@v/v68.0.0%2Bincompatible.mod",
         "https://proxy.golang.org/git.sr.ht/~emersion/go-scfg/@v/v0.1.0.info",
         "https://proxy.golang.org/git.sr.ht/~emersion/go-scfg/@v/v68.0.0%2Bincompatible.mod",
+    ]);
+});
+
+test("Go lookup accepts a module hosted at a domain root", async (t) => {
+    const urls = [];
+    t.mock.method(globalThis, "fetch", async (url) => {
+        urls.push(url);
+        if (url.endsWith("/@latest"))
+            return Response.json({ Version: "v1.104.0" });
+        return new Response("module tailscale.com\n");
+    });
+
+    const client = await clientFor(t);
+    const data = await call(client, "package_lookup", {
+        ecosystem: "golang",
+        name: "tailscale.com",
+    });
+    assert.equal(data.version, "v1.104.0");
+    assert.equal(data.goMod, "module tailscale.com\n");
+    assert.equal(data.registryUrl, "https://pkg.go.dev/tailscale.com@v1.104.0");
+    assert.deepEqual(urls, [
+        "https://proxy.golang.org/tailscale.com/@latest",
+        "https://proxy.golang.org/tailscale.com/@v/v1.104.0.mod",
     ]);
 });
 
@@ -948,7 +1047,12 @@ test("Docker Hub tags resolve official images under library and drop build attes
                     full_size: 61366182,
                     digest: "sha256:5b05da3f",
                     images: [
-                        { architecture: "amd64", os: "linux", variant: null },
+                        {
+                            architecture: "amd64",
+                            os: "linux",
+                            variant: null,
+                            size: 61366181,
+                        },
                         { architecture: "arm64", os: "linux", variant: "v8" },
                         { architecture: "arm", os: "linux", variant: "v7" },
                         {
@@ -978,7 +1082,7 @@ test("Docker Hub tags resolve official images under library and drop build attes
         {
             tag: "22-alpine",
             last_pushed: "2026-11-11T20:38:21.732094Z",
-            size_bytes: 61366182,
+            size_bytes: 61366181,
             digest: "sha256:5b05da3f",
             platforms: ["linux/amd64", "linux/arm/v7", "linux/arm64/v8"],
         },
@@ -1009,6 +1113,30 @@ test("Docker Hub exact tag and rejected repository names", async (t) => {
     assert.deepEqual(one.tags[0].platforms, ["linux/amd64"]);
     for (const image of ["node:22-alpine", "node@sha256:abc", "Node", "a/b/c"])
         await assert.rejects(imageTags({ image }), /tag|repository/i);
+});
+
+test("Docker Hub does not report ARM-only size as Linux/amd64", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            name: "latest",
+            full_size: 4205320,
+            images: [
+                {
+                    os: "linux",
+                    architecture: "arm64",
+                    variant: "v8",
+                    size: 4205320,
+                },
+            ],
+        }),
+    );
+    const client = await clientFor(t);
+    const data = await call(client, "container_image_tags", {
+        image: "arm64v8/alpine",
+        tag: "latest",
+    });
+    assert.deepEqual(data.tags[0].platforms, ["linux/arm64/v8"]);
+    assert.equal(data.tags[0].size_bytes, null);
 });
 
 test("product_lifecycle returns releases newest first, one release, or a clear miss", async (t) => {
@@ -1098,6 +1226,33 @@ test("product_lifecycle returns releases newest first, one release, or a clear m
             true,
         );
     assert.equal(urls.length, 3);
+});
+
+test("product_lifecycle accepts an upstream alias with underscores", async (t) => {
+    const upstream = t.mock.method(globalThis, "fetch", async (url, init) => {
+        assert.equal(
+            url,
+            "https://endoflife.date/api/v1/products/apache_hbase",
+        );
+        assert.equal(init.redirect, "follow");
+        return Response.json({
+            result: {
+                name: "hbase",
+                label: "Apache HBase",
+                category: "database",
+                releases: [{ name: "2.6", isEol: false }],
+            },
+        });
+    });
+
+    const client = await clientFor(t);
+    const data = await call(client, "product_lifecycle", {
+        product: "Apache_HBase",
+        release: "2.6",
+    });
+    assert.equal(upstream.mock.callCount(), 1);
+    assert.equal(data.product, "hbase");
+    assert.deepEqual(data.releases, [{ name: "2.6", isEol: false }]);
 });
 
 test("spdx_license parses expressions, normalizes case, lists exceptions and unknown IDs from one cached list", async (t) => {
@@ -1490,5 +1645,52 @@ test("Hex.pm invalid package names fail with zero upstream calls", async (t) => 
             lookup({ ecosystem: "hex", name }),
             /Invalid hex package name/,
         );
+    }
+});
+
+test("nuget_package matches NuGet-normalized versions", async (t) => {
+    t.mock.method(globalThis, "fetch", async () =>
+        Response.json({
+            data: [
+                {
+                    id: "Newtonsoft.Json",
+                    version: "13.0.3",
+                    versions: [
+                        { version: "5.0.1.1" },
+                        { version: "13.0.3-beta.1" },
+                        { version: "13.0.3", downloads: 42 },
+                    ],
+                },
+            ],
+        }),
+    );
+    const client = await clientFor(t);
+    for (const version of ["13.0.3.0", "13.00.3", "13.0.3+build.9"]) {
+        const data = await call(client, "nuget_package", {
+            id: "Newtonsoft.Json",
+            version,
+        });
+        assert.deepEqual(data.requestedVersion, {
+            version: "13.0.3",
+            downloads: 42,
+            isPrerelease: false,
+        });
+    }
+    const preview = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "13.0.3-BETA.1",
+    });
+    assert.equal(preview.requestedVersion.version, "13.0.3-beta.1");
+    const revised = await call(client, "nuget_package", {
+        id: "Newtonsoft.Json",
+        version: "5.0.1.1",
+    });
+    assert.equal(revised.requestedVersion.version, "5.0.1.1");
+    for (const version of ["13.0.4", "5.0.1", "13.0.3+"]) {
+        const failure = await client.callTool({
+            name: "nuget_package",
+            arguments: { id: "Newtonsoft.Json", version },
+        });
+        assert.equal(failure.isError, true);
     }
 });

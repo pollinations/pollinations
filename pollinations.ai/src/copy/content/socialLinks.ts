@@ -31,7 +31,6 @@ export const LINKS = {
     enterKeys: "https://enter.pollinations.ai/keys",
     enterDocs: "https://gen.pollinations.ai/docs",
     enterApiDocs: "https://gen.pollinations.ai/docs",
-    enterQuestsFaq: "https://enter.pollinations.ai/news#how-do-quests-work",
     enterModels: "https://enter.pollinations.ai/models",
     apidocsRaw:
         "https://raw.githubusercontent.com/pollinations/pollinations/production/APIDOCS.md",
@@ -45,12 +44,6 @@ export const LINKS = {
     githubGoodFirstIssue:
         "https://github.com/pollinations/pollinations/labels/good%20first%20issue",
     githubNewIssue: "https://github.com/pollinations/pollinations/issues/new",
-    docsText: "https://gen.pollinations.ai/docs#tag/%EF%B8%8F-text",
-    docsStreaming:
-        "https://gen.pollinations.ai/docs#tag/%EF%B8%8F-text/POST/v1/chat/completions",
-    docsImage: "https://gen.pollinations.ai/docs#tag/%EF%B8%8F-image",
-    docsAudio: "https://gen.pollinations.ai/docs#tag/-audio",
-    docsAuth: "https://gen.pollinations.ai/docs#tag/-authentication",
     polliCli:
         "https://github.com/pollinations/pollinations/tree/main/packages/polli-cli",
 };

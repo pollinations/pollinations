@@ -3,6 +3,8 @@ import {
     InlineLink,
     KeyIcon,
     McpIcon,
+    matchesSearch,
+    NoMatches,
     WalletIcon,
 } from "@pollinations/ui";
 import {
@@ -34,7 +36,7 @@ const McpBalance: FC<{
         return defaultModel?.paid_only ? (
             <BalanceAccessChip
                 access="paid"
-                explanation="Jev requires Paid Pollen. Other decision models follow their own balance rules."
+                explanation="Jev requires paid credit. Other decision models follow their own balance rules."
             />
         ) : (
             <span className="flex items-center gap-1.5 text-xs text-theme-text-muted">
@@ -54,26 +56,24 @@ const McpBalance: FC<{
 
 export const McpServerList: FC<{
     query: string;
+    onClear: () => void;
     models: readonly ApiModelInfo[];
-}> = ({ query, models }) => {
-    const normalizedQuery = query.trim().toLowerCase();
+}> = ({ query, onClear, models }) => {
     const servers = MCP_SERVERS.filter((server: McpServerDefinition) => {
         const pricing = getMcpPricingInfo(server);
-        return [
+        return matchesSearch(query, [
             server.id,
             server.name,
             server.description,
-            server.catalogDescription ?? "",
-            pricing.description ?? "",
+            server.catalogDescription,
+            pricing.description,
             ...pricing.rates.map(({ label }) => label),
-        ].some((value) => value.toLowerCase().includes(normalizedQuery));
+        ]);
     });
 
     if (servers.length === 0) {
         return (
-            <p className="py-8 text-center text-sm text-theme-text-muted">
-                No MCP servers match “{query.trim()}”.
-            </p>
+            <NoMatches things="MCP servers" query={query} onClear={onClear} />
         );
     }
 

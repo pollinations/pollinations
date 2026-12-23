@@ -81,7 +81,7 @@ export function fxEstimatedMonths(data: Data): string[] {
 }
 
 // period may be "YYYY-MM" or a full "YYYY-MM-DD" date; only the month is used.
-// Pollen is priced 1:1 with USD. A blank currency only ever accompanies a 0
+// API credit is denominated in USD. A blank currency only ever accompanies a 0
 // amount (the missing leg of a transaction).
 export function toUsd(
     amount: number,

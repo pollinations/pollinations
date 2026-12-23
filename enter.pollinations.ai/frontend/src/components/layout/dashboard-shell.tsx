@@ -1,12 +1,10 @@
 import {
-    AccountIcon,
     BeakerIcon,
     BookIcon,
     BotIcon,
     BrandMark,
     Button,
     ChevronIcon,
-    Chip,
     ColorModeToggle,
     CopyButton,
     CopyStateIcon,
@@ -17,6 +15,7 @@ import {
     NavItem,
     RocketIcon,
     ScrollArea,
+    Skeleton,
     TerminalIcon,
     useScrollLock,
     WalletIcon,
@@ -31,13 +30,9 @@ import type {
     RefObject,
 } from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
-import { accountClient, apiClient } from "../../api.ts";
-import { genDocsUrl } from "../../config.ts";
+import { config, genDocsUrl } from "../../config.ts";
 import { pageMeta } from "../../page-meta.ts";
-import {
-    QUEST_STATUS_UPDATED_EVENT,
-    questNavLabel,
-} from "../quests/quest-nav-status.ts";
+import { ProfileAvatar } from "../account/profile-avatar.tsx";
 import {
     DASHBOARD_NAV_ITEMS,
     type DashboardNavGroup,
@@ -57,22 +52,23 @@ type DashboardNavItem = {
     group: DashboardNavGroup;
 };
 
-// Two parts: the platform at the top (News & FAQ, models, agents, MCP,
-// sandboxes, Docs), and everything about you as one block at the bottom:
-// Credits and Quests with their balances, what you build (My listings, Keys),
+// Two parts: the platform (Models, Agents, MCP, Sandboxes, News, Help, Docs)
+// and everything about you as one block:
+// Credits and Quests, what you build (My listings, Keys),
 // Activity, then your name, the way to Settings. A thin line opens each part. Signed out, the bottom holds the sign-in
 // buttons.
 const NAV_LINE_CLASS = "border-theme-text-strong/10";
 
 type DashboardShellProps = PropsWithChildren<{
     navItems?: readonly DashboardNavItem[];
-    githubAvatarUrl?: string;
+    avatarUrl?: string;
     accountArea?: ReactNode;
     accountName?: string;
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     signInBanner?: ReactNode;
-    showQuestStatus?: boolean;
+    /** Who is signed in isn't known yet: holds the account button's place. */
+    sessionLoading?: boolean;
 }>;
 
 type FooterLink = {
@@ -88,19 +84,20 @@ const footerLinks: readonly FooterLink[] = [
 
 export const DashboardShell: FC<DashboardShellProps> = ({
     navItems = DASHBOARD_NAV_ITEMS,
-    githubAvatarUrl,
+    avatarUrl,
     accountArea,
     accountName,
     accountCard,
     rowStatus,
     signInBanner,
-    showQuestStatus = false,
+    sessionLoading,
     children,
 }) => {
     const [isDrawerOpen, setIsDrawerOpen] = useState(false);
     const drawerRef = useRef<HTMLDivElement>(null);
     const menuButtonRef = useRef<HTMLButtonElement>(null);
     const mainScrollRef = useRef<HTMLDivElement>(null);
+    const mainRef = useRef<HTMLElement>(null);
     const location = useRouterState({ select: (state) => state.location });
     const activeNavItem = navItemFor(
         location.pathname,
@@ -111,7 +108,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         activePage === "pollen" || activePage === "account"
             ? location.hash
             : "";
-    const questStatus = useQuestNavStatus(showQuestStatus);
 
     useDashboardShellBodyClass();
     useScrollLock(isDrawerOpen);
@@ -149,7 +145,11 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         const scrollElement = mainScrollRef.current;
         if (!scrollElement) return;
 
-        if (sectionHash === "buy-pollen" || sectionHash === "connectors") {
+        if (
+            sectionHash === "buy-pollen" ||
+            sectionHash === "connectors" ||
+            sectionHash === "billing"
+        ) {
             const target = scrollElement.querySelector(`#${sectionHash}`);
             if (target instanceof HTMLElement) {
                 const scrollRect = scrollElement.getBoundingClientRect();
@@ -173,17 +173,28 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             activePage={activePage}
             navItems={navItems}
             accountName={accountName}
-            avatarUrl={githubAvatarUrl}
+            avatarUrl={avatarUrl}
             accountCard={accountCard}
             rowStatus={rowStatus}
             accountArea={accountArea}
-            questStatus={questStatus}
+            sessionLoading={sessionLoading}
             onNavigate={closeDrawer}
         />
     );
 
     return (
         <div className="flex h-dvh overflow-hidden bg-app-bg text-theme-text-strong">
+            <button
+                type="button"
+                inert={isDrawerOpen}
+                className="sr-only focus:not-sr-only focus:fixed focus:inset-x-2 focus:top-3 focus:z-50 focus:rounded-full focus:bg-theme-text-strong focus:px-4 focus:py-2 focus:font-medium focus:text-app-bg focus:outline-2 focus:outline-offset-2 focus:outline-theme-text-strong lg:focus:top-4 lg:focus:w-64"
+                onClick={() => {
+                    mainScrollRef.current?.scrollTo({ top: 0 });
+                    mainRef.current?.focus({ preventScroll: true });
+                }}
+            >
+                Skip to content
+            </button>
             <div className="hidden lg:block">{rail}</div>
             <div
                 ref={drawerRef}
@@ -221,24 +232,42 @@ export const DashboardShell: FC<DashboardShellProps> = ({
             <div className="flex min-w-0 flex-1 flex-col lg:ml-68">
                 <MobileMenuButton
                     buttonRef={menuButtonRef}
-                    avatarUrl={githubAvatarUrl}
+                    name={accountName}
+                    avatarUrl={avatarUrl}
                     onOpen={() => setIsDrawerOpen(true)}
                 />
+                {signInBanner && (
+                    <div
+                        className={cn(
+                            "shrink-0 lg:hidden",
+                            isDrawerOpen && "invisible",
+                        )}
+                    >
+                        {signInBanner}
+                    </div>
+                )}
                 <ScrollArea
                     ref={mainScrollRef}
                     className={cn(
                         // The page starts on the profile row's line (the rail's py-4).
-                        "min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
-                        signInBanner ? "pt-3" : "pt-16",
+                        "relative min-h-0 min-w-0 flex-1 overscroll-contain px-0 pb-8 sm:px-4 lg:px-6 lg:pt-4",
+                        activePage === "help" && "max-lg:scroll-pt-16",
+                        // Without the banner, Help search shares the menu row.
+                        !signInBanner &&
+                            (activePage === "help"
+                                ? "max-lg:[--menu-space:3rem]"
+                                : "pt-16"),
                     )}
                 >
-                    <main className="mx-auto flex max-w-[800px] flex-col gap-3">
-                        {/* The open drawer has its own sign-in; the banner
-                            keeps its space so the page doesn't move. */}
-                        {signInBanner && (
-                            <div className={isDrawerOpen ? "invisible" : ""}>
-                                {signInBanner}
-                            </div>
+                    <main
+                        ref={mainRef}
+                        tabIndex={-1}
+                        className="mx-auto flex max-w-[800px] flex-col gap-3 outline-none"
+                    >
+                        {activePage !== "help" && (
+                            <h1 className="sr-only">
+                                {activeNavItem?.label ?? "Dashboard"}
+                            </h1>
                         )}
                         {children}
                     </main>
@@ -247,54 +276,6 @@ export const DashboardShell: FC<DashboardShellProps> = ({
         </div>
     );
 };
-
-function useQuestNavStatus(enabled: boolean): string | null {
-    const [label, setLabel] = useState<string | null>(null);
-
-    useEffect(() => {
-        if (!enabled) {
-            setLabel(null);
-            return;
-        }
-
-        let cancelled = false;
-        let requestId = 0;
-        const refresh = async () => {
-            const currentRequest = ++requestId;
-            try {
-                const [catalogResponse, rewardsResponse] = await Promise.all([
-                    apiClient.quests.catalog.$get(),
-                    accountClient.quests.rewards.$get(),
-                ]);
-                if (!catalogResponse.ok || !rewardsResponse.ok) {
-                    throw new Error("Quest status unavailable");
-                }
-                const [catalog, rewards] = await Promise.all([
-                    catalogResponse.json(),
-                    rewardsResponse.json(),
-                ]);
-                if (!cancelled && currentRequest === requestId) {
-                    setLabel(questNavLabel(catalog.quests, rewards.rewards));
-                }
-            } catch {
-                if (!cancelled && currentRequest === requestId) setLabel(null);
-            }
-        };
-        const handleUpdate = () => void refresh();
-
-        void refresh();
-        window.addEventListener(QUEST_STATUS_UPDATED_EVENT, handleUpdate);
-        return () => {
-            cancelled = true;
-            window.removeEventListener(
-                QUEST_STATUS_UPDATED_EVENT,
-                handleUpdate,
-            );
-        };
-    }, [enabled]);
-
-    return label;
-}
 
 function useDashboardShellBodyClass(): void {
     useEffect(() => {
@@ -315,7 +296,7 @@ type DashboardRailProps = {
     accountCard?: ReactNode;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     accountArea?: ReactNode;
-    questStatus: string | null;
+    sessionLoading?: boolean;
     onNavigate: () => void;
 };
 
@@ -327,27 +308,34 @@ const DashboardRail: FC<DashboardRailProps> = ({
     accountCard,
     rowStatus,
     accountArea,
-    questStatus,
+    sessionLoading,
     onNavigate,
 }) => {
     const rows = (group: DashboardNavGroup) =>
         navItems
             .filter((item) => item.group === group)
             .map((item) => (
-                <NavRow
-                    key={item.id}
-                    item={item}
-                    active={activePage === item.id}
-                    questStatus={questStatus}
-                    rowStatus={rowStatus}
-                    onNavigate={onNavigate}
-                />
+                <Fragment key={item.id}>
+                    {item.id === "news" && (
+                        <hr className={cn("my-2", NAV_LINE_CLASS)} />
+                    )}
+                    <NavRow
+                        item={item}
+                        active={activePage === item.id}
+                        rowStatus={rowStatus}
+                        onNavigate={onNavigate}
+                    />
+                </Fragment>
             ));
     const yours = rows("yours");
     return (
         <aside
             data-theme="neutral"
-            className="flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68"
+            className={cn(
+                "flex min-h-0 flex-1 flex-col px-2 py-4 lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:w-68",
+                config.isolatedStaging &&
+                    "pb-[calc(2rem+env(safe-area-inset-bottom))]",
+            )}
             aria-label="Dashboard navigation"
         >
             {/* You first: your name (the way to Settings), or the sign-in
@@ -361,6 +349,7 @@ const DashboardRail: FC<DashboardRailProps> = ({
                         onNavigate={onNavigate}
                     />
                 )}
+                {sessionLoading && <Skeleton className="h-12 rounded-full" />}
                 {accountArea}
             </div>
             <ScrollArea
@@ -375,7 +364,9 @@ const DashboardRail: FC<DashboardRailProps> = ({
             >
                 {/* Signed out, a thin line sets the sign-in buttons apart from
                 the pages, as the one above the footer does. */}
-                {!accountName && <hr className={cn("mb-2", NAV_LINE_CLASS)} />}
+                {!accountName && !sessionLoading && (
+                    <hr className={cn("mb-2", NAV_LINE_CLASS)} />
+                )}
                 {yours.length > 0 && (
                     <>
                         <nav
@@ -393,8 +384,6 @@ const DashboardRail: FC<DashboardRailProps> = ({
                     className="flex flex-col gap-0.5"
                 >
                     {rows("resources")}
-                    {/* Docs leaves the dashboard: a thin line sets it apart from
-                    the page rows above. */}
                     <hr className={cn("my-2", NAV_LINE_CLASS)} />
                     <DocsRow />
                     <DocGuides />
@@ -407,13 +396,12 @@ const DashboardRail: FC<DashboardRailProps> = ({
     );
 };
 
-// Signed in with a profile picture, the phone menu button shows it, so you
-// see whose dashboard this is; otherwise the menu icon.
 const MobileMenuButton: FC<{
     buttonRef: RefObject<HTMLButtonElement | null>;
+    name?: string;
     avatarUrl?: string;
     onOpen: () => void;
-}> = ({ buttonRef, avatarUrl, onOpen }) => (
+}> = ({ buttonRef, name, avatarUrl, onOpen }) => (
     <button
         ref={buttonRef}
         type="button"
@@ -423,29 +411,20 @@ const MobileMenuButton: FC<{
         onClick={onOpen}
         aria-label="Open navigation"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 rounded-full object-cover"
-            />
+        {name ? (
+            <ProfileAvatar name={name} src={avatarUrl} />
         ) : (
             <MenuIcon className="h-5 w-5" />
         )}
     </button>
 );
 
-/** "49 claimable" → "49"; nothing for other quest statuses. */
-const claimableCount = (status: string | null) =>
-    status?.match(/^(\d+) claimable/)?.[1] ?? null;
-
 const NavRow: FC<{
     item: DashboardNavItem;
     active: boolean;
-    questStatus: string | null;
     rowStatus?: Partial<Record<DashboardPage, ReactNode>>;
     onNavigate: () => void;
-}> = ({ item, active, questStatus, rowStatus, onNavigate }) => (
+}> = ({ item, active, rowStatus, onNavigate }) => (
     <NavItem
         as={Link}
         to={item.to}
@@ -460,27 +439,13 @@ const NavRow: FC<{
         onClick={onNavigate}
     >
         {item.label}
-        {/* Quests waiting to be claimed: their count in the "New!" badge
-            green, right by the label, on the card colour so it reads on the
-            selected row too. */}
-        {item.id === "quests" && claimableCount(questStatus) && (
-            <Chip
-                intent="news"
-                size="sm"
-                title={questStatus ?? undefined}
-                className="!bg-surface-opaque"
-            >
-                {claimableCount(questStatus)}
-                <span className="sr-only"> claimable</span>
-            </Chip>
-        )}
-        {/* A row's balance keeps its paid/Quest colours on the desk; on the
-            honey of the current row everything in it takes the row's dark
-            text, still told apart by its icon. */}
+        {/* A row's marker, such as "New!": no counts or amounts here, the
+            pages show those. On the honey of the current row it takes the
+            row's dark text. */}
         {rowStatus?.[item.id] && (
             <span
                 className={cn(
-                    "ml-auto inline-flex items-center",
+                    "ml-auto inline-flex min-w-0 items-center",
                     active && "[&_*]:text-current!",
                 )}
             >
@@ -515,43 +480,45 @@ const DocsRow: FC = () => (
 
 // A few guides straight under Docs. Each line shows only while the drawer has
 // room for it above your section, so the guides never make it scroll.
+// Each link is a 24px touch target (12px text + 6px padding each side), so
+// every added guide needs 28px (24px + the 4px gap) of drawer height.
 const DOC_GUIDES = [
     {
         label: "Quick start",
         tag: "quick-start",
         icon: RocketIcon,
-        show: "[@container(min-height:14.8125rem)]:flex",
+        show: "[@container(min-height:15.3125rem)]:flex",
     },
     {
         label: "Pollinations Pay",
         tag: "pollinations-pay",
         icon: WalletIcon,
-        show: "[@container(min-height:16.0625rem)]:flex",
+        show: "[@container(min-height:17.0625rem)]:flex",
     },
     {
         label: "Publish an agent",
         tag: "publish-an-agent",
         icon: BotIcon,
-        show: "[@container(min-height:17.3125rem)]:flex",
+        show: "[@container(min-height:18.8125rem)]:flex",
     },
     {
         label: "Publish a model",
         tag: "publish-a-model",
         icon: BeakerIcon,
-        show: "[@container(min-height:18.5625rem)]:flex",
+        show: "[@container(min-height:20.5625rem)]:flex",
     },
     // The catalog's order: Sandboxes, then MCP.
     {
         label: "Sandboxes",
         tag: "sandboxes",
         icon: TerminalIcon,
-        show: "[@container(min-height:19.8125rem)]:flex",
+        show: "[@container(min-height:22.3125rem)]:flex",
     },
     {
         label: "MCP servers",
         tag: "mcp-servers",
         icon: McpIcon,
-        show: "[@container(min-height:21.0625rem)]:flex",
+        show: "[@container(min-height:24.0625rem)]:flex",
     },
 ] as const;
 
@@ -559,18 +526,18 @@ const DocGuides: FC = () => (
     // Indented under Docs, lined up with its label.
     <div
         className={cn(
-            "mb-1 ml-5 hidden flex-col gap-1 border-l py-1 pr-3 pl-[15px] text-xs [@container(min-height:14.8125rem)]:flex",
+            "mb-1 ml-5 hidden flex-col gap-1 border-l py-1 pr-3 pl-[15px] text-xs [@container(min-height:15.3125rem)]:flex",
             NAV_LINE_CLASS,
         )}
     >
         {DOC_GUIDES.map(({ label, tag, icon: Icon, show }) => (
             <a
                 key={tag}
-                href={genDocsUrl(`#tag/${tag}`)}
+                href={genDocsUrl(`/tag/${tag}`)}
                 target="_blank"
                 rel="noopener noreferrer"
                 className={cn(
-                    "hidden items-center gap-2 text-theme-text-muted transition-colors hover:text-theme-text-strong",
+                    "hidden items-center gap-2 py-1 text-theme-text-muted transition-colors hover:text-theme-text-strong",
                     show,
                 )}
             >
@@ -587,7 +554,7 @@ const DocGuides: FC = () => (
 const DashboardFooter: FC = () => (
     <div className="flex items-center gap-3 pl-1">
         <a
-            href="https://pollinations.ai"
+            href={config.websiteUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="flex shrink-0 text-theme-text-strong"
@@ -639,15 +606,7 @@ const AccountLink: FC<{
         onClick={onNavigate}
         className="w-full self-stretch justify-start gap-2 py-1.5 pr-3 pl-1.5"
     >
-        {avatarUrl ? (
-            <img
-                src={avatarUrl}
-                alt=""
-                className="h-8 w-8 shrink-0 rounded-full object-cover"
-            />
-        ) : (
-            <AccountIcon className="h-4 w-4 shrink-0" />
-        )}
+        <ProfileAvatar name={name} src={avatarUrl} />
         <span className="flex min-w-0 flex-col leading-tight">
             <span className="truncate">{name}</span>
             <span className="text-xs font-normal">Settings</span>

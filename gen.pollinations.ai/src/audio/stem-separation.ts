@@ -1,9 +1,14 @@
 import { ensureUpstreamOk, UpstreamError } from "@shared/error.ts";
 import {
+    calculateUsageBilling,
+    isFreeModel,
+} from "@shared/registry/registry.ts";
+import {
     buildUsageHeaders,
     createAudioSecondsUsage,
 } from "@shared/registry/usage-headers.ts";
 import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
 import { parseBuffer } from "music-metadata";
 import type { Env } from "../env.ts";
 import { withModelFallbackResponse } from "../fallback.ts";
@@ -11,6 +16,46 @@ import { requireModelAttemptAccess } from "../utils/generation-access.ts";
 
 export const STEM_VARIATIONS = ["two_stems_v1", "six_stems_v1"] as const;
 export type StemVariation = (typeof STEM_VARIATIONS)[number];
+
+/**
+ * Sets at least the uploaded audio's listed charge for its duration as each
+ * attempt's hold: stem separation, voice changer, voice isolator and
+ * transcription. Billed length can exceed container metadata duration, so
+ * `{ atLeast }` leaves room for settlement while blocking unaffordable long
+ * files up front. A file without a readable duration (such as a video) keeps
+ * the usual unsized hold.
+ */
+export const audioUploadCost = createMiddleware<Env>(async (c, next) => {
+    const form = c.get("formData");
+    const file = form?.get("file") ?? form?.get("audio");
+    // Only stem separation prices by variation; its handler rejects an
+    // invalid one, so the estimate never depends on it being valid.
+    const variation = form?.get("stem_variation_id") ?? undefined;
+    let seconds: number | undefined;
+    // The route's body limit already bounds the file's size.
+    if (file instanceof File && file.size > 0) {
+        try {
+            seconds = await stemInputSeconds(file);
+        } catch {
+            seconds = undefined;
+        }
+    }
+    c.set("attemptCost", ({ id, definition }) => {
+        if (!definition || seconds === undefined) return undefined;
+        const price = calculateUsageBilling({
+            model: id,
+            usage: { promptAudioSeconds: seconds },
+            servedBy: definition,
+            input: { stemVariation: variation as StemVariation | undefined },
+        }).price.totalPrice;
+        return price > 0
+            ? { atLeast: price }
+            : isFreeModel(definition)
+              ? 0
+              : undefined;
+    });
+    await next();
+});
 
 // MP3 metadata duration includes encoder delay and padding. ElevenLabs meters
 // decoded samples instead. Read the gapless Xing/LAME extension when present.

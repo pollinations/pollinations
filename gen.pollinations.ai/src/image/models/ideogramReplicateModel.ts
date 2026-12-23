@@ -140,11 +140,6 @@ async function callIdeogramReplicateAPI(
         resolution: resolveResolution(safeParams),
     };
 
-    logOps(`${variant.displayName} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-    });
-
     let outputUrl: string;
     try {
         const result = await runReplicatePrediction<
@@ -156,11 +151,10 @@ async function callIdeogramReplicateAPI(
         });
         outputUrl = result.output;
         logOps(`${variant.displayName} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
         });
     } catch (err) {
-        logError(`${variant.displayName} prediction call failed:`, err);
+        logError(`${variant.displayName} prediction call failed`);
         throw toReplicateUpstreamError(
             err,
             `${variant.displayName} generation failed`,

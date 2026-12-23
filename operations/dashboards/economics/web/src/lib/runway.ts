@@ -62,7 +62,7 @@ const FORECAST_METHODS = new Set<ForecastMethod>([
 const STRIPE_LINES = ["stripe sales", "stripe refunds"];
 
 // Revenue is what entered Stripe in the month, net of Stripe's own fees, for
-// every stream (Pollen and Ko-fi). Refunds and reversals are one line.
+// every stream (API credits and Ko-fi). Refunds and reversals are one line.
 function stripeActivityLines(row: StripeSalesRow): [string, string, number][] {
     return [
         [

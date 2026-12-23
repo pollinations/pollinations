@@ -91,7 +91,7 @@ describe("shared reconciliation", () => {
             "GPU usage has no matching resource cost: black-forest-labs/flux.1-schnell.",
         );
         expect(gpuIssue?.messages).toContain(
-            "GPU resource costs have no matching Pollen usage: unknown-workload.",
+            "GPU resource costs have no matching credit usage: unknown-workload.",
         );
         const resolved = reconciliationState(
             {
@@ -658,7 +658,7 @@ describe("centralized account and cost checks", () => {
             );
         const mismatch = issues(-500).find((issue) =>
             issue.messages.some((message) =>
-                message.includes("Pollen cost meter differ"),
+                message.includes("internal cost meter differ"),
             ),
         );
         expect(mismatch?.affects).toContain("inference");
@@ -667,7 +667,7 @@ describe("centralized account and cost checks", () => {
             issues(-70)
                 .flatMap((issue) => issue.messages)
                 .join(" "),
-        ).not.toContain("Pollen cost meter differ");
+        ).not.toContain("internal cost meter differ");
     });
 });
 

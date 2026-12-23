@@ -1,18 +1,20 @@
 import {
     Button,
-    ChevronIcon,
     ClockIcon,
     ContentHeader,
     cn,
-    Dropdown,
     EditableCombobox,
     EditableComboboxToken,
     EmptyState,
     ExternalLinkButton,
     LoadingStatus,
+    matchesSearch,
+    NoMatches,
     PlusIcon,
     SearchIcon,
     Skeleton,
+    SortMenu,
+    type SortOption,
     StableLabel,
     Surface,
     TabButton,
@@ -38,7 +40,6 @@ import { HeroScene, postHeroSpacingClassName } from "../ui/site/HeroScene";
 import {
     APP_CATEGORIES,
     APP_PLATFORMS,
-    APP_SORTS,
     type AppPlatform,
     type AppSearch,
     type AppSort,
@@ -53,15 +54,10 @@ export const Route = createFileRoute("/apps")({
     component: AppsPage,
 });
 
-const SORT_LABELS: Record<AppSort, string> = {
-    fresh: "New",
-    buzz: "Popular",
+const APP_SORT_OPTIONS: Record<AppSort, SortOption> = {
+    fresh: { label: "New", icon: ClockIcon },
+    buzz: { label: "Popular", icon: TrendUpIcon },
 };
-
-const SORT_ICONS = {
-    fresh: ClockIcon,
-    buzz: TrendUpIcon,
-} satisfies Record<AppSort, typeof ClockIcon>;
 
 /** Every ranking falls back to freshness, then name for a stable final order. */
 function compareApps(sort: AppSort) {
@@ -297,6 +293,7 @@ function AppSearchInput({
 
     return (
         <EditableCombobox
+            search
             value={visibleSearch}
             options={options}
             onChange={handleChange}
@@ -372,7 +369,6 @@ function AppsPage() {
 
     /** Within an axis it's OR; across axes it's AND. An empty axis is no constraint. */
     const filtered = useMemo(() => {
-        const needle = q?.trim().toLowerCase();
         return apps
             .filter((app) => {
                 if (category) {
@@ -386,15 +382,11 @@ function AppsPage() {
                 if (pollenPay !== undefined && isPollen(app) !== pollenPay) {
                     return false;
                 }
-                if (
-                    needle &&
-                    !`${app.name} ${app.description} ${app.github_username}`
-                        .toLowerCase()
-                        .includes(needle)
-                ) {
-                    return false;
-                }
-                return true;
+                return matchesSearch(q ?? "", [
+                    app.name,
+                    app.description,
+                    app.github_username,
+                ]);
             })
             .sort(compareApps(sort));
     }, [apps, category, platform, pollenPay, q, sort]);
@@ -564,66 +556,16 @@ function AppsPage() {
                             </span>
                         </div>
 
-                        <div className="flex min-h-11 items-center gap-3">
-                            <Dropdown
-                                align="end"
-                                className="min-w-40 p-1"
-                                trigger={(open) => {
-                                    const SortIcon = SORT_ICONS[sort];
-                                    return (
-                                        <Button
-                                            type="button"
-                                            size="md"
-                                            icon={<SortIcon />}
-                                            aria-label={`Sort apps: ${SORT_LABELS[sort]}`}
-                                            className="whitespace-nowrap"
-                                        >
-                                            <StableLabel
-                                                text={SORT_LABELS[sort]}
-                                                options={Object.values(
-                                                    SORT_LABELS,
-                                                )}
-                                            />
-                                            <ChevronIcon
-                                                expanded={open}
-                                                className="ml-2"
-                                            />
-                                        </Button>
-                                    );
-                                }}
-                            >
-                                {(close) => (
-                                    <div className="flex flex-col gap-1">
-                                        {APP_SORTS.map((value) => {
-                                            const OptionIcon =
-                                                SORT_ICONS[value];
-                                            return (
-                                                <TabButton
-                                                    key={value}
-                                                    active={sort === value}
-                                                    size="sm"
-                                                    variant="ghost"
-                                                    icon={<OptionIcon />}
-                                                    className="w-full justify-start"
-                                                    onClick={() => {
-                                                        updateSearch({
-                                                            sort:
-                                                                value ===
-                                                                "fresh"
-                                                                    ? undefined
-                                                                    : value,
-                                                        });
-                                                        close();
-                                                    }}
-                                                >
-                                                    {SORT_LABELS[value]}
-                                                </TabButton>
-                                            );
-                                        })}
-                                    </div>
-                                )}
-                            </Dropdown>
-                        </div>
+                        <SortMenu
+                            label="Sort apps"
+                            options={APP_SORT_OPTIONS}
+                            value={sort}
+                            onChange={(value) =>
+                                updateSearch({
+                                    sort: value === "fresh" ? undefined : value,
+                                })
+                            }
+                        />
                     </div>
                 </div>
 
@@ -634,7 +576,20 @@ function AppsPage() {
                 ) : loading ? (
                     <LoadingStatus>Loading apps…</LoadingStatus>
                 ) : filtered.length === 0 ? (
-                    <EmptyState>No apps match that combination yet.</EmptyState>
+                    <NoMatches
+                        things="apps"
+                        query={q ?? ""}
+                        clearLabel="Clear search and filters"
+                        onClear={() => {
+                            setShown(PAGE);
+                            updateSearch({
+                                q: undefined,
+                                category: undefined,
+                                platform: undefined,
+                                pollen: undefined,
+                            });
+                        }}
+                    />
                 ) : (
                     <>
                         <div className="border-t border-transparent">

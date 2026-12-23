@@ -293,6 +293,8 @@ async function fetchText(path, maxBytes = MAX_FILE_BYTES, ref = "main") {
 async function readFile({ path, startLine, endLine, ref }) {
     const text = await fetchText(path, MAX_FILE_BYTES, ref);
     const lines = text.split("\n");
+    // A final newline ends the last line; it does not start another one.
+    if (lines.length > 1 && lines.at(-1) === "") lines.pop();
     if (startLine > lines.length)
         throw new Error(
             `startLine ${startLine} is past the end of ${path} (${lines.length} lines).`,

@@ -8,7 +8,15 @@ export interface MediaModel {
     aliases?: string[];
     pricing?: Record<string, string>;
     pricing_units?: Record<string, { unit: string; quantity?: number }>;
-    pricing_variants?: { label: string }[];
+    // Rates that replace `pricing`, named after a resolution, sometimes with
+    // a quality or input.
+    pricing_variants?: {
+        name?: string;
+        label: string;
+        pricing?: Record<string, string>;
+    }[];
+    // The first is the default.
+    resolutions?: string[];
     pricing_adjustments?: {
         name: string;
         price: string;
@@ -16,7 +24,14 @@ export interface MediaModel {
         unit: string;
     }[];
     flat_rate?: boolean;
+    // Prompt checks the model runs on every request, billed by prompt length.
+    required_safety?: string[];
     default_duration?: number;
+    // Video and audio: the duration values the model accepts, which the API
+    // rejects anything outside of.
+    min_duration?: number;
+    max_duration?: number;
+    allowed_durations?: number[];
 }
 
 export interface MediaRequest {
@@ -24,8 +39,11 @@ export interface MediaRequest {
     width: number;
     height: number;
     references: number;
+    resolution?: string;
     duration?: number;
     audio?: boolean;
+    /** `--safe`: the caller turns on prompt checks. */
+    safe?: boolean;
 }
 
 export interface EstimateLine {
@@ -39,7 +57,15 @@ export interface EstimateLine {
 /** Prices one request from the model's listed rates. `total` is null when a
  * listed rate depends on usage only the provider knows (tokens, input sizes). */
 export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
-    const pricing = model.pricing ?? {};
+    const tier = req.resolution;
+    // The CLI sends no quality, and the API default is medium.
+    const names = tier
+        ? [...(req.references ? [`${tier}_image`] : []), tier, `medium_${tier}`]
+        : [];
+    const variant = names
+        .map((name) => model.pricing_variants?.find((v) => v.name === name))
+        .find((v) => v !== undefined);
+    const pricing = variant?.pricing ?? model.pricing ?? {};
     const rate = (field: string) =>
         pricing[field] === undefined ? undefined : Number(pricing[field]);
     // Same per-image rule as the model catalog on enter.pollinations.ai.
@@ -96,17 +122,23 @@ export function estimateMediaCost(model: MediaModel, req: MediaRequest) {
         });
     }
 
+    if (model.required_safety?.length || req.safe)
+        unpriced.push("safety checks");
+
     const total =
         unpriced.length || !lines.length
             ? null
             : lines.reduce((sum, line) => sum + line.cost, 0);
-    return { lines, unpriced, total };
+    return { lines, unpriced, total, pricing, variant };
 }
 
 const round = (n: number) => Number(n.toPrecision(4));
 
-/** Reads catalog pricing for `--estimate` without generating media. */
-export async function printEstimate(modelName: string, req: MediaRequest) {
+/** The catalog entry for a media model. `/image/models` lists image and video
+ * models alike, and it includes paid-only models even for Quest-only keys. */
+export async function resolveMediaModel(
+    modelName: string,
+): Promise<MediaModel | undefined> {
     const findModel = async (apiKey: string) => {
         const models = await gen<MediaModel[]>("/image/models", {
             apiKey,
@@ -116,32 +148,64 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
                 model.name === modelName || model.aliases?.includes(modelName),
         );
     };
-    // The public catalog includes paid-only models even for Quest-only keys.
-    // The keyed catalog can still find a model private to its owner.
     let model = await findModel("");
     if (!model) {
+        // The keyed catalog can still find a model private to its owner.
         const apiKey = resolveApiKey();
         if (apiKey) model = await findModel(apiKey);
     }
+    return model;
+}
+
+/** Why the API would refuse this duration for this model, or undefined when
+ * it accepts it. Used by `--estimate` only: generation lets the API validate
+ * per-model rules, but an estimate has no server round trip to defer to. */
+export function durationRejection(
+    model: MediaModel,
+    duration: number,
+): string | undefined {
+    const { allowed_durations, min_duration, max_duration } = model;
+    if (allowed_durations?.length && !allowed_durations.includes(duration))
+        return `--duration ${duration} is not one of ${model.name}'s allowed values: ${allowed_durations.join(", ")}`;
+    if (min_duration !== undefined && duration < min_duration)
+        return `--duration ${duration} is below ${model.name}'s minimum of ${min_duration}`;
+    if (max_duration !== undefined && duration > max_duration)
+        return `--duration ${duration} is above ${model.name}'s maximum of ${max_duration}`;
+    return undefined;
+}
+
+/** Reads catalog pricing for `--estimate` without generating media. */
+export async function printEstimate(modelName: string, req: MediaRequest) {
+    const model = await resolveMediaModel(modelName);
     if (!model)
         fail(
             `Unknown ${req.kind} model: ${modelName}. Run: polli models --type ${req.kind}`,
         );
-    const { lines, unpriced, total } = estimateMediaCost(
+    // Generation leaves per-model duration rules to the API. An estimate has
+    // no such round trip, so don't quote a price for a duration that would be
+    // rejected — we already have the model here, at no extra request.
+    if (req.kind === "video" && req.duration !== undefined) {
+        const rejected = durationRejection(model as MediaModel, req.duration);
+        if (rejected) fail(rejected);
+    }
+    if (req.resolution && !model?.resolutions?.includes(req.resolution))
+        fail(
+            `--resolution ${req.resolution} is not one of ${model?.name}'s resolutions: ${model?.resolutions?.join(", ") ?? "none listed"}`,
+        );
+    const { lines, unpriced, total, pricing, variant } = estimateMediaCost(
         model as MediaModel,
         req,
     );
 
     const notes = ["The final charge uses the usage the provider reports."];
     if (unpriced.length)
-        notes.unshift(
-            `Billed by usage known only after generation (${unpriced.join(", ")}).`,
-        );
+        notes.unshift(`Not included in the estimate (${unpriced.join(", ")}).`);
     if (!lines.length && !unpriced.length)
         notes.unshift("This model lists no price.");
-    if (model?.pricing_variants?.length)
+    const others = model?.pricing_variants?.filter((v) => v !== variant) ?? [];
+    if (others.length)
         notes.push(
-            `Other rates apply for: ${model.pricing_variants.map((v) => v.label).join(", ")}.`,
+            `Other rates apply for: ${others.map((v) => v.label).join(", ")}.`,
         );
 
     if (getOutputMode() === "json") {
@@ -164,7 +228,7 @@ export async function printEstimate(modelName: string, req: MediaRequest) {
                         `${round(l.quantity)} ${l.unit} × ${round(l.rate)} (${l.field})`,
                 )
                 .join(", ") || undefined,
-        rates: Object.entries(model?.pricing ?? {})
+        rates: Object.entries(pricing)
             .filter(([k]) => k !== "currency")
             .map(([k, v]) => `${k}=${v}`)
             .join(" "),

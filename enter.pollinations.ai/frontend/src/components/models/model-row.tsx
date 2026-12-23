@@ -1,10 +1,12 @@
 import {
     Button,
+    Chip,
     ClockIcon,
     CloudUploadIcon,
     ExternalLinkIcon,
     formatCount,
     InlineLink,
+    ShieldCheckIcon,
     Tooltip,
 } from "@pollinations/ui";
 import {
@@ -14,9 +16,14 @@ import {
 } from "@pollinations/ui/gen";
 import { isNewModel } from "@shared/model-recency.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import { freeModelAccess } from "@shared/registry/free-model-limits.ts";
+import { GUARDRAILS_MODEL } from "@shared/registry/safety-pricing.ts";
+import { Link } from "@tanstack/react-router";
 import { type FC, Fragment } from "react";
+import { safetyNames } from "../../lib/safety-options.ts";
 import { CatalogCard } from "../catalog-card.tsx";
 import { calculatePerPollen } from "./calculations.ts";
+import { formatModelDuration } from "./formatters.ts";
 import { ModelDescription } from "./model-description.tsx";
 import { CAPABILITY_ICON, ContextIcon, MODALITY_ICON } from "./model-icons.tsx";
 import {
@@ -31,9 +38,8 @@ import {
     isPaidOnly,
 } from "./model-info.ts";
 import {
-    type BalanceAccess,
     BalanceAccessChip,
-    ModelHealthIndicator,
+    ModelHealthStatus,
     ModelRateValue,
     ModelStatusChips,
     PerUserRateLimit,
@@ -45,22 +51,6 @@ import {
     useModelPricingSelection,
 } from "./price-badge.tsx";
 import type { ModelPrice } from "./types.ts";
-
-function formatVideoDuration(model: ModelPrice): string | null {
-    if (model.allowedDurations?.length) {
-        const ds = [...model.allowedDurations].sort((a, b) => a - b);
-        if (ds.length === 1) return `${ds[0]}s`;
-        return `${ds[0]}–${ds[ds.length - 1]}s`;
-    }
-    if (model.minDuration != null && model.maxDuration != null) {
-        return model.minDuration === model.maxDuration
-            ? `${model.minDuration}s`
-            : `${model.minDuration}–${model.maxDuration}s`;
-    }
-    if (model.minDuration != null) return `${model.minDuration}s+`;
-    if (model.maxDuration != null) return `≤${model.maxDuration}s`;
-    return null;
-}
 
 // One of the model's facts on the capabilities line: an icon and a value, its
 // meaning on hover like the icons beside it.
@@ -92,24 +82,19 @@ export const PerPollenEstimate: FC<{
     const isUnavailable = value === "—";
     const requestLabel = value === "1" ? "request" : "requests";
     const tooltipLabel = isFree
-        ? "This model is free to use."
+        ? freeModelAccess(isPaidOnly(model))
         : isUnavailable
-          ? "Usage data from the last 7 days is unavailable, so this estimate cannot be calculated."
-          : `About ${value} ${requestLabel} per $1. Estimated from the median observed cost over the last 7 days.`;
+          ? "The estimate needs 3 successful paid requests and 2 distinct successful callers in the last 7 days."
+          : `About ${value} ${requestLabel} per $1. Estimated from the median price of successful paid requests over the last 7 days.`;
     const tooltip = isFree ? (
-        <span>
-            This model is{" "}
-            <strong className="font-semibold text-theme-text-strong">
-                free
-            </strong>{" "}
-            to use.
-        </span>
+        tooltipLabel
     ) : isUnavailable ? (
         <span>
             <strong className="font-semibold text-theme-text-strong">
-                Usage data from the last 7 days is unavailable
+                Awaiting pricing data
             </strong>
-            , so this estimate cannot be calculated.
+            . The estimate needs 3 successful paid requests and 2 distinct
+            successful callers in the last 7 days.
         </span>
     ) : (
         <span className="flex flex-col gap-0.5">
@@ -117,7 +102,8 @@ export const PerPollenEstimate: FC<{
                 About {value} {requestLabel} per $1
             </strong>
             <span className="text-theme-text-muted">
-                Estimated from the median observed cost over the last 7 days.
+                Estimated from the median price of successful paid requests over
+                the last 7 days.
             </span>
         </span>
     );
@@ -142,11 +128,16 @@ export const PerPollenEstimate: FC<{
     );
 };
 
+const GUARDRAILS_BALANCE =
+    "Checking prompts: Quest balance first, then paid; paid only with a paid-only model. Scoring text: paid only.";
+
 /** Where to try a model: a chat for chat models, Play for the media ones;
- * nowhere for 3D, embedding and realtime models. */
+ * nowhere for 3D, embedding, realtime and safety models without chat. */
 function modelTryUrl(model: ModelPrice): string | undefined {
     if (isOpenWebUiChattable(model)) return openWebUiChatUrl(model.name);
-    if (["3d", "embedding", "realtime"].includes(model.type)) return undefined;
+    if (["3d", "embedding", "realtime", "safety"].includes(model.type)) {
+        return undefined;
+    }
     return `${PUBLIC_URLS.root}/play?model=${encodeURIComponent(model.name)}`;
 }
 
@@ -163,14 +154,9 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
     const showNew = isNewModel(model.addedDate);
     const showPaidOnly = isPaidOnly(model);
     const showAlpha = isAlpha(model);
-    const balanceAccess: BalanceAccess = model.free
-        ? "free"
-        : showPaidOnly
-          ? "paid"
-          : "quest";
     const pricing = useModelPricingSelection(model);
 
-    const videoDuration = formatVideoDuration(model);
+    const duration = formatModelDuration(model);
     const baseModel = model.agent ? model.baseModel : undefined;
     const publisher = model.brandUrl && model.publisher;
     const title = getModelDisplayName(model) || model.name;
@@ -178,6 +164,7 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
     // so a down model can still answer most requests and keeps its Try.
     const mostlyFailing = (model.health?.success_rate ?? 100) < 50;
     const tryUrl = mostlyFailing ? undefined : modelTryUrl(model);
+    const isGuardrails = model.name === GUARDRAILS_MODEL;
 
     // What the model takes, can do and holds, on one line; a thin rule
     // between each group.
@@ -230,15 +217,23 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 label={`Context window: ${model.contextLength.toLocaleString("en")} tokens`}
             />
         ),
-        videoDuration && (
+        model.users7d != null && (
+            <span className="text-xs">
+                {formatCount(model.users7d)} users in 7 days
+            </span>
+        ),
+        duration && (
             <ModelFact
                 Icon={ClockIcon}
-                value={videoDuration}
-                label={`Video length: ${videoDuration}`}
+                value={duration}
+                label={`Duration: ${duration}`}
             />
         ),
         model.perUserRpm != null && (
-            <PerUserRateLimit value={model.perUserRpm} />
+            <PerUserRateLimit
+                value={model.perUserRpm}
+                shared={model.freeGeneration}
+            />
         ),
     ].filter(Boolean);
 
@@ -259,9 +254,21 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                 <ModelPricingLedger
                     modelName={model.displayName ?? model.name}
                     pricing={pricing}
+                    showZeroGeneration={model.freeGeneration && !model.free}
+                    safetyChecks={model.requiredSafety}
                     className="w-full"
                     align="left"
-                    requestBadge={<BalanceAccessChip access={balanceAccess} />}
+                    requestBadge={
+                        <BalanceAccessChip
+                            access={
+                                showPaidOnly && !isGuardrails ? "paid" : "quest"
+                            }
+                            freeModel={model.free}
+                            explanation={
+                                isGuardrails ? GUARDRAILS_BALANCE : undefined
+                            }
+                        />
+                    }
                     hasTools={pollinationsTools}
                     requestEstimate={
                         !model.agent && (
@@ -304,14 +311,35 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
                             showAlpha={showAlpha}
                             verified={Boolean(model.agent && model.verified)}
                         />
-                        {/* Live, beside the tags: the bars and the state. */}
+                        {model.requiredSafety?.length ? (
+                            <Tooltip
+                                triggerAs="span"
+                                content={`Required checks: ${safetyNames(model.requiredSafety).join(", ")}. Priced in the Safety line.`}
+                                ariaLabel="Required safety checks"
+                                displayContents
+                            >
+                                <Link
+                                    to="/models"
+                                    search={{ category: "safety" }}
+                                    aria-label={`${model.requiredSafety.length} required safety ${model.requiredSafety.length === 1 ? "check" : "checks"}, see prices`}
+                                >
+                                    <Chip
+                                        intent="info"
+                                        size="sm"
+                                        className="inline-flex items-center gap-1"
+                                    >
+                                        <ShieldCheckIcon className="h-3 w-3" />
+                                        {model.requiredSafety.length === 1
+                                            ? "1 check"
+                                            : `${model.requiredSafety.length} checks`}
+                                    </Chip>
+                                </Link>
+                            </Tooltip>
+                        ) : null}
                         {model.health && (
-                            <ModelHealthIndicator
+                            <ModelHealthStatus
                                 health={model.health}
-                                communityProxy={Boolean(
-                                    model.community && !model.agent,
-                                )}
-                                showLabel
+                                community={Boolean(model.community)}
                             />
                         )}
                     </div>
@@ -340,6 +368,15 @@ export const ModelRow: FC<ModelRowProps> = ({ model }) => {
             }
         >
             {modelDescription && <ModelDescription text={modelDescription} />}
+            {isGuardrails && (
+                <p className="text-xs leading-snug text-theme-text-muted">
+                    <InlineLink
+                        href={`${PUBLIC_URLS.gen.production}/docs/tag/safety`}
+                    >
+                        How to use
+                    </InlineLink>
+                </p>
+            )}
             {baseModel && (
                 <span className="min-w-0 max-w-full truncate text-xs leading-snug text-theme-text-muted">
                     Base model{" "}

@@ -44,7 +44,7 @@ import {
     hasPollinationsTools,
 } from "../frontend/src/components/models/model-info.ts";
 import { ModelRow } from "../frontend/src/components/models/model-row.tsx";
-import { ModelHealthIndicator } from "../frontend/src/components/models/model-status-chips.tsx";
+import { ModelHealthStatus } from "../frontend/src/components/models/model-status-chips.tsx";
 import {
     formatPriceLine,
     getPricingVariantControls,
@@ -63,42 +63,76 @@ const getCatalogModelPrices = () =>
     ]);
 
 test("health indicators show the current reliability sample", () => {
-    for (const [status, label] of [
+    const indicator = (
+        status: "healthy" | "degraded" | "down" | "unknown",
+        requests: number,
+        community = true,
+    ) =>
+        renderToStaticMarkup(
+            createElement(ModelHealthStatus, {
+                community,
+                health: {
+                    status,
+                    requests,
+                    success_rate: requests === 0 ? null : 90,
+                },
+            }),
+        );
+    for (const [status, requests, label] of [
         [
             "healthy",
+            12,
             "Healthy · 90% success · last 12 eligible requests · up to 7 days",
         ],
         [
             "degraded",
+            12,
             "Degraded · 90% success · last 12 eligible requests · up to 7 days",
         ],
         [
             "down",
+            12,
             "Down · 90% success · last 12 eligible requests · up to 7 days",
         ],
-        ["unknown", "No data · last 7 days"],
+        // Too few requests to judge, but what was measured still shows.
+        [
+            "unknown",
+            1,
+            "Low sample · 90% success · last 1 eligible request · up to 7 days",
+        ],
+        ["unknown", 0, "No data · last 7 days"],
     ] as const) {
-        const markup = renderToStaticMarkup(
-            createElement(ModelHealthIndicator, {
-                communityProxy: true,
-                health: {
-                    status,
-                    requests: status === "unknown" ? 0 : 12,
-                    success_rate: status === "unknown" ? null : 90,
+        expect(indicator(status, requests)).toContain(`aria-label="${label}"`);
+    }
+    expect(indicator("degraded", 12, false)).toContain(
+        'aria-label="Degraded · 90% success · last 24 hours"',
+    );
+    expect(indicator("unknown", 4, false)).toContain(
+        'aria-label="Low sample · 90% success · 4 requests · last 24 hours"',
+    );
+});
+
+test("community agents show the community health window", () => {
+    const label = (health: { requests: number; success_rate: number }) =>
+        renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: {
+                    name: "community/example/agent",
+                    type: "text",
+                    community: true,
+                    agent: true,
+                    capabilities: [],
+                    prices: [],
+                    health: { status: "down", listed: true, ...health },
                 },
             }),
         );
-        expect(markup).toContain(`aria-label="${label}"`);
-    }
-
-    const official = renderToStaticMarkup(
-        createElement(ModelHealthIndicator, {
-            communityProxy: false,
-            health: { status: "healthy", requests: 12, success_rate: 90 },
-        }),
+    expect(label({ requests: 50, success_rate: 70 })).toContain(
+        'aria-label="Down · 70% success · last 50 eligible requests · up to 7 days"',
     );
-    expect(official).toContain(
-        'aria-label="Healthy · 90% success · last 24 hours"',
+    // Its base model is gone, so nothing was measured.
+    expect(label({ requests: 0, success_rate: 0 })).toContain(
+        'aria-label="Down · last 7 days"',
     );
 });
 
@@ -383,7 +417,7 @@ test("catalog prices keep community text models flagged for display", () => {
     expect(communityModel.description).toBeUndefined();
 });
 
-test("catalog prices expose 3D flat output generation rates", () => {
+test("3D prices distinguish flat rates, free generation and metered billing", () => {
     const sourceByName = new Map(
         getModel3dModelsInfo().map((model) => [model.name, model]),
     );
@@ -392,9 +426,21 @@ test("catalog prices expose 3D flat output generation rates", () => {
     expect(model3dPrices.length).toBeGreaterThan(0);
 
     for (const modelPrice of model3dPrices) {
-        const rawRate = Number(
-            sourceByName.get(modelPrice.name)?.pricing.completionImageTokens,
+        const source = sourceByName.get(modelPrice.name);
+        assert(source);
+        const definition = getRegistryModelDefinition(
+            modelPrice.name as ModelName,
         );
+        if (
+            definition.billing?.resolveTotalCost ||
+            definition.cost.completionImageTokens === 0
+        ) {
+            expect(modelPrice.free).toBe(!definition.billing);
+            expect(modelPrice.prices).toEqual([]);
+            expect(source.flat_rate).toBe(!definition.billing);
+            continue;
+        }
+        const rawRate = Number(source.pricing.completionImageTokens);
 
         expect(Number.isFinite(rawRate) && rawRate > 0).toBe(true);
         expect(modelPrice.prices).toContainEqual({
@@ -483,6 +529,40 @@ test("Pollinations tools are shown only for agents with the MCP capability", () 
         renderToStaticMarkup(createElement(ModelRow, { model: toolsAgent })),
     ).toContain(">Tools</span>");
 });
+
+test.each([
+    [false, "Quest", "Quest or paid"],
+    [true, "Paid", "paid"],
+] as const)(
+    "free and priced cards distinguish cost from balance eligibility (paidOnly=%s)",
+    (paidOnly, label, balance) => {
+        const model: ComponentProps<typeof ModelRow>["model"] = {
+            name: "example/zero",
+            type: "text",
+            capabilities: [],
+            prices: [],
+            free: true,
+            paidOnly,
+            perUserRpm: 20,
+        };
+        const markup = renderToStaticMarkup(createElement(ModelRow, { model }));
+        expect(markup).toContain(">Free<");
+        expect(markup).not.toContain(`>${label}<`);
+        expect(markup).toContain(`A positive ${balance} balance is required.`);
+        expect(markup).toContain(">∞<");
+        expect(markup).toContain(
+            "20 requests per minute and 2,000 in any 24 hours",
+        );
+
+        const priced = renderToStaticMarkup(
+            createElement(ModelRow, {
+                model: { ...model, free: false, realAvgCost: 0.01 },
+            }),
+        );
+        expect(priced).toContain(`>${label}<`);
+        expect(priced).not.toContain(">Free<");
+    },
+);
 
 test("tool calling is shown through the shared model capability display", () => {
     const model: ComponentProps<typeof ModelRow>["model"] = {
@@ -760,22 +840,6 @@ test("reasoning token usage bills through completion text rates", () => {
     }
 });
 
-test("Gemini Omni bills exact Vertex modality usage", () => {
-    const model = "google/gemini-omni-1.1-flash";
-    const usage = {
-        promptTextTokens: 31,
-        completionVideoTokens: 5_793,
-        completionReasoningTokens: 276,
-    };
-    const cost = calculateCost(model, usage);
-
-    expect(cost.totalCost).toBeCloseTo(
-        31 * 0.0000015 + 5_793 * 0.0000175 + 276 * 0.000009,
-        10,
-    );
-    expect(calculatePrice(model, usage).totalPrice).toBe(cost.totalCost);
-});
-
 test("Claude Fable 5 is paid-only and billed at current standard rates", () => {
     const definition = getRegistryModelDefinition("anthropic/claude-fable-5");
 
@@ -845,9 +909,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
         getCostDefinition("meta/llama-4-scout").promptTextTokens,
     ).toBeCloseTo(0.0000001, 12);
     expect(
-        getCostDefinition("stepfun/step-3.5-flash").promptTextTokens,
-    ).toBeCloseTo(0.0000001 * 1.055, 12);
-    expect(
         getCostDefinition("mistralai/mistral-small-4").promptCachedTokens,
     ).toBeCloseTo(0.000000015, 12);
     expect(
@@ -855,9 +916,6 @@ test("updated provider prices are reflected for xAI media and text routes", () =
     ).toBeCloseTo(0.00000007 * 1.055, 12);
     expect(
         getCostDefinition("mistralai/mistral-small-3.2").promptCachedTokens,
-    ).toBeUndefined();
-    expect(
-        getCostDefinition("stepfun/step-3.5-flash").promptCachedTokens,
     ).toBeUndefined();
 
     expect(
@@ -1338,7 +1396,7 @@ test("Google text model providers match their configured routes", () => {
     }
 });
 
-// These low-cost models are approved for Quest Pollen. A new OpenRouter model
+// These low-cost models are approved for quest credit. A new OpenRouter model
 // must be reviewed before it joins this exception.
 const OPENROUTER_QUEST_POLLEN_MODELS = new Set([
     "typesafe/jev-1.14",

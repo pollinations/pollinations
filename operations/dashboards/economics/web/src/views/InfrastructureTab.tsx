@@ -95,7 +95,7 @@ export function InfrastructureTab({
                     ...(kind === "tools"
                         ? [
                               {
-                                  label: "Pollen used",
+                                  label: "Credits used",
                                   items: [
                                       {
                                           label: (
@@ -256,9 +256,9 @@ function ToolUsage({ data, month }: { data: Data; month: string }) {
     return (
         <>
             <p className="text-sm text-theme-text-soft">
-                Billed sandbox leases and MCP calls from Gen events. Pollen
-                consumed, not Stripe cash sales. Normal mode rounds to whole
-                Pollen; Pro shows exact amounts.
+                These amounts show credits spent on sandbox leases and MCP
+                calls. Normal mode rounds to whole credits. Pro shows exact
+                amounts.
             </p>
             <TableScroller>
                 <DataTable className="min-w-[600px]">
@@ -280,13 +280,13 @@ function ToolUsage({ data, month }: { data: Data; month: string }) {
                                 align="right"
                                 {...headerProps("paid")}
                             >
-                                Paid Pollen
+                                Paid credit
                             </TableHeaderCell>
                             <TableHeaderCell
                                 align="right"
                                 {...headerProps("quest")}
                             >
-                                Quest Pollen
+                                Quest credit
                             </TableHeaderCell>
                         </TableRow>
                     </TableHead>

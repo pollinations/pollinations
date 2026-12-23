@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+    catalogScopeOptions,
+    commitCatalogScope,
     ensureModelQueryDefaults,
     getModelQueryDraftFilter,
     getModelQueryDraftSuggestionValue,
@@ -11,6 +13,7 @@ import {
     parseModelQuery,
     removeModelQueryFilterToken,
     replaceModelQueryFilterToken,
+    suggestModelSearch,
 } from "../frontend/src/components/models/model-query.ts";
 import type { ModelPrice } from "../frontend/src/components/models/types.ts";
 
@@ -87,6 +90,73 @@ describe("parseModelQuery", () => {
             filters: [{ key: "id", value: "owner/model:variant" }],
         });
     });
+
+    it("parses a 0-100 success cutoff", () => {
+        expect(parseModelQuery("success:50")).toEqual({
+            terms: [],
+            filters: [{ key: "success", value: "50" }],
+        });
+        expect(parseModelQuery("success:0 success:100")).toEqual({
+            terms: [],
+            filters: [
+                { key: "success", value: "0" },
+                { key: "success", value: "100" },
+            ],
+        });
+        expect(parseModelQuery("success:80.5").filters).toEqual([
+            { key: "success", value: "80.5" },
+        ]);
+        expect(parseModelQuery("success:101 success:abc")).toEqual({
+            terms: ["success:101", "success:abc"],
+            filters: [],
+        });
+    });
+});
+
+describe("empty model searches", () => {
+    const models = [
+        model({ name: "fox" }),
+        model({ name: "fox paint", type: "image", community: true }),
+        model({ name: "fox source:any", community: true }),
+        model({ name: "bot", agent: true }),
+    ];
+
+    it("tries the same source first, then keeps the category when switching", () => {
+        expect(
+            suggestModelSearch(models, "source:official fox", "image"),
+        ).toEqual({
+            count: 1,
+            category: "all",
+            q: "source:official fox",
+        });
+        expect(
+            suggestModelSearch(models, "source:official paint", "image"),
+        ).toEqual({
+            count: 1,
+            category: "image",
+            source: "community",
+            q: "source:community paint",
+        });
+    });
+
+    it("preserves literal terms and other filters across both changes", () => {
+        expect(
+            suggestModelSearch(
+                models,
+                "Source:official source:any fox status:all",
+                "video",
+            ),
+        ).toEqual({
+            count: 1,
+            category: "all",
+            source: "community",
+            q: "source:community source:any fox status:all",
+        });
+        expect(
+            suggestModelSearch(models, "access:free fox", "audio"),
+        ).toBeUndefined();
+        expect(suggestModelSearch(models, "bot", "all")).toBeUndefined();
+    });
 });
 
 describe("model query defaults", () => {
@@ -110,30 +180,47 @@ describe("model query defaults", () => {
     });
 });
 
-it("filters only community models at the API cutoff, keeps unknown and permits show all", () => {
-    for (const successRate of [0, 70, 80, 82, 90, 100, null]) {
+it("filters community models by the catalog's listing verdict and permits show all", () => {
+    // A hidden model stays hidden at 83% until it is back above 85%, so the
+    // verdict comes from gen, not from the rate.
+    for (const [successRate, listed] of [
+        [0, false],
+        [83, false],
+        [83, true],
+        [null, true],
+    ] as const) {
         const candidate = model({
             community: true,
             health: {
                 status: successRate == null ? "unknown" : "degraded",
                 requests: successRate == null ? 0 : 50,
                 success_rate: successRate,
+                listed,
             },
         });
-        const visible = successRate == null || successRate > 80;
         expect(matches(candidate, "source:community status:reliable")).toBe(
-            visible,
+            listed,
         );
-        expect(matches(candidate, "status:reliable")).toBe(visible);
+        expect(matches(candidate, "status:reliable")).toBe(listed);
         expect(matches(candidate, "status:all")).toBe(true);
     }
     const official = model({
-        health: { status: "down", requests: 50, success_rate: 0 },
+        health: { status: "down", requests: 50, success_rate: 0, listed: true },
     });
     expect(matches(official, "status:reliable")).toBe(false);
     expect(
         matches(
-            { ...official, community: true, agent: true },
+            {
+                ...official,
+                community: true,
+                agent: true,
+                health: {
+                    status: "down",
+                    requests: 0,
+                    success_rate: 0,
+                    listed: false,
+                },
+            },
             "status:reliable",
         ),
     ).toBe(false);
@@ -143,7 +230,12 @@ it("filters only community models at the API cutoff, keeps unknown and permits s
     expect(
         matches(
             model({
-                health: { status: "healthy", requests: 50, success_rate: 99 },
+                health: {
+                    status: "healthy",
+                    requests: 50,
+                    success_rate: 99,
+                    listed: true,
+                },
             }),
             ensureModelQueryDefaults(""),
         ),
@@ -151,8 +243,10 @@ it("filters only community models at the API cutoff, keeps unknown and permits s
     expect(matches(model(), "status:healthy")).toBe(false);
     expect(getModelQuerySuggestions("status:", [])).toEqual([
         "status:all ",
+        "status:degraded ",
+        "status:down ",
         "status:healthy ",
-        "status:reliable ",
+        "status:unknown ",
     ]);
 });
 
@@ -226,6 +320,9 @@ describe("model query filter tokens", () => {
         expect(getModelQueryDraftSuggestionValue("publisher:openai ")).toBe(
             "openai ",
         );
+        expect(
+            getModelQueryDraftSuggestionValue("status:unknown ", "un", "un"),
+        ).toBe("unknown ");
     });
 
     it("treats filters unsupported by the current tab as plain text", () => {
@@ -327,6 +424,48 @@ describe("matchesModelQuery", () => {
         );
     });
 
+    it("applies a success cutoff to community models and agents only", () => {
+        const healthy = model({
+            community: true,
+            health: { status: "healthy", requests: 50, success_rate: 82 },
+        });
+        expect(matches(healthy, "success:50")).toBe(true);
+        expect(matches(healthy, "success:80")).toBe(true);
+        expect(matches(healthy, "success:90")).toBe(false);
+        expect(
+            matches(
+                model({
+                    community: true,
+                    health: {
+                        status: "unknown",
+                        requests: 0,
+                        success_rate: null,
+                    },
+                }),
+                "success:0",
+            ),
+        ).toBe(false);
+        expect(matches(model(), "success:99")).toBe(true);
+        const agent = (success_rate: number) =>
+            model({
+                community: true,
+                agent: true,
+                health: { status: "down", requests: 1, success_rate },
+            });
+        expect(matches(agent(0), "success:50")).toBe(false);
+        expect(
+            matches(
+                model({
+                    community: true,
+                    agent: true,
+                    health: { status: "down", requests: 0, success_rate: 0 },
+                }),
+                "success:0",
+            ),
+        ).toBe(false);
+        expect(matches(agent(60), "success:50")).toBe(true);
+    });
+
     it("matches an exact canonical ID case-insensitively", () => {
         const candidate = model({ name: "Alice/Quick-Coder" });
 
@@ -379,6 +518,96 @@ describe("matchesModelQuery", () => {
     });
 });
 
+describe("Models dashboard filter choices", () => {
+    const catalog = [
+        model({
+            name: "fox",
+            publisher: "Studio",
+            paidOnly: true,
+            health: { status: "healthy", requests: 20, success_rate: 100 },
+        }),
+        model({
+            name: "owl",
+            publisher: "Lab",
+            health: { status: "down", requests: 20, success_rate: 30 },
+        }),
+        model({ name: "alice/fox", community: true, free: true }),
+    ];
+    const suggest = (query: string, token: string) =>
+        getModelQuerySuggestions(
+            token,
+            catalog,
+            MODEL_PAGE_QUERY_FILTER_KEYS,
+            parseModelQuery(query),
+        );
+
+    it("narrows suggestions in either selection order and respects the search text", () => {
+        expect(suggest("source:official publisher:studio", "access:")).toEqual([
+            "access:paid ",
+        ]);
+        expect(suggest("source:official access:quest", "publisher:")).toEqual([
+            "publisher:lab ",
+        ]);
+        expect(suggest("source:official fox", "publisher:")).toEqual([
+            "publisher:studio ",
+        ]);
+        expect(suggest("source:official status:healthy", "id:")).toEqual([
+            "id:fox ",
+        ]);
+    });
+
+    it("checks a replacement against every other filter and keeps unavailable choices visible", () => {
+        const query = parseModelQuery(
+            "source:official status:healthy access:paid",
+        );
+        expect(catalogScopeOptions("source", catalog, query)).toEqual([
+            { value: "official", disabled: false },
+            { value: "community", disabled: true },
+        ]);
+        expect(suggest("source:official status:healthy", "status:d")).toEqual([
+            "status:down ",
+        ]);
+        expect(
+            suggest("source:official status:healthy access:paid", "status:d"),
+        ).toEqual([]);
+        expect(suggest("source:community", "status:")).toEqual([
+            "status:all ",
+            "status:unknown ",
+        ]);
+        expect(suggest("source:community", "status:no")).toEqual([
+            "status:unknown ",
+        ]);
+        expect(suggest("source:official", "status:no")).toEqual([]);
+        expect(
+            commitCatalogScope(
+                "source:official status:all fox source:community status:down",
+            ),
+        ).toBe("fox source:community status:down");
+    });
+
+    it("matches the card health states including models without measurements", () => {
+        const degraded = model({
+            health: { status: "degraded", requests: 20, success_rate: 90 },
+        });
+        expect(matches(degraded, "status:degraded")).toBe(true);
+        expect(matches(degraded, "status:healthy")).toBe(false);
+        expect(matches(catalog[1], "status:down")).toBe(true);
+        expect(matches(model(), "status:unknown")).toBe(true);
+        expect(
+            matches(
+                model({
+                    health: {
+                        status: "unknown",
+                        requests: 0,
+                        success_rate: null,
+                    },
+                }),
+                "status:unknown",
+            ),
+        ).toBe(true);
+    });
+});
+
 describe("getModelQuerySuggestions", () => {
     const models = [
         model({ name: "openai/gpt", type: "text", publisher: "OpenAI" }),
@@ -399,7 +628,16 @@ describe("getModelQuerySuggestions", () => {
             "publisher:",
             "source:",
             "status:",
+            "success:",
             "type:",
+        ]);
+        expect(getModelQuerySuggestions("success:", models)).toEqual([
+            "success:0 ",
+            "success:25 ",
+            "success:50 ",
+            "success:75 ",
+            "success:80 ",
+            "success:90 ",
         ]);
         expect(getModelQuerySuggestions("access:", models)).toEqual([
             "access:free ",

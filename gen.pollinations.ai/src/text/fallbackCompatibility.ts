@@ -35,6 +35,17 @@ function countParts(value: unknown, types: string[]): number {
     );
 }
 
+/**
+ * Count parts only in messages and input items, where model input lives. Tool
+ * schemas and response formats are arbitrary JSON with their own `type` keys.
+ */
+function countRequestParts(
+    request: Record<string, unknown>,
+    types: string[],
+): number {
+    return countParts([request.messages, request.input], types);
+}
+
 function requestedCompletionTokens(request: Record<string, unknown>): number {
     return Math.max(
         0,
@@ -90,6 +101,24 @@ function requestsJsonMode(format: unknown): boolean {
     );
 }
 
+function requestsGoogleSearch(request: Record<string, unknown>): boolean {
+    return (
+        Array.isArray(request.tools) && request.tools.some(isGoogleSearchTool)
+    );
+}
+
+/** Apply route availability after validating the public model contract. */
+export function supportsTextRouteRequest(
+    definition: ModelDefinition | undefined,
+    request: Record<string, unknown>,
+    isPrimary: boolean,
+): boolean {
+    return isPrimary
+        ? definition?.primarySupportsSearch !== false ||
+              !requestsGoogleSearch(request)
+        : supportsTextFallbackRequest(definition, request);
+}
+
 /** Validate declared text capabilities before any provider attempt. */
 export function textCapabilityError(
     definition: ModelDefinition | undefined,
@@ -102,11 +131,7 @@ export function textCapabilityError(
         !definition.outputModalities?.includes("audio")
     )
         return "This model does not support audio output";
-    if (
-        definition.search === false &&
-        Array.isArray(request.tools) &&
-        request.tools.some(isGoogleSearchTool)
-    )
+    if (definition.search === false && requestsGoogleSearch(request))
         return "This model does not support web search; choose a model with web_search capability";
     if (
         definition.tools === false &&
@@ -137,18 +162,42 @@ export function textCapabilityError(
         requestedCompletionTokens(request) > definition.maxCompletionTokens
     )
         return `This model supports at most ${definition.maxCompletionTokens} output tokens`;
-    const referenceImages = countParts(request, ["image_url", "input_image"]);
-    // Agents hand images to their own base model or code, which decides.
+    const referenceImages = countRequestParts(request, [
+        "image_url",
+        "input_image",
+    ]);
+    // OpenRouter Responses and Fireworks-style Chat use other part names.
+    const referenceVideos = countRequestParts(request, [
+        "video_url",
+        "input_video",
+    ]);
+    const referenceAudios = countRequestParts(request, [
+        "input_audio",
+        "audio_url",
+    ]);
+    // Agents hand media to their own base model or code, which decides.
     const agent = communityEndpoint && usesAgentRunToken(communityEndpoint);
     const textOnly = definition.inputModalities?.includes("image") === false;
     if (!agent && referenceImages > 0 && textOnly)
         return "This model does not support image input";
+    if (
+        !agent &&
+        referenceVideos > 0 &&
+        definition.inputModalities?.includes("video") === false
+    )
+        return "This model does not support video input";
+    if (
+        !agent &&
+        referenceAudios > 0 &&
+        definition.inputModalities?.includes("audio") === false
+    )
+        return "This model does not support audio input";
     // Outside OpenRouter, which parses PDFs for any model, PDFs need vision.
     if (
         !agent &&
         textOnly &&
         definition.provider !== "openrouter" &&
-        countParts(request, ["file", "input_file"]) > 0
+        countRequestParts(request, ["file", "input_file"]) > 0
     )
         return "This model does not support PDF or file input; choose a model with image input";
     if (
@@ -156,6 +205,11 @@ export function textCapabilityError(
         referenceImages > definition.maxReferenceImages
     )
         return `This model supports at most ${definition.maxReferenceImages} reference images`;
+    if (
+        definition.maxReferenceVideos !== undefined &&
+        referenceVideos > definition.maxReferenceVideos
+    )
+        return `This model supports at most ${definition.maxReferenceVideos} reference videos`;
 }
 
 /** Whether a fallback route can honor this text request's public contract. */

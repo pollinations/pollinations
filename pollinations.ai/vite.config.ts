@@ -4,6 +4,7 @@ import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
+import { STAGING_WORKERS } from "../shared/public-urls";
 import { HERO_IMAGE_SIZES } from "./src/art-config";
 import { NOT_FOUND_META } from "./src/routeMeta";
 
@@ -13,6 +14,18 @@ const uiBrand = fileURLToPath(
     new URL("../packages/ui/src/brand", import.meta.url),
 );
 
+// Static staging preview. Rewrite hard-coded API links before Vite hashes
+// the chunks, including links in the SDK and the site's content.
+function previewLinks(source: string) {
+    return (
+        source
+            .replaceAll("https://gen.pollinations.ai", STAGING_WORKERS.gen)
+            .replaceAll("https://enter.pollinations.ai", STAGING_WORKERS.enter)
+            // Enter checks the session for private images. Uploads stay closed.
+            .replaceAll("https://media.pollinations.ai", STAGING_WORKERS.media)
+    );
+}
+
 // Resolve the website's public UI entry points to their original modules.
 // This preserves route-level splitting and avoids duplicate primitives across
 // the package's independently bundled entries. CSS remains the shared build.
@@ -20,6 +33,8 @@ const uiSources = {
     "@pollinations/ui": "index.ts",
     "@pollinations/ui/app-user-menu/sdk": "modules/app-user-menu/sdk.ts",
     "@pollinations/ui/gen": "modules/gen/index.ts",
+    "@pollinations/ui/hooks": "hooks/index.ts",
+    "@pollinations/ui/hooks/sdk": "hooks/sdk.ts",
     "@pollinations/ui/markdown": "markdown.ts",
     "@pollinations/ui/wallet": "modules/wallet/index.ts",
 };
@@ -52,8 +67,14 @@ export default defineConfig({
         tanstackRouter({ autoCodeSplitting: true }),
         react(),
         tailwindcss(),
-        // Tests run in Node, not the Worker runtime.
-        ...(process.env.VITEST ? [] : [cloudflare()]),
+        !process.env.VITEST &&
+            (process.env.VITE_ISOLATED_STAGING === "1"
+                ? {
+                      name: "isolated-staging",
+                      renderChunk: previewLinks,
+                      transformIndexHtml: previewLinks,
+                  }
+                : cloudflare()),
     ],
     environments: {
         client: {

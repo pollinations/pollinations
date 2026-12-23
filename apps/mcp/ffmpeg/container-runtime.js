@@ -19,13 +19,30 @@ async function decodeStream(stream, maxLength = MAX_ERROR_LENGTH) {
     return (text + decoder.decode()).slice(-maxLength);
 }
 
+// If the Worker disappears before destroy(), bound the child inside Linux.
+// Leave the Worker five seconds to report its 504 and destroy the container.
+function execBounded(runtime, deadlineMs, command, options) {
+    const remainingMs = deadlineMs + 5_000 - Date.now();
+    // GNU timeout treats zero as unlimited.
+    if (remainingMs <= 0) throw new Error("FFmpeg deadline exceeded");
+    return runtime.exec(
+        ["timeout", "--signal=KILL", String(remainingMs / 1000), ...command],
+        options,
+    );
+}
+
 // Saves the sources as input0, input1, and so on; returns the error if one fails.
-async function saveInputs(runtime, inputs) {
+async function saveInputs(runtime, inputs, deadlineMs) {
     for (const [index, input] of inputs.entries()) {
-        const write = await runtime.exec(["tee", `${WORK_DIR}/input${index}`], {
-            stdin: input,
-            stdout: "ignore",
-        });
+        const write = await execBounded(
+            runtime,
+            deadlineMs,
+            ["tee", `${WORK_DIR}/input${index}`],
+            {
+                stdin: input,
+                stdout: "ignore",
+            },
+        );
         const [writeExitCode, writeError] = await Promise.all([
             write.exitCode,
             decodeStream(write.stderr),
@@ -44,20 +61,19 @@ export async function runFfmpeg(
     outputExtension,
     deadlineMs,
 ) {
-    const saveError = await saveInputs(runtime, inputs);
+    const saveError = await saveInputs(runtime, inputs, deadlineMs);
     if (saveError) return { ok: false, stderr: saveError };
 
-    const remainingMs = deadlineMs - Date.now();
-    if (remainingMs <= 0) {
-        return {
-            ok: false,
-            stderr: "FFmpeg startup exceeded its deadline",
-        };
-    }
-
     const outputPath = `${WORK_DIR}/output.${outputExtension}`;
-    const process = await runtime.exec(
+    const process = await execBounded(
+        runtime,
+        deadlineMs,
         [
+            // Enforce the single-file limit while writing. FFmpeg's -fs
+            // can exceed its target and return a truncated success.
+            "prlimit",
+            `--fsize=${FFMPEG_MAX_MEDIA_BYTES}`,
+            "--",
             "ffmpeg",
             "-hide_banner",
             "-loglevel",
@@ -69,11 +85,13 @@ export async function runFfmpeg(
         ],
         { cwd: WORK_DIR, stdout: "ignore" },
     );
-    const timer = setTimeout(() => process.kill(9), remainingMs);
     const [exitCode, stderr] = await Promise.all([
         process.exitCode,
         decodeStream(process.stderr),
-    ]).finally(() => clearTimeout(timer));
+    ]);
+    // Linux SIGXFSZ (128 + 25) from the file size limit.
+    if (exitCode === 153)
+        return { ok: false, stderr: "FFmpeg output exceeds 100 MB" };
     if (exitCode !== 0) return { ok: false, stderr };
 
     const sizeProcess = await runtime.exec(["stat", "-c", "%s", outputPath]);
@@ -96,15 +114,12 @@ export async function runFfmpeg(
 }
 
 export async function runFfprobe(runtime, input, deadlineMs) {
-    const saveError = await saveInputs(runtime, [input]);
+    const saveError = await saveInputs(runtime, [input], deadlineMs);
     if (saveError) return { ok: false, stderr: saveError };
 
-    const remainingMs = deadlineMs - Date.now();
-    if (remainingMs <= 0) {
-        return { ok: false, stderr: "ffprobe startup exceeded its deadline" };
-    }
-
-    const process = await runtime.exec(
+    const process = await execBounded(
+        runtime,
+        deadlineMs,
         [
             "ffprobe",
             "-v",
@@ -117,12 +132,11 @@ export async function runFfprobe(runtime, input, deadlineMs) {
         ],
         { cwd: WORK_DIR },
     );
-    const timer = setTimeout(() => process.kill(9), remainingMs);
     const [exitCode, stdout, stderr] = await Promise.all([
         process.exitCode,
         decodeStream(process.stdout, MAX_PROBE_OUTPUT_LENGTH),
         decodeStream(process.stderr),
-    ]).finally(() => clearTimeout(timer));
+    ]);
     if (exitCode !== 0) {
         return { ok: false, stderr: stderr || "ffprobe failed" };
     }

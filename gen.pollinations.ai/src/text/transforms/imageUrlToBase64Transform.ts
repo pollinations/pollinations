@@ -23,21 +23,12 @@ function maxImageUrls(requestedModel: string | undefined): number {
     return definition?.maxReferenceImages ?? DEFAULT_MAX_IMAGES;
 }
 
-/**
- * Inlines one image URL from a chat message.
- *
- * Redirects are refused on this path, unlike the image-generation one: these
- * URLs come from chat content rather than a parameter someone pasted a
- * shortener into, and a redirect lands on a host the URL guard never saw.
- */
+/** Inlines one image URL from a chat message. */
 async function fetchImageAsBase64(
     url: string,
     maxBytes: number,
 ): Promise<{ dataUrl: string; byteLength: number }> {
-    const { bytes, mimeType } = await fetchUserImage(url, {
-        maxBytes,
-        redirect: "manual",
-    });
+    const { bytes, mimeType } = await fetchUserImage(url, { maxBytes });
     if (!mimeType.startsWith("image/")) {
         throw new UserImageError(
             `Unsupported image format from ${url}: expected image content, received ${mimeType}.`,

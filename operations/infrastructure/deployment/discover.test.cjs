@@ -19,23 +19,23 @@ function fixture() {
     });
     fs.writeFileSync(
         path.join(root, "apps", "mcp", "exa", "deploy.json"),
-        JSON.stringify({ target: "worker", credentials: "myceli" }),
+        JSON.stringify({ target: "worker", credentials: "workers" }),
     );
     fs.writeFileSync(
         path.join(root, "apps", "chat", "deploy.json"),
         JSON.stringify({
-            target: "pages",
-            credentials: "apps",
+            target: "script",
+            credentials: "pages",
             watch: ["packages/ui/"],
         }),
     );
     fs.writeFileSync(
         path.join(root, "operations", "kpi", "deploy.json"),
-        JSON.stringify({ target: "worker", credentials: "myceli" }),
+        JSON.stringify({ target: "worker", credentials: "workers" }),
     );
     fs.writeFileSync(
         path.join(root, "operations", "dashboards", "economics", "deploy.json"),
-        JSON.stringify({ target: "script", credentials: "myceli" }),
+        JSON.stringify({ target: "script", credentials: "workers" }),
     );
     return root;
 }
@@ -51,12 +51,16 @@ test("discovers only directories with valid manifests", () => {
         ["operations/dashboards/economics", "operations/kpi"],
     );
     assert.deepEqual(
-        discover("all", root).map((app) => [app.path, app.name]),
+        discover("all", root).map((app) => [
+            app.path,
+            app.name,
+            app.credentials,
+        ]),
         [
-            ["apps/chat", "chat"],
-            ["apps/mcp/exa", "exa-mcp"],
-            ["operations/dashboards/economics", "economics"],
-            ["operations/kpi", "kpi"],
+            ["apps/chat", "chat", "pages"],
+            ["apps/mcp/exa", "exa-mcp", "workers"],
+            ["operations/dashboards/economics", "economics", "workers"],
+            ["operations/kpi", "kpi", "workers"],
         ],
     );
     fs.rmSync(root, { recursive: true, force: true });
@@ -80,6 +84,15 @@ test("selects direct and shared dependency changes", () => {
     fs.rmSync(root, { recursive: true, force: true });
 });
 
+test("selects visuals and machines when the shared MCP request parser changes", () => {
+    const apps = discover("apps");
+    const selected = new Set(
+        selectChanged(apps, ["shared/mcp-request.ts"]).map((app) => app.path),
+    );
+    assert.ok(selected.has("apps/mcp/machines"));
+    assert.ok(selected.has("apps/mcp/visuals"));
+});
+
 test("keeps the deployment IDs of grouped MCP servers", () => {
     const root = fixture();
     try {
@@ -92,6 +105,10 @@ test("keeps the deployment IDs of grouped MCP servers", () => {
             );
         }
         const apps = discover("apps", root);
+        assert.equal(
+            apps.find((app) => app.name === "mcp").credentials,
+            "none",
+        );
         assert.deepEqual(
             selectChanged(apps, [
                 "apps/mcp/pollinations/worker.js",

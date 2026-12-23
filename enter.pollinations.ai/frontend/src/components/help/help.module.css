@@ -1,0 +1,19 @@
+.answer {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
+.answer > p {
+    margin: 0;
+}
+
+.answer ol {
+    gap: 0.5rem;
+}
+
+.answer ol li::marker {
+    color: var(--polli-color-text-strong);
+    font-weight: 600;
+}

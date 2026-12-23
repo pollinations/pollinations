@@ -104,12 +104,6 @@ export async function callWanImageAPI(
         ...(safeParams.seed !== undefined ? { seed: safeParams.seed } : {}),
     };
 
-    logOps(`${modelLabel} input:`, {
-        ...input,
-        prompt: prompt.slice(0, 80),
-        images: hasImage ? `[${imageInput.length} data uris]` : [],
-    });
-
     let outputUrls: string[];
     try {
         const result = await runReplicatePrediction<typeof input, string[]>({
@@ -118,12 +112,11 @@ export async function callWanImageAPI(
         });
         outputUrls = Array.isArray(result.output) ? result.output : [];
         logOps(`${modelLabel} prediction succeeded:`, {
-            id: result.id,
             predict_time: result.predictTimeSeconds,
             output_count: outputUrls.length,
         });
     } catch (err) {
-        logError(`${modelLabel} prediction call failed:`, err);
+        logError(`${modelLabel} prediction call failed`);
         throw toReplicateUpstreamError(err, `${modelLabel} generation failed`);
     }
 

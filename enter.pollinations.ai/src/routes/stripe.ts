@@ -229,7 +229,7 @@ export const stripeRoutes = new Hono<Env>()
 
             return c.json({ url: session.url });
         } catch (error) {
-            console.error("Stripe billing portal error:", error);
+            console.error("Stripe billing portal error");
             return c.json(
                 {
                     error: normalizeStripePortalError(error),
@@ -289,7 +289,7 @@ export const stripeRoutes = new Hono<Env>()
      * Internal endpoint called by gen after billing deductions.
      */
     .post("/auto-top-up/trigger", async (c) => {
-        if (!(await isInternalRequest(c.req.raw, c.env))) {
+        if (!(await isAutoTopUpRequest(c.req.raw, c.env))) {
             return c.json({ error: "Unauthorized" }, 401);
         }
 
@@ -565,9 +565,9 @@ async function requireSessionUser(c: Context<Env>) {
     return session.user;
 }
 
-async function isInternalRequest(
+async function isAutoTopUpRequest(
     request: Request,
-    env: CloudflareBindings,
+    env: Env["Bindings"],
 ): Promise<boolean> {
     const expectedToken = env.PLN_ENTER_TOKEN;
     if (!expectedToken || expectedToken.length < 32) return false;
@@ -575,7 +575,8 @@ async function isInternalRequest(
     const header = request.headers.get("Authorization") ?? "";
     if (!header.startsWith("Bearer ")) return false;
 
-    return secretEquals(header.slice("Bearer ".length), expectedToken);
+    const token = header.slice("Bearer ".length);
+    return token.length >= 32 && secretEquals(token, expectedToken);
 }
 
 function normalizeStripePortalError(error: unknown): string {

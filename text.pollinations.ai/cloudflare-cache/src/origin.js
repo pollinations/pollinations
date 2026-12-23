@@ -864,8 +864,13 @@ async function generate(env, job, cacheControl, ended) {
                 headers["Cache-Control"] = cacheControl ?? "no-store";
             return await send(await response.text(), response.status, headers);
         }
+        // gen's notice (a key not allowed, an empty balance) is a 200 that
+        // answers nothing: never stored, so the prompt works once it is fixed
+        const notice = response.headers.has("X-Pollinations-Notice");
         if (job.stream) {
-            return sse(response.body, job.finished);
+            const stream = sse(response.body, job.finished);
+            if (notice) stream.headers.set("Cache-Control", UNPAID);
+            return stream;
         }
         const completion = completionOf(await response.json());
         if (completion.error) {
@@ -881,7 +886,10 @@ async function generate(env, job, cacheControl, ended) {
             );
         }
         if (job.format === "openai")
-            return await openAiResponse(completion, cacheControl);
+            return await openAiResponse(
+                completion,
+                notice ? UNPAID : cacheControl,
+            );
         // A plain text reply drops finish_reason, so JSON cut off at
         // MAX_TOKENS would pass, and be stored, as a complete answer
         if (job.json && completion.choices[0].finish_reason === "length") {
@@ -890,7 +898,7 @@ async function generate(env, job, cacheControl, ended) {
                 cacheControl ?? UNPAID,
             );
         }
-        return await textResponse(completion);
+        return await textResponse(completion, notice);
     } catch (error) {
         logFailure(job.route, { error: "exception", type: error.name });
         return sendGenAnswer(
@@ -961,9 +969,12 @@ const openAiResponse = (completion, cacheControl) =>
     );
 
 /** sendContentResponse: the message text, or the message as JSON when it has none */
-function textResponse(completion) {
+function textResponse(completion, noStore) {
     const message = completion.choices[0].message;
-    const headers = { ...usageHeaders(completion), "Cache-Control": IMMUTABLE };
+    const headers = {
+        ...usageHeaders(completion),
+        "Cache-Control": noStore ? UNPAID : IMMUTABLE,
+    };
     if (message && typeof message === "object" && !message.content) {
         return send(JSON.stringify(message), 200, {
             ...headers,

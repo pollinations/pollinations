@@ -1,3 +1,4 @@
+import { env } from "cloudflare:test";
 import assert from "node:assert/strict";
 import { test, vi } from "vitest";
 import { call, storedAt } from "./helpers.js";
@@ -10,6 +11,20 @@ test("a cache miss stores only the response, without the request URL", async () 
     assert.equal(customMetadata.originalUrl, undefined);
     assert.equal(customMetadata.hasRequestBody, undefined);
     assert.equal(customMetadata.status, "200");
+});
+
+test("an error stored by an older version is a miss, replaced by the answer", async () => {
+    const path = "/stored%20error";
+    await call(path);
+    const { key } = await storedAt(path);
+    await env.TEXT_BUCKET.put(key, '{"error":"Invalid model"}', {
+        customMetadata: { status: "400" },
+    });
+
+    const retry = await call(path);
+    assert.equal(retry.response.status, 200);
+    assert.notEqual(retry.response.headers.get("x-cache"), "HIT");
+    assert.equal((await storedAt(path)).customMetadata.status, "200");
 });
 
 test("only body reads renew an aged entry, and 30-day-old entries miss", async () => {

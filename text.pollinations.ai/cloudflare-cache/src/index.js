@@ -179,6 +179,8 @@ const worker = {
 
             // Handle regular (non-streaming) responses
             if (!isStreaming) {
+                // An error is no answer: a retry must reach gen again
+                if (!originResp.ok) return originResp;
                 try {
                     const responseClone = originResp.clone();
                     const content = await responseClone.arrayBuffer();
@@ -243,8 +245,10 @@ const worker = {
                     ctx.waitUntil(
                         (async () => {
                             // A stream gen ended with an error, or that was
-                            // cut short, is not stored: a retry reaches gen
+                            // cut short, is not stored, nor an error page: a
+                            // retry reaches gen
                             if (
+                                !originResp.ok ||
                                 !(await (streamResults.get(originResp) ?? true))
                             ) {
                                 log("cache", "Not caching a failed stream");
@@ -518,11 +522,13 @@ export async function getCachedResponse(env, key, method, ctx) {
         // Get the cached object from R2
         const cachedObject = await env.TEXT_BUCKET.get(key);
 
-        // HEAD misses used to store empty objects; treat them as misses so
-        // the next GET replaces them with the real response.
+        // HEAD misses used to store empty objects, and errors used to be
+        // stored as answers; treat them as misses so the next GET replaces
+        // them with the real response.
         if (
             !cachedObject ||
             cachedObject.size === 0 ||
+            Number(cachedObject.customMetadata?.status) >= 300 ||
             isR2ObjectExpired(cachedObject)
         ) {
             await cachedObject?.body?.cancel();

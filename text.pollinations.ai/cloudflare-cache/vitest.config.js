@@ -37,7 +37,8 @@ const send = (res, status, body) => {
  * Fixed gen responses for POST /v1/chat/completions, picked by the last
  * message: "gen:<status>" answers that error, "gen:empty" an empty content,
  * "gen:length" a reply cut off at max_tokens,
- * "gen:echo" the request it got, "gen:stream-error" a stream that ends
+ * "gen:echo" the request it got, "gen:notice" gen's 200 notice for a key
+ * not allowed the model, "gen:stream-error" a stream that ends
  * with an error event, "gen:slow" waits 300 ms. Streams get SSE,
  * one chunk a second for "gen:long".
  */
@@ -65,7 +66,13 @@ async function gen(req, res) {
         return res.end("data: [DONE]\n\n");
     }
     if (body.stream) {
-        res.writeHead(200, { "Content-Type": "text/event-stream" });
+        res.writeHead(200, {
+            "Content-Type": "text/event-stream",
+            // gen streams its notice as a complete answer
+            ...(prompt === "gen:notice" && {
+                "X-Pollinations-Notice": "PERMISSION_REQUIRED",
+            }),
+        });
         const pause = prompt === "gen:long" ? 1000 : 5;
         for (const chunk of SSE_CHUNKS) {
             res.write(chunk);
@@ -82,6 +89,20 @@ async function gen(req, res) {
         };
         const message = { role: "assistant", content: JSON.stringify(echo) };
         return send(res, 200, { ...COMPLETION, choices: [{ message }] });
+    }
+    if (prompt === "gen:notice") {
+        res.writeHead(200, {
+            "Content-Type": "application/json",
+            "Cache-Control": "private, no-store",
+            "X-Pollinations-Notice": "PERMISSION_REQUIRED",
+        });
+        const content = "The API key used for this request isn't allowed";
+        return res.end(
+            JSON.stringify({
+                ...COMPLETION,
+                choices: [{ message: { role: "assistant", content } }],
+            }),
+        );
     }
     // An error object in a 200, with and without a status
     if (prompt === "gen:200-error") {

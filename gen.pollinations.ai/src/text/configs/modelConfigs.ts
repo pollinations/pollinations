@@ -1005,6 +1005,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "reflection/beam-1.0": () =>
         createVercelAIGatewayModelConfig({
             model: "reflection/beam",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["reflection"] } },
             },
@@ -1260,6 +1261,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "z-ai/glm-5.4": () =>
         createVercelAIGatewayModelConfig({
             model: "zai/glm-5.4",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["baseten"] } },
             },

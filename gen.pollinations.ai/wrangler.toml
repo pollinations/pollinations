@@ -320,6 +320,11 @@ namespace_id = "1008"
 simple = { limit = 30, period = 60 }
 
 [[env.production.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1065"
+simple = { limit = 5, period = 60 }
+
+[[env.production.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1003"
 simple = { limit = 1000, period = 10 }
@@ -476,6 +481,11 @@ namespace_id = "1044"
 simple = { limit = 30, period = 60 }
 
 [[env.staging.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1066"
+simple = { limit = 5, period = 60 }
+
+[[env.staging.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"
 namespace_id = "1043"
 simple = { limit = 1000, period = 10 }
@@ -582,6 +592,11 @@ simple = { limit = 10000, period = 10 }
 name = "REPO_SEARCH_RATE_LIMITER"
 namespace_id = "1049"
 simple = { limit = 3, period = 60 }
+
+[[env.test.ratelimits]]
+name = "HEALTH_RATE_LIMITER"
+namespace_id = "1067"
+simple = { limit = 5, period = 60 }
 
 [[env.test.ratelimits]]
 name = "EDGE_IP_RATE_LIMITER"

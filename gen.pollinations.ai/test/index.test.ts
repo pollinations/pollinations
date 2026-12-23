@@ -1249,6 +1249,62 @@ fixtureTest(
 );
 
 describe("model status", () => {
+    it("shares five long-window and weekly requests per minute per client", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+        const request = (path: string, ip = "192.0.2.41") =>
+            fetchWorker(path, env, { headers: { "CF-Connecting-IP": ip } });
+        const weekly = "/stats/weekly_health_stats";
+        const status = "/models/status";
+
+        expect((await request(`${weekly}?weeks_back=13`)).status).toBe(400);
+        for (const path of [
+            `${status}?minutes=1441`,
+            weekly,
+            `${status}?minutes=10080&traffic=regular`,
+            `${weekly}?start_date=2026-12-07`,
+            `${weekly}?weeks_back=1`,
+        ]) {
+            expect((await request(path)).status).toBe(200);
+        }
+        for (const path of [
+            `${status}?minutes=2880`,
+            `${weekly}?start_date=2026-12-14`,
+        ]) {
+            const response = await request(path);
+            expect(response.status).toBe(429);
+            expect(response.headers.get("Retry-After")).toBe("60");
+        }
+        expect((await request(weekly, "::ffff:192.0.2.41")).status).toBe(429);
+        expect(upstream).toHaveBeenCalledTimes(5);
+        for (const path of [
+            status,
+            `${status}?minutes=1440`,
+            "/stats/app_top_weekly",
+        ]) {
+            expect((await request(path)).status).toBe(200);
+        }
+        expect((await request(weekly, "192.0.2.42")).status).toBe(200);
+    });
+
+    it("shares the health limit within an IPv6 /64 and keeps adjacent networks separate", async () => {
+        const upstream = vi
+            .spyOn(globalThis, "fetch")
+            .mockImplementation(async () => Response.json({ data: [] }));
+        const request = (ip: string) =>
+            fetchWorker("/models/status?minutes=10080", env, {
+                headers: { "CF-Connecting-IP": ip },
+            });
+
+        for (let i = 0; i < 5; i++) {
+            expect((await request("2001:db8:1:2::1")).status).toBe(200);
+        }
+        expect((await request("2001:db8:1:2::2")).status).toBe(429);
+        expect((await request("2001:db8:1:3::1")).status).toBe(200);
+        expect(upstream).toHaveBeenCalledTimes(6);
+    });
+
     it.each(["all", "regular"])(
         "proxies %s traffic with a separate 60 second edge cache",
         async (traffic) => {

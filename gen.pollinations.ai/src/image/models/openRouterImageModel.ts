@@ -39,7 +39,6 @@ const RECRAFT_FLASH_MODEL = "recraft/recraft-v4.1-flash";
 const RECRAFT_ASPECT_RATIOS = ["1:1", "4:3", "3:4", "16:9", "9:16"] as const;
 const FLUX2_MAX_MODEL = "black-forest-labs/flux.2-max";
 const FLUX3_MODEL = "black-forest-labs/flux-3-image";
-const FLUX31_MODEL = "black-forest-labs/flux-3-1-image";
 export const FLUX3_ASPECT_RATIOS = [
     "21:9",
     "2:1",
@@ -859,10 +858,9 @@ export async function callOpenRouterFlux2MaxAPI(
     };
 }
 
-async function callOpenRouterFlux3Family(
+export async function callOpenRouterFlux3API(
     prompt: string,
     safeParams: ImageParams,
-    config: { model: string; resolution: string; quality?: "low" | "high" },
 ): Promise<ImageGenerationResult> {
     const apiKey = requireOpenRouterImageApiKey();
     // BFL does not follow redirects, so inline references as data URIs.
@@ -876,11 +874,10 @@ async function callOpenRouterFlux3Family(
         },
     }));
     const requestBody: Record<string, unknown> = {
-        model: config.model,
+        model: FLUX3_MODEL,
         prompt,
         n: 1,
-        resolution: config.resolution,
-        ...(config.quality ? { quality: config.quality } : {}),
+        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
         aspect_ratio:
             safeParams.aspectRatio === "adaptive"
                 ? "auto"
@@ -926,7 +923,7 @@ async function callOpenRouterFlux3Family(
     return {
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
-            actualModel: config.model,
+            actualModel: FLUX3_MODEL,
             // Our cost is OpenRouter's reported charge plus its 5.5%
             // credit-purchase fee, so the launch discount ending needs no
             // code change.
@@ -934,28 +931,6 @@ async function callOpenRouterFlux3Family(
             usage: { completionImageTokens: 1 },
         },
     };
-}
-
-export function callOpenRouterFlux3API(
-    prompt: string,
-    safeParams: ImageParams,
-): Promise<ImageGenerationResult> {
-    return callOpenRouterFlux3Family(prompt, safeParams, {
-        model: FLUX3_MODEL,
-        resolution: safeParams.resolution === "2k" ? "2K" : "1K",
-    });
-}
-
-// FLUX 3.1 Image Fast: quality "low" matches the Fast price table.
-export function callOpenRouterFlux31API(
-    prompt: string,
-    safeParams: ImageParams,
-): Promise<ImageGenerationResult> {
-    return callOpenRouterFlux3Family(prompt, safeParams, {
-        model: FLUX31_MODEL,
-        resolution: (safeParams.resolution ?? "1k").toUpperCase(),
-        quality: "low",
-    });
 }
 
 export async function callOpenRouterGeminiImageAPI(

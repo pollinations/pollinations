@@ -6830,14 +6830,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "subquadratic/subq-savant-1.4": {
     "cost": {
-      "completionTextTokens": 0.0000005,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
+      "completionTextTokens": 0.00000025,
+      "promptCachedTokens": 0.000000005,
+      "promptTextTokens": 0.00000005,
     },
     "price": {
-      "completionTextTokens": 0.0000005,
-      "promptCachedTokens": 0.00000001,
-      "promptTextTokens": 0.0000001,
+      "completionTextTokens": 0.00000025,
+      "promptCachedTokens": 0.000000005,
+      "promptTextTokens": 0.00000005,
     },
   },
   "tencent/hy3": {

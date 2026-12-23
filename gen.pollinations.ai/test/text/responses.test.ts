@@ -666,10 +666,10 @@ describe("direct Responses transport", () => {
                 request({ model: "step-flash" }),
             ),
         ).toBeNull();
-        // Alibaba's Responses API ignores this model's reasoning limits.
-        expect(
-            resolveDirectResponsesTarget("qwen/qwen3.7-plus", request()),
-        ).toBeNull();
+        // Alibaba's Responses API ignores these models' reasoning limits.
+        for (const model of ["qwen/qwen3.7-plus", "qwen/qwen3.7-flash"]) {
+            expect(resolveDirectResponsesTarget(model, request())).toBeNull();
+        }
     });
 
     it.each([

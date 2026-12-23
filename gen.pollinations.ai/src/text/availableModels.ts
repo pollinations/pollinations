@@ -729,7 +729,7 @@ const models: ModelDefinition[] = [
     {
         name: "qwen/qwen3.7-flash",
         config: portkeyConfig["qwen3.7-flash-alibaba"],
-        transform: createReasoningEffortTransform("toggle"),
+        transform: alibabaQwen37Reasoning,
     },
     {
         name: "qwen/qwen3.7-flash:openrouter:alibaba",

@@ -743,7 +743,7 @@ describe("static provider fallbacks", () => {
         );
     });
 
-    it.each(["qwen/qwen3.7-flash", "qwen/qwen3.8-flash", "qwen/qwen3.8-max"])(
+    it.each(["qwen/qwen3.8-flash", "qwen/qwen3.8-max"])(
         "preserves direct Responses support for %s",
         (model) => {
             const request = {

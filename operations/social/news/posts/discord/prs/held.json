@@ -17,9 +17,7 @@
     "24116": {
       "merge_sha": "e94435d904cf64149ab3854b7274b04c5cfb4205",
       "merged_at": "2026-12-23T20:59:09Z",
-      "required": [
-        "deploy-applications.yml:Deploy operations/dashboards/economics"
-      ]
+      "required": []
     }
   },
   "production": "514af5a9d439f121c6b61dca5489b3e5a77bef69",

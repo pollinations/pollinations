@@ -102,14 +102,15 @@ Collection steps:
 - Fireworks account IDs (pass with `-a`; `firectl account list --api-key`
   prints the ID the key can reach):
 
-  | Journal id | Fireworks account ID | Display name | Key (sops `operations/dashboards/economics/ingest/secrets/env.json`) |
-  |---|---|---|---|
-  | `myceli` | `elliot-l6mb8f24ewds` | Myceli AI | `FIREWORKS_API_KEY_MYCELI` |
-  | `pollinations` | `pollinations` | Pollinations.AI | `FIREWORKS_API_KEY` |
-  | `neoglyph` | `elliot-neoglyph` | NGLPH OÜ | `FIREWORKS_API_KEY_NEO_GLYPH` |
-  | `pixelmarket` | `thomas-nqdgpxxgxvk8` | Pixelmarket.AI | `FIREWORKS_API_KEY_PIXELMARKET` |
+  | Journal id | Fireworks account ID | Display name |
+  |---|---|---|
+  | `myceli` | `elliot-l6mb8f24ewds` | Myceli AI |
+  | `pollinations` | `pollinations` | Pollinations.AI |
+  | `neoglyph` | `elliot-neoglyph` | NGLPH OÜ |
+  | `pixelmarket` | `thomas-nqdgpxxgxvk8` | Pixelmarket.AI |
 
-  `et-fy` has no stored key. Without `-a`, `firectl` reads `~/.fireworks/auth.ini`
+  Economics keeps only the Neoglyph key. Use archived invoices for inactive
+  accounts. Without `-a`, `firectl` reads `~/.fireworks/auth.ini`
   and returns `PermissionDenied` for every other account.
 - Complete monthly model detail = the Orb postpaid invoice, even for
   prepaid-credit accounts: `firectl billing list-invoices --api-key "$KEY" -a <id>`

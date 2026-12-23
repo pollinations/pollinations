@@ -62,9 +62,11 @@ const reasoningAsEffort: TransformFn = (messages, options) => {
         messages,
         options: {
             ...options,
+            // Turning reasoning off wins over any level sent with it.
             reasoning_effort:
-                options.reasoning_effort ??
-                (reasoning?.enabled === false ? "none" : reasoning?.effort),
+                reasoning?.enabled === false
+                    ? "none"
+                    : (options.reasoning_effort ?? reasoning?.effort),
         },
     };
 };

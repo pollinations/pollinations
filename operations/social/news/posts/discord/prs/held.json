@@ -13,8 +13,102 @@
       "required": [
         "deploy-legacy-caches.yml:deploy (image)"
       ]
+    },
+    "21913": {
+      "merge_sha": "63609c32c779895fed1de4c070f158a95dfbf350",
+      "merged_at": "2026-12-23T16:46:16Z",
+      "required": [
+        "deploy-cloudflare-production.yml:Deploy apps/repo-mcp"
+      ]
+    },
+    "21914": {
+      "merge_sha": "9e1b6d413e0c80fa3214b052fc2707d9c625e595",
+      "merged_at": "2026-12-23T17:25:47Z",
+      "required": [
+        "deploy-cloudflare-production.yml:Deploy apps/repo-mcp"
+      ]
+    },
+    "23106": {
+      "merge_sha": "f18269c6aaed00fa5a0c6e17f118a656d6085592",
+      "merged_at": "2026-12-23T15:11:42Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-media"
+      ]
+    },
+    "23252": {
+      "merge_sha": "4e2b9de02438d0dd1a68f115066fed268d2389df",
+      "merged_at": "2026-12-23T15:25:01Z",
+      "required": []
+    },
+    "23642": {
+      "merge_sha": "c4844ae09168f10d679289dac6190577eb0264ea",
+      "merged_at": "2026-12-23T15:09:30Z",
+      "required": [
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "23773": {
+      "merge_sha": "98ebe14ad88201fea65e0e225302e914faa6491c",
+      "merged_at": "2026-12-23T15:11:41Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-gen"
+      ]
+    },
+    "24022": {
+      "merge_sha": "d5b783bb2ba191fc2e1a292f9f28a3546c661d2c",
+      "merged_at": "2026-12-23T15:11:42Z",
+      "required": []
+    },
+    "24026": {
+      "merge_sha": "e0d4ed00801ad231678e4975bc9cc91be34f5d6b",
+      "merged_at": "2026-12-23T15:16:08Z",
+      "required": []
+    },
+    "24076": {
+      "merge_sha": "8fed329422375516242dd68f6cd64e066a283ea8",
+      "merged_at": "2026-12-23T13:59:30Z",
+      "required": [
+        "deploy-cloudflare-production.yml:deploy-enter",
+        "deploy-cloudflare-production.yml:deploy-gen",
+        "deploy-cloudflare-production.yml:deploy-infra-watch",
+        "deploy-cloudflare-production.yml:deploy-media",
+        "deploy-website-cloudflare.yml:deploy"
+      ]
+    },
+    "24086": {
+      "merge_sha": "e1785bb6d964f4ec13da2c3c18ad95580a00f885",
+      "merged_at": "2026-12-23T16:45:19Z",
+      "required": []
+    },
+    "24088": {
+      "merge_sha": "fadcafccb3091b7639f1d7bfc5d87dd6d6e9d129",
+      "merged_at": "2026-12-23T17:15:24Z",
+      "required": []
+    },
+    "24089": {
+      "merge_sha": "160cd8df4f72b312bb3a245870fc3873b7a34e99",
+      "merged_at": "2026-12-23T17:22:50Z",
+      "required": []
+    },
+    "24091": {
+      "merge_sha": "adced538642649d69e867280cb4055d49a7f33f2",
+      "merged_at": "2026-12-23T17:30:28Z",
+      "required": []
+    },
+    "24092": {
+      "merge_sha": "ef335df4bdf6b391d0d8299aa0304ac06727dd3e",
+      "merged_at": "2026-12-23T18:41:48Z",
+      "required": [
+        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
+        "deploy-cloudflare-production.yml:deploy-infra-watch"
+      ]
+    },
+    "24095": {
+      "merge_sha": "833537c9ff6e9c99b1f6a872c23f4296062152f2",
+      "merged_at": "2026-12-23T18:46:48Z",
+      "required": []
     }
   },
-  "production": "8b8b45d35bf5427757c12b1d12749936a97a8b86",
+  "production": "460636620cb3de97b39ef84642ef69294b372d80",
   "master": "ac10846ffe4d34274636ee75d8e32eb419f03737"
 }

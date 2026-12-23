@@ -923,6 +923,7 @@ const IMAGE_BASE_SERVICES = {
         priceMultiplier: 1,
         paidOnly: true,
         cost: {
+            promptImageTokens: 0.003, // per reference image, including the first
             completionImageTokens: 0.09, // per 2K image; settle from gateway receipt
         },
         title: "Seedream 5.0 Pro",

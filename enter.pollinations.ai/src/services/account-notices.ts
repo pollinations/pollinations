@@ -6,7 +6,8 @@ import { LOW_BALANCE_SHARE } from "@shared/billing/auto-top-up.ts";
 // Account emails: facts about the user's own account, sent through the
 // Cloudflare Email Service binding. Running low goes out once per pack bought
 // (each credit re-arms it); auto top-up failed goes out each time it switches
-// off. None after the user unsubscribes.
+// off; credit received goes out for each payment through the Top me up link.
+// None after the user unsubscribes.
 
 const log = getLogger(["enter", "account-notices"]);
 
@@ -23,7 +24,7 @@ const PAID_COLOR = "#6c4800";
 type Link = { label: string; path: string };
 
 type Notice = {
-    id: "running_low" | "auto_top_up_off";
+    id: "running_low" | "auto_top_up_off" | "credit_received";
     subject: string;
     // Optional line between the heading and the balance.
     intro?: string;
@@ -59,6 +60,21 @@ export function autoTopUpOffNotice(balance: number, topUp: number): Notice {
         intro: `We couldn’t charge your saved payment method for your $${topUp} auto top-up, so auto top-up is now off.`,
         body: "Requests that need paid balance may be declined if their estimate exceeds it.\n\nUpdate your payment method, then turn auto top-up back on.",
         button: { label: "Manage billing", path: "/pollen#billing" },
+    };
+}
+
+// received is the pack in US dollars. The payer is never named.
+export function creditReceivedNotice(
+    balance: number,
+    received: number,
+): Notice {
+    return {
+        id: "credit_received",
+        subject: `You received $${received} in credit`,
+        balance,
+        intro: `Someone added $${received} to your account through your Top me up link.`,
+        body: "You can switch the link off or get a new one on the Credits page.",
+        button: { label: "Open Credits", path: "/pollen#top-me-up" },
     };
 }
 
@@ -202,6 +218,26 @@ export async function sendNotice(
             error: error instanceof Error ? error.message : String(error),
         });
     }
+}
+
+/** Tells a user that someone paid through their "Top me up" link. */
+export async function sendCreditReceivedNotice(
+    env: CloudflareBindings,
+    userId: string,
+    received: number,
+): Promise<void> {
+    const user = await env.DB.prepare(
+        `SELECT email, COALESCE(pack_balance, 0) AS balance FROM user
+            WHERE id = ? AND email_unsubscribed_at IS NULL`,
+    )
+        .bind(userId)
+        .first<{ email: string; balance: number }>();
+    if (!user) return;
+    await sendNotice(
+        env,
+        { id: userId, email: user.email },
+        creditReceivedNotice(user.balance, received),
+    );
 }
 
 /**

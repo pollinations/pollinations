@@ -1,5 +1,6 @@
 import { env, SELF } from "cloudflare:test";
 import { expect } from "vitest";
+import { sendCreditReceivedNotice } from "@/services/account-notices.ts";
 import { processAutoTopUpForUser } from "@/utils/stripe-billing/auto-top-up.ts";
 import { test } from "./fixtures.ts";
 
@@ -175,5 +176,20 @@ test("the unsubscribe link stops every email", async () => {
         status: "skipped",
         reason: "missing Stripe customer",
     });
+    expect(sent).toHaveLength(1);
+});
+
+test("a Top me up payment is emailed to the receiver unless they unsubscribed", async () => {
+    const { sent, notifyEnv } = withOutbox();
+    await addUser("receiver", { packBalance: 6 });
+    await sendCreditReceivedNotice(notifyEnv, "receiver", 5);
+    expect(sent).toHaveLength(1);
+    expect(sent[0].to).toBe("receiver@example.com");
+    expect(sent[0].subject).toBe("You received $5 in credit");
+
+    await env.DB.prepare(
+        "UPDATE user SET email_unsubscribed_at = 1 WHERE id = 'receiver'",
+    ).run();
+    await sendCreditReceivedNotice(notifyEnv, "receiver", 5);
     expect(sent).toHaveLength(1);
 });

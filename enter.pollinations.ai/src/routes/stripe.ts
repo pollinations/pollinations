@@ -1,4 +1,5 @@
 import { ACCOUNT_RESTRICTED_MESSAGE, isUserBanned } from "@shared/auth/ban.ts";
+import { user as userTable } from "@shared/db/better-auth.ts";
 import { handleError } from "@shared/error.ts";
 import {
     calculateServiceFeeCents,
@@ -12,6 +13,8 @@ import {
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
 import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { secretEquals } from "@shared/secret-equal.ts";
+import { eq } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/d1";
 import type { Context } from "hono";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -41,6 +44,10 @@ import {
 } from "../utils/stripe-card-gate.ts";
 import { expireOpenStripeCheckoutSessions } from "../utils/stripe-fraud-ban.ts";
 
+/** The most one account can receive through its "Top me up" link in 24 hours. */
+const TOP_UP_LINK_DAILY_LIMIT_USD = 50;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /**
  * Stripe pack configuration
  * Checkout keeps pack pricing USD-native and lets Stripe Adaptive Pricing
@@ -69,7 +76,11 @@ export const stripeRoutes = new Hono<Env>()
             if (session.status !== 401)
                 back.searchParams.set(
                     "checkout_error",
-                    session.status === 429 ? "rate_limited" : "failed",
+                    session.status === 429
+                        ? "rate_limited"
+                        : session.status === 409
+                          ? "daily_limit"
+                          : "failed",
                 );
             return c.redirect(back.toString());
         }
@@ -102,7 +113,7 @@ export const stripeRoutes = new Hono<Env>()
         const sessionId = c.req.param("sessionId");
 
         const credit = await c.env.DB.prepare(
-            "SELECT pollen_credited FROM stripe_checkout_credits WHERE session_id = ? AND user_id = ?",
+            "SELECT pollen_credited FROM stripe_checkout_credits WHERE session_id = ? AND COALESCE(payer_user_id, user_id) = ?",
         )
             .bind(sessionId, user.id)
             .first<{ pollen_credited: number }>();
@@ -240,6 +251,54 @@ export const stripeRoutes = new Hono<Env>()
     })
 
     /**
+     * GET /api/stripe/top-up-link
+     * The signed-in user's own "Top me up" link: the code (null while off)
+     * and the name a payer would see.
+     */
+    .get("/top-up-link", async (c) => {
+        const { id } = await requireSessionUser(c);
+        const [user] = await drizzle(c.env.DB)
+            .select()
+            .from(userTable)
+            .where(eq(userTable.id, id));
+        if (!user) throw new HTTPException(404, { message: "User not found" });
+        return c.json({ code: user.topUpCode, name: payerFacingName(user) });
+    })
+
+    /**
+     * POST /api/stripe/top-up-link
+     * Switch the link on, or replace it: the old link stops working.
+     */
+    .post("/top-up-link", async (c) => {
+        const { id } = await requireSessionUser(c);
+        const code = crypto.randomUUID();
+        await setTopUpCode(c.env.DB, id, code);
+        return c.json({ code });
+    })
+
+    /** DELETE /api/stripe/top-up-link: switch the link off. */
+    .delete("/top-up-link", async (c) => {
+        const { id } = await requireSessionUser(c);
+        await setTopUpCode(c.env.DB, id, null);
+        return c.json({ code: null });
+    })
+
+    /**
+     * GET /api/stripe/top-up-link/:code
+     * Whom a signed-in payer is about to pay for.
+     */
+    .get("/top-up-link/:code", async (c) => {
+        const { id } = await requireSessionUser(c);
+        const receiver = await findTopUpReceiver(c.env.DB, c.req.param("code"));
+        if (!receiver)
+            return c.json({ error: "This link is switched off." }, 404);
+        return c.json({
+            name: payerFacingName(receiver),
+            own: receiver.id === id,
+        });
+    })
+
+    /**
      * PATCH /api/stripe/auto-top-up
      * Save current user's auto top-up preferences. Charging is triggered by
      * the internal usage flow after future billing deductions, not on enable.
@@ -328,8 +387,13 @@ async function createPackCheckoutSession(
     uiMode: CheckoutUiMode,
 ): Promise<Response | Stripe.Checkout.Session> {
     const pack = getPollenPackByKey(c.req.param("packKey") ?? "");
+    // The code of a "Top me up" link: the signed-in user pays, its owner gets
+    // the credit.
+    const linkCode = c.req.query("for");
     const cryptoCheckout =
-        uiMode === "hosted" && c.req.query("payment_method") === "crypto";
+        linkCode === undefined &&
+        uiMode === "hosted" &&
+        c.req.query("payment_method") === "crypto";
 
     if (!pack) {
         return c.json({ error: "Invalid pack" }, 400);
@@ -362,6 +426,28 @@ async function createPackCheckoutSession(
         return c.json({ error: ACCOUNT_RESTRICTED_MESSAGE }, 403);
     }
 
+    const receiver =
+        linkCode === undefined
+            ? undefined
+            : await findTopUpReceiver(c.env.DB, linkCode);
+    if (linkCode !== undefined && !receiver)
+        return c.json({ error: "This link is switched off." }, 404);
+    if (receiver?.id === userId)
+        return c.json({ error: "This is your own link." }, 400);
+    if (receiver && uiMode !== "hosted")
+        return c.json({ error: "Open this link to pay on Stripe." }, 400);
+    // ponytail: counts credited payments, so checkouts open at the same time
+    // can pass the limit together; reserve amounts if that gets used.
+    if (
+        receiver &&
+        (await receivedToday(c.env.DB, receiver.id)) + pack.amountUsd >
+            TOP_UP_LINK_DAILY_LIMIT_USD
+    )
+        return c.json(
+            { error: "This account can’t receive that much today." },
+            409,
+        );
+
     const pollenUrl = walletReturnUrl(c);
     pollenUrl.searchParams.set("pack", pack.packKey);
     const pollenReturnUrl = pollenUrl.toString();
@@ -387,15 +473,17 @@ async function createPackCheckoutSession(
             userId,
         );
         const newCardGate = await getStripeNewCardGateStatus(c.env.DB, userId);
-        // Request 3DS on first purchases and small packs. Successful
-        // authentication can shift fraud liability; requesting it alone does
-        // not guarantee authentication or eliminate dispute fees.
+        // Request 3DS on first purchases, small packs and every payment for
+        // someone else. Successful authentication can shift fraud liability;
+        // requesting it alone does not guarantee authentication or eliminate
+        // dispute fees.
         const priorCredit = await c.env.DB.prepare(
-            "SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? LIMIT 1",
+            "SELECT 1 FROM stripe_checkout_credits WHERE user_id = ? AND payer_user_id IS NULL LIMIT 1",
         )
             .bind(userId)
             .first();
-        const requestThreeDSecure = !priorCredit || pack.amountUsd < 10;
+        const requestThreeDSecure =
+            Boolean(receiver) || !priorCredit || pack.amountUsd < 10;
 
         // packKey identifies the pack; the webhook looks up its fixed USD
         // amount to credit, independent of how Adaptive Pricing may localize the
@@ -404,15 +492,24 @@ async function createPackCheckoutSession(
             userId,
             packKey: pack.packKey,
             cohort,
+            ...(receiver && { recipientUserId: receiver.id }),
             ...stripeNewCardGateMetadata(newCardGate),
         };
         const serviceFeeCents = calculateServiceFeeCents(pack.amountUsd * 100);
 
         const checkoutSession = await stripe.checkout.sessions.create({
             mode: "payment",
-            ...(cryptoCheckout
-                ? { payment_method_types: ["crypto"] as const }
-                : { payment_method_configuration: pmcId }),
+            ...(receiver
+                ? {
+                      payment_method_types: ["card"] as const,
+                      wallet_options: { link: { display: "never" as const } },
+                      // Stripe's minimum is 30 minutes; the default of a day
+                      // would keep a switched-off link payable for that long.
+                      expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+                  }
+                : cryptoCheckout
+                  ? { payment_method_types: ["crypto"] as const }
+                  : { payment_method_configuration: pmcId }),
             line_items: [
                 {
                     price_data: {
@@ -420,7 +517,9 @@ async function createPackCheckoutSession(
                         unit_amount: pack.amountUsd * 100,
                         tax_behavior: "exclusive",
                         product_data: {
-                            name: pack.checkoutName,
+                            name: receiver
+                                ? `${pack.checkoutName} for another account`
+                                : pack.checkoutName,
                             description: pack.checkoutDescription,
                             images: [pack.checkoutImageUrl],
                             tax_code: pack.taxCode,
@@ -524,10 +623,14 @@ async function createPackCheckoutSession(
  * return URL is always on this origin.
  */
 function walletReturnUrl(c: Context<Env>): URL {
+    const linkCode = c.req.query("for");
     const url = new URL(
-        c.req.query("return") === "top-up" ? "/top-up" : "/pollen",
+        linkCode !== undefined || c.req.query("return") === "top-up"
+            ? "/top-up"
+            : "/pollen",
         c.env.STRIPE_SUCCESS_URL || PUBLIC_URLS.enter.production,
     );
+    if (linkCode !== undefined) url.searchParams.set("for", linkCode);
     const appRedirect = c.req.query("redirect");
     if (appRedirect) url.searchParams.set("redirect", appRedirect);
     return url;
@@ -592,4 +695,48 @@ function normalizeStripePortalError(error: unknown): string {
     }
 
     return message || "Failed to create billing portal session";
+}
+
+/** A banned account's link looks the same as one that is switched off. */
+async function findTopUpReceiver(db: D1Database, code: string) {
+    const [receiver] = await drizzle(db)
+        .select()
+        .from(userTable)
+        .where(eq(userTable.topUpCode, code));
+    return receiver && !isUserBanned(receiver) ? receiver : undefined;
+}
+
+/** The name a payer sees: never an email address. */
+function payerFacingName(user: {
+    githubUsername: string | null;
+    name: string;
+}): string {
+    if (user.githubUsername) return `@${user.githubUsername}`;
+    return user.name.trim() && !user.name.includes("@")
+        ? user.name
+        : "A Pollinations user";
+}
+
+async function setTopUpCode(
+    db: D1Database,
+    userId: string,
+    topUpCode: string | null,
+): Promise<void> {
+    await drizzle(db)
+        .update(userTable)
+        .set({ topUpCode })
+        .where(eq(userTable.id, userId));
+}
+
+/** US dollars an account got through its link in the last 24 hours. */
+async function receivedToday(db: D1Database, userId: string): Promise<number> {
+    const row = await db
+        .prepare(
+            `SELECT COALESCE(SUM(pollen_credited), 0) AS total
+                FROM stripe_checkout_credits
+                WHERE user_id = ? AND payer_user_id IS NOT NULL AND created_at > ?`,
+        )
+        .bind(userId, Date.now() - DAY_MS)
+        .first<{ total: number }>();
+    return row?.total ?? 0;
 }

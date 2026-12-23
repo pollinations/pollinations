@@ -55,12 +55,15 @@ export const user = sqliteTable("user", {
   lowBalanceNotifiedAt: integer("low_balance_notified_at"),
   emailUnsubscribedAt: integer("email_unsubscribed_at"),
   lastPackPollen: real("last_pack_pollen"),
+  // Code in this account's "Top me up" link; NULL means the link is off.
+  topUpCode: text("top_up_code"),
   // The invite link owner or BYOP app owner this user signed up through.
   referredBy: text("referred_by").references((): AnySQLiteColumn => user.id, {
     onDelete: "set null",
   }),
 }, (table) => [
   index("idx_user_email").on(table.email),
+  uniqueIndex("user_top_up_code_unique").on(table.topUpCode),
   index("idx_user_referred_by").on(table.referredBy),
   index("idx_user_auto_top_up_enabled").on(table.autoTopUpEnabled),
   // Quest balance restriction sweeps: accounts made since a sign-up burst.
@@ -591,6 +594,9 @@ export const stripeCheckoutCredits = sqliteTable("stripe_checkout_credits", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
+  // Who paid through a "Top me up" link; NULL means userId paid. Not a
+  // purchase by userId, so anything counting purchases skips these rows.
+  payerUserId: text("payer_user_id"),
   pollenCredited: real("pollen_credited").notNull(),
   createdAt: integer("created_at", { mode: "timestamp" })
     .defaultNow()

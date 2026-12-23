@@ -958,6 +958,38 @@ test("top-up 100 quest records for exactly $100 in top-ups", async ({
     });
 });
 
+test("credit someone else paid for completes no top-up quest", async ({
+    apiKey: _apiKey,
+    mocks,
+}) => {
+    const db = drizzle(env.DB, { schema });
+    const user = await getOnlyUser();
+    await mocks.enable("github", "tinybird");
+    await db.insert(schema.stripeCheckoutCredits).values({
+        sessionId: "cs_test_gift",
+        eventId: "evt_gift",
+        eventType: "checkout.session.completed",
+        userId: user.id,
+        payerUserId: "payer",
+        pollenCredited: 100,
+        createdAt: AFTER_QUEST_REWARDS_LAUNCH_DATE,
+    });
+
+    const result = await checkQuestsForUser(env, user.id);
+
+    expect(result.progress).toContainEqual({
+        questId: TOP_UP_100_SINCE_LAUNCH_QUEST_ID,
+        current: 0,
+        target: 100,
+        unit: "pollen",
+    });
+    const questIds = (await db.select().from(schema.rewards)).map(
+        (reward) => reward.questId,
+    );
+    expect(questIds).not.toContain(TOP_UP_SINCE_LAUNCH_QUEST_ID);
+    expect(questIds).not.toContain(TOP_UP_100_SINCE_LAUNCH_QUEST_ID);
+});
+
 test("top-up quests ignore paid top-ups before quest launch", async ({
     apiKey: _apiKey,
     mocks,

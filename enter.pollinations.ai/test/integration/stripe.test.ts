@@ -109,13 +109,14 @@ import {
     getPollenPackByKey,
     POLLEN_PACK_LINE_TYPE,
     POLLEN_PACKS,
+    type PollenPackKey,
     SERVICE_FEE_LINE_TYPE,
     SERVICE_FEE_NAME,
 } from "@shared/pollen-packs.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import type Stripe from "stripe";
-import { expect, vi } from "vitest";
+import { describe, expect, vi } from "vitest";
 import worker from "../../src/index.ts";
 import { creditAutoTopUpInvoice } from "../../src/utils/stripe-billing/index.ts";
 import { STRIPE_NEW_CARD_GATE_METADATA } from "../../src/utils/stripe-card-gate.ts";
@@ -4806,5 +4807,300 @@ test("GET /api/stripe/billing lists saved payment methods and the customer's bil
         ],
         city: "Tallinn",
         country: "EE",
+    });
+});
+
+describe("Top me up link", () => {
+    const code = "11111111-2222-4333-8444-555555555555";
+
+    // Look up the payer first: getSeededUserId returns whichever user is first.
+    async function addReceiver(
+        fields: Partial<typeof userTable.$inferInsert> = {},
+    ) {
+        const now = new Date();
+        await drizzle(env.DB)
+            .insert(userTable)
+            .values({
+                id: "link-owner",
+                name: "Link Owner",
+                email: "owner@example.com",
+                createdAt: now,
+                updatedAt: now,
+                topUpCode: code,
+                ...fields,
+            });
+    }
+
+    function getUser(id: string) {
+        return drizzle(env.DB)
+            .select()
+            .from(userTable)
+            .where(eq(userTable.id, id))
+            .then(([user]) => user);
+    }
+
+    /** What Stripe reports after the payer paid `packKey` through the link. */
+    function paidEvent(
+        payerId: string,
+        id = "gift",
+        packKey: PollenPackKey = "p5",
+    ) {
+        const cents = (getPollenPackByKey(packKey)?.amountUsd ?? 0) * 100;
+        return {
+            id: `evt_${id}`,
+            type: "checkout.session.completed",
+            livemode: false,
+            data: {
+                object: {
+                    id: `cs_${id}`,
+                    object: "checkout.session",
+                    metadata: {
+                        userId: payerId,
+                        recipientUserId: "link-owner",
+                        packKey,
+                    },
+                    payment_status: "paid",
+                    amount_subtotal: cents,
+                    amount_total: cents,
+                    currency: "usd",
+                    payment_method_types: ["card"],
+                },
+            },
+        };
+    }
+
+    test("is off by default, and a new link stops the old one", async ({
+        sessionToken,
+    }) => {
+        const headers = {
+            cookie: `better-auth.session_token=${sessionToken}`,
+        };
+        const own = async (method: string) => {
+            const response = await SELF.fetch(`${base}/top-up-link`, {
+                method,
+                headers,
+            });
+            expect(response.status).toBe(200);
+            return (await response.json()) as {
+                code: string | null;
+                name: string;
+            };
+        };
+        const lookup = (linkCode: string | null) =>
+            SELF.fetch(`${base}/top-up-link/${linkCode}`, { headers });
+
+        const { name, code: initial } = await own("GET");
+        expect(initial).toBeNull();
+        expect((await lookup(initial)).status).toBe(404);
+
+        const { code: first } = await own("POST");
+        expect(await (await lookup(first)).json()).toEqual({ name, own: true });
+        const { code: second } = await own("POST");
+        expect((await lookup(first)).status).toBe(404);
+        expect((await lookup(second)).status).toBe(200);
+        await own("DELETE");
+        expect((await lookup(second)).status).toBe(404);
+
+        expect((await SELF.fetch(`${base}/top-up-link`)).status).toBe(401);
+    });
+
+    test("never shows a payer an email address", async ({ sessionToken }) => {
+        await addReceiver({ name: "owner@example.com" });
+        const name = async () => {
+            const response = await SELF.fetch(`${base}/top-up-link/${code}`, {
+                headers: {
+                    cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            });
+            return ((await response.json()) as { name: string }).name;
+        };
+        expect(await name()).toBe("A Pollinations user");
+        await drizzle(env.DB)
+            .update(userTable)
+            .set({ githubUsername: "owner" })
+            .where(eq(userTable.id, "link-owner"));
+        expect(await name()).toBe("@owner");
+    });
+
+    test("checkout takes cards only, always with 3DS, and names both accounts", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("stripe", "tinybird");
+        const payerId = await getSeededUserId();
+        await addReceiver();
+        // A returning buyer on a $10 pack skips 3DS for their own top-up.
+        await drizzle(env.DB).insert(stripeCheckoutCreditsTable).values({
+            sessionId: "cs_prior",
+            eventId: "evt_prior",
+            eventType: "checkout.session.completed",
+            userId: payerId,
+            pollenCredited: 10,
+            createdAt: new Date(),
+        });
+
+        const response = await SELF.fetch(
+            `${base}/checkout/p10?payment_method=crypto&for=${code}`,
+            {
+                headers: {
+                    cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                redirect: "manual",
+            },
+        );
+        expect(response.status).toBe(302);
+        expect(response.headers.get("location")).toContain("stripe");
+        const [request] = checkoutSessionRequests(mocks.stripe.state);
+        expect(request.body).toMatchObject({
+            "payment_method_types[0]": "card",
+            "payment_method_options[card][request_three_d_secure]": "any",
+            "wallet_options[link][display]": "never",
+            "metadata[userId]": payerId,
+            "metadata[recipientUserId]": "link-owner",
+            "payment_intent_data[metadata][recipientUserId]": "link-owner",
+        });
+        expect(request.body?.payment_method_configuration).toBeUndefined();
+        const success = new URL(request.body?.success_url ?? "");
+        expect(success.pathname).toBe("/top-up");
+        expect(success.searchParams.get("for")).toBe(code);
+    });
+
+    test("credits the receiver once and leaves the payer's account alone", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("stripe", "tinybird");
+        const payerId = await getSeededUserId();
+        await addReceiver({
+            packBalance: 1,
+            lastPackPollen: 20,
+            questPollenRestricted: true,
+            lowBalanceNotifiedAt: 1,
+        });
+        const payerBefore = await getUser(payerId);
+
+        for (let delivery = 0; delivery < 2; delivery++) {
+            expect(
+                (await postSignedStripeWebhook(paidEvent(payerId))).status,
+            ).toBe(200);
+        }
+
+        // Not the receiver's purchase: pack size and restriction stay.
+        expect(await getUser("link-owner")).toMatchObject({
+            packBalance: 6,
+            lastPackPollen: 20,
+            questPollenRestricted: true,
+            lowBalanceNotifiedAt: null,
+        });
+        expect((await getUser(payerId)).packBalance).toBe(
+            payerBefore.packBalance,
+        );
+        const rows = await drizzle(env.DB)
+            .select()
+            .from(stripeCheckoutCreditsTable);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+            userId: "link-owner",
+            payerUserId: payerId,
+            pollenCredited: 5,
+        });
+
+        // The payer's own status page, not the receiver's, confirms it.
+        const status = () =>
+            SELF.fetch(`${base}/checkout/sessions/cs_gift`, {
+                headers: {
+                    cookie: `better-auth.session_token=${sessionToken}`,
+                },
+            });
+        expect(await (await status()).json()).toEqual({
+            status: "credited",
+            pollen: 5,
+        });
+        await drizzle(env.DB)
+            .update(stripeCheckoutCreditsTable)
+            .set({ userId: payerId, payerUserId: "someone-else" });
+        expect((await status()).status).toBe(404);
+    });
+
+    test("refuses a link that is off, own or banned, and a banned payer", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("stripe", "tinybird");
+        const payerId = await getSeededUserId();
+        await addReceiver({ topUpCode: null });
+        const pay = async () =>
+            (
+                await SELF.fetch(`${base}/checkout/p5/session?for=${code}`, {
+                    method: "POST",
+                    headers: {
+                        cookie: `better-auth.session_token=${sessionToken}`,
+                    },
+                })
+            ).status;
+        const update = (
+            id: string,
+            fields: Partial<typeof userTable.$inferInsert>,
+        ) =>
+            drizzle(env.DB)
+                .update(userTable)
+                .set(fields)
+                .where(eq(userTable.id, id));
+
+        expect(await pay()).toBe(404);
+        await update(payerId, { topUpCode: code });
+        expect(await pay()).toBe(400);
+        await update(payerId, { topUpCode: null });
+        await update("link-owner", { topUpCode: code, banned: true });
+        expect(await pay()).toBe(404);
+        await update("link-owner", { banned: false });
+        // The pay modal is for one's own account: links pay on Stripe's page.
+        expect(await pay()).toBe(400);
+        await update(payerId, { banned: true });
+        expect(await pay()).toBe(403);
+        expect(checkoutSessionRequests(mocks.stripe.state)).toHaveLength(0);
+    });
+
+    test("an account receives at most $50 in 24 hours", async ({
+        sessionToken,
+        mocks,
+    }) => {
+        await mocks.enable("stripe", "tinybird");
+        const payerId = await getSeededUserId();
+        await addReceiver();
+        for (const id of ["old", "today", "own"]) {
+            const pack = id === "today" ? "p20" : "p50";
+            const paid = await postSignedStripeWebhook(
+                paidEvent(payerId, id, pack),
+            );
+            expect(paid.status).toBe(200);
+        }
+        // Yesterday's gifts and the owner's own purchases don't count.
+        await env.DB.batch([
+            env.DB.prepare(
+                "UPDATE stripe_checkout_credits SET created_at = created_at - 86460000 WHERE session_id = 'cs_old'",
+            ),
+            env.DB.prepare(
+                "UPDATE stripe_checkout_credits SET payer_user_id = NULL WHERE session_id = 'cs_own'",
+            ),
+        ]);
+        const pay = (pack: string) =>
+            SELF.fetch(`${base}/checkout/${pack}?for=${code}`, {
+                headers: {
+                    cookie: `better-auth.session_token=${sessionToken}`,
+                },
+                redirect: "manual",
+            });
+
+        const refused = new URL(
+            (await pay("p50")).headers.get("location") ?? "",
+        );
+        expect(refused.pathname).toBe("/top-up");
+        expect(refused.searchParams.get("checkout_error")).toBe("daily_limit");
+        expect(refused.searchParams.get("for")).toBe(code);
+        expect(checkoutSessionRequests(mocks.stripe.state)).toHaveLength(0);
+
+        await pay("p20");
+        expect(checkoutSessionRequests(mocks.stripe.state)).toHaveLength(1);
     });
 });

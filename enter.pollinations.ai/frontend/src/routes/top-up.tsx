@@ -9,6 +9,7 @@ import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import { BuyPollenPanel } from "../components/pollen";
 import { CheckoutConfirmation } from "../components/pollen/checkout-confirmation.tsx";
+import { TopUpLinkPayment } from "../components/pollen/top-up-link.tsx";
 import {
     type AccountBalance,
     BALANCE_PATH,
@@ -75,7 +76,7 @@ function TopUpPage() {
 
     // biome-ignore lint/correctness/useExhaustiveDependencies: loadAttempt retries the requests when the user selects Try again.
     useEffect(() => {
-        if (!user) return;
+        if (!user || search.for !== undefined) return;
         let canceled = false;
         setWallet(null);
         setWalletError(false);
@@ -94,7 +95,7 @@ function TopUpPage() {
         return () => {
             canceled = true;
         };
-    }, [user, loadAttempt]);
+    }, [user, loadAttempt, search.for]);
 
     // After a credit: update in place, so the open checkout stays mounted.
     function refreshWallet(): void {
@@ -112,7 +113,11 @@ function TopUpPage() {
         return (
             <SignInScreen
                 title="Top-up"
-                description="Sign in to your Pollinations account to continue."
+                description={
+                    search.for === undefined
+                        ? "Sign in to your Pollinations account to continue."
+                        : "Sign in to your own Pollinations account to top up someone else’s."
+                }
             />
         );
     }
@@ -123,9 +128,11 @@ function TopUpPage() {
                 footnote="back"
                 title="Top-up"
                 description={
-                    search.session_id
-                        ? undefined
-                        : "Your top-up will appear when Stripe confirms the payment."
+                    search.for !== undefined
+                        ? "The credit goes to the owner of the link, not to you."
+                        : search.session_id
+                          ? undefined
+                          : "Your top-up will appear when Stripe confirms the payment."
                 }
                 balance={wallet}
                 topUpHref={null}
@@ -143,6 +150,7 @@ function TopUpPage() {
                             void navigate({
                                 search: (prev) => ({
                                     pack: prev.pack,
+                                    for: prev.for,
                                     redirect: prev.redirect,
                                 }),
                             })
@@ -150,6 +158,16 @@ function TopUpPage() {
                     />
                 )}
             </AuthFlowScreen>
+        );
+    }
+
+    if (search.for !== undefined) {
+        return (
+            <TopUpLinkPayment
+                code={search.for}
+                packKey={search.pack}
+                notice={checkoutNotice(search)}
+            />
         );
     }
 

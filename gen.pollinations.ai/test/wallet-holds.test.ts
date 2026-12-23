@@ -82,12 +82,12 @@ async function account(balances: {
 }
 
 /** A completed Stripe pack purchase, as the checkout webhook records it. */
-async function buyPack(userId: string, usd: number) {
+async function buyPack(userId: string, usd: number, payerUserId?: string) {
     await db.run(sql`
         INSERT INTO stripe_checkout_credits
-            (session_id, event_id, event_type, user_id, pollen_credited)
+            (session_id, event_id, event_type, user_id, pollen_credited, payer_user_id)
         VALUES (${crypto.randomUUID()}, ${crypto.randomUUID()},
-            'checkout.session.completed', ${userId}, ${usd})`);
+            'checkout.session.completed', ${userId}, ${usd}, ${payerUserId ?? null})`);
 }
 
 async function heldTotal(userId: string) {
@@ -297,6 +297,8 @@ describe("requests at once before the first top-up", () => {
 
     it("starts 5 and refuses the 6th, however many arrive at once", async () => {
         const { userId } = await account({ tier: 10 });
+        // Credit someone else paid for is not their own first top-up.
+        await buyPack(userId, 50, "payer");
         expect((await burst(userId, 50)).filter(Boolean)).toHaveLength(
             UNPAID_REQUESTS_AT_ONCE,
         );

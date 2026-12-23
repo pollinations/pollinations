@@ -25,10 +25,11 @@ export const HOLD_TTL_SECONDS = 1200;
  */
 export const UNPAID_REQUESTS_AT_ONCE = 5;
 
-/** One completed Stripe pack purchase of $2 or more lifts the limit for good. */
+/** One own Stripe pack purchase of $2 or more lifts the limit for good. */
 const boughtPackSql = (userId: string) => sql`EXISTS (
     SELECT 1 FROM stripe_checkout_credits
-    WHERE user_id = ${userId} AND pollen_credited >= 2
+    WHERE user_id = ${userId} AND payer_user_id IS NULL
+        AND pollen_credited >= 2
 )`;
 
 const withinRequestLimit = (userId: string) => sql`(${boughtPackSql(userId)}

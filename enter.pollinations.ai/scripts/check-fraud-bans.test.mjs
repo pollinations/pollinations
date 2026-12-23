@@ -80,6 +80,7 @@ const scan = {
     applied: 0,
     charges: 350,
     unmapped: 12,
+    topUpLink: { payments: 3, flagged: 1 },
     report: [
         { id: "u_1", name: "alice", score: 1.25 },
         { id: "u_2", name: null, score: 0.8 },
@@ -90,7 +91,7 @@ test("report summarises counts and lists candidates only in the attached file", 
     const readOnly = buildFraudReport(scan, false);
     assert.equal(
         readOnly.content,
-        "Fraud ban check · read-only · 2 candidates · 2 awaiting review · 350 charges scanned, 12 unmapped",
+        "Fraud ban check · read-only · 2 candidates · 2 awaiting review · 350 charges scanned, 12 unmapped\nTop me up links · 3 payments, 1 disputed or reported",
     );
     assert.match(
         readOnly.file.name,

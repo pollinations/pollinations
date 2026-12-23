@@ -7,6 +7,7 @@ import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type Stripe from "stripe";
 import type { Env } from "../env.ts";
+import { sendCreditReceivedNotice } from "../services/account-notices.ts";
 import { createStripeClient, verifyWebhookSignature } from "../utils/stripe.ts";
 import { METADATA_USER_ID } from "../utils/stripe-billing/constants.ts";
 import {
@@ -207,12 +208,16 @@ async function creditCheckoutSessionOnce({
     event,
     session,
     userId,
+    payerUserId,
     creditsToAdd,
 }: {
     env: CloudflareBindings;
     event: Stripe.Event;
     session: Stripe.Checkout.Session;
+    /** Whose balance gets the credit. */
     userId: string;
+    /** Who paid, when it was someone else through a "Top me up" link. */
+    payerUserId: string | null;
     creditsToAdd: number;
 }): Promise<{ credited: boolean }> {
     const createdAt = Date.now();
@@ -225,28 +230,31 @@ async function creditCheckoutSessionOnce({
                     event_id,
                     event_type,
                     user_id,
+                    payer_user_id,
                     pollen_credited,
                     created_at
-                ) VALUES (?, ?, ?, ?, ?, ?)`,
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)`,
             ).bind(
                 session.id,
                 event.id,
                 event.type,
                 userId,
+                payerUserId,
                 creditsToAdd,
                 createdAt,
             ),
+            // Only a user's own purchase sets their pack size and lifts a
+            // Quest credit restriction.
             env.DB.prepare(
                 `UPDATE user
                 SET pack_balance = ROUND(
-                    COALESCE(pack_balance, 0) + ?,
+                    COALESCE(pack_balance, 0) + ?1,
                     ${POLLEN_BILLING_PRECISION}
                 ),
-                last_pack_pollen = ?,
-                quest_pollen_restricted = 0,
+                ${payerUserId ? "" : "last_pack_pollen = ?1, quest_pollen_restricted = 0,"}
                 low_balance_notified_at = NULL
-                WHERE id = ?`,
-            ).bind(creditsToAdd, creditsToAdd, userId),
+                WHERE id = ?2`,
+            ).bind(creditsToAdd, userId),
         ]);
 
         if ((updateResult.meta.changes ?? 0) !== 1) {
@@ -461,7 +469,7 @@ function emitPaymentIntentAnalytics(
 
 /**
  * Handle successful checkout session completion.
- * Credits the user's paid balance and persists observability fields.
+ * Credits the paid balance of the buyer (or the "Top me up" receiver) and persists observability fields.
  * The credit amount in USD is derived from the selected pack metadata.
  */
 const handleCheckoutSessionCompleted = async (
@@ -476,7 +484,9 @@ const handleCheckoutSessionCompleted = async (
         return { success: false, message: "Missing required metadata" };
     }
 
-    const userId = metadata.userId;
+    // A "Top me up" payment credits the link's owner; metadata.userId paid.
+    const userId = metadata.recipientUserId || metadata.userId;
+    const payerUserId = metadata.recipientUserId ? metadata.userId : null;
     // Localized presentment subtotal (Adaptive Pricing), used only to confirm
     // the session was actually paid — never as a credit source. The amount credited
     // is the pack's fixed USD amount, looked up from packKey below.
@@ -530,6 +540,7 @@ const handleCheckoutSessionCompleted = async (
         event,
         session,
         userId,
+        payerUserId,
         creditsToAdd: pack.amountUsd,
     });
 
@@ -547,6 +558,12 @@ const handleCheckoutSessionCompleted = async (
     console.log(
         `Stripe: Credited $${pack.amountUsd} to user ${userId} (pack: $${pack.amountUsd}, paid: ${sessionAmountTotal} ${sessionCurrency}, presentment: ${presentment.presentmentAmount} ${presentment.presentmentCurrency}, session: ${session.id})`,
     );
+
+    if (payerUserId) {
+        await sendCreditReceivedNotice(env, userId, pack.amountUsd).catch(
+            (error) => console.error("Credit received notice failed:", error),
+        );
+    }
 
     return {
         success: true,

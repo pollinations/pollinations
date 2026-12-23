@@ -1,6 +1,6 @@
 # Terms of Service
 
-**Last updated: 2026-12-13**
+**Last updated: 2026-12-23**
 
 ## About Pollinations
 
@@ -76,6 +76,8 @@ Fees are per plan/order/invoice; currency is by default USD. Top-ups, including 
 - **Quest balance:** credit earned from quests, contribution rewards, free grants, promotional credits, manual credits, and developer earnings credited from Quest balance usage. The Quest balance does not create an entitlement to future credits, fixed grant amounts, or fixed grant timing.
 - **Paid balance:** purchased credit and developer earnings credited from paid balance usage. Your paid balance refills automatically only if you enable auto top-up.
 
+**Topping up someone else's account.** You can switch on a "Top me up" link that lets another signed-in user pay for credit in your account. We show the payer your GitHub username or display name, and an account can receive up to $50 through its link in 24 hours. The payer is the purchaser. The credit goes to the paid balance of the link's owner, and the payer gets no right to it, to what is made with it, or to anything in return. The payer's purchase is final as described in the Refunds & Cancellations Policy. If the payment is refunded or charged back, the money goes back to the payer and we take the credit back from the account that received it. We may switch off a link that is misused.
+
 **Account inactivity.** Effective **2026-06-01**, if your account remains inactive for 12 consecutive months, any remaining Quest balance and paid balance will expire. For balances held before that date, the inactivity clock starts on 2026-06-01, so every existing user gets a full 12-month window from the effective date. Signing in, making API requests, or topping up counts as activity and resets the inactivity clock.
 
 **Request billing.** Your balance is consumed when API requests run. Regular models draw from the Quest balance first; paid-only models draw from the paid balance only. We may refuse requests when the available balance can't cover them. If actual usage exceeds our estimate, the balance that paid for the request may briefly go negative and clears through later credits to that balance or top-ups.
@@ -90,7 +92,7 @@ Developer earnings are credited to the developer’s Quest or paid balance, matc
 
 **Payments.** Payments are processed by Stripe Payments Europe, Limited. Stripe sends purchase invoices by email.
 
-**No late payments.** All credit is prepaid: there are no invoices, due dates, or late fees. The only way a balance can go below zero is when final usage on a request exceeds the pre-flight estimate; that negative balance clears automatically through later credits to that balance or future top-ups, as described under Request billing above. We may refuse new paid-model requests until a negative paid balance is covered.
+**No late payments.** All credit is prepaid: there are no invoices, due dates, or late fees. A balance can go below zero only when final usage on a request exceeds the pre-flight estimate, or when we take back credit after a refund, chargeback, or unauthorized payment and some of it has already been spent. A negative balance clears automatically through later credits to that balance or future top-ups, as described under Request billing above. We may refuse new paid-model requests until a negative paid balance is covered.
 
 **Price changes.** Prices, model costs, and credit rates may change at any time without notice; what's shown at top-up or in the pre-flight estimate is what applies to that transaction. If a change materially raises the cost of models you actively use, you may request a refund of unused paid balance within 14 days.
 

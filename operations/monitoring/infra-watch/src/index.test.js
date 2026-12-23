@@ -1070,6 +1070,7 @@ it("restricts domain accounts once, preserves approvals and purchases, and leave
         ["auto", "auto@cohort.test", null],
         ["failed-auto", "failed-auto@cohort.test", null],
         ["polar", "polar@cohort.test", null],
+        ["gifted", "gifted@cohort.test", null],
         ["at-start", "at-start@cohort.test", null, SINCE],
         ["before-start", "before-start@cohort.test", null, SINCE - 1],
     ];
@@ -1083,6 +1084,9 @@ it("restricts domain accounts once, preserves approvals and purchases, and leave
     await env.DB.batch([
         env.DB.prepare(
             "INSERT INTO stripe_checkout_credits (session_id, event_id, event_type, user_id, pollen_credited, created_at) VALUES ('checkout', 'checkout', 'checkout.session.completed', 'checkout', 5, 1)",
+        ),
+        env.DB.prepare(
+            "INSERT INTO stripe_checkout_credits (session_id, event_id, event_type, user_id, payer_user_id, pollen_credited, created_at) VALUES ('gifted', 'gifted', 'checkout.session.completed', 'gifted', 'checkout', 5, 1)",
         ),
         env.DB.prepare(
             "INSERT INTO stripe_auto_top_up_attempt (id, user_id, amount_usd, status, created_at, updated_at) VALUES ('auto', 'auto', 5, 'paid', 1, 1), ('failed-auto', 'failed-auto', 5, 'failed', 1, 1)",
@@ -1110,6 +1114,7 @@ it("restricts domain accounts once, preserves approvals and purchases, and leave
         auto: 0,
         "failed-auto": 1,
         polar: 0,
+        gifted: 1,
         "at-start": 1,
         "before-start": null,
     });

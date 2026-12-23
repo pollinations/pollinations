@@ -25,9 +25,10 @@ export function restrictionCandidatesSql(domain, since) {
 }
 
 // Credit rows, never pack_balance, prove a purchase: earnings also enter it.
+// A row with a payer is credit someone else bought for the user.
 // Use the user index for top-ups; SQLite otherwise chooses the status index
 // and walks every paid attempt for each candidate account.
-export const PURCHASED_SQL = `EXISTS (SELECT 1 FROM stripe_checkout_credits p WHERE p.user_id = user.id)
+export const PURCHASED_SQL = `EXISTS (SELECT 1 FROM stripe_checkout_credits p WHERE p.user_id = user.id AND p.payer_user_id IS NULL)
     OR EXISTS (SELECT 1 FROM stripe_auto_top_up_attempt p INDEXED BY idx_stripe_auto_top_up_attempt_user_id WHERE p.user_id = user.id AND p.status = 'paid')
     OR EXISTS (SELECT 1 FROM polar_checkout_credits p WHERE p.user_id = user.id)`;
 

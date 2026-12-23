@@ -76,7 +76,12 @@ test("fraud scan reads every page; dry run is read-only; apply bans and expires 
             object: "charge",
             livemode: true,
             customer: "cus_fraud",
-            metadata: { userId: user.id },
+            // Two through a Top me up link; one of them declined.
+            status: i === 1 ? "failed" : "succeeded",
+            metadata: {
+                userId: user.id,
+                ...(i < 2 && { recipientUserId: "someone" }),
+            },
         })),
     );
     mocks.stripe.state.fraudDisputes.push(
@@ -109,6 +114,7 @@ test("fraud scan reads every page; dry run is read-only; apply bans and expires 
         applied: 0,
         charges: 106,
         unmapped: 0,
+        topUpLink: { payments: 1, flagged: 1 },
         report: [{ id: user.id, name: expect.any(String), score: 0.75 }],
     });
     expect(

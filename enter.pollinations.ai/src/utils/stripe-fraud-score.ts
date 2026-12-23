@@ -79,6 +79,8 @@ export type FraudUser = { id: string; stripe_customer_id: string | null };
 type StripePayment = FraudPayment & {
     customerId: string | undefined;
     metadataIds: string[];
+    /** Paid through someone else’s "Top me up" link. */
+    paidForOther: boolean;
 };
 
 /** Finish reading Stripe before looking up any accounts. */
@@ -105,6 +107,9 @@ export async function collectStripePayments(
                 charge.metadata?.pollinations_user_id,
             ].filter(Boolean),
             chargeId: charge.id,
+            paidForOther:
+                charge.status === "succeeded" &&
+                Boolean(charge.metadata?.recipientUserId),
             fraud:
                 charge.fraud_details?.stripe_report === "fraudulent" ||
                 charge.fraud_details?.user_report === "fraudulent",

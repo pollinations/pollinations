@@ -37,23 +37,39 @@ export function withTrigger(history, trigger, starter) {
     ];
 }
 
-export const MAX_IMAGES = 10;
+const MAX_IMAGES = 10;
 const QUOTE_LIMIT = 500;
 
-// A message's attachments: images go to the model as pictures, anything else
+// A reply has reference type 0, Discord's default when the field is absent. A
+// forward (type 1) carries its own snapshot, so it is never resolved.
+export const isReply = (message) =>
+    Boolean(message.reference?.messageId) &&
+    (message.reference.type ?? 0) === 0;
+
+// Formats vision models accept; other images (SVG, HEIC, ...) go as links.
+const PICTURE_TYPES = new Set([
+    "image/jpeg",
+    "image/png",
+    "image/webp",
+    "image/gif",
+]);
+
+// A message's attachments: pictures go to the model as images, anything else
 // is named with its link so the agent can read it with its own tools.
 function attachmentsOf(message) {
-    const all = [...(message.attachments?.values() ?? [])];
-    const isImage = (a) => a.contentType?.startsWith("image/");
+    const all = [...(message.attachments?.entries() ?? [])].map(
+        ([id, attachment]) => ({ id, ...attachment }),
+    );
+    const isPicture = (a) => PICTURE_TYPES.has(a.contentType?.split(";")[0]);
     return {
-        images: all.filter(isImage).map((a) => a.url),
-        files: all.filter((a) => !isImage(a)),
+        images: all.filter(isPicture),
+        files: all.filter((a) => !isPicture(a)),
     };
 }
 
 /**
  * @param {{ threadName: string, starter?: Msg, history: Msg[], botId: string, botRoleId?: string, repliedTo?: (message: Msg) => Msg | undefined }} thread
- * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string, attachments?: Map<string, { url: string, name: string, contentType?: string | null }>, reference?: { messageId?: string } | null }} Msg
+ * @typedef {{ id?: string, author: { id: string, username: string, displayName?: string }, content: string, attachments?: Map<string, { url: string, name: string, contentType?: string | null }>, reference?: { type?: number, messageId?: string } | null }} Msg
  */
 export function chatMessages({
     threadName,
@@ -63,12 +79,19 @@ export function chatMessages({
     repliedTo = () => undefined,
     botRoleId,
 }) {
+    // A request carries at most MAX_IMAGES pictures, each attachment once
+    // (Discord can sign the same one with different URLs). Messages are read
+    // newest first, so the newest keep theirs.
+    const sent = new Set();
+    const send = (image) => {
+        if (sent.has(image.id) || sent.size >= MAX_IMAGES) return false;
+        sent.add(image.id);
+        return true;
+    };
     const fromPerson = (message) => {
         const text = withoutMention(message.content, botId, botRoleId);
         const { images, files } = attachmentsOf(message);
-        const replied = message.reference?.messageId
-            ? repliedTo(message)
-            : undefined;
+        const replied = isReply(message) ? repliedTo(message) : undefined;
         const quoted = replied
             ? attachmentsOf(replied)
             : { images: [], files: [] };
@@ -84,14 +107,14 @@ export function chatMessages({
                         `[file in that message: ${file.name} ${file.url}]`,
                 ),
             );
-        const pictures = [...new Set([...images, ...quoted.images])];
+        const pictures = [...images, ...quoted.images].filter(send);
         const content = lines.join("\n");
         return {
             role: "user",
             content: pictures.length
                 ? [
                       { type: "text", text: content },
-                      ...pictures.map((url) => ({
+                      ...pictures.map(({ url }) => ({
                           type: "image_url",
                           image_url: { url },
                       })),
@@ -103,40 +126,19 @@ export function chatMessages({
         message.author.id === botId
             ? { role: "assistant", content: message.content }
             : fromPerson(message);
-    return withImageLimit([
-        // The title comes from a member's message, so it stays user content.
-        { role: "user", content: `Discord thread title: ${threadName}` },
-        ...(starter ? [fromMessage(starter)] : []),
+    const thread = [
+        ...(starter ? [starter] : []),
         // fetchStarterMessage returns the parent message; a thread can also
         // carry a starter copy, so keep it out of the history.
         ...history
             .filter((message) => !starter?.id || message.id !== starter.id)
-            .slice(-HISTORY_LIMIT)
-            .map(fromMessage),
-    ]);
-}
-
-// A request carries at most MAX_IMAGES pictures, each once. The newest
-// messages keep theirs; an image already sent with a later message (a reply
-// quoting it) is not sent again.
-function withImageLimit(messages) {
-    const sent = new Set();
-    return messages
-        .toReversed()
-        .map((message) => {
-            if (!Array.isArray(message.content)) return message;
-            const [text, ...pictures] = message.content;
-            const kept = pictures.filter(({ image_url: { url } }) => {
-                if (sent.has(url) || sent.size >= MAX_IMAGES) return false;
-                sent.add(url);
-                return true;
-            });
-            return {
-                ...message,
-                content: kept.length ? [text, ...kept] : text.text,
-            };
-        })
-        .toReversed();
+            .slice(-HISTORY_LIMIT),
+    ];
+    return [
+        // The title comes from a member's message, so it stays user content.
+        { role: "user", content: `Discord thread title: ${threadName}` },
+        ...thread.toReversed().map(fromMessage).toReversed(),
+    ];
 }
 
 // Gen adds a <details type="tool_calls"> block per tool call for chat UIs that

@@ -7497,12 +7497,12 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "z-ai/glm-5.4": {
     "cost": {
       "completionTextTokens": 0.0000044,
-      "promptCachedTokens": 0.00000026,
+      "promptCachedTokens": 0.00000018,
       "promptTextTokens": 0.0000014,
     },
     "price": {
       "completionTextTokens": 0.0000044,
-      "promptCachedTokens": 0.00000026,
+      "promptCachedTokens": 0.00000018,
       "promptTextTokens": 0.0000014,
     },
   },

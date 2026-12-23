@@ -4798,14 +4798,14 @@ const TEXT_BASE_SERVICES = {
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter Chutes FP8 route rates (2026-12-12), including the
+            // OpenRouter Chutes FP8 route rates (2026-12-23), including the
             // account's 5.5% credit-purchase fee. OpenRouter publishes one
             // prompt rate and no separate image/video rates.
-            promptTextTokens: perMillion(0.06) * 1.055,
-            promptCachedTokens: perMillion(0.01632) * 1.055,
-            promptImageTokens: perMillion(0.06) * 1.055,
-            promptVideoTokens: perMillion(0.06) * 1.055,
-            completionTextTokens: perMillion(1.25) * 1.055,
+            promptTextTokens: perMillion(0.075) * 1.055,
+            promptCachedTokens: perMillion(0.0204) * 1.055,
+            promptImageTokens: perMillion(0.075) * 1.055,
+            promptVideoTokens: perMillion(0.075) * 1.055,
+            completionTextTokens: perMillion(1.56) * 1.055,
         },
         title: "Qwen3.8 27B",
         description:

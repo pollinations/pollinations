@@ -74,6 +74,7 @@ for (const modern of [false, true])
                 "create_qr",
                 "hash_text",
                 "inspect_unicode",
+                "unicode_normalize",
                 "next_cron_runs",
                 "rank_palette",
                 "time_convert",
@@ -569,6 +570,45 @@ test("Unicode flags lookalikes and invisible characters without calling the netw
         true,
     );
 });
+test("unicode_normalize applies NFC/NFKC and reports whether text changed", async (t) => {
+    const client = await clientFor(t);
+    const nfc = await call(client, "unicode_normalize", {
+        text: "e\u0301",
+    });
+    assert.equal(nfc.form, "NFC");
+    assert.equal(nfc.normalized, "é");
+    assert.equal(nfc.changed, true);
+    assert.equal(nfc.codePointCount, 1);
+
+    const nfkc = await call(client, "unicode_normalize", {
+        text: "① Ａ",
+        form: "NFKC",
+    });
+    assert.equal(nfkc.normalized, "1 A");
+    assert.equal(nfkc.changed, true);
+
+    const unchanged = await call(client, "unicode_normalize", {
+        text: "already plain",
+    });
+    assert.equal(unchanged.changed, false);
+
+    for (const args of [
+        { text: "x", form: "XYZ" },
+        { text: "a".repeat(4001) },
+    ]) {
+        assert.equal(
+            (
+                await client.callTool({
+                    name: "unicode_normalize",
+                    arguments: args,
+                })
+            ).isError,
+            true,
+            JSON.stringify(args),
+        );
+    }
+});
+
 test("QR generates real SVG and rejects empty or oversized UTF-8 payloads", async (t) => {
     const client = await clientFor(t);
     const qr = await client.callTool({

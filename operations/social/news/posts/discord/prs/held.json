@@ -38,9 +38,7 @@
     "23642": {
       "merge_sha": "c4844ae09168f10d679289dac6190577eb0264ea",
       "merged_at": "2026-12-23T15:09:30Z",
-      "required": [
-        "deploy-website-cloudflare.yml:deploy"
-      ]
+      "required": []
     },
     "23773": {
       "merge_sha": "98ebe14ad88201fea65e0e225302e914faa6491c",
@@ -56,15 +54,13 @@
         "deploy-cloudflare-production.yml:deploy-enter",
         "deploy-cloudflare-production.yml:deploy-gen",
         "deploy-cloudflare-production.yml:deploy-infra-watch",
-        "deploy-cloudflare-production.yml:deploy-media",
-        "deploy-website-cloudflare.yml:deploy"
+        "deploy-cloudflare-production.yml:deploy-media"
       ]
     },
     "24092": {
       "merge_sha": "ef335df4bdf6b391d0d8299aa0304ac06727dd3e",
       "merged_at": "2026-12-23T18:41:48Z",
       "required": [
-        "deploy-applications.yml:Deploy operations/monitoring/infra-watch",
         "deploy-cloudflare-production.yml:deploy-infra-watch"
       ]
     }

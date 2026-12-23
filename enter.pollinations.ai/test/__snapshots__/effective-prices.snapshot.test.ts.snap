@@ -1709,7 +1709,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "google/gemini-2.5-flash-lite": {
     "cost": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -1718,7 +1718,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -1769,7 +1769,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
   "google/gemini-2.5-flash-lite:search:vercel": {
     "cost": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,
@@ -1778,7 +1778,7 @@ exports[`effective cost and price per model — snapshot 1`] = `
     },
     "price": {
       "completionTextTokens": 0.0000004,
-      "promptAudioTokens": 0.0000001,
+      "promptAudioTokens": 0.0000003,
       "promptCacheWriteTokens": 0.0000001,
       "promptCachedTokens": 0.00000001,
       "promptImageTokens": 0.0000001,

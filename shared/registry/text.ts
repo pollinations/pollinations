@@ -1556,11 +1556,13 @@ const TEXT_BASE_SERVICES = {
             promptTextTokens: perMillion(0.1), // per 1M tokens
             promptCachedTokens: perMillion(0.01), // per 1M tokens
             promptCacheWriteTokens: perMillion(0.1), // per 1M tokens
-            promptAudioTokens: perMillion(0.1), // per 1M tokens
+            promptAudioTokens: perMillion(0.3), // per 1M tokens
             promptImageTokens: perMillion(0.1), // per 1M tokens
             promptVideoTokens: perMillion(0.1), // per 1M tokens
             completionTextTokens: perMillion(0.4), // per 1M tokens
         },
+        // Vercel counts audio as text tokens; only its receipt has the audio rate.
+        billing: { resolveTotalCost: reportedTextCost(1, "vercel") },
         title: "Gemini 2.5 Flash Lite",
         description:
             "Ask everyday questions about photos, recordings, video, or text at low cost.",

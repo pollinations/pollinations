@@ -13,7 +13,7 @@ test("indexes source, docs and config that AI Search accepts", () => {
         "AGENTS.md",
         "shared/registry/text.ts",
         ".github/workflows/deploy-polli.yml",
-        ".github/scripts/polli-authorization.mjs",
+        ".github/scripts/park-extra-items.mjs",
         "pollinations.ai/src/App.jsx",
         "apps/mcp/ffmpeg/Dockerfile",
         "enter.pollinations.ai/observability/pipes/usage.pipe",

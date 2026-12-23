@@ -3226,7 +3226,7 @@ const TEXT_BASE_SERVICES = {
         addedDate: new Date("2026-04-22").getTime(),
         // Azure model catalog and retirement schedule (Preview).
         // Provider retires this route on 2027-04-16.
-        priceMultiplier: 1,
+        priceMultiplier: 0.75,
         paidOnly: false,
         // Azure Global Standard "K2.6 Thinking" meters (2026-09-23).
         cost: {

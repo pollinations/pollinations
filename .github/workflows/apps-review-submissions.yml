@@ -121,6 +121,7 @@ jobs:
         with:
           app-id: ${{ secrets.POLLY_BOT_APP_ID }}
           private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          permission-issues: write
 
       - uses: actions/checkout@v5
         with:

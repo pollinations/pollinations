@@ -56,7 +56,9 @@ jobs:
         with:
           app-id: ${{ secrets.POLLY_BOT_APP_ID }}
           private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
-          owner: pollinations
+          permission-issues: write
+          permission-organization-projects: write
+          permission-pull-requests: write
 
       # Needs only GitHub, so it runs even when classification cannot.
       - name: Assign the PR author

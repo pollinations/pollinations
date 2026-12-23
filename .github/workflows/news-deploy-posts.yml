@@ -81,7 +81,8 @@ jobs:
         with:
           app-id: ${{ secrets.POLLY_BOT_APP_ID }}
           private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
-          owner: pollinations
+          permission-organization-projects: read
+          permission-pull-requests: read
 
       - name: Post the shipped PRs
         env:

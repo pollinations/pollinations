@@ -2,6 +2,12 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.65] - 2026-12-24
+
+### Fixed
+
+- Node.js `transcribe()` examples convert the file Buffer to an `ArrayBuffer` with exactly the file bytes (#23852).
+
 ## [5.1.0-alpha.64] - 2026-12-23
 
 ### Fixed

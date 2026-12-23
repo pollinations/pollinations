@@ -1,7 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { parseArgs } from "node:util";
-import { REQUIRED_PIPES, validatePipeRows } from "../src/lib/pipeContracts.ts";
+import {
+    REQUIRED_PIPES,
+    validatePipeRows,
+    validateRevenueShareColumns,
+} from "../src/lib/pipeContracts.ts";
 
 export { REQUIRED_PIPES } from "../src/lib/pipeContracts.ts";
 
@@ -43,9 +47,13 @@ export async function checkTinybirdContract({
     for (const pipe of REQUIRED_PIPES) {
         const endpoint =
             pipe === "economics_pollen_usage_api" ? pollenPipe : pipe;
+        // Avoid rebuilding revenue share on every deploy. The dashboard validates rows on load.
+        const schemaOnly = pipe === "economics_revenue_share_api";
+        const url = new URL(`${api}/v0/pipes/${endpoint}.json`);
+        if (schemaOnly) url.searchParams.set("q", "SELECT * FROM _ LIMIT 0");
         let response;
         try {
-            response = await fetchImpl(`${api}/v0/pipes/${endpoint}.json`, {
+            response = await fetchImpl(url.href, {
                 headers: { Authorization: `Bearer ${token}` },
                 signal: AbortSignal.timeout(30_000),
             });
@@ -68,12 +76,16 @@ export async function checkTinybirdContract({
             failures.push(`${pipe}: invalid shape`);
             continue;
         }
-        if (body.data.length === 0) {
-            failures.push(`${pipe}: no rows`);
-            continue;
-        }
         try {
-            validatePipeRows(pipe, body.data);
+            if (schemaOnly) {
+                if (body.data.length || !Array.isArray(body.meta))
+                    throw new Error(`${pipe}: expected column metadata only`);
+                validateRevenueShareColumns(body.meta);
+            } else if (body.data.length === 0) {
+                failures.push(`${pipe}: no rows`);
+            } else {
+                validatePipeRows(pipe, body.data);
+            }
         } catch (error) {
             // Shared validators report field names only, never source payloads.
             failures.push(error.message);

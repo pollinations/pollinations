@@ -306,14 +306,9 @@ export const IMAGE_FALLBACKS = {
     },
     "black-forest-labs/flux-3-1-image": {
         "black-forest-labs/flux-3-1-image:fal": {
+            // fal lists the same rates; its receipts set our cost.
             provider: "fal",
             paidOnly: true,
-            // fal receipts set provider cost. Customers keep the OpenRouter quote.
-            cost: { completionImageTokens: 0.015 },
-            costVariants: {
-                "2k": { completionImageTokens: 0.04 },
-                "4k": { completionImageTokens: 0.11 },
-            },
         },
     },
     "black-forest-labs/flux.1-kontext-pro": {
@@ -528,9 +523,9 @@ export const IMAGE_FALLBACKS = {
             provider: "deepinfra",
             paidOnly: true,
             addedDate: new Date("2026-09-01").getTime(),
-            // Per 1024² image; the handler records DeepInfra's reported
-            // charge, which scales with image area.
-            cost: { completionImageTokens: 0.0005 },
+            // Per 1024² image at 4 steps; the handler records DeepInfra's
+            // reported charge, which scales with image area.
+            cost: { completionImageTokens: 0.002 },
         },
     },
     "krea/krea-2-medium": {

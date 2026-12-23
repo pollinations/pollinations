@@ -104,10 +104,9 @@ export async function callSeedreamVercelAPI(
         trackingData: {
             actualModel: params.model,
             usage: {
-                ...(is55 &&
-                    images.length > 0 && { promptImageTokens: images.length }),
+                ...(images.length > 0 && { promptImageTokens: images.length }),
                 completionImageTokens: 1,
-                totalTokenCount: 1 + (is55 ? images.length : 0),
+                totalTokenCount: 1 + images.length,
             },
             providerBilling: { units: cost, unitCost: 1 },
         },

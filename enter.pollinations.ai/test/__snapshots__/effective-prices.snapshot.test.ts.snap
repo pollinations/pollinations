@@ -4153,10 +4153,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000095,
     },
     "price": {
-      "completionTextTokens": 0.000004,
-      "promptCachedTokens": 0.00000016,
-      "promptImageTokens": 0.00000095,
-      "promptTextTokens": 0.00000095,
+      "completionTextTokens": 0.000003,
+      "promptCachedTokens": 0.00000012,
+      "promptImageTokens": 0.0000007125,
+      "promptTextTokens": 0.0000007125,
     },
   },
   "moonshotai/kimi-k2.6:deepinfra": {
@@ -4167,10 +4167,10 @@ exports[`effective cost and price per model — snapshot 1`] = `
       "promptTextTokens": 0.00000075,
     },
     "price": {
-      "completionTextTokens": 0.0000035,
-      "promptCachedTokens": 0.00000015,
-      "promptImageTokens": 0.00000075,
-      "promptTextTokens": 0.00000075,
+      "completionTextTokens": 0.000002625,
+      "promptCachedTokens": 0.0000001125,
+      "promptImageTokens": 0.0000005625,
+      "promptTextTokens": 0.0000005625,
     },
   },
   "moonshotai/kimi-k2.7-code": {

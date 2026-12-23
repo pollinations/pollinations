@@ -275,3 +275,61 @@ test("a reply carries the message it answers, and images reach the model as pict
     });
     assert.equal(plain.content, "Ana (@ana): hi");
 });
+
+test("a request sends at most ten images, newest first, each once, with the replied-to message's files", () => {
+    const ana = { id: "1", username: "ana" };
+    const image = (n) => [
+        `i${n}`,
+        {
+            url: `https://cdn/${n}.png`,
+            name: `${n}.png`,
+            contentType: "image/png",
+        },
+    ];
+    const original = {
+        id: "1",
+        author: ana,
+        content: "old",
+        attachments: new Map([
+            ...Array.from({ length: 6 }, (_, n) => image(n)),
+            [
+                "f",
+                {
+                    url: "https://cdn/a.log",
+                    name: "a.log",
+                    contentType: "text/plain",
+                },
+            ],
+        ]),
+    };
+    const reply = {
+        id: "2",
+        author: ana,
+        content: "see above",
+        reference: { messageId: "1" },
+        attachments: new Map([6, 7, 8, 9, 10].map(image)),
+    };
+    const messages = chatMessages({
+        threadName: "t",
+        history: [original, reply],
+        botId: "999",
+        repliedTo: () => original,
+    });
+    const urls = (message) =>
+        Array.isArray(message.content)
+            ? message.content.slice(1).map((part) => part.image_url.url)
+            : [];
+    // The reply sends its own five images and the first five it quotes; the
+    // original sends nothing again and the sixth quoted image is over the cap.
+    assert.deepEqual(urls(messages[2]), [
+        ...[6, 7, 8, 9, 10, 0, 1, 2, 3, 4].map((n) => `https://cdn/${n}.png`),
+    ]);
+    assert.equal(
+        messages[1].content,
+        "ana (@ana): old\n[attached file: a.log https://cdn/a.log]",
+    );
+    assert.match(
+        messages[2].content[0].text,
+        /^\[In reply to ana \(@ana\): old\]\n\[file in that message: a\.log https:\/\/cdn\/a\.log\]\n/,
+    );
+});

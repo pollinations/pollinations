@@ -69,7 +69,9 @@ export function chatMessages({
         const replied = message.reference?.messageId
             ? repliedTo(message)
             : undefined;
-        const quoted = replied ? attachmentsOf(replied) : { images: [] };
+        const quoted = replied
+            ? attachmentsOf(replied)
+            : { images: [], files: [] };
         const lines = [
             `${identity(message.author)}: ${text || (images.length || files.length ? "" : "[no text]")}`.trimEnd(),
             ...files.map((file) => `[attached file: ${file.name} ${file.url}]`),
@@ -77,8 +79,12 @@ export function chatMessages({
         if (replied)
             lines.unshift(
                 `[In reply to ${identity(replied.author)}: ${withoutMention(replied.content, botId, botRoleId).slice(0, QUOTE_LIMIT) || "[no text]"}]`,
+                ...quoted.files.map(
+                    (file) =>
+                        `[file in that message: ${file.name} ${file.url}]`,
+                ),
             );
-        const pictures = [...images, ...quoted.images].slice(0, MAX_IMAGES);
+        const pictures = [...new Set([...images, ...quoted.images])];
         const content = lines.join("\n");
         return {
             role: "user",
@@ -97,7 +103,7 @@ export function chatMessages({
         message.author.id === botId
             ? { role: "assistant", content: message.content }
             : fromPerson(message);
-    return [
+    return withImageLimit([
         // The title comes from a member's message, so it stays user content.
         { role: "user", content: `Discord thread title: ${threadName}` },
         ...(starter ? [fromMessage(starter)] : []),
@@ -107,7 +113,30 @@ export function chatMessages({
             .filter((message) => !starter?.id || message.id !== starter.id)
             .slice(-HISTORY_LIMIT)
             .map(fromMessage),
-    ];
+    ]);
+}
+
+// A request carries at most MAX_IMAGES pictures, each once. The newest
+// messages keep theirs; an image already sent with a later message (a reply
+// quoting it) is not sent again.
+function withImageLimit(messages) {
+    const sent = new Set();
+    return messages
+        .toReversed()
+        .map((message) => {
+            if (!Array.isArray(message.content)) return message;
+            const [text, ...pictures] = message.content;
+            const kept = pictures.filter(({ image_url: { url } }) => {
+                if (sent.has(url) || sent.size >= MAX_IMAGES) return false;
+                sent.add(url);
+                return true;
+            });
+            return {
+                ...message,
+                content: kept.length ? [text, ...kept] : text.text,
+            };
+        })
+        .toReversed();
 }
 
 // Gen adds a <details type="tool_calls"> block per tool call for chat UIs that

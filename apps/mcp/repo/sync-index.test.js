@@ -112,14 +112,21 @@ test("githubItems keeps every issue, open PRs and PRs merged in the last 90 days
         base(5, { closed_at: day(6), ...pr(null) }),
         ...Array.from({ length: 95 }, (_, i) => base(100 + i, pr(day(120)))),
     ];
+    const cursorUrl =
+        "https://api.github.com/repositories/358226004/issues?state=all&per_page=100&page=2&after=CURSOR1";
     const urls = [];
     const items = await githubItems(NOW, async (url) => {
         urls.push(url);
-        return Response.json(url.endsWith("page=1") ? page1 : []);
+        if (urls.length === 1) {
+            return Response.json(page1, {
+                headers: { Link: `<${cursorUrl}>; rel="next"` },
+            });
+        }
+        return Response.json([]);
     });
     assert.deepEqual(urls, [
-        "https://api.github.com/repos/pollinations/pollinations/issues?state=all&per_page=100&page=1",
-        "https://api.github.com/repos/pollinations/pollinations/issues?state=all&per_page=100&page=2",
+        "https://api.github.com/repos/pollinations/pollinations/issues?state=all&per_page=100",
+        cursorUrl,
     ]);
     assert.deepEqual(
         [...items.keys()],
@@ -218,4 +225,49 @@ test("closing keywords count only issues in this repository", () => {
     );
     assert.match(text, /Closes: #6, #7\n/);
     assert.doesNotMatch(text, /References:/);
+});
+
+test("githubItems follows Link rel=next cursors with prev present and stops when absent", async () => {
+    const fullPage = (start) =>
+        Array.from({ length: 100 }, (_, i) =>
+            base(start + i, { state: "open", closed_at: null }),
+        );
+    const next1 =
+        "https://api.github.com/repositories/358226004/issues?state=all&per_page=100&page=100&after=C99";
+    const prev =
+        "https://api.github.com/repositories/358226004/issues?state=all&per_page=100&page=98&before=B98";
+    const urls = [];
+    const items = await githubItems(NOW, async (url) => {
+        urls.push(url);
+        if (urls.length === 1) {
+            return Response.json(fullPage(1), {
+                headers: {
+                    Link: `<${prev}>; rel="prev", <${next1}>; rel="next"`,
+                },
+            });
+        }
+        return Response.json(fullPage(101));
+    });
+    assert.deepEqual(urls, [
+        "https://api.github.com/repos/pollinations/pollinations/issues?state=all&per_page=100",
+        next1,
+    ]);
+    assert.equal(items.size, 200);
+});
+
+test("githubItems rejects a Link rel=next pointing to another origin", async () => {
+    const fullPage = Array.from({ length: 100 }, (_, i) =>
+        base(1 + i, { state: "open", closed_at: null }),
+    );
+    await assert.rejects(
+        () =>
+            githubItems(NOW, async () =>
+                Response.json(fullPage, {
+                    headers: {
+                        Link: '<https://evil.example/steal?token=1>; rel="next"',
+                    },
+                }),
+            ),
+        /unexpected origin/i,
+    );
 });

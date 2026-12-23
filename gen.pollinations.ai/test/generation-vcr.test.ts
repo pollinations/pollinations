@@ -2893,7 +2893,7 @@ test.for(["chat/completions", "responses"] as const)(
         expect(billed[0]).toMatchObject({
             modelUsed: `${model}:deepinfra`,
             modelProviderUsed: "deepinfra",
-            totalPrice: 0.0000098,
+            totalPrice: 0.00001225,
         });
         expect(billed[0].totalCost).toBeCloseTo(0.00002049, 12);
         const balance = await getUserBalance(drizzle(env.DB), caller.userId);

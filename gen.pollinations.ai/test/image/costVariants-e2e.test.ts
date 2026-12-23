@@ -4,6 +4,7 @@ import {
     waitOnExecutionContext,
 } from "cloudflare:test";
 import { getUserBalance } from "@shared/billing/balance.ts";
+import { IMAGE_SERVICES } from "@shared/registry/image.ts";
 import {
     test as baseTest,
     createTestApiKey,
@@ -873,12 +874,15 @@ test.for(["primary", "unavailable", "9:21"] as const)(
             (event) => event.isBilledUsage,
         );
         expect(billed).toHaveLength(1);
-        const charge = fallback ? 0.015 : 0.01125;
+        // A fallback charges the listed price, whatever its own route costs.
+        const charge = fallback
+            ? IMAGE_SERVICES[model].cost.completionImageTokens
+            : 0.01125;
         expect(billed[0]).toMatchObject({
             modelRequested: model,
             modelProviderUsed: fallback ? "fal" : "vercel",
             modelUsed: fallback ? `${model}:fal` : model,
-            totalCost: charge,
+            totalCost: fallback ? 0.015 : 0.01125,
             totalPrice: charge,
         });
         const balance = await getUserBalance(drizzle(env.DB), userId);

@@ -1,7 +1,7 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { flux31VideoCost, perMillion } from "./price-helpers";
+import { flux31ImageCost, flux31VideoCost, perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -431,13 +431,12 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // BFL Fast list rates. Charges follow the gateway receipt, which is 25%
-        // lower until 2026-12-31.
-        cost: { completionImageTokens: 0.015 },
+        // BFL Fast rates. Charges follow the gateway receipt.
+        cost: flux31ImageCost(0.015),
         ...defineCostVariants(
             {
-                "2k": { completionImageTokens: 0.04 },
-                "4k": { completionImageTokens: 0.11 },
+                "2k": flux31ImageCost(0.04),
+                "4k": flux31ImageCost(0.11),
             },
             matchResolution("2k", "4k"),
             {

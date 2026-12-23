@@ -303,14 +303,9 @@ export const IMAGE_FALLBACKS = {
     },
     "black-forest-labs/flux-3-1-image": {
         "black-forest-labs/flux-3-1-image:fal": {
+            // fal lists the same rates; its receipts set our cost.
             provider: "fal",
             paidOnly: true,
-            // fal receipts set provider cost. Customers keep the OpenRouter quote.
-            cost: { completionImageTokens: 0.015 },
-            costVariants: {
-                "2k": { completionImageTokens: 0.04 },
-                "4k": { completionImageTokens: 0.11 },
-            },
         },
     },
     "black-forest-labs/flux.1-kontext-pro": {

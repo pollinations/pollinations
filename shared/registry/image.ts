@@ -12,18 +12,6 @@ const museVideoRate = () => {
         ? 0.04
         : 0.08;
 };
-const FLUX31_HALF_PRICE_END = Date.parse("2026-12-17T00:00:00Z");
-function flux31OpenRouterCost(listPrice: number) {
-    return {
-        get completionImageTokens() {
-            return (
-                listPrice *
-                (Date.now() < FLUX31_HALF_PRICE_END ? 0.5 : 1) *
-                1.055
-            );
-        },
-    };
-}
 
 export const DEFAULT_IMAGE_MODEL = "tongyi-mai/z-image-turbo" as const;
 export const HOTSHOT_XL_MODEL = "hotshotco/hotshot-xl" as const;
@@ -437,17 +425,19 @@ const IMAGE_BASE_SERVICES = {
     },
     "black-forest-labs/flux-3-1-image": {
         aliases: [],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Black Forest Labs",
         category: "image",
         addedDate: new Date("2026-12-03").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        cost: flux31OpenRouterCost(0.015),
+        // BFL Fast list rates. Charges follow the gateway receipt, which is 25%
+        // lower until 2026-12-31.
+        cost: { completionImageTokens: 0.015 },
         ...defineCostVariants(
             {
-                "2k": flux31OpenRouterCost(0.04),
-                "4k": flux31OpenRouterCost(0.11),
+                "2k": { completionImageTokens: 0.04 },
+                "4k": { completionImageTokens: 0.11 },
             },
             matchResolution("2k", "4k"),
             {

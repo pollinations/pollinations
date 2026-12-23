@@ -27,6 +27,7 @@ import {
 } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
+import { callFlux31VercelAPI } from "./models/flux31VercelModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
 import { callHotshotXL } from "./models/hotshotXLModel.ts";
 import {
@@ -41,7 +42,6 @@ import { callMuseImageVercelAPI } from "./models/museImageVercelModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
-    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -1046,7 +1046,7 @@ const generateImage = async (
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
-            return await callOpenRouterFlux31API(prompt, safeParams);
+            return await callFlux31VercelAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image:fal":
             return await callFalFlux31Image(prompt, safeParams);

@@ -1993,25 +1993,25 @@ const IMAGE_BASE_SERVICES = {
     },
     "alibaba/happywan": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds at the output resolution, including
-        // reference video. Audio is included.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.05, // per sec at 480p
+            completionVideoSeconds: 0.025, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.1,
+                    completionVideoSeconds: 0.05,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.2,
+                    completionVideoSeconds: 0.1,
                 },
             },
             matchResolution("720p", "1080p"),
@@ -2064,25 +2064,25 @@ const IMAGE_BASE_SERVICES = {
     },
     "alibaba/happywan-prime": {
         aliases: [],
-        provider: "replicate",
+        provider: "fal",
         publisher: "Alibaba",
         category: "video",
         selectableAspectRatios: VIDEO_ULTRAWIDE,
         addedDate: new Date("2026-12-08").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // Replicate reports billed seconds including reference video weighted at
-        // 60% of the output rate.
+        // fal at 50% off until 2027-01-14 00:00 UTC. Charges follow fal's
+        // reported units and live unit price, including reference video.
         cost: {
-            completionVideoSeconds: 0.068, // per sec at 480p
+            completionVideoSeconds: 0.034, // per sec at 480p
         },
         ...defineCostVariants(
             {
                 "720p": {
-                    completionVideoSeconds: 0.14,
+                    completionVideoSeconds: 0.07,
                 },
                 "1080p": {
-                    completionVideoSeconds: 0.28,
+                    completionVideoSeconds: 0.14,
                 },
             },
             matchResolution("720p", "1080p"),

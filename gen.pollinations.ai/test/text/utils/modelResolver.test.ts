@@ -685,6 +685,29 @@ describe("resolveModelConfig", () => {
         });
     });
 
+    it("pins GLM-5.4 to Baseten on Vercel with an OpenRouter fallback", () => {
+        const primary = resolveModelConfig(messages, {
+            model: "z-ai/glm-5.4",
+        });
+        expect(primary.options.model).toBe("zai/glm-5.4");
+        // Portkey drops providerOptions, so the pin needs the direct endpoint.
+        expect(primary.options.modelConfig?.directEndpoint).toBe(
+            "https://ai-gateway.vercel.sh/v1/chat/completions",
+        );
+        expect(primary.options.providerOptions).toEqual({
+            gateway: { only: ["baseten"] },
+        });
+
+        const fallback = resolveModelConfig(messages, {
+            model: "z-ai/glm-5.4:openrouter:primeintellect",
+        });
+        expect(fallback.options.model).toBe("z-ai/glm-5.4");
+        expect(fallback.options.provider).toEqual({
+            only: ["primeintellect"],
+            allow_fallbacks: false,
+        });
+    });
+
     it("sends the Step 5 Preview ID to Step 5 on Vercel", () => {
         const result = resolveModelConfig(messages, {
             model: "stepfun/step-5-preview",

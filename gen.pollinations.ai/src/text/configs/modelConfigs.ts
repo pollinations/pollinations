@@ -1260,6 +1260,7 @@ export const portkeyConfig: PortkeyConfigMap = {
     "z-ai/glm-5.4": () =>
         createVercelAIGatewayModelConfig({
             model: "zai/glm-5.4",
+            directEndpoint: "https://ai-gateway.vercel.sh/v1/chat/completions",
             defaultOptions: {
                 providerOptions: { gateway: { only: ["baseten"] } },
             },

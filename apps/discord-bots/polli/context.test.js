@@ -123,6 +123,23 @@ test("the starter appears once and the bot's role mention is stripped", () => {
     );
 });
 
+test("blank or invisible display names fall back to the username", () => {
+    const label = (displayName) =>
+        chatMessages({
+            threadName: "t",
+            history: [
+                {
+                    author: { id: "3", username: "cy", displayName },
+                    content: "hi",
+                },
+            ],
+            botId: BOT,
+        })[1].content;
+    assert.equal(label("   "), "cy (@cy): hi");
+    assert.equal(label("\u200B\u200D"), "cy (@cy): hi");
+    assert.equal(label("  Cy  "), "Cy (@cy): hi");
+});
+
 test("a bot-authored thread starter is assistant context", () => {
     const messages = chatMessages({
         threadName: "t",

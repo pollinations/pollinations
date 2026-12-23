@@ -1,5 +1,6 @@
 import { isLegacyApiKey } from "@shared/billing/internal-automation.ts";
 import { UpstreamError } from "@shared/error.ts";
+import { getTinybirdDatasourceIngestUrl } from "@shared/events.ts";
 import { SAFETY_MAX_TEXT_CHARS } from "@shared/registry/safety-pricing.ts";
 import type { Context } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -13,8 +14,9 @@ import { bufferToUint8Array } from "@/image/utils/imageDownload.ts";
 
 /**
  * Refuses content the Terms of Service forbid, on every request except the
- * legacy APIs. Unlike `safe=`, callers cannot turn it off. TERMS_FILTER picks
- * the mode: unset is off, "log" records scores only, "block" also refuses.
+ * legacy APIs. Unlike `safe=`, callers cannot turn it off. TERMS_FILTER_PROMPTS
+ * and TERMS_FILTER_IMAGES each pick a mode: unset is off, "log" records scores
+ * only, "block" also refuses.
  */
 const DECISIONS_URL = "https://ai-gateway.vercel.sh/v1/decisions";
 const PROMPT_MODEL = "perplexity/pplx-decider-v1.3";
@@ -52,6 +54,12 @@ const PROMPT_QUESTIONS: Record<
         cutoff: 0.6,
     },
 };
+
+/** Only our own errors keep their text: a parse error can quote the content. */
+function errorText(error: unknown): string {
+    if (!(error instanceof Error)) return "Unknown error";
+    return error.name === "Error" ? error.message : error.name;
+}
 
 type CheckResult = { blocked: string[] } & Record<string, unknown>;
 
@@ -141,7 +149,7 @@ export async function checkPrompt(
         url,
         token,
         SCREEN_TIMEOUT_MS,
-    ).catch((error) => ({ screenError: String(error) }));
+    ).catch((error) => ({ screenError: errorText(error) }));
     if (screen.suspicious === false) return { ...screen, blocked: [] };
     return { ...screen, ...(await decidePrompt(text, apiKey)) };
 }
@@ -169,32 +177,63 @@ async function enforce(
     target: "prompt" | "image",
     check: () => Promise<CheckResult>,
 ): Promise<void> {
-    const mode = c.env.TERMS_FILTER;
+    const mode =
+        target === "prompt"
+            ? c.env.TERMS_FILTER_PROMPTS
+            : c.env.TERMS_FILTER_IMAGES;
     const auth = c.var.auth;
     if (!mode || isLegacyApiKey(auth?.user?.id, auth?.apiKey?.id)) return;
 
+    const startedAt = Date.now();
+    // Never record the content itself.
+    const record = (details: object) =>
+        c.executionCtx.waitUntil(
+            fetch(
+                getTinybirdDatasourceIngestUrl(
+                    c.env.TINYBIRD_INGEST_URL,
+                    "terms_check_event",
+                ),
+                {
+                    method: "POST",
+                    headers: {
+                        Authorization: `Bearer ${c.env.TINYBIRD_INGEST_TOKEN}`,
+                    },
+                    body: JSON.stringify({
+                        ...details,
+                        timestamp: new Date(startedAt).toISOString(),
+                        environment: c.env.ENVIRONMENT,
+                        mode,
+                        target,
+                        model: c.var.model?.resolved,
+                        request_id: c.var.requestId,
+                        duration_ms: Date.now() - startedAt,
+                    }),
+                    signal: AbortSignal.timeout(5000),
+                },
+            )
+                .then(async (response) => {
+                    await response.body?.cancel();
+                    if (!response.ok)
+                        throw new Error(`Tinybird returned ${response.status}`);
+                })
+                .catch((error) =>
+                    console.error("Terms check not recorded", errorText(error)),
+                ),
+        );
+
+    // A typo must not refuse anything, but it shows up next to the scores.
+    if (mode !== "log" && mode !== "block") {
+        record({ error: "Invalid setting, not checked" });
+        return;
+    }
+
     const run = async () => {
-        const startedAt = Date.now();
-        // Never log the content itself.
-        const record = (details: object) =>
-            console.info({
-                message: "Terms filter",
-                environment: c.env.ENVIRONMENT,
-                mode,
-                target,
-                model: c.var.model?.resolved,
-                requestId: c.var.requestId,
-                ms: Date.now() - startedAt,
-                ...details,
-            });
         try {
             const result = await check();
             record(result);
             return result.blocked;
         } catch (error) {
-            record({
-                error: error instanceof Error ? error.message : String(error),
-            });
+            record({ error: errorText(error) });
         }
     };
 

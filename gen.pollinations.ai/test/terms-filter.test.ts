@@ -33,6 +33,7 @@ type Scores = {
 function mockServices(scores: Scores) {
     const tinybird = createMockTinybird();
     const calls = { screen: 0, prompt: 0, image: 0, generated: 0 };
+    const records: Record<string, unknown>[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
         const request = new Request(input, init);
         const url = new URL(request.url);
@@ -79,11 +80,15 @@ function mockServices(scores: Scores) {
         }
         if (url.pathname === "/v0/pipes/public_model_stats.json")
             return Response.json({ data: [] });
+        if (url.searchParams.get("name") === "terms_check_event") {
+            records.push(await request.json());
+            return Response.json({ successful_rows: 1 }, { status: 202 });
+        }
         const handler = tinybird.handlerMap[url.host];
         if (handler) return handler(request);
         throw new Error(`Unexpected request: ${url.host}${url.pathname}`);
     });
-    return { calls, tinybird };
+    return { calls, records, tinybird };
 }
 
 async function generate(key: string, prompt: string = crypto.randomUUID()) {
@@ -127,11 +132,13 @@ describe("terms filter", { timeout: 30_000 }, () => {
         setServerRegistryBinding(env.KV, "test");
         __resetLatencyStateForTests();
         await registerServer("https://terms-backend.test", "sana");
-        env.TERMS_FILTER = "block";
+        env.TERMS_FILTER_PROMPTS = "block";
+        env.TERMS_FILTER_IMAGES = "block";
         env.TERMS_CHECK_URL = "https://terms-check.test";
     });
     afterEach(() => {
-        env.TERMS_FILTER = undefined;
+        env.TERMS_FILTER_PROMPTS = undefined;
+        env.TERMS_FILTER_IMAGES = undefined;
         vi.restoreAllMocks();
     });
 
@@ -230,35 +237,60 @@ describe("terms filter", { timeout: 30_000 }, () => {
     );
 
     it("only records scores in log mode, without the prompt", async () => {
-        env.TERMS_FILTER = "log";
-        const info = vi.spyOn(console, "info");
-        mockServices({ prompt: 0.95, image: true });
+        env.TERMS_FILTER_PROMPTS = "log";
+        env.TERMS_FILTER_IMAGES = "log";
+        const { records } = mockServices({ prompt: 0.95, image: true });
         const prompt = `private-${crypto.randomUUID()}`;
         const result = await generate(key, prompt);
         expect(result.status, result.text).toBe(200);
-        await vi.waitFor(() => {
-            const records = info.mock.calls
-                .map(([record]) => record)
-                .filter((record) => record?.message === "Terms filter");
-            expect(records.map((record) => record.target).sort()).toEqual([
-                "image",
-                "prompt",
-            ]);
-            for (const record of records)
-                expect(record.blocked).toEqual(["sexual"]);
-            expect(JSON.stringify(records)).not.toContain(prompt);
+        await vi.waitFor(() => expect(records).toHaveLength(2));
+        for (const target of ["prompt", "image"])
+            expect(records).toContainEqual(
+                expect.objectContaining({
+                    target,
+                    mode: "log",
+                    model: MODEL,
+                    request_id: expect.any(String),
+                    blocked: ["sexual"],
+                }),
+            );
+        expect(records.find(({ scores }) => scores)?.scores).toMatchObject({
+            sexual: 0.95,
         });
+        expect(JSON.stringify(records)).not.toContain(prompt);
+    });
+
+    it("switches images on without prompts", async () => {
+        env.TERMS_FILTER_PROMPTS = undefined;
+        const { calls } = mockServices({ prompt: 0.95, image: true });
+        expect((await generate(key)).status).toBe(422);
+        expect(calls).toEqual({ screen: 0, prompt: 0, image: 1, generated: 1 });
+    });
+
+    it("checks and refuses nothing on a mistyped setting, but records it", async () => {
+        env.TERMS_FILTER_PROMPTS = "Block";
+        env.TERMS_FILTER_IMAGES = "of";
+        const { calls, records } = mockServices({ prompt: 0.95, image: true });
+        expect((await generate(key)).status).toBe(200);
+        expect(calls).toEqual({ screen: 0, prompt: 0, image: 0, generated: 1 });
+        await vi.waitFor(() =>
+            expect(records.map(({ mode }) => mode)).toEqual(["Block", "of"]),
+        );
+        for (const { error } of records)
+            expect(error).toBe("Invalid setting, not checked");
     });
 
     it("leaves the legacy API and the off mode alone", async () => {
-        const { calls } = mockServices({ prompt: 0.95, image: true });
+        const { calls, records } = mockServices({ prompt: 0.95, image: true });
         const legacy = await createTestApiKey({ userId });
         await env.DB.prepare("UPDATE apikey SET id = ? WHERE id = ?")
             .bind(LEGACY_IMAGE_KEY, legacy.id)
             .run();
         expect((await generate(legacy.key)).status).toBe(200);
-        env.TERMS_FILTER = undefined;
+        env.TERMS_FILTER_PROMPTS = undefined;
+        env.TERMS_FILTER_IMAGES = undefined;
         expect((await generate(key)).status).toBe(200);
         expect(calls).toEqual({ screen: 0, prompt: 0, image: 0, generated: 2 });
+        expect(records).toEqual([]);
     });
 });

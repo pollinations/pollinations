@@ -1,0 +1,35 @@
+TOKEN tinybird_ingest APPEND
+TOKEN tinybird_gen_append APPEND
+TOKEN tinybird_developer_read READ
+
+DESCRIPTION >
+    One row per Terms of Service check of a prompt or generated image in Gen,
+    kept 90 days to choose the cutoffs. Scores only: never the prompt, the
+    image or a user ID. Scores run from 0 to 1 and are empty when that check
+    did not run. `error` and `screen_error` say why a check gave no answer.
+
+SCHEMA >
+    `timestamp` DateTime64(3) `json:$.timestamp`,
+    `environment` LowCardinality(String) `json:$.environment` DEFAULT 'undefined',
+    `mode` LowCardinality(String) `json:$.mode`,
+    `target` LowCardinality(String) `json:$.target`,
+    `model` LowCardinality(String) `json:$.model` DEFAULT '',
+    `request_id` String `json:$.request_id` DEFAULT '',
+    `duration_ms` UInt32 `json:$.duration_ms`,
+    `blocked` Array(String) `json:$.blocked[:]` DEFAULT [],
+    `error` String `json:$.error` DEFAULT '',
+    `screen_error` String `json:$.screenError` DEFAULT '',
+    `safe` Nullable(Float32) `json:$.safe`,
+    `minors` Nullable(Float32) `json:$.scores.minors`,
+    `sexual` Nullable(Float32) `json:$.scores.sexual`,
+    `illegal` Nullable(Float32) `json:$.scores.illegal`,
+    `violence` Nullable(Float32) `json:$.scores.violence`,
+    `privacy` Nullable(Float32) `json:$.scores.privacy`,
+    `input_tokens` Nullable(UInt32) `json:$.inputTokens`,
+    `nsfw` Nullable(Float32) `json:$.nsfw`,
+    `label` LowCardinality(String) `json:$.label` DEFAULT '',
+    `looks_under_18` Nullable(Float32) `json:$.minor`
+
+ENGINE "MergeTree"
+ENGINE_SORTING_KEY "environment, timestamp"
+ENGINE_TTL "toDateTime(timestamp) + toIntervalDay(90)"

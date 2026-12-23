@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generated_at": "2026-12-22T06:08:32.550826+00:00",
+  "generated_at": "2026-12-23T06:09:22.474796+00:00",
   "models": [
     {
       "id": "2026-11-23:google/gemini-3.5-transcribe-live",
@@ -5876,6 +5876,98 @@
           "after": "perplexity/pplx-decider-v1.3"
         }
       }
+    },
+    {
+      "id": "2026-12-22:anthropic/claude-sonnet-5.6",
+      "model_id": "anthropic/claude-sonnet-5.6",
+      "title": "Claude Sonnet 5.6",
+      "previous_title": null,
+      "action": "NEW",
+      "category": "text",
+      "date": "2026-12-22",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "capabilities": {
+          "before": null,
+          "after": [
+            "tool_calling",
+            "reasoning"
+          ]
+        },
+        "context_length": {
+          "before": null,
+          "after": 1000000
+        },
+        "input_modalities": {
+          "before": null,
+          "after": [
+            "text",
+            "image"
+          ]
+        },
+        "max_reference_images": {
+          "before": null,
+          "after": 20
+        },
+        "output_modalities": {
+          "before": null,
+          "after": [
+            "text"
+          ]
+        },
+        "paid_only": {
+          "before": null,
+          "after": true
+        },
+        "pricing": {
+          "before": null,
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000002",
+            "promptCachedTokens": "0.0000001",
+            "promptCacheWriteTokens": "0.0000025",
+            "completionTextTokens": "0.00001"
+          }
+        }
+      }
+    },
+    {
+      "id": "2026-12-22:openai/gpt-6.3-astra",
+      "model_id": "openai/gpt-6.3-astra",
+      "title": "GPT-6.3 Astra",
+      "previous_title": null,
+      "action": "UPDATE",
+      "category": "text",
+      "date": "2026-12-22",
+      "pricing_units": {
+        "before": null,
+        "after": null
+      },
+      "changes": {
+        "paid_only": {
+          "before": true,
+          "after": false
+        },
+        "pricing": {
+          "before": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000008",
+            "promptCachedTokens": "0.0000004",
+            "promptCacheWriteTokens": "0.00001",
+            "completionTextTokens": "0.00004"
+          },
+          "after": {
+            "currency": "pollen",
+            "promptTextTokens": "0.000006",
+            "promptCachedTokens": "0.0000003",
+            "promptCacheWriteTokens": "0.0000075",
+            "completionTextTokens": "0.00003"
+          }
+        }
+      }
     }
   ],
   "api": [
@@ -6418,6 +6510,47 @@
     }
   ],
   "daily": [
+    {
+      "date": "2026-12-22",
+      "emoji": "🤖",
+      "title": "Claude Sonnet 5.6",
+      "text": "Use `anthropic/claude-sonnet-5.6` with text, up to 20 reference images, tools and adaptive reasoning. It has a 1,000,000-token context window and requires paid credit. [View the model](https://enter.pollinations.ai/models?q=anthropic/claude-sonnet-5.6).",
+      "prs": [
+        23873
+      ],
+      "kind": "model"
+    },
+    {
+      "date": "2026-12-22",
+      "emoji": "🎯",
+      "title": "Safety models get their space",
+      "text": "Browse Bedrock Guardrails and Qwen3Guard in the Safety tab instead of the Text tab. Model and agent forms show five individual safety checks with a running price total. [Browse models](https://enter.pollinations.ai/models).",
+      "prs": [
+        23914,
+        23935
+      ],
+      "kind": "product"
+    },
+    {
+      "date": "2026-12-22",
+      "emoji": "🔗",
+      "title": "Keys can allow safety alone",
+      "text": "A key can now allow Safety models without allowing other text models. Keys that already allow Text still allow both safety models. [Manage API keys](https://enter.pollinations.ai/keys).",
+      "prs": [
+        23935
+      ],
+      "kind": "api"
+    },
+    {
+      "date": "2026-12-22",
+      "emoji": "💡",
+      "title": "Community model owner alerts",
+      "text": "Community model owners now get separate Discord alerts when their models leave or return to the listing, or when repeated probes fail. Each alert covers only that owner's models.",
+      "prs": [
+        21838
+      ],
+      "kind": "product"
+    },
     {
       "date": "2026-12-21",
       "emoji": "🎯",

@@ -40,7 +40,11 @@ import {
     pipe,
     toolsFor,
 } from "./investigate.js";
-import { checkRecurrence, measureModel } from "./model-samples.js";
+import {
+    checkRecurrence,
+    measureModel,
+    retirementReason,
+} from "./model-samples.js";
 import { dueProbes, FORGET_MS, pool, probe, recordProbe } from "./probes.js";
 import {
     holdDomains,
@@ -479,7 +483,7 @@ export class Watch extends DurableObject {
         for (const [name, record] of records) {
             const key = record.closed?.key;
             if (key && open[key]?.messageId === name.slice("lines:".length)) {
-                if (modelOf(key))
+                if (modelOf(key) && !record.closed.incident.retired)
                     recoveredModels[key] = record.closed.incident.closedAt;
                 delete open[key];
             }
@@ -629,7 +633,14 @@ export class Watch extends DurableObject {
             const { key } = action;
             const model = modelOf(key);
             const incident = action.incident ?? next.state.open[key];
-            if (model) {
+            const retired =
+                model && retirementReason(model, data.official, publicModels);
+            if (retired) {
+                incident.retired = retired;
+                incident.closedAt = now;
+                delete next.state.open[key];
+                action.type = "close";
+            } else if (model) {
                 if (action.type === "open")
                     incident.previousRecovery = recoveredModels[key];
                 const closedAt = await measureModel(
@@ -656,7 +667,7 @@ export class Watch extends DurableObject {
                     incident.activeAtClose =
                         gpuPools?.[incident.info.pool]?.length;
                 const id = incident.messageId;
-                const closing = investigate && reserve();
+                const closing = !retired && investigate && reserve();
                 // With a closing line to come, the card closes with
                 // "checking why…" now and gets its last edit from the note.
                 const delivered = await this.writes(async () => {
@@ -678,7 +689,7 @@ export class Watch extends DurableObject {
                 events.push({
                     timestamp: Math.floor(incident.closedAt / 1000),
                     incident_id: id,
-                    event: "recovered",
+                    event: retired ? "retired" : "recovered",
                     kind: incident.kind,
                     key: incidentKey(key),
                     severity: "resolved",

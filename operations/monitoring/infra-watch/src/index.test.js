@@ -138,6 +138,8 @@ async function fake(input, init = {}) {
         });
     }
     // The full catalog, or the default listing without filtered models.
+    if (url.pathname === "/models" && world.catalog === null)
+        return new Response("unavailable", { status: 503 });
     if (url.pathname === "/models")
         return Response.json(
             url.searchParams.has("reliability")
@@ -688,6 +690,73 @@ it("appends five-minute model measurements to the original Discord card through 
     expect(world.sampleReads.at(-1).incident_from).toBe(
         String((start + 25 * MINUTE) / 1000),
     );
+});
+
+it.each([
+    [[], "Model removed"],
+    [["a/model"], "Model renamed to b/model"],
+])(
+    "retires the old card without reporting recovery: %s",
+    async (aliases, label) => {
+        const stub = watch();
+        const { start, time } = await incidentClock();
+        await enableLogging(stub);
+        world.rows = BAD;
+        await stub.check();
+        await settle(stub);
+        world.catalog = [
+            ...getModels().map((name) => ({ name })),
+            { name: "b/model", aliases },
+        ];
+        // No new traffic can establish recovery under the old name.
+        world.modelSample = [];
+        time.mockReturnValue(start + 5 * MINUTE);
+        world.fails = (w) => w.text.includes(label);
+        await stub.check();
+        const state = await stored(stub, "state");
+        expect(state.open[KEY]).toBeUndefined();
+        expect(state.recoveredModels[KEY]).toBeUndefined();
+
+        world.fails = () => false;
+        await stub.check();
+        await settle(stub);
+        const card = edits("m1").at(-1);
+        expect(card.text).toContain(label);
+        expect(card.text).not.toContain("Recovered");
+        expect(card.text).toContain("25% failed");
+        expect(card.color).not.toBe(GREEN);
+        expect(world.sampleReads).toHaveLength(1);
+        expect(
+            world.appends.map(({ init }) => JSON.parse(init.body).event),
+        ).toEqual(["opened", "retired"]);
+
+        world.rows = [row(10, 40, "b/model")];
+        world.modelSample = [sample(25, 2), routeSample(40)];
+        await stub.check();
+        expect(
+            (await stored(stub, "state")).open["model:b/model"].messageId,
+        ).toBe("m2");
+    },
+);
+
+it("keeps an open model on failed, empty or partial catalog reads", async () => {
+    const stub = watch();
+    await incidentClock();
+    world.rows = BAD;
+    await stub.check();
+    for (const catalog of [null, [], [{ name: "b/model" }]]) {
+        world.catalog = catalog;
+        await stub.check();
+        expect((await stored(stub, "state")).open[KEY].messageId).toBe("m1");
+    }
+    // An ID still listed as canonical takes precedence over an alias.
+    world.catalog = [
+        ...getModels().map((name) => ({ name })),
+        { name: "a/model" },
+        { name: "b/model", aliases: ["a/model"] },
+    ];
+    await stub.check();
+    expect((await stored(stub, "state")).open[KEY].messageId).toBe("m1");
 });
 
 it("keeps the affected count through idle windows and recounts hourly and on recovery", async () => {

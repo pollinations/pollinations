@@ -1,6 +1,7 @@
 import {
     getModels,
     getRegistryModelDefinition,
+    isVisibleModelDefinition,
 } from "../../../../shared/registry/registry.ts";
 import { pipe } from "./investigate.js";
 import { modelCondition, NO_PROVIDER, worseSample } from "./rules.js";
@@ -13,6 +14,24 @@ const SAMPLE_MS = 5 * MINUTE;
 const MAX_SAMPLES = 12;
 
 const bundledModels = new Set(getModels());
+const publicNames = [...bundledModels].filter((name) => {
+    const model = getRegistryModelDefinition(name);
+    return isVisibleModelDefinition(model) && !model.ownerUserId;
+});
+
+// Require agreement with the bundled registry. A partial response or a
+// staggered Gen rollout must not retire a still-active model.
+export function retirementReason(model, official, catalog) {
+    if (bundledModels.has(model) || official.has(model)) return;
+    if (!catalog || !publicNames.every((name) => official.has(name))) return;
+    const renamed = catalog.find(
+        (m) =>
+            !m.community &&
+            Array.isArray(m.aliases) &&
+            m.aliases.includes(model),
+    );
+    return renamed ? `Model renamed to ${renamed.name}` : "Model removed";
+}
 
 // Keep registry order even if the primary handled every request in this window.
 // An observed route may predate the bundled registry or belong to a runtime model.

@@ -1,7 +1,7 @@
 import { defineCostVariants, matchResolution } from "./cost-variants";
 import { IMAGE_FALLBACKS } from "./image-fallbacks";
 import { mergeFallbacks } from "./merge-fallbacks";
-import { perMillion } from "./price-helpers";
+import { flux31VideoCost, perMillion } from "./price-helpers";
 import type { BillingRules, ModelDefinition } from "./registry";
 
 const MUSE_VIDEO_PROMO_START = Date.parse("2026-12-16T00:00:00Z");
@@ -3444,16 +3444,14 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-09").getTime(),
         priceMultiplier: 1,
         paidOnly: true,
-        // fal launch rates per output second (2026-12-09, end date not
-        // announced): $0.06 per unit, $0.065 with references; 1080p is 1.83
-        // units per second. List is double. Charges use fal's reported units
-        // at its live unit price, so update these quotes when fal's changes.
-        cost: { completionVideoSeconds: 0.06 },
+        // fal list rates per output second, 25% off until Jan 6 at 08:00 UTC.
+        // Charges use fal's reported units at its live unit price.
+        cost: flux31VideoCost(0.12),
         ...defineCostVariants(
             {
-                "1080p": { completionVideoSeconds: 0.11 },
-                reference: { completionVideoSeconds: 0.065 },
-                "1080p_reference": { completionVideoSeconds: 0.1192 },
+                "1080p": flux31VideoCost(0.22),
+                reference: flux31VideoCost(0.13),
+                "1080p_reference": flux31VideoCost(0.23),
             },
             ({ input }) => {
                 const hd = input?.resolution === "1080p";

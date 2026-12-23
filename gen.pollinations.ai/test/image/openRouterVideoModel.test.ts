@@ -135,37 +135,42 @@ it.each([
     ["edit", -1],
     ["extend", 4],
 ] as const)(
-    "passes Seedance 2.6 task_type=%s to the Seed provider",
+    "passes Seedance 2.6 and 2.6 Flash task_type=%s to the Seed provider",
     async (task, duration) => {
-        setOpenRouterEnv();
-        const requests: Record<string, unknown>[] = [];
-        mockHappyHorseSuccess(requests, 1.7);
-        await callOpenRouterSeedanceAPI("Change the reference clip", {
-            ...baseParams,
-            model: "bytedance/seedance-2.6:openrouter",
-            resolution: "720p",
-            duration: 4,
-            task_type: task,
-            reference_videos: ["https://example.com/source.mp4"],
-        });
-        expect(requests[0]).toMatchObject({
-            model: "bytedance/seedance-2.6",
-            duration,
-            provider: {
-                only: ["seed"],
-                allow_fallbacks: false,
-                options: {
-                    seed: { parameters: { omni_reference_task_type: task } },
+        for (const name of ["seedance-2.6", "seedance-2.6-flash"] as const) {
+            setOpenRouterEnv();
+            const requests: Record<string, unknown>[] = [];
+            mockHappyHorseSuccess(requests, 1.7);
+            await callOpenRouterSeedanceAPI("Change the reference clip", {
+                ...baseParams,
+                model: `bytedance/${name}:openrouter`,
+                resolution: "720p",
+                duration: 4,
+                task_type: task,
+                reference_videos: ["https://example.com/source.mp4"],
+            });
+            expect(requests[0]).toMatchObject({
+                model: `bytedance/${name}`,
+                duration,
+                provider: {
+                    only: ["seed"],
+                    allow_fallbacks: false,
+                    options: {
+                        seed: {
+                            parameters: { omni_reference_task_type: task },
+                        },
+                    },
                 },
-            },
-            input_references: [
-                {
-                    type: "video_url",
-                    video_url: { url: "https://example.com/source.mp4" },
-                },
-            ],
-        });
-        expect(requests[0]).not.toHaveProperty("aspect_ratio");
+                input_references: [
+                    {
+                        type: "video_url",
+                        video_url: { url: "https://example.com/source.mp4" },
+                    },
+                ],
+            });
+            expect(requests[0]).not.toHaveProperty("aspect_ratio");
+            vi.restoreAllMocks();
+        }
     },
 );
 

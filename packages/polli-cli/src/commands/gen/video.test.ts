@@ -172,10 +172,12 @@ describe("gen video request", () => {
                     "--image",
                     "https://example.com/start.png",
                     "https://example.com/end.png",
+                    "--safe",
                 ],
                 { from: "user" },
             );
             const params = new URLSearchParams(requests[0].split("?")[1]);
+            expect(params.get("safe")).toBe("true");
             expect(params.get("aspectRatio")).toBe("16:9");
             expect(params.get("resolution")).toBe("1080p");
             expect(params.has("width")).toBe(false);

@@ -21,6 +21,7 @@ import { createBedrockNativeConfig } from "../src/text/configs/providerConfigs.t
 import { syncTextEnvironment } from "../src/text/environment.ts";
 import {
     supportsTextFallbackRequest,
+    supportsTextRouteRequest,
     textCapabilityError,
 } from "../src/text/fallbackCompatibility.ts";
 import { resolveDirectResponsesTarget } from "../src/text/responses/client.ts";
@@ -418,6 +419,11 @@ const OPENROUTER_ROUTES = [
     [
         "google/gemini-4-neon:openrouter:vertex-global",
         "google/gemini-4-neon",
+        "google-vertex/global",
+    ],
+    [
+        "google/gemini-helium:openrouter:vertex-global",
+        "google/gemini-helium",
         "google-vertex/global",
     ],
     [
@@ -2279,6 +2285,64 @@ describe("static provider fallbacks", () => {
         });
         expect(billing.cost.totalCost).toBeCloseTo(0.019 * 1.055, 12);
         expect(billing.price.totalPrice).toBeCloseTo(0.038, 12);
+    });
+
+    it("skips the Gemini Helium Vercel primary for Search", () => {
+        const vertex = "google/gemini-helium:google";
+        const openRouter = "google/gemini-helium:openrouter:vertex-global";
+        expect(TEXT_SERVICES["google/gemini-helium"].fallbacks).toEqual([
+            vertex,
+            openRouter,
+        ]);
+        const search = {
+            model: "google/gemini-helium",
+            messages: [{ role: "user", content: "news" }],
+            tools: [{ type: "google_search" }],
+        };
+        expect(
+            supportsTextRouteRequest(
+                TEXT_SERVICES["google/gemini-helium"],
+                search,
+                true,
+            ),
+        ).toBe(false);
+        expect(supportsTextFallbackRequest(TEXT_SERVICES[vertex], search)).toBe(
+            true,
+        );
+        expect(
+            supportsTextFallbackRequest(TEXT_SERVICES[openRouter], search),
+        ).toBe(true);
+    });
+
+    it("keeps the Gemini Helium Vertex quote when OpenRouter Vertex serves the fallback", () => {
+        const model = "google/gemini-helium";
+        const route = "google/gemini-helium:openrouter:vertex-global";
+        const primary = TEXT_SERVICES[model];
+        const fallback = TEXT_SERVICES[route];
+
+        expect(primary).toMatchObject({
+            provider: "vercel",
+            paidOnly: true,
+            priceMultiplier: 1,
+            aliases: [],
+        });
+        expect(fallback).toMatchObject({
+            provider: "openrouter",
+            fallbackOnly: true,
+        });
+        expect(fallback.cost).toMatchObject({
+            promptTextTokens: (1.5 / 1_000_000) * 1.055,
+            completionTextTokens: (7.5 / 1_000_000) * 1.055,
+        });
+        const billing = calculateUsageBilling({
+            model,
+            usage: { promptTextTokens: 1000, completionTextTokens: 1000 },
+            servedBy: fallback,
+            quotedBy: primary,
+            output: { usage: { cost: 0.009 } },
+        });
+        expect(billing.cost.totalCost).toBeCloseTo(0.009 * 1.055, 12);
+        expect(billing.price.totalPrice).toBeCloseTo(0.009, 12);
     });
 
     it("keeps the Gemini 4 Hydrogen Vertex quote when OpenRouter Vertex global serves the fallback", () => {

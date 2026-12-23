@@ -1291,7 +1291,7 @@ const IMAGE_BASE_SERVICES = {
         addedDate: new Date("2026-12-10").getTime(),
         priceMultiplier: 0.5,
         paidOnly: false,
-        perUserRpm: 60,
+        perUserRpm: 20,
         cost: {
             completionImageTokens: 0.004, // per image
         },
@@ -2482,6 +2482,54 @@ const IMAGE_BASE_SERVICES = {
         outputModalities: ["image"],
         maxReferenceImages: 0,
     },
+    "sourceful/riverflow-v2.7-pro": {
+        aliases: [],
+        provider: "openrouter",
+        publisher: "Sourceful",
+        category: "image",
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        // OpenRouter list prices plus its 5.5% fee (2026-12-22). They are
+        // starting prices: a job is billed from its reported cost.
+        cost: { completionImageTokens: 0.13 * 1.055 },
+        ...defineCostVariants(
+            {
+                "2k": { completionImageTokens: 0.15 * 1.055 },
+                "4k": { completionImageTokens: 0.17 * 1.055 },
+            },
+            matchResolution("2k", "4k"),
+            {
+                "2k": {
+                    label: "2K",
+                    description:
+                        "Applies when the requested image resolution is 2K.",
+                },
+                "4k": {
+                    label: "4K",
+                    description:
+                        "Applies when the requested image resolution is 4K.",
+                },
+            },
+            "1K",
+            [
+                {
+                    key: "resolution",
+                    label: "Resolution",
+                    values: { "": "1K", "2k": "2K", "4k": "4K" },
+                },
+            ],
+        ),
+        resolutions: ["1k", "2k", "4k"],
+        aspectRatios: ["16:9", "4:3", "1:1", "3:4", "9:16", "21:9", "adaptive"],
+        title: "Riverflow 2.7 Pro",
+        description:
+            "Plan, check and refine an image or an edit at 1K to 4K, using up to ten reference pictures. Complex jobs can cost more than the listed price.",
+        inputModalities: ["text", "image"],
+        outputModalities: ["image"],
+        maxReferenceImages: 10,
+        supportsTransparency: true,
+    },
     "recraft/recraft-v4.1-vector": {
         aliases: [
             "recraft-vector",
@@ -3003,6 +3051,112 @@ const IMAGE_BASE_SERVICES = {
         title: "Seedance 2.6",
         description:
             "Create a video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
+        inputModalities: ["text", "image", "video", "audio"],
+        outputModalities: ["video", "audio"],
+        videoCapabilities: [
+            "start_frame",
+            "end_frame",
+            "audio_output",
+            "reference_images",
+            "reference_videos",
+            "reference_audios",
+        ],
+        // Vercel passes omni_reference_task_type to ModelArk.
+        videoTasks: ["auto", "reference", "edit", "extend"],
+        frameConflicts: "all",
+        minDuration: 4,
+        maxDuration: 30,
+        defaultDuration: 5,
+    },
+    "bytedance/seedance-2.6-flash": {
+        aliases: [],
+        provider: "vercel",
+        publisher: "ByteDance",
+        category: "video",
+        selectableAspectRatios: VIDEO_ULTRAWIDE,
+        addedDate: new Date("2026-12-22").getTime(),
+        priceMultiplier: 1,
+        paidOnly: true,
+        billing: {
+            // Only the OpenRouter fallback returns a receipt. Its rates are
+            // 1.25x Vercel's on every tier, so 0.8x of it is the Vercel quote.
+            // Recheck the ratio when either price list changes.
+            resolveTotalCost: (_output, input) => {
+                const receipt = input?.providerBilling?.units;
+                return receipt === undefined ? undefined : receipt * 0.8;
+            },
+        },
+        // Vercel AI Gateway rates per million video tokens (2026-12-22), which
+        // cover input and output video.
+        cost: {
+            // Clip duration is tracked separately and is included in video tokens.
+            completionVideoSeconds: 0,
+            completionVideoTokens: perMillion(3.76),
+        },
+        ...defineCostVariants(
+            {
+                "1080p": {
+                    completionVideoTokens: perMillion(3.36),
+                },
+                video_in_720p: {
+                    completionVideoTokens: perMillion(2.24),
+                },
+                video_in_1080p: {
+                    completionVideoTokens: perMillion(2),
+                },
+            },
+            ({ input }) => {
+                const hd = input?.resolution === "1080p";
+                if (input?.hasReferenceVideo) {
+                    return hd ? "video_in_1080p" : "video_in_720p";
+                }
+                return hd ? "1080p" : undefined;
+            },
+            {
+                "1080p": {
+                    label: "1080p",
+                    description:
+                        "Applies when the requested video resolution is 1080p.",
+                },
+                video_in_720p: {
+                    label: "720p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 720p.",
+                },
+                video_in_1080p: {
+                    label: "1080p with reference video",
+                    description:
+                        "Applies when the request includes a reference video input at 1080p.",
+                },
+            },
+            "720p",
+            [
+                {
+                    "key": "resolution",
+                    "label": "Resolution",
+                    "values": {
+                        "": "720p",
+                        "1080p": "1080p",
+                        "video_in_720p": "720p",
+                        "video_in_1080p": "1080p",
+                    },
+                },
+                {
+                    "key": "reference_video",
+                    "label": "Video input",
+                    "values": {
+                        "": "No",
+                        "1080p": "No",
+                        "video_in_720p": "Yes",
+                        "video_in_1080p": "Yes",
+                    },
+                },
+            ],
+        ),
+        resolutions: ["720p", "1080p"],
+        title: "Seedance 2.6 Flash",
+        description:
+            "Draft and iterate faster on video up to thirty seconds long, with synchronized sound, from text, opening and closing images or reference media; edits a source video or extends it. With a reference video and an automatic aspect ratio, the model chooses the clip length.",
         inputModalities: ["text", "image", "video", "audio"],
         outputModalities: ["video", "audio"],
         videoCapabilities: [

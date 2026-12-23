@@ -727,37 +727,32 @@ api.post(
         let requestedId: string | undefined;
 
         const requestContentType = c.req.header("content-type") || "";
+        // Media types are case-insensitive and may carry parameters. Compare
+        // the essence so `Application/JSON` is parsed as JSON while
+        // `application/json-patch+json` stays a raw file upload.
+        const mediaType = requestContentType.split(";")[0].trim().toLowerCase();
+        const isMultipart = mediaType === "multipart/form-data";
+        const isJson = mediaType === "application/json";
         const rawTags: string[] = [];
 
         // Reject clearly oversized requests early. The multipart parser also
         // counts file bytes as it streams, including when this header is absent.
         const requestSize = Number(c.req.header("content-length"));
-        const bufferedWireLimit = requestContentType.includes(
-            "application/json",
-        )
+        const bufferedWireLimit = isJson
             ? Math.ceil((jsonMaxSize * 4) / 3) + 1024 * 1024
             : uploadMaxSize + 1024 * 1024;
         if (
-            (requestContentType.includes("multipart/form-data") ||
-                requestContentType.includes("application/json")) &&
+            (isMultipart || isJson) &&
             Number.isSafeInteger(requestSize) &&
             requestSize > bufferedWireLimit
         ) {
             return c.json(
-                fileTooLargeError(
-                    requestContentType.includes("application/json")
-                        ? jsonMaxSize
-                        : uploadMaxSize,
-                ),
+                fileTooLargeError(isJson ? jsonMaxSize : uploadMaxSize),
                 413,
             );
         }
 
-        if (
-            requestContentType &&
-            !requestContentType.includes("multipart/form-data") &&
-            !requestContentType.includes("application/json")
-        ) {
+        if (requestContentType && !isMultipart && !isJson) {
             const size = Number(c.req.header("content-length"));
             if (!Number.isSafeInteger(size) || size <= 0 || !c.req.raw.body) {
                 return c.json(
@@ -841,7 +836,7 @@ api.post(
         }
 
         try {
-            if (requestContentType.includes("multipart/form-data")) {
+            if (isMultipart) {
                 stagedUpload = await stageMultipartUpload(
                     c.req.raw,
                     c.env.MEDIA_BUCKET,
@@ -871,7 +866,7 @@ api.post(
                         : stagedUpload.contentType;
                 fileName = stagedUpload.fileName;
                 rawTags.push(...splitTags(stagedUpload.rawTags));
-            } else if (requestContentType.includes("application/json")) {
+            } else if (isJson) {
                 // Counted while reading, as Content-Length can be absent.
                 // Each chunk is decoded as it arrives and then dropped.
                 const decoder = new TextDecoder();

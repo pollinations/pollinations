@@ -61,7 +61,10 @@ export async function callXaiImageAPI(
         requestBody.image = { url: referenceImage, detail: "auto" };
     }
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio =
+        safeParams.aspectRatio && safeParams.aspectRatio !== "auto"
+            ? safeParams.aspectRatio
+            : closestAspectRatio(safeParams.width, safeParams.height);
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
 
     logOps("Request body:", JSON.stringify(requestBody));

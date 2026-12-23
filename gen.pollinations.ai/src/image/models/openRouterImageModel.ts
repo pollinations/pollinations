@@ -536,7 +536,10 @@ export async function callOpenRouterGrokImagineProAPI(
         resolution: "1K",
     };
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio =
+        safeParams.aspectRatio && safeParams.aspectRatio !== "auto"
+            ? safeParams.aspectRatio
+            : closestAspectRatio(safeParams.width, safeParams.height);
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
 
     if (referenceImage) {
@@ -600,7 +603,10 @@ export async function callOpenRouterGrokImagineImage2API(
         },
     };
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio =
+        safeParams.aspectRatio && safeParams.aspectRatio !== "auto"
+            ? safeParams.aspectRatio
+            : closestAspectRatio(safeParams.width, safeParams.height);
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (inputReferences.length > 0) {
         requestBody.input_references = inputReferences;
@@ -663,7 +669,10 @@ export async function callOpenRouterFlux2MaxAPI(
         },
     };
 
-    const aspectRatio = closestAspectRatio(safeParams.width, safeParams.height);
+    const aspectRatio =
+        safeParams.aspectRatio && safeParams.aspectRatio !== "auto"
+            ? safeParams.aspectRatio
+            : closestAspectRatio(safeParams.width, safeParams.height);
     if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (inputReferences.length > 0) {
         requestBody.input_references = inputReferences;

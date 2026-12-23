@@ -1450,7 +1450,7 @@ describe("GenerationCoordinator", () => {
             const url = `https://gen.pollinations.ai/video/${crypto.randomUUID()}?${
                 provider === "fal"
                     ? "model=kwaivgi/kling-v3.0-std"
-                    : "model=alibaba/happywan-prime&resolution=720p&task_type=edit&reference_videos=https://media.pollinations.ai/source.mp4"
+                    : "model=bytedance/seedance-2.0-mini&duration=5"
             }&seed=42`;
             const request = (signal?: AbortSignal) =>
                 new Request(url, {
@@ -1564,7 +1564,7 @@ describe("GenerationCoordinator", () => {
                 ).toHaveLength(2);
             } else {
                 expect(calls).toEqual([
-                    "POST /v1/models/alibaba/happywan-prime/predictions",
+                    "POST /v1/models/bytedance/seedance-2.0-mini/predictions",
                     "GET /v1/predictions/long-edit",
                     ...(origin ? ["GET /v1/predictions/long-edit"] : []),
                 ]);

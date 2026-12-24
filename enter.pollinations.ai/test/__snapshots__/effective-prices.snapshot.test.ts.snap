@@ -6950,14 +6950,14 @@ exports[`effective cost and price per model — snapshot 1`] = `
   },
   "thinkingmachines/inkling-small": {
     "cost": {
-      "completionTextTokens": 0.000001266,
-      "promptCachedTokens": 0.0000001055,
-      "promptTextTokens": 0.00000047475,
+      "completionTextTokens": 0.0000012,
+      "promptCachedTokens": 0.00000006,
+      "promptTextTokens": 0.0000003,
     },
     "price": {
-      "completionTextTokens": 0.000001266,
-      "promptCachedTokens": 0.0000001055,
-      "promptTextTokens": 0.00000047475,
+      "completionTextTokens": 0.0000012,
+      "promptCachedTokens": 0.00000006,
+      "promptTextTokens": 0.0000003,
     },
   },
   "tongyi-mai/z-image-turbo": {

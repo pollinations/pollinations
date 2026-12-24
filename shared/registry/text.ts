@@ -3690,19 +3690,19 @@ const TEXT_BASE_SERVICES = {
     "thinkingmachines/inkling-small": {
         supportedParameters: CHAT_PARAMETERS.inklingSmall,
         aliases: ["inkling-small", "inkling-small-20260730", "inkling"],
-        provider: "openrouter",
+        provider: "vercel",
         publisher: "Thinking Machines",
         category: "text",
         addedDate: new Date("2026-08-01").getTime(),
         paidOnly: true,
         priceMultiplier: 1,
         cost: {
-            // OpenRouter DeepInfra route rates (2026-10-21). Image and audio
-            // inputs are tokenized into promptTextTokens; no separate usage is
-            // reported or billed for either modality.
-            promptTextTokens: perMillion(0.45) * 1.055,
-            promptCachedTokens: perMillion(0.1) * 1.055,
-            completionTextTokens: perMillion(1.2) * 1.055,
+            // Thinking Machines' rates on Vercel AI Gateway (2026-12-24).
+            // Image and audio inputs are tokenized into promptTextTokens; no
+            // separate usage is reported or billed for either modality.
+            promptTextTokens: perMillion(0.3),
+            promptCachedTokens: perMillion(0.06),
+            completionTextTokens: perMillion(1.2),
         },
         title: "Inkling Small",
         description:
@@ -3711,7 +3711,7 @@ const TEXT_BASE_SERVICES = {
         outputModalities: ["text"],
         tools: true,
         reasoning: true,
-        contextLength: 524288,
+        contextLength: 262144,
         isSpecialized: false,
     },
     "nvidia/nemotron-3-ultra": {

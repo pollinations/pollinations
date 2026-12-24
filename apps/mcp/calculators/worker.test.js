@@ -995,6 +995,29 @@ test("diff_text rejects input past the line cap", async (t) => {
     assert.equal(result.isError, true);
 });
 
+test("diff_text rejects line-pair products past the DP cell cap", async (t) => {
+    const client = await clientFor(t);
+    // 2000 lines per side is inside the per-side cap, but 2000 x 2000 =
+    // 4,000,000 DP cells — twice the cell budget levenshtein enforces — and a
+    // 16 MB table per call. The pair must be refused, not computed.
+    const make = (seed) =>
+        Array.from({ length: 2000 }, (_, i) => `${seed}-${i}`).join("\n");
+    const result = await client.callTool({
+        name: "diff_text",
+        arguments: { before: make("a"), after: make("b") },
+    });
+    assert.equal(result.isError, true);
+    assert.match(result.content[0].text, /cell limit/i);
+
+    // Asymmetric inputs inside the budget still work: 2000 x 1000 = 2,000,000
+    // cells exactly, with no common lines (3000 total edits).
+    const withinBudget = await call(client, "diff_text", {
+        before: make("c"),
+        after: Array.from({ length: 1000 }, (_, i) => `d-${i}`).join("\n"),
+    });
+    assert.equal(withinBudget.added + withinBudget.removed, 3000);
+});
+
 test("convert_number_base is exact past the safe integer range", async (t) => {
     const client = await clientFor(t);
     // 2^128, a value a hash or key conversion would carry. Number loses this.

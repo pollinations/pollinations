@@ -2257,6 +2257,28 @@ describe("Pollinations.authorizeDevice", () => {
             ),
         ).resolves.toBe("sk_device");
     });
+
+    it("honors authBaseUrl for device code and token requests", async () => {
+        vi.useFakeTimers();
+        fetchMock
+            .mockResolvedValueOnce(Response.json(deviceCode))
+            .mockResolvedValueOnce(
+                Response.json({ access_token: "sk_device" }),
+            );
+        const auth = await Pollinations.authorizeDevice({
+            authBaseUrl: "https://auth.example.test",
+        });
+        const result = auth.poll();
+        result.catch(() => {});
+        await vi.advanceTimersByTimeAsync(5000);
+        await expect(result).resolves.toBe("sk_device");
+        expect(fetchMock.mock.calls[0]?.[0]).toBe(
+            "https://auth.example.test/api/device/code",
+        );
+        expect(fetchMock.mock.calls[1]?.[0]).toBe(
+            "https://auth.example.test/api/oauth/token",
+        );
+    });
 });
 
 describe("Pollinations.accountQuests", () => {

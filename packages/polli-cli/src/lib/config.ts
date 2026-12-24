@@ -1,4 +1,5 @@
 import {
+    chmodSync,
     existsSync,
     mkdirSync,
     readFileSync,
@@ -44,6 +45,9 @@ export const saveCredentials = (creds: PolliCredentials) => {
     if (!existsSync(CONFIG_DIR)) {
         mkdirSync(CONFIG_DIR, { recursive: true, mode: 0o700 });
     }
+    // writeFileSync's mode only applies to a new file; restrict an existing
+    // one before the new key is written into it.
+    if (existsSync(CREDENTIALS_FILE)) chmodSync(CREDENTIALS_FILE, 0o600);
     writeFileSync(CREDENTIALS_FILE, JSON.stringify(creds, null, 2), {
         encoding: "utf-8",
         mode: 0o600,

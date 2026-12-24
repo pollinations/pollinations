@@ -1,13 +1,21 @@
 import {
     ClockIcon,
-    Input,
     PulseIcon,
-    SearchIcon,
+    SearchInput,
+    SortIcon,
+    SortMenu,
+    type SortOption,
     WalletIcon,
 } from "@pollinations/ui";
 import type { FC } from "react";
-import { SortMenu } from "../sort-menu.tsx";
-import { KEY_SORT_LABELS, type KeySort } from "./key-filter-sort.ts";
+import type { KeySort } from "./key-filter-sort.ts";
+
+const KEY_SORTS: Record<KeySort, SortOption> = {
+    created: { label: "New", icon: ClockIcon },
+    "recently-used": { label: "Last used", icon: PulseIcon },
+    budget: { label: "Budget left", icon: WalletIcon },
+    name: { label: "Name", icon: SortIcon },
+};
 
 export const KeyListToolbar: FC<{
     query: string;
@@ -16,34 +24,17 @@ export const KeyListToolbar: FC<{
     onSortChange: (sort: KeySort) => void;
 }> = ({ query, onQueryChange, sort, onSortChange }) => (
     <div className="flex items-center gap-2">
-        <div className="catalog-search relative min-w-0 flex-1">
-            <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-theme-text-muted" />
-            <Input
-                value={query}
-                placeholder="Search keys…"
-                aria-label="Search keys"
-                autoComplete="off"
-                className="w-full pl-9"
-                onChange={(event) => onQueryChange(event.currentTarget.value)}
-            />
-        </div>
+        <SearchInput
+            className="min-w-0 flex-1"
+            label="Search keys"
+            value={query}
+            onChange={onQueryChange}
+        />
         <SortMenu
             label="Sort keys"
-            labels={KEY_SORT_LABELS}
+            options={KEY_SORTS}
             value={sort}
             onChange={onSortChange}
-        >
-            {sort === "created" ? (
-                <ClockIcon className="h-5 w-5" />
-            ) : sort === "recently-used" ? (
-                <PulseIcon className="h-5 w-5" />
-            ) : sort === "budget" ? (
-                <WalletIcon className="h-5 w-5" />
-            ) : (
-                <span className="text-xs font-medium whitespace-nowrap">
-                    A–Z
-                </span>
-            )}
-        </SortMenu>
+        />
     </div>
 );

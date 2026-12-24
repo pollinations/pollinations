@@ -4,7 +4,7 @@ import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
 import { sleep } from "../util.ts";
-import { seedanceFlashAspectRatio } from "./openRouterVideoModel.ts";
+import { seedanceFlashShape } from "./openRouterVideoModel.ts";
 
 // Both Gateway operations use POST. Only the status operation can safely be
 // repeated after a timeout: its body identifies the already-paid job.
@@ -32,7 +32,17 @@ const fetchGateway: typeof fetch = async (input, init) => {
     }
 };
 
-export async function callVercelSeedance25FlashAPI(
+// Gateway sizes for each public resolution; the first is the default.
+const SIZES: Record<string, Record<string, `${number}x${number}`>> = {
+    "bytedance/seedance-2.5-flash": { "480p": "864x480", "720p": "1280x720" },
+    "bytedance/seedance-2.6": { "720p": "1280x720", "1080p": "1920x1080" },
+    "bytedance/seedance-2.6-flash": {
+        "720p": "1280x720",
+        "1080p": "1920x1080",
+    },
+};
+
+export async function callVercelSeedanceAPI(
     prompt: string,
     params: ImageParams,
 ): Promise<VideoGenerationResult> {
@@ -42,7 +52,8 @@ export async function callVercelSeedance25FlashAPI(
             message: "Vercel AI Gateway is not configured",
         });
     const gateway = createGateway({ apiKey, fetch: fetchGateway });
-    const duration = params.duration ?? 5;
+    const { aspectRatio, duration } = seedanceFlashShape(params);
+    const task = params.task_type;
     const references = [
         ...(params.reference_images ?? []).map((data) => ({
             data,
@@ -54,14 +65,14 @@ export async function callVercelSeedance25FlashAPI(
         })),
     ];
     const result = await generateVideo({
-        model: gateway.video("bytedance/seedance-2.5-flash"),
+        model: gateway.video(params.model),
         prompt,
         duration,
-        resolution: params.resolution === "720p" ? "1280x720" : "864x480",
+        resolution:
+            SIZES[params.model][params.resolution ?? ""] ??
+            Object.values(SIZES[params.model])[0],
         // ByteDance derives the output shape from the first keyframe.
-        aspectRatio: params.image.length
-            ? undefined
-            : seedanceFlashAspectRatio(params),
+        aspectRatio: params.image.length ? undefined : aspectRatio,
         generateAudio: params.audio ?? true,
         seed: params.seed === -1 ? undefined : params.seed,
         frameImages: params.image.length
@@ -73,8 +84,14 @@ export async function callVercelSeedance25FlashAPI(
         inputReferences: references.length ? references : undefined,
         providerOptions: {
             gateway: { only: ["bytedance"] },
-            // The native adapter treats non-video inputReferences as images.
-            bytedance: { referenceAudio: params.reference_audios ?? [] },
+            bytedance: {
+                // The native adapter treats non-video inputReferences as images.
+                referenceAudio: params.reference_audios ?? [],
+                // Passed through to ModelArk; "auto" is its default and is
+                // rejected without reference media.
+                ...(task &&
+                    task !== "auto" && { omni_reference_task_type: task }),
+            },
         },
         maxRetries: 0,
         poll: { intervalMs: 3000 },
@@ -99,15 +116,17 @@ export async function callVercelSeedance25FlashAPI(
         });
     }
     const bytes = result.video.uint8Array;
+    // With -1 the model picks the length, and the Gateway does not report it.
+    const seconds = Math.max(duration, 0);
     return {
         buffer: Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength),
         mimeType: result.video.mediaType,
-        durationSeconds: duration,
+        durationSeconds: seconds,
         trackingData: {
             actualModel: params.model,
             // ByteDance meters the entire request, including reference video, in these tokens.
             usage: {
-                completionVideoSeconds: duration,
+                ...(seconds && { completionVideoSeconds: seconds }),
                 completionVideoTokens: tokens,
             },
         },

@@ -146,22 +146,12 @@ test("retires MiMo V2.5 Pro and its aliases from chat and discovery", async ({
     ).toMatchObject({ aliases: [] });
 });
 
-// The Legacy Text API is switched off: even its owner's key is refused.
-test("the switched-off Classic text model refuses its owner", async () => {
-    const { ownerUserId } = getRegistryModelDefinition(
-        "openai/gpt-6-luna:classic",
-    );
-    await expect(
-        resolveModelDefinition(
-            "openai/gpt-6-luna:classic",
-            "generate.text",
-            env,
-            ownerUserId,
-        ),
-    ).rejects.toThrow("Invalid model or alias");
-});
-
 test.for([
+    [
+        "nvidia/nemotron-3.5-lightning:classic",
+        "nvidia/nemotron-3.5-lightning:classic",
+        "text",
+    ],
     // The Classic image API asks for DreamShaper by this alias
     ["lykon/dreamshaper-8-lcm", "sana", "image"],
 ] as const)(
@@ -352,6 +342,31 @@ test("a category allows every model in it and nothing else", async () => {
     );
 });
 
+test("a text key lists the safety models and a safety key lists only them", async () => {
+    const safetyModels = [
+        "amazon/bedrock-guardrails",
+        "qwen/qwen3guard-gen-8b",
+    ];
+    const listed = async (category: string, path: string) => {
+        const { key } = await createTestApiKey({
+            allowedModels: [category],
+            user: { packBalance: 1 },
+        });
+        const response = await fetchWorker(path, {
+            headers: { Authorization: `Bearer ${key}` },
+        });
+        const models = (await response.json()) as { name: string }[];
+        return models.map(({ name }) => name);
+    };
+    for (const path of ["/models", "/text/models"]) {
+        expect(await listed("text", path)).toEqual(
+            expect.arrayContaining(safetyModels),
+        );
+        expect((await listed("safety", path)).sort()).toEqual(safetyModels);
+    }
+    expect(await listed("image", "/models")).not.toContain(safetyModels[0]);
+});
+
 test("a model ID allows only that model, also after a rename keeps it as an alias", async () => {
     const app = modelAccessApp(["text", "flux"]);
     expect((await app.request("/image/flux")).status).toBe(200);
@@ -508,21 +523,28 @@ test("paid-only video models refuse Quest-only balances with a JSON 402", async 
     expect(JSON.stringify(body)).not.toContain("TypeError");
 });
 
-test("filters non-Azure and non-Fireworks text models by paid balance", async ({
+test("filters paid-only text models by paid balance", async ({
     apiKey,
     paidApiKey,
 }) => {
-    const [freeResponse, paidResponse, generation] = await Promise.all([
-        fetchWorker("/v1/models", {
-            headers: { Authorization: `Bearer ${apiKey}` },
-        }),
-        fetchWorker("/v1/models", {
-            headers: { Authorization: `Bearer ${paidApiKey}` },
-        }),
-        fetchWorker("/text/paid-only-check?model=mistral", {
-            headers: { Authorization: `Bearer ${apiKey}` },
-        }),
-    ]);
+    const [freeResponse, paidResponse, generation, deepseekGeneration] =
+        await Promise.all([
+            fetchWorker("/v1/models", {
+                headers: { Authorization: `Bearer ${apiKey}` },
+            }),
+            fetchWorker("/v1/models", {
+                headers: { Authorization: `Bearer ${paidApiKey}` },
+            }),
+            fetchWorker("/text/paid-only-check?model=mistral", {
+                headers: { Authorization: `Bearer ${apiKey}` },
+            }),
+            fetchWorker(
+                "/text/paid-only-check?model=deepseek/deepseek-v4.1-flash-1214",
+                {
+                    headers: { Authorization: `Bearer ${apiKey}` },
+                },
+            ),
+        ]);
 
     expect(freeResponse.status).toBe(200);
     expect(paidResponse.status).toBe(200);
@@ -534,11 +556,7 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         data: { id: string }[];
     };
     // Approved quest credit exceptions outside Azure and Fireworks.
-    const questExceptions = [
-        "qwen/qwen3guard-gen-8b",
-        "respan/span-01-lite",
-        "vllm-sr/d3",
-    ];
+    const questExceptions = ["respan/span-01-lite"];
     const paidProviderModelNames = getVisibleTextModels().filter((model) => {
         const definition = getRegistryModelDefinition(model);
         return (
@@ -560,14 +578,21 @@ test("filters non-Azure and non-Fireworks text models by paid balance", async ({
         paidProviderModelNames.every((model) => paidModelNames.has(model)),
     ).toBe(true);
 
-    expect(generation.status).toBe(TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402);
-    if (TEXT_BALANCE_NOTICE_ENABLED) {
-        expect(await generation.text()).toContain(
-            "?ref=agent_low_balance_topup",
-        );
-        expect(generation.headers.get("cache-control")).toBe(
-            "private, no-store",
-        );
+    const deepseek = "deepseek/deepseek-v4.1-flash-1214";
+    expect(freeModelNames.has(deepseek)).toBe(false);
+    expect(paidModelNames.has(deepseek)).toBe(true);
+    expect(freeModelNames.has("deepseek/deepseek-v4.1-flash-1017")).toBe(true);
+
+    for (const response of [generation, deepseekGeneration]) {
+        expect(response.status).toBe(TEXT_BALANCE_NOTICE_ENABLED ? 200 : 402);
+        if (TEXT_BALANCE_NOTICE_ENABLED) {
+            expect(await response.text()).toContain(
+                "?ref=agent_low_balance_topup",
+            );
+            expect(response.headers.get("cache-control")).toBe(
+                "private, no-store",
+            );
+        }
     }
 }, 15_000);
 

@@ -265,20 +265,6 @@ export const CHAT_PARAMETERS = {
         "search_domain_filter",
         "search_recency_filter",
     ],
-    laguna: [...CHAT, ...TOOLS, ...OPENROUTER_REASONING, "temperature"],
-    longcat: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...PENALTIES,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "min_p",
-        "repetition_penalty",
-        "seed",
-        "stop",
-        "logit_bias",
-    ],
     // OpenRouter Upstage Solar Mini 4.5 provider capabilities.
     solarMini45: [
         ...TOOL_CHAT,
@@ -353,8 +339,8 @@ export const CHAT_PARAMETERS = {
         "reasoning_effort",
         "logit_bias",
     ],
-    // OpenRouter endpoint parameters (2026-09-23) for Fireworks replacements.
-    openRouterDeepseekV4Pro: [
+    // Probed on DeepInfra and Vercel's Alibaba route (2026-12-23).
+    deepseekV4Pro: [
         ...SAMPLED_CHAT,
         ...PENALTIES,
         ...OPENROUTER_REASONING,
@@ -443,10 +429,10 @@ export const CHAT_PARAMETERS = {
         "include_reasoning",
         "reasoning_effort",
     ],
-    // Tencent's only OpenRouter endpoint (2026-09-12): no top_p, penalties,
-    // seed or logprobs in supported_parameters. Forced tool_choice isn't
-    // supported (only "auto"/"none"), so "tools" is declared alone.
-    openRouterHy4Preview: [
+    // Tencent's OpenRouter endpoint (2026-12-11): no top_p, penalties, seed
+    // or logprobs in supported_parameters. Forced tool_choice isn't supported
+    // (only "auto"/"none"), so "tools" is declared alone.
+    openRouterHy4: [
         ...CHAT,
         "tools",
         "response_format",
@@ -621,25 +607,6 @@ export const CHAT_PARAMETERS = {
         "parallel_tool_calls",
     ],
     qwenVl: [...EXTENDED_CHAT],
-    alibabaQwenVl: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        "top_k",
-        "presence_penalty",
-        "repetition_penalty",
-        "seed",
-        "parallel_tool_calls",
-        "stop",
-    ],
-    step35: [
-        ...CHAT,
-        ...SAMPLING,
-        ...TOOLS,
-        ...OPENROUTER_REASONING,
-        "top_k",
-        "frequency_penalty",
-    ],
     // OpenRouter's Step 5 Preview endpoint lists these parameters (2026-10-08).
     step5: [
         ...CHAT,

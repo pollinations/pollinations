@@ -77,17 +77,31 @@ describe("provider transform passthrough", () => {
         ]);
     });
 
-    it.each(["mistral", "mimo-v2.5"])(
-        "does not transform %s requests",
-        (modelName) => {
-            expect(findModelByName(modelName)?.transform).toBeUndefined();
+    it.each([
+        ["moonshotai/kimi-k3.1-pro-highspeed", { effort: "low" }, "low"],
+        ["moonshotai/kimi-k3.1-pro-highspeed", { enabled: false }, "none"],
+        ["inception/mercury-3", { enabled: false }, "instant"],
+    ])(
+        "maps the reasoning object to reasoning_effort for %s",
+        async (modelName, reasoning, effort) => {
+            const transform = findModelByName(modelName)?.transform;
+            if (!transform) throw new Error(`${modelName} transform missing`);
+
+            const result = await transform([], { reasoning });
+
+            expect(result.options.reasoning_effort).toBe(effort);
         },
     );
+
+    it.each(["mistral"])("does not transform %s requests", (modelName) => {
+        expect(findModelByName(modelName)?.transform).toBeUndefined();
+    });
 });
 
 describe("stop parameter support", () => {
-    // GPT routes (Chat and Responses, including fallbacks) and Grok 4.6/4.7
-    // reject `stop` outright, so the request must not carry it (#22426).
+    // GPT routes (Chat and Responses), Grok 4.6/4.7 and Perplexity Sonar
+    // reject `stop`, so the request must not carry it (#22426). GPT fallbacks
+    // drop it too, so stop behaves the same on every GPT route.
     it.each([
         "openai",
         "openai/gpt-5.4",
@@ -103,12 +117,15 @@ describe("stop parameter support", () => {
         "openai/gpt-6.3-astra",
         "openai/gpt-5.4-nano:openai",
         "openai/gpt-5.5:aws",
+        "openai/gpt-audio-mini",
+        "openai/gpt-audio-1.5",
         "pollinations/midijourney",
         "pollinations/midijourney-large",
         "x-ai/grok-4.6",
         "x-ai/grok-4.7",
         "x-ai/grok-4.7:azure:datazone",
         "x-ai/grok-4.7:xai",
+        "perplexity/sonar",
     ])("drops stop for %s", async (modelName) => {
         const transform = findModelByName(modelName)?.transform;
         if (!transform) throw new Error(`${modelName} transform missing`);

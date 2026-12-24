@@ -1,4 +1,5 @@
 import {
+    collectUpstreamHeaders,
     ensureUpstreamOk,
     UpstreamError,
     upstreamRequestId,
@@ -12,7 +13,7 @@ import {
     recordLatency,
     type ServerType,
 } from "./availableServers.ts";
-import { getImageEnv } from "./env.ts";
+import { getGpuTokens, getImageEnv } from "./env.ts";
 import { callAlibabaImage } from "./models/alibabaImageModel.ts";
 import {
     callAzureFlux2,
@@ -26,6 +27,7 @@ import {
 } from "./models/falFallbackMediaModel.ts";
 import { callFalMiniMaxH3Image } from "./models/falMiniMaxH3Image.ts";
 import { callFalQwenImageAPI } from "./models/falQwenImageModel.ts";
+import { callFlux31VercelAPI } from "./models/flux31VercelModel.ts";
 import { callFluxKleinAPI } from "./models/fluxKleinModel.ts";
 import { callHotshotXL } from "./models/hotshotXLModel.ts";
 import {
@@ -36,10 +38,10 @@ import {
 import { callIdeogramVectorAPI } from "./models/ideogramVectorModel.ts";
 import { callInferencePortImage } from "./models/inferencePortImageModel.ts";
 import { callKreaImageAPI } from "./models/kreaModel.ts";
+import { callMuseImageVercelAPI } from "./models/museImageVercelModel.ts";
 import {
     callOpenRouterFlux2MaxAPI,
     callOpenRouterFlux3API,
-    callOpenRouterFlux31API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
     callOpenRouterMaiImageAPI,
@@ -49,6 +51,7 @@ import {
     callOpenRouterRecraftFlashAPI,
     callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
+    callOpenRouterRiverflowAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
     callOpenRouterSeedreamProAPI,
@@ -72,7 +75,10 @@ import {
 } from "./models/seedreamReplicateModel.ts";
 import { callSeedreamVercelAPI } from "./models/seedreamVercelModel.ts";
 import { callStabilityImage } from "./models/stabilityImageModel.ts";
-import { callVercelGeminiImageAPI } from "./models/vercelGeminiImageModel.ts";
+import {
+    callVercelGeminiImageAPI,
+    isVercelGeminiImageRoute,
+} from "./models/vercelGeminiImageModel.ts";
 import {
     callNanoBanana3ImageAPI,
     callVertexAIGeminiImageAPI,
@@ -87,6 +93,10 @@ import {
     analyzeImageSafety,
     requireSafePrompt,
 } from "./utils/azureContentSafety.ts";
+import {
+    CONTENT_POLICY_ERROR_CODE,
+    CONTENT_POLICY_STATUS,
+} from "./utils/contentModeration.ts";
 import { falBillableUnits } from "./utils/falBillableUnits.ts";
 import { fetchUpstream } from "./utils/fetchUpstream.ts";
 import {
@@ -240,13 +250,13 @@ export const callSelfHostedServer = async (
             steps: steps,
         };
 
-        const { response, serverUrl, startedAt } =
+        const { response, serverUrl, routeUrl, startedAt } =
             await fetchFromWeightedServer(poolType, {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...(getImageEnv("PLN_GPU_TOKEN") && {
-                        "x-backend-token": getImageEnv("PLN_GPU_TOKEN"),
+                    ...(getGpuTokens()[0] && {
+                        "x-backend-token": getGpuTokens()[0],
                     }),
                 },
                 body: JSON.stringify(body),
@@ -293,7 +303,7 @@ export const callSelfHostedServer = async (
             // retrying another pool worker after a failed response-body read.
             throw new UpstreamError(502, {
                 message: `Image backend response failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-                requestUrl: new URL(`${serverUrl}/generate`),
+                requestUrl: new URL(`${routeUrl}/generate`),
                 upstreamStatus: response.status,
                 cause,
             });
@@ -567,7 +577,7 @@ async function callFalGPTImage(
         },
     );
     const units = falBillableUnits(response);
-    const result = (await response.json()) as {
+    const result = (JSON.parse((await response.text()) || "{}") ?? {}) as {
         images?: { url?: string; content_type?: string }[];
     };
     const image = result.images?.[0];
@@ -741,51 +751,42 @@ const callGPTImageWithEndpoint = async (
             // Process each image in the array
             for (let i = 0; i < imageUrls.length; i++) {
                 const imageUrl = imageUrls[i];
-                try {
-                    const { buffer: originalBuffer, mimeType } =
-                        await downloadUserImage(imageUrl);
+                const { buffer: originalBuffer, mimeType } =
+                    await downloadUserImage(imageUrl);
 
-                    // Resize large input images to reduce token costs
-                    // GPT Image 1.5 calculates input tokens as: (width × height) / 750
-                    // gpt-image-2 supports larger inputs up to 3840px
-                    const inputMaxDimension = config.modelName.startsWith(
-                        "gpt-image-2",
-                    )
-                        ? 3840
-                        : 1536;
-                    const buffer = await resizeInputImageForGptImage(
-                        originalBuffer,
-                        inputMaxDimension,
-                    );
+                // Resize large input images to reduce token costs
+                // GPT Image 1.5 calculates input tokens as: (width × height) / 750
+                // gpt-image-2 supports larger inputs up to 3840px
+                const inputMaxDimension = config.modelName.startsWith(
+                    "gpt-image-2",
+                )
+                    ? 3840
+                    : 1536;
+                const buffer = await resizeInputImageForGptImage(
+                    originalBuffer,
+                    inputMaxDimension,
+                );
 
-                    // Only check safety after we've successfully fetched the image
-                    logCloudflare(
-                        `Checking safety of input image ${i + 1}/${imageUrls.length}`,
-                    );
-                    const imageSafetyResult = await analyzeImageSafety(buffer);
+                // Only check safety after we've successfully fetched the image
+                logCloudflare(
+                    `Checking safety of input image ${i + 1}/${imageUrls.length}`,
+                );
+                const imageSafetyResult = await analyzeImageSafety(buffer);
 
-                    if (!imageSafetyResult.safe) {
-                        throw new Error(
-                            `Input image ${i + 1} contains unsafe content: ${imageSafetyResult.formattedViolations}`,
-                        );
-                    }
-
-                    // Use the image[] array notation as required by Azure OpenAI API
-                    // Create a Blob with explicit MIME type to avoid application/octet-stream
-                    const extension = `.${mimeType.split("/")[1]}`;
-                    const imageBlob = new Blob([bufferToUint8Array(buffer)], {
-                        type: mimeType,
+                if (!imageSafetyResult.safe) {
+                    throw new UpstreamError(CONTENT_POLICY_STATUS, {
+                        message: `Input image ${i + 1} contains unsafe content: ${imageSafetyResult.formattedViolations}`,
+                        errorCode: CONTENT_POLICY_ERROR_CODE,
                     });
-                    formData.append("image[]", imageBlob, `image${extension}`);
-                } catch (error) {
-                    // Preserve UpstreamError status (e.g. 400 from downloadUserImage);
-                    // wrap other errors as generic processing failures.
-                    logError(`Error processing image ${i + 1}`);
-                    if (error instanceof UpstreamError) throw error;
-                    throw new Error(
-                        `Failed to process image: ${error.message}`,
-                    );
                 }
+
+                // Use the image[] array notation as required by Azure OpenAI API
+                // Create a Blob with explicit MIME type to avoid application/octet-stream
+                const extension = `.${mimeType.split("/")[1]}`;
+                const imageBlob = new Blob([bufferToUint8Array(buffer)], {
+                    type: mimeType,
+                });
+                formData.append("image[]", imageBlob, `image${extension}`);
             }
         } catch (error) {
             logError("Error processing image for editing");
@@ -843,13 +844,18 @@ const callGPTImageWithEndpoint = async (
 
     await ensureUpstreamOk(response, endpoint);
 
-    const data = (await response.json()) as {
+    const data = (JSON.parse((await response.text()) || "{}") ?? {}) as {
         data?: Array<{ b64_json?: string }>;
         usage?: AzureGPTImageUsage;
     };
 
     if (!data.data?.[0]?.b64_json) {
-        throw new Error("Invalid response from GPT Image API");
+        throw new UpstreamError(502, {
+            message: "Invalid response from GPT Image API",
+            requestUrl: new URL(endpoint),
+            upstreamStatus: response.status,
+            upstreamHeaders: collectUpstreamHeaders(response.headers),
+        });
     }
 
     // Convert base64 to buffer
@@ -950,24 +956,27 @@ const generateImage = async (
         }
 
         case "google/gemini-nano-banana-3":
+        case "google/gemini-nano-banana-3:vercel":
         case "google/gemini-nano-banana-2.1":
         case "google/gemini-nano-banana-2.1:vercel":
         case "google/gemini-2.5-flash-image":
+        case "google/gemini-2.5-flash-image:vercel":
         case "google/gemini-3.1-flash-image":
+        case "google/gemini-3.1-flash-image:vercel":
         case "google/gemini-3.1-flash-lite-image":
-        case "google/gemini-3-pro-image": {
+        case "google/gemini-3.1-flash-lite-image:vercel":
+        case "google/gemini-3-pro-image":
+        case "google/gemini-3-pro-image:vercel": {
             try {
                 if (safeParams.safe) {
                     await requireSafePrompt(prompt);
                 }
 
-                if (safeParams.model === "google/gemini-nano-banana-3") {
-                    return callNanoBanana3ImageAPI(prompt, safeParams);
+                if (isVercelGeminiImageRoute(safeParams.model)) {
+                    return await callVercelGeminiImageAPI(prompt, safeParams);
                 }
-
-                return safeParams.model ===
-                    "google/gemini-nano-banana-2.1:vercel"
-                    ? await callVercelGeminiImageAPI(prompt, safeParams)
+                return safeParams.model === "google/gemini-nano-banana-3"
+                    ? await callNanoBanana3ImageAPI(prompt, safeParams)
                     : await callVertexAIGeminiImageAPI(prompt, safeParams);
             } catch (error) {
                 logError(
@@ -1030,11 +1039,14 @@ const generateImage = async (
         case "black-forest-labs/flux.2-max:openrouter":
             return await callOpenRouterFlux2MaxAPI(prompt, safeParams);
 
+        case "sourceful/riverflow-v2.7-pro":
+            return await callOpenRouterRiverflowAPI(prompt, safeParams);
+
         case "black-forest-labs/flux-3-image":
             return await callOpenRouterFlux3API(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image":
-            return await callOpenRouterFlux31API(prompt, safeParams);
+            return await callFlux31VercelAPI(prompt, safeParams);
 
         case "black-forest-labs/flux-3-1-image:fal":
             return await callFalFlux31Image(prompt, safeParams);
@@ -1089,7 +1101,11 @@ const generateImage = async (
 
         case "bytedance/seedream-5.0-lite:fal":
         case "black-forest-labs/flux.2-klein-4b:fal":
+        case "meta/muse-image-2":
             return await callFalFallbackImage(prompt, safeParams);
+
+        case "meta/muse-image-2:vercel":
+            return await callMuseImageVercelAPI(prompt, safeParams);
 
         case "bytedance-seed/seedream-5-5:openrouter":
             return await callOpenRouterSeedream55API(prompt, safeParams);

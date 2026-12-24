@@ -281,7 +281,7 @@ function buildServer(env, dependencies, reportUsage) {
     server.registerTool(
         "runFfmpeg",
         {
-            description: `Run native FFmpeg arguments against public HTTPS media and return an unlisted hosted resource link. Sources are available as input0, input1, and so on. Reference those exact names, include each needed -i argument, and omit ffmpeg, source URLs, and the output path. Example: ["-i", "input0", "-vf", "scale=1280:-2"]. Each input and output is limited to 100 MiB. Combined inputs must fit in ${MAX_INPUT_BYTES} bytes. Source downloads and processing share a deadline of ${FFMPEG_MAX_RUN_MS / 1000} seconds. Billed at $${FFMPEG_COST_PER_SECOND.toFixed(8)} per active second.`,
+            description: `Run native FFmpeg arguments against public HTTPS media and return an unlisted hosted resource link. Sources are available as input0, input1, and so on. Reference those exact names, include each needed -i argument, and omit ffmpeg, source URLs, and the output path. Example: ["-i", "input0", "-vf", "scale=1280:-2"]. drawtext can use the DejaVu fonts (font=Sans, Serif or Mono). Each input and output is limited to 100 MiB. Combined inputs must fit in ${MAX_INPUT_BYTES} bytes. Source downloads and processing share a deadline of ${FFMPEG_MAX_RUN_MS / 1000} seconds. Billed at $${FFMPEG_COST_PER_SECOND.toFixed(8)} per active second.`,
             inputSchema: z.object({
                 sources: z
                     .array(sourceUrl)

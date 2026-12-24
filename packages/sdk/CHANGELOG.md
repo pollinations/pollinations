@@ -2,6 +2,45 @@
 
 All notable changes to `@pollinations/sdk` will be documented in this file.
 
+## [5.1.0-alpha.64] - 2026-12-23
+
+### Fixed
+
+- `chat()`, `audio()` and `audioSpeech()` send `safe`, typed as `boolean | string` like the API (#23249 by @patbing).
+
+## [5.1.0-alpha.62] - 2026-12-22
+
+### Added
+- `safety` model category for the models served at `/v1/moderations`.
+
+## [5.1.0-alpha.61] - 2026-12-19
+
+### Fixed
+
+- `consumeOAuthCallback()` leaves a page's own `?code=` or `?error=` in the
+  URL when no login is pending and no `state` came back, instead of stripping
+  it and reporting an invalid state (#23468 by @patbing).
+
+## [5.1.0-alpha.60] - 2026-12-17
+
+### Fixed
+
+- `accountKeyUsage()` and `accountEarnings()` accept `format: "csv"`,
+  forward it, and return the CSV export as text; `getKeyUsage()` follows
+  suit (#23211 by @SvirepyiBambr).
+
+## [5.1.0-alpha.59] - 2026-12-16
+
+### Fixed
+
+- `realtimeUrl()` preserves `ws://` base URLs instead of rewriting them to `wss://` (#23066 by @Likemea).
+
+## [5.1.0-alpha.58] - 2026-12-15
+
+### Fixed
+
+- `PolliProvider` trims trailing slashes from `enterUrl` so `/authorize`, `/api/oauth/token`, and derived `apiBaseUrl` never contain double slashes (#23068 by @Likemea).
+
 ## [5.1.0-alpha.57] - 2026-12-15
 
 ### Fixed

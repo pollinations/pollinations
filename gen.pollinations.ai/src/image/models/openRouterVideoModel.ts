@@ -16,6 +16,7 @@ import {
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
 import { rejectVideoDownload, videoBody } from "../utils/videoBody.ts";
 import { fluxVideoAspectRatio } from "./fluxMaxVideoModel.ts";
+import { geminiOmniShape } from "./geminiOmniVideoModel.ts";
 
 const logOps = debug("pollinations:openrouter-video:ops");
 const logError = debug("pollinations:openrouter-video:error");
@@ -35,6 +36,16 @@ const SEEDANCE25_FLASH_ASPECT_RATIOS = [
 ] as const;
 const FLUX31_OPENROUTER_MODEL = "black-forest-labs/flux-3-1-video";
 const FLUX31_POLL_TIMEOUT_MS = 5 * 60 * 1000;
+const GEMINI_OMNI_MODEL = "google/gemini-omni-1.2-flash";
+const GEMINI_OMNI_POLL_TIMEOUT_MS = 10 * 60 * 1000;
+// Google's video tokens per output second (with audio). OpenRouter reports
+// only the charge, which equals these tokens at $12/M (verified 2026-12-18).
+const GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND = {
+    "360p": 1931,
+    "720p": 5792,
+    "1080p": 8688,
+    "4k": 17376,
+} as const;
 const GROK_VIDEO_15_LITE_MODEL = "x-ai/grok-imagine-video-1.5-lite";
 const POLL_INTERVAL_MS = 3000;
 const MAX_POLL_DELAY_MS = 30000;
@@ -220,36 +231,81 @@ export async function callHeyGenVideoAPI(
     };
 }
 
-export function seedanceFlashAspectRatio(params: ImageParams) {
-    return (
-        params.aspectRatio ??
-        (params.dimensionsExplicit
-            ? closestRatioLogSpace(
-                  params.width,
-                  params.height,
-                  SEEDANCE25_FLASH_ASPECT_RATIOS,
-              )
-            : "16:9")
-    );
+/**
+ * Seedance 2.5 Flash output shape. ByteDance edits keep the source video's
+ * ratio and length (adaptive, -1) and extensions keep its ratio. A reference
+ * video without a caller ratio or duration lets the model choose, as on
+ * Replicate's Seedance 2.5. No aspectRatio means ByteDance's default, adaptive.
+ */
+export function seedanceFlashShape(params: ImageParams) {
+    const task = params.task_type;
+    const callerShape =
+        !!params.aspectRatio ||
+        params.dimensionsExplicit ||
+        params.duration !== undefined;
+    if (task === "edit") return { duration: -1 };
+    if (
+        task === "extend" ||
+        (params.reference_videos?.length && !callerShape)
+    ) {
+        return { duration: params.duration ?? -1 };
+    }
+    return {
+        aspectRatio:
+            params.aspectRatio ??
+            (params.dimensionsExplicit
+                ? closestRatioLogSpace(
+                      params.width,
+                      params.height,
+                      SEEDANCE25_FLASH_ASPECT_RATIOS,
+                  )
+                : "16:9"),
+        duration: params.duration ?? 5,
+    };
 }
 
-export async function callOpenRouterSeedance25FlashAPI(
+/** Seedance 2.5 Flash, 2.6 and 2.6 Flash through OpenRouter's ByteDance endpoint. */
+export async function callOpenRouterSeedanceAPI(
     prompt: string,
     safeParams: ImageParams,
 ): Promise<StreamedVideoGenerationResult> {
-    const duration = safeParams.duration ?? 5;
+    const model = safeParams.model.replace(/:openrouter$/, "");
+    const task = safeParams.task_type;
+    const explicitTask = task && task !== "auto" ? task : undefined;
+    if (
+        explicitTask &&
+        (!model.startsWith("bytedance/seedance-2.6") ||
+            explicitTask === "reference")
+    ) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${model} on OpenRouter cannot select task_type=${explicitTask}.`,
+        });
+    }
+    const { aspectRatio, duration } = seedanceFlashShape(safeParams);
     const requestBody: Record<string, unknown> = {
-        model: SEEDANCE25_FLASH_MODEL,
+        model,
         prompt,
-        resolution: safeParams.resolution ?? "480p",
+        resolution:
+            safeParams.resolution ??
+            (model === SEEDANCE25_FLASH_MODEL ? "480p" : "720p"),
         duration,
         generate_audio: safeParams.audio ?? true,
-        provider: { only: ["seed"], allow_fallbacks: false },
+        provider: {
+            only: ["seed"],
+            allow_fallbacks: false,
+            ...(explicitTask && {
+                options: {
+                    seed: {
+                        parameters: { omni_reference_task_type: explicitTask },
+                    },
+                },
+            }),
+        },
     };
     if (safeParams.seed !== undefined && safeParams.seed !== -1) {
         requestBody.seed = safeParams.seed;
     }
-    requestBody.aspect_ratio = seedanceFlashAspectRatio(safeParams);
+    if (aspectRatio) requestBody.aspect_ratio = aspectRatio;
     if (safeParams.image.length > 0) {
         requestBody.frame_images = safeParams.image.map((url, index) => ({
             type: "image_url",
@@ -275,16 +331,18 @@ export async function callOpenRouterSeedance25FlashAPI(
         // Streaming opened the download before this check.
         rejectVideoDownload(
             response,
-            "OpenRouter Seedance 2.5 Flash returned invalid billing cost",
+            `OpenRouter ${model} returned invalid billing cost`,
         );
     }
+    // With -1 the model picks the length, and OpenRouter does not report it.
+    const seconds = Math.max(duration, 0);
     return {
         ...videoBody(response),
-        durationSeconds: duration,
+        durationSeconds: seconds,
         trackingData: {
             actualModel: safeParams.model,
             usage: {
-                completionVideoSeconds: duration,
+                ...(seconds && { completionVideoSeconds: seconds }),
                 ...(typeof completionTokens === "number" &&
                     completionTokens >= 0 &&
                     Number.isSafeInteger(completionTokens) && {
@@ -374,6 +432,71 @@ export async function callOpenRouterFlux31VideoAPI(
     };
 }
 
+/** Gemini Omni through OpenRouter's Google AI Studio endpoint. */
+export async function callOpenRouterGeminiOmniAPI(
+    prompt: string,
+    safeParams: ImageParams,
+): Promise<StreamedVideoGenerationResult> {
+    // AI Studio refuses uploaded video from OpenRouter's region (2026-12-18).
+    const task = safeParams.task_type;
+    if (
+        safeParams.reference_videos?.length ||
+        task === "edit" ||
+        task === "extend"
+    ) {
+        throw UpstreamError.fromProvider(502, {
+            message: "The Gemini Omni backup route cannot take uploaded video.",
+        });
+    }
+    const { duration, resolution, aspectRatio } = geminiOmniShape(safeParams);
+    const requestBody: Record<string, unknown> = {
+        model: GEMINI_OMNI_MODEL,
+        prompt,
+        resolution: resolution === "4k" ? "4K" : resolution,
+        aspect_ratio: aspectRatio,
+        duration,
+        seed: safeParams.seed,
+        provider: { only: ["google-ai-studio"], allow_fallbacks: false },
+    };
+    if (safeParams.image.length > 0) {
+        requestBody.frame_images = safeParams.image.map((url, index) => ({
+            type: "image_url",
+            image_url: { url },
+            frame_type: index === 0 ? "first_frame" : "last_frame",
+        }));
+    }
+    const references = openRouterInputReferences(safeParams);
+    if (references.length > 0) requestBody.input_references = references;
+
+    const { response, providerCost } = await generateOpenRouterVideo(
+        requestBody,
+        GEMINI_OMNI_POLL_TIMEOUT_MS,
+    );
+    if (
+        typeof providerCost !== "number" ||
+        !Number.isFinite(providerCost) ||
+        providerCost <= 0
+    ) {
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter Gemini Omni returned invalid billing cost",
+        );
+    }
+    return {
+        ...videoBody(response),
+        durationSeconds: duration,
+        trackingData: {
+            actualModel: safeParams.model,
+            usage: {
+                completionVideoTokens:
+                    duration * GEMINI_OMNI_VIDEO_TOKENS_PER_SECOND[resolution],
+            },
+            providerBilling: { units: providerCost, unitCost: 1.055 },
+        },
+    };
+}
+
 export function resolveGrokAspectRatio(
     safeParams: ImageParams,
 ): string | undefined {
@@ -417,6 +540,16 @@ export async function callOpenRouterGrokVideoAPI(
         requestBody,
         GROK_15_POLL_TIMEOUT_MS,
     );
+    if (
+        providerCost != null &&
+        (!Number.isFinite(providerCost) || providerCost < 0)
+    ) {
+        // Streaming opened the download before this check.
+        rejectVideoDownload(
+            response,
+            "OpenRouter returned invalid Grok Video billing cost",
+        );
+    }
 
     logOps("Grok Video Pro generation complete", {
         duration,
@@ -432,6 +565,14 @@ export async function callOpenRouterGrokVideoAPI(
                 ...(safeParams.image?.[0] ? { promptImageTokens: 1 } : {}),
                 completionVideoSeconds: duration,
             },
+            // OpenRouter bills by its own receipt (5-second minimum per
+            // clip, 1080p returned for a requested 720p), so settlement
+            // must follow usage.cost - not the requested duration re-priced
+            // through the registry sheet. Mirrors the HappyHorse/HeyGen
+            // handlers, including the 5.5% credit-purchase fee.
+            ...(providerCost != null && {
+                providerBilling: { units: providerCost, unitCost: 1.055 },
+            }),
         },
     };
 }

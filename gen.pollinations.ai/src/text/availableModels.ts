@@ -52,17 +52,50 @@ const inceptionEffort = remapReasoningEffort({
     xhigh: "high",
     max: "high",
 });
-const inceptionReasoning: TransformFn = (messages, options) => {
+// The OpenRouter-style reasoning object, for providers that read only
+// reasoning_effort.
+const reasoningAsEffort: TransformFn = (messages, options) => {
     const reasoning = options.reasoning as
         | { enabled?: boolean; effort?: string }
         | undefined;
-    return inceptionEffort(messages, {
-        ...options,
-        reasoning_effort:
-            options.reasoning_effort ??
-            (reasoning?.enabled === false ? "instant" : reasoning?.effort),
-    });
+    return {
+        messages,
+        options: {
+            ...options,
+            // Turning reasoning off wins over any level sent with it.
+            reasoning_effort:
+                reasoning?.enabled === false
+                    ? "none"
+                    : (options.reasoning_effort ?? reasoning?.effort),
+        },
+    };
 };
+const inceptionReasoning = pipe(reasoningAsEffort, inceptionEffort);
+// Alibaba gives Qwen3.7 `low` and `medium` fixed thinking budgets (8192 and
+// 32768 tokens) and answers 400 when the caller's token limit is not above
+// them, so size the budget from that limit, with OpenRouter's shares.
+const effortBudgetShare: Record<string, number> = { low: 0.2, medium: 0.5 };
+const alibabaQwen37Reasoning = pipe(
+    reasoningAsEffort,
+    fireworksThinking,
+    effortMaxToXhigh,
+    (messages, options) => {
+        const reasoning = options.reasoning as
+            | { max_tokens?: number }
+            | undefined;
+        const limit = options.max_tokens ?? options.max_completion_tokens;
+        const share = effortBudgetShare[options.reasoning_effort ?? ""];
+        const budget =
+            reasoning?.max_tokens ??
+            (limit && share
+                ? Math.max(1, Math.floor(limit * share))
+                : undefined);
+        return {
+            messages,
+            options: { ...options, thinking_budget: budget },
+        };
+    },
+);
 // Azure DeepSeek V4 accepts only none, high and max.
 const azureDeepSeekEffort = remapReasoningEffort({
     none: "none", // Preserve case-insensitive requests to disable reasoning.
@@ -186,7 +219,7 @@ const separateNovitaReasoning: TransformFn = (messages, options) => {
 };
 
 // Alibaba and DeepInfra Kimi reject (or garble) forced tool selection while
-// thinking is enabled.
+// thinking is enabled. DeepInfra DeepSeek V4 Pro ignores it.
 const forcedToolWithoutReasoning: TransformFn = (messages, options) => {
     const toolChoice = options.tool_choice;
     const forcesTool =
@@ -207,6 +240,20 @@ const toggleReasoningExceptForcedTools: TransformFn = async (
     const toggled = await fireworksThinking(messages, options);
     return forcedToolWithoutReasoning(toggled.messages, toggled.options);
 };
+
+// DeepInfra leaves DeepSeek V4 Pro's reasoning off unless a level is sent; its
+// other routes reason by default.
+const deepinfraDeepSeekReasoning = pipe(
+    reasoningAsEffort,
+    (messages, options) => ({
+        messages,
+        options: {
+            ...options,
+            reasoning_effort: options.reasoning_effort ?? "high",
+        },
+    }),
+    toggleReasoningExceptForcedTools,
+);
 
 // Perplexity's Agent API rejects penalties, and takes Sonar's search options
 // on its web_search tool instead of as request fields.
@@ -291,8 +338,8 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: maxToHigh,
     },
     {
-        name: "openai/gpt-5-nano:openai",
-        config: portkeyConfig["gpt-5-nano-openai"],
+        name: "openai/gpt-5-nano:openrouter:azure",
+        config: portkeyConfig["gpt-5-nano-openrouter"],
         transform: omitOpenAISampling,
         reasoningEffortMap: maxToHigh,
     },
@@ -528,7 +575,14 @@ const models: ModelDefinition[] = [
     },
     {
         name: "openai/gpt-6.3-astra",
-        config: portkeyConfig["gpt-6.3-astra-openai"],
+        config: portkeyConfig["gpt-6.3-astra"],
+        transform: omitOpenAISampling,
+        reasoningEffortMap: noneAndMinimalToLow,
+        useResponsesApi: true,
+    },
+    {
+        name: "openai/gpt-6.3-astra:aws",
+        config: portkeyConfig["gpt-6.3-astra-bedrock"],
         transform: omitOpenAISampling,
         reasoningEffortMap: noneAndMinimalToLow,
         useResponsesApi: true,
@@ -564,13 +618,6 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-6-luna",
         config: portkeyConfig["gpt-6-luna"],
-        transform: omitOpenAISampling,
-        reasoningEffortMap: minimalToLow,
-        useResponsesApi: true,
-    },
-    {
-        name: "openai/gpt-6-luna:classic",
-        config: portkeyConfig["gpt-6-luna-classic"],
         transform: omitOpenAISampling,
         reasoningEffortMap: minimalToLow,
         useResponsesApi: true,
@@ -623,12 +670,12 @@ const models: ModelDefinition[] = [
     },
     {
         name: "qwen/qwen3.7-plus",
-        config: portkeyConfig["qwen/qwen3.7-plus"],
-        transform: createReasoningEffortTransform("toggle"),
+        config: portkeyConfig["qwen3.7-plus-alibaba"],
+        transform: alibabaQwen37Reasoning,
     },
     {
-        name: "qwen/qwen3.7-plus:alibaba",
-        config: portkeyConfig["qwen3.7-plus-alibaba"],
+        name: "qwen/qwen3.7-plus:openrouter:alibaba",
+        config: portkeyConfig["qwen/qwen3.7-plus"],
         transform: createReasoningEffortTransform("toggle"),
     },
     {
@@ -711,17 +758,6 @@ const models: ModelDefinition[] = [
         transform: stripReasoning,
     },
     {
-        name: "qwen/qwen3-vl-235b-a22b-thinking",
-        config: portkeyConfig["qwen3-vl-235b-a22b-thinking"],
-        // Alibaba thinking-only model; strip "none" to preserve always-on reasoning.
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "stepfun/step-3.5-flash",
-        config: portkeyConfig["stepfun/step-3.5-flash"],
-        transform: mandatoryReasoning,
-    },
-    {
         name: "stepfun/step-3.7-flash",
         config: portkeyConfig["stepfun/step-3.7-flash"],
         transform: mandatoryReasoning,
@@ -742,16 +778,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "stepfun/step-5-preview",
-        config: portkeyConfig["stepfun/step-5-preview"],
-        transform: mandatoryReasoning,
-    },
-    {
-        name: "stepfun/step-5-preview:vercel",
-        config: portkeyConfig["stepfun/step-5-preview:vercel"],
-        transform: mandatoryReasoning,
-    },
-    {
         name: "mistralai/mistral-small-3.2",
         config: portkeyConfig["mistral-small-2503"],
         // Mistral rejects reasoning_effort with 400; strip it.
@@ -769,6 +795,14 @@ const models: ModelDefinition[] = [
     {
         name: "mistralai/mistral-small-4:openrouter",
         config: portkeyConfig["mistral-small-2603-openrouter"],
+    },
+    {
+        name: "mistralai/mistral-5-flash",
+        config: portkeyConfig["mistralai/mistral-5-flash"],
+    },
+    {
+        name: "mistralai/mistral-5-nano",
+        config: portkeyConfig["mistralai/mistral-5-nano"],
     },
     {
         name: "deepseek/deepseek-v4.1-flash-1017",
@@ -821,8 +855,13 @@ const models: ModelDefinition[] = [
     },
     {
         name: "deepseek/deepseek-v4-pro",
-        config: portkeyConfig["deepseek-v4-pro-openrouter-alibaba"],
-        transform: fireworksThinking,
+        config: portkeyConfig["deepseek-ai/DeepSeek-V4-Pro-0813"],
+        transform: deepinfraDeepSeekReasoning,
+    },
+    {
+        name: "deepseek/deepseek-v4-pro:vercel:alibaba",
+        config: portkeyConfig["deepseek/deepseek-v4-pro:vercel:alibaba"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
     },
     {
         name: "x-ai/grok-4.20",
@@ -873,13 +912,21 @@ const models: ModelDefinition[] = [
     {
         name: "openai/gpt-audio-mini",
         config: portkeyConfig["gpt-audio-mini-2025-12-15"],
-        // Audio models don't support reasoning_effort.
-        transform: pipe(audioDefaultsTransform, stripReasoning),
+        // Audio models don't support reasoning_effort; Azure rejects `stop` (#23146).
+        transform: pipe(
+            audioDefaultsTransform,
+            stripReasoning,
+            omitParameters("stop"),
+        ),
     },
     {
         name: "openai/gpt-audio-1.5",
         config: portkeyConfig["gpt-audio-1.5"],
-        transform: pipe(audioDefaultsTransform, stripReasoning),
+        transform: pipe(
+            audioDefaultsTransform,
+            stripReasoning,
+            omitParameters("stop"),
+        ),
     },
     {
         name: "openai/gpt-audio-mini:openai",
@@ -954,6 +1001,17 @@ const models: ModelDefinition[] = [
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
+        name: "anthropic/claude-sonnet-5.6",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6"],
+        // Reasoning is mandatory on this route and sampling params are rejected.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-sonnet-5.6:aws",
+        config: portkeyConfig["anthropic/claude-sonnet-5.6:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
         name: "anthropic/claude-opus-4.6",
         config: portkeyConfig["anthropic/claude-opus-4.6"],
         transform: pipe(claudeAdaptiveThinking, preferTemperature),
@@ -992,6 +1050,17 @@ const models: ModelDefinition[] = [
     {
         name: "anthropic/claude-opus-5.5:aws",
         config: portkeyConfig["anthropic/claude-opus-5.5:aws"],
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-opus-5.6",
+        config: portkeyConfig["anthropic/claude-opus-5.6"],
+        // Adaptive thinking is always enabled for this model.
+        transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
+    },
+    {
+        name: "anthropic/claude-opus-5.6:aws",
+        config: portkeyConfig["anthropic/claude-opus-5.6:aws"],
         transform: pipe(claudeAdaptiveThinking, omitClaudeSampling),
     },
     {
@@ -1120,6 +1189,33 @@ const models: ModelDefinition[] = [
         ),
     },
     {
+        name: "google/gemini-helium",
+        config: portkeyConfig["google/gemini-helium"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            mediaToVercelFiles,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:google",
+        config: portkeyConfig["google/gemini-helium:google"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            adaptGoogleSearchToolForVertex,
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
+        name: "google/gemini-helium:openrouter:vertex-global",
+        config: portkeyConfig["google/gemini-helium:openrouter:vertex-global"],
+        transform: pipe(
+            sanitizeToolSchemas,
+            createOpenRouterGoogleSearchTransform("exa"),
+            createGeminiThinkingTransform("v3-pro"),
+        ),
+    },
+    {
         name: "google/gemini-4-neon",
         config: portkeyConfig["google/gemini-4-neon"],
         transform: pipe(
@@ -1236,11 +1332,6 @@ const models: ModelDefinition[] = [
         ),
     },
     {
-        name: "vllm-sr/d3",
-        config: portkeyConfig["vllm-sr/d3"],
-        useSystemOneApi: true,
-    },
-    {
         name: "respan/span-01-lite",
         config: portkeyConfig["span-01-lite"],
         useSystemOneApi: true,
@@ -1253,6 +1344,16 @@ const models: ModelDefinition[] = [
     {
         name: "typesafe/jev-1.14:openrouter:typesafe",
         config: portkeyConfig["typesafe/jev-1.14:openrouter:typesafe"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16",
+        config: portkeyConfig["jev-1.16"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "typesafe/jev-1.16:openrouter:typesafe",
+        config: portkeyConfig["typesafe/jev-1.16:openrouter:typesafe"],
         useSystemOneApi: true,
     },
     {
@@ -1281,18 +1382,28 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
-        name: "perplexity/pplx-decider-v1.2",
-        config: portkeyConfig["pplx-decider-v1.2"],
+        name: "perplexity/pplx-decider-v1.3",
+        config: portkeyConfig["pplx-decider-v1.3"],
         useSystemOneApi: true,
     },
     {
-        name: "perplexity/pplx-decider-v1.2:perplexity",
-        config: portkeyConfig["perplexity/pplx-decider-v1.2:perplexity"],
+        name: "perplexity/pplx-decider-v1.3:perplexity",
+        config: portkeyConfig["perplexity/pplx-decider-v1.3:perplexity"],
         useSystemOneApi: true,
     },
     {
         name: "cloudflare/clef-2",
         config: portkeyConfig["cloudflare/clef-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "nace-ai/drex-max-v2",
+        config: portkeyConfig["nace-ai/drex-max-v2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "nace-ai/drex-max-v2:openrouter:deepinfra",
+        config: portkeyConfig["nace-ai/drex-max-v2:openrouter:deepinfra"],
         useSystemOneApi: true,
     },
     {
@@ -1400,6 +1511,18 @@ const models: ModelDefinition[] = [
         useSystemOneApi: true,
     },
     {
+        name: "google/gemini-decision-2",
+        config: portkeyConfig["google/gemini-decision-2"],
+        useSystemOneApi: true,
+    },
+    {
+        name: "google/gemini-decision-2:openrouter:vertex-global",
+        config: portkeyConfig[
+            "google/gemini-decision-2:openrouter:vertex-global"
+        ],
+        useSystemOneApi: true,
+    },
+    {
         name: "pollinations/midijourney",
         config: portkeyConfig["gpt-5.4-mini-chat"],
         transform: pipe(
@@ -1418,9 +1541,16 @@ const models: ModelDefinition[] = [
         reasoningEffortMap: maxToXhighAndMinimalToLow,
     },
     {
+        name: "perplexity/sonar:vercel",
+        config: portkeyConfig["perplexity/sonar:vercel"],
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
+        useResponsesApi: true,
+    },
+    {
         name: "perplexity/sonar",
         config: portkeyConfig["perplexity/sonar"],
-        transform: perplexityWebSearch,
+        // The stateless Responses adapter rejects `stop` (#22426).
+        transform: pipe(perplexityWebSearch, omitParameters("stop")),
         useResponsesApi: true,
     },
     {
@@ -1456,6 +1586,11 @@ const models: ModelDefinition[] = [
     {
         name: "moonshotai/kimi-k3.1-pro-highspeed",
         config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed"],
+        transform: pipe(reasoningAsEffort, fireworksThinking),
+    },
+    {
+        name: "moonshotai/kimi-k3.1-pro-highspeed:vercel",
+        config: portkeyConfig["moonshotai/kimi-k3.1-pro-highspeed:vercel"],
     },
     {
         name: "subquadratic/subq-savant-1.4",
@@ -1483,16 +1618,6 @@ const models: ModelDefinition[] = [
         transform: mandatoryReasoning,
     },
     {
-        name: "poolside/laguna-s-2.1",
-        config: portkeyConfig["poolside/laguna-s-2.1"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
-        name: "meituan/longcat-2.0",
-        config: portkeyConfig["meituan/longcat-2.0"],
-        transform: createReasoningEffortTransform("toggle"),
-    },
-    {
         name: "reflection/beam-1.0",
         config: portkeyConfig["reflection/beam-1.0"],
     },
@@ -1511,8 +1636,12 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
-        name: "tencent/hy4-preview",
-        config: portkeyConfig["tencent/hy4-preview"],
+        name: "tencent/hy4",
+        config: portkeyConfig["tencent/hy4"],
+    },
+    {
+        name: "tencent/hy4:deepinfra",
+        config: portkeyConfig["tencent/Hy4"],
     },
     {
         name: "upstage/solar-mini-4-5",
@@ -1546,6 +1675,11 @@ const models: ModelDefinition[] = [
         transform: fireworksThinkingWithoutCacheControl,
     },
     {
+        name: "nvidia/nemotron-3.5-lightning:classic",
+        config: portkeyConfig["nvidia/nemotron-3.5-lightning:classic"],
+        transform: fireworksThinkingWithoutCacheControl,
+    },
+    {
         name: "nvidia/nemotron-3.5-lightning:deepinfra",
         config: portkeyConfig["nvidia/NVIDIA-Nemotron-3.5-Lightning"],
         transform: fireworksThinkingWithoutCacheControl,
@@ -1559,10 +1693,6 @@ const models: ModelDefinition[] = [
         name: "nvidia/nemotron-3.5-super-vl:openrouter:together",
         config: portkeyConfig["nemotron-3.5-super-vl-openrouter-together"],
         transform: fireworksThinking,
-    },
-    {
-        name: "xiaomi/mimo-v2.5",
-        config: portkeyConfig["xiaomi/mimo-v2.5"],
     },
     {
         name: "xiaomi/mimo-v2.6-flash",
@@ -1746,6 +1876,14 @@ const models: ModelDefinition[] = [
         config: portkeyConfig["meta/muse-ember:openrouter"],
     },
     {
+        name: "meta/muse-ember-1.1",
+        config: portkeyConfig["meta/muse-ember-1.1"],
+    },
+    {
+        name: "meta/muse-ember-1.1:openrouter",
+        config: portkeyConfig["meta/muse-ember-1.1:openrouter"],
+    },
+    {
         name: "meta/muse-spark-1.2",
         config: portkeyConfig["meta/muse-spark-1.2"],
     },
@@ -1795,6 +1933,11 @@ const models: ModelDefinition[] = [
     {
         name: "meta/llama-4-maverick",
         config: portkeyConfig["Llama-4-Maverick-17B-128E-Instruct-FP8"],
+        transform: stripReasoning,
+    },
+    {
+        name: "meta/llama-4-maverick:openrouter:parasail-fp8",
+        config: portkeyConfig["meta/llama-4-maverick:openrouter:parasail-fp8"],
         transform: stripReasoning,
     },
     {

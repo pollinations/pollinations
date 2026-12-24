@@ -1,4 +1,4 @@
-import { UpstreamError } from "@shared/error.ts";
+import { typedContentRefusal, UpstreamError } from "@shared/error.ts";
 import { IMMUTABLE_CACHE_CONTROL } from "@shared/http/cache-control.ts";
 import { DEFAULT_IMAGE_MODEL } from "@shared/registry/image.ts";
 import { FALLBACK_TARGET_HEADER } from "@shared/registry/usage-headers.ts";
@@ -39,7 +39,7 @@ import {
     type StreamedVideoGenerationResult,
     type VideoGenerationResult,
 } from "./createAndReturnVideos.ts";
-import { getImageEnv, syncImageEnv } from "./env.ts";
+import { getGpuTokens, syncImageEnv } from "./env.ts";
 import { setKleinVpcBinding } from "./models/fluxKleinModel.ts";
 import {
     CommunityReferenceParamsSchema,
@@ -60,6 +60,7 @@ import {
     readImageDimensions,
 } from "./utils/imageDownload.ts";
 import { setImagesBinding } from "./utils/imageTransform.ts";
+import { runProviderAttempt } from "./utils/providerJob.ts";
 import { buildTrackingHeaders } from "./utils/trackingHeaders.ts";
 
 type ImageContext = Context<Env>;
@@ -112,8 +113,8 @@ const IMAGE_ENV_KEYS = [
 
 export function syncImageEnvironment(env: CloudflareBindings): void {
     syncImageEnv(env, IMAGE_ENV_KEYS);
-    setKleinVpcBinding(env.KLEIN_VPC);
-    setServerRegistryBinding(env.KV, env.ENVIRONMENT);
+    setKleinVpcBinding(env.KLEIN_VPC, env.GPU_BACKUP_ROUTES?.klein);
+    setServerRegistryBinding(env.KV, env.ENVIRONMENT, env.GPU_BACKUP_ROUTES);
     // The Workers test Images binding can return empty bodies; route tests cover provider flow, not CF transforms.
     setImagesBinding(env.ENVIRONMENT === "test" ? undefined : env.IMAGES);
 }
@@ -272,10 +273,13 @@ export function throwImageError(error: unknown): never {
               });
     // Explicit codes (including user-image failures) already define the public contract.
     if (upstream.errorCode) throw upstream;
-    const moderation = firstContentPolicyMessage([
-        providerErrorText(upstream.responseBody),
-        providerErrorText(upstream.message),
-    ]);
+    // OpenRouter's typed error class outranks the wording, as for text.
+    const moderation =
+        typedContentRefusal(upstream.responseBody) ??
+        firstContentPolicyMessage([
+            providerErrorText(upstream.responseBody),
+            providerErrorText(upstream.message),
+        ]) !== undefined;
     const status = moderation
         ? CONTENT_POLICY_STATUS
         : upstream.status === 422
@@ -329,6 +333,8 @@ async function generateMediaWithFallback(
     servedIndex: number;
 }> {
     const shouldFallback = (error: unknown, candidate: FallbackCandidate) => {
+        // A newer step owns the submitted job; this origin must not start another.
+        if (c.var.track?.detachedExecutionTracked) return false;
         if (
             candidate.definition?.provider === "azure" &&
             candidate.definition.publisher === "OpenAI"
@@ -343,8 +349,14 @@ async function generateMediaWithFallback(
         }
         return isRetryableFallbackError(error);
     };
+    const candidates = fallbackCandidates(c.var.model);
+    const resume = c.var.generationExecution?.providerJob;
+    const start = resume
+        ? candidates.findIndex((candidate) => candidate.id === resume.model)
+        : 0;
+    if (start < 0) throw new Error("Submitted model is no longer available");
     const { result, index } = await withModelFallback(
-        fallbackCandidates(c.var.model),
+        candidates.slice(start),
         async (attempt) => {
             let params = { ...safeParams, model: attempt.id };
             if (c.var.model.requested.includes(",") && attempt.entry) {
@@ -384,24 +396,36 @@ async function generateMediaWithFallback(
                 );
                 return { result: generated, params };
             }
-            if (isVideoModel(params.model)) {
-                const generated = await generateVideoResult(prompt, params);
-                if ("buffer" in generated) {
-                    assertNonEmptyMedia(generated.buffer, "Video provider");
-                }
-                return { result: generated, params };
-            }
-            const generated = await generateImageResult(c, prompt, params);
-            assertNonEmptyMedia(generated.buffer, "Image provider");
+            const video = isVideoModel(params.model);
+            const generated = await runProviderAttempt<
+                | ImageGenerationResult
+                | VideoGenerationResult
+                | StreamedVideoGenerationResult
+            >(c, attempt.id, () =>
+                video
+                    ? generateVideoResult(prompt, params)
+                    : generateImageResult(c, prompt, params),
+            );
+            if ("buffer" in generated)
+                assertNonEmptyMedia(
+                    generated.buffer,
+                    video ? "Video provider" : "Image provider",
+                );
             return { result: generated, params };
         },
         c.var.track?.attempts,
-        (attempt) => requireModelAttemptAccess(c, attempt),
+        async (attempt) => {
+            if (resume && attempt === candidates[start]) {
+                c.set("walletHold", resume.hold);
+                return;
+            }
+            await requireModelAttemptAccess(c, attempt);
+        },
         shouldFallback,
     );
     return {
         ...result,
-        servedIndex: index,
+        servedIndex: start + index,
     };
 }
 
@@ -564,10 +588,12 @@ async function isAuthorizedRegisterRequest(
     c: ImageContext,
     body: Record<string, unknown>,
 ): Promise<boolean> {
-    const expected = getImageEnv("PLN_GPU_TOKEN");
     const presented = extractRegisterToken(c, body);
-    if (!expected || !presented) return false;
-    return secretEquals(presented, expected);
+    if (!presented) return false;
+    const matches = await Promise.all(
+        getGpuTokens().map((token) => secretEquals(presented, token)),
+    );
+    return matches.includes(true);
 }
 
 export async function handleRegisterServer(c: ImageContext): Promise<Response> {
@@ -634,7 +660,23 @@ export async function handleRegisterServer(c: ImageContext): Promise<Response> {
         );
     }
 
-    await registerServer(url, typeParam);
+    let route: { directUrl: string; tunnelHealthy: boolean } | undefined;
+    if (body.directUrl !== undefined || body.tunnelHealthy !== undefined) {
+        if (
+            typeof body.directUrl !== "string" ||
+            typeof body.tunnelHealthy !== "boolean"
+        ) {
+            return c.json(
+                { success: false, message: "Invalid GPU route" },
+                400,
+            );
+        }
+        route = {
+            directUrl: body.directUrl,
+            tunnelHealthy: body.tunnelHealthy,
+        };
+    }
+    await registerServer(url, typeParam, route);
     return c.json({
         success: true,
         message: "Server registered successfully",

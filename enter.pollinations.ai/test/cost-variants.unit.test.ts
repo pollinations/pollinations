@@ -146,14 +146,14 @@ describe("long-context cost variants", () => {
         ).toBe("long_context");
     });
 
-    it("Qwen uses OpenRouter's inclusive 256K boundary", () => {
+    it("Qwen3.7 Plus uses Alibaba's exclusive 256K boundary and its fallback OpenRouter's inclusive one", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 255_999,
+                promptTextTokens: 256_000,
             }).costVariant,
         ).toBeUndefined();
         expect(
-            bill("qwen/qwen3.7-plus", {
+            bill("qwen/qwen3.7-plus:openrouter:alibaba", {
                 promptTextTokens: 256_000,
             }).costVariant,
         ).toBe("long_context");
@@ -269,6 +269,28 @@ describe("long-context cost variants", () => {
             expect(
                 bill("qwen/qwen3.7-flash", { promptTextTokens }).costVariant,
             ).toBe(expectedVariant);
+        },
+    );
+
+    it.each([
+        [256_000, false, undefined, 0.064],
+        [256_000, true, "explicit_cache", 0.032],
+        [256_001, false, "long_context", 0.192],
+        [256_001, true, "long_context_explicit_cache", 0.096],
+    ] as const)(
+        "Qwen3.7 Plus bills %s cached tokens (explicit: %s) from the %s sheet",
+        (promptCachedTokens, hasExplicitCacheHit, variant, rate) => {
+            const billing = fallbackBill(
+                "qwen/qwen3.7-plus",
+                "qwen/qwen3.7-plus",
+                { promptCachedTokens },
+                { hasExplicitCacheHit },
+            );
+            expect(billing.costVariant).toBe(variant);
+            expect(billing.price.totalPrice).toBeCloseTo(
+                (promptCachedTokens * rate) / 1e6,
+                7,
+            );
         },
     );
 
@@ -459,13 +481,13 @@ describe("long-context cost variants", () => {
     it("Qwen applies its advertised long-context sheet", () => {
         expect(
             bill("qwen/qwen3.7-plus", {
-                promptTextTokens: 256_000,
+                promptTextTokens: 256_001,
             }).priceDefinition,
         ).toMatchObject({
-            promptTextTokens: (0.6608 / 1e6) * 1.055,
-            promptCachedTokens: (0.1328 / 1e6) * 1.055,
-            promptCacheWriteTokens: (0.8256 / 1e6) * 1.055,
-            completionTextTokens: (2.6408 / 1e6) * 1.055,
+            promptTextTokens: 0.96 / 1e6,
+            promptCachedTokens: 0.192 / 1e6,
+            promptCacheWriteTokens: 1.2 / 1e6,
+            completionTextTokens: 3.84 / 1e6,
         });
     });
 
@@ -899,6 +921,8 @@ describe("selection safety and composition", () => {
             paidOnly: false,
             prices: communityEndpointPrices({
                 promptTextPrice: 1e-6,
+                promptCachedPrice: 1e-6,
+                promptCacheWritePrice: 1e-6,
                 completionTextPrice: 2e-6,
             }),
         };
@@ -917,6 +941,58 @@ describe("selection safety and composition", () => {
         ).toBe("costs more than this model");
     });
 
+    it("counts a fallback's unrated cached and cache-write tokens at its text rate", () => {
+        const primary = {
+            modality: "text" as const,
+            imagePricing: "request" as const,
+            paidOnly: false,
+            // Cached and cache-write prices default to an explicit 0.
+            prices: communityEndpointPrices({
+                promptTextPrice: 1e-6,
+                completionTextPrice: 2e-6,
+            }),
+        };
+        const target = fakeModel({
+            inputModalities: ["text"],
+            outputModalities: ["text"],
+            paidOnly: false,
+        });
+        expect(staticFallbackRejection(primary, target)).toBe(
+            "costs more than this model",
+        );
+        expect(
+            staticFallbackRejection(primary, {
+                ...target,
+                cost: { ...target.cost, promptCachedTokens: 0 },
+            }),
+        ).toBe("costs more than this model");
+        expect(
+            staticFallbackRejection(primary, {
+                ...target,
+                cost: {
+                    ...target.cost,
+                    promptCachedTokens: 0,
+                    promptCacheWriteTokens: 0,
+                },
+            }),
+        ).toBeNull();
+        // A primary that prices them at input covers the target's defaults.
+        expect(
+            staticFallbackRejection(
+                {
+                    ...primary,
+                    prices: communityEndpointPrices({
+                        promptTextPrice: 1e-6,
+                        promptCachedPrice: 1e-6,
+                        promptCacheWritePrice: 1e-6,
+                        completionTextPrice: 2e-6,
+                    }),
+                },
+                target,
+            ),
+        ).toBeNull();
+    });
+
     it("counts a vision fallback's unrated image tokens at its text rate", () => {
         const primary = {
             modality: "text" as const,
@@ -925,6 +1001,8 @@ describe("selection safety and composition", () => {
             // promptImagePrice defaults to an explicit 0.
             prices: communityEndpointPrices({
                 promptTextPrice: 1e-6,
+                promptCachedPrice: 1e-6,
+                promptCacheWritePrice: 1e-6,
                 completionTextPrice: 2e-6,
             }),
         };

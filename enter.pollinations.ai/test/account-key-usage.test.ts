@@ -69,6 +69,7 @@ describe("GET /api/account/key/usage", () => {
             secret: env.BETTER_AUTH_SECRET,
             parentApiKeyId: created.id,
             parentRequestId: crypto.randomUUID(),
+            managedAgentId: "agent-listing-id",
         });
         const res = await SELF.fetch(
             "http://localhost:3000/api/account/key/usage",

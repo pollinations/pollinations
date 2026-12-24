@@ -1,11 +1,13 @@
 #!/bin/bash
+# With GPU_DIRECT_URL, recheck Vast's public IP and VAST_TCP_PORT_8443
+# after each restart against DNS and the Origin Rule. See ../dreamshaper/README.md.
 # Provision FLUX.2 Klein on a single-GPU Vast SSH instance.
 #
 # Create a remotely managed Cloudflare Tunnel first. The gen Worker binds to
 # that tunnel through Workers VPC, so this host only needs the scoped tunnel
 # token; never copy a Cloudflare account certificate onto a rental host.
 #
-# Tested with pytorch/pytorch:2.5.1-cuda12.1-cudnn9-devel on an RTX 3090.
+# Use pytorch/pytorch:2.14.1-cuda12.6-cudnn9-runtime on a CUDA 12.6-capable host.
 #
 # Usage:
 #   PLN_GPU_TOKEN=... \
@@ -24,6 +26,7 @@ GIT_BRANCH="${GIT_BRANCH:-main}"
 VENV="${VENV:-/workspace/klein-venv}"
 CACHE_DIR="${CACHE_DIR:-/workspace/hf-cache}"
 TUNNEL_ENABLED="${TUNNEL_ENABLED:-false}"
+COMPILE_TRANSFORMER="${COMPILE_TRANSFORMER:-false}"
 TUNNEL_TOKEN_FILE="/root/.cloudflared_token"
 TUNNEL_ENABLED_FILE="/root/.cloudflared_tunnel_enabled"
 CLOUDFLARED_METRICS="127.0.0.1:20241"
@@ -40,8 +43,16 @@ if [ "$TUNNEL_ENABLED" = true ] && \
     exit 1
 fi
 
+# Refuse an old image before installing anything into an existing worker.
+python - <<'PYTHON'
+import torch
+
+if torch.version.cuda != "12.6" or not torch.cuda.is_available():
+    raise RuntimeError("Klein requires the CUDA 12.6 PyTorch image and a working GPU")
+PYTHON
+
 apt-get update -qq
-apt-get install -y -qq curl git screen python3-venv
+apt-get install -y -qq curl git screen python3-venv libglib2.0-0 libgl1
 
 if [ -n "$SKIP_CLONE" ]; then
     :
@@ -65,6 +76,8 @@ fi
 "$VENV/bin/pip" install -q --resume-retries 20 --timeout 60 --retries 10 \
     -r "$KLEIN_DIR/requirements.txt"
 
+"$VENV/bin/python" -c 'from diffusers import Flux2KleinPipeline'
+
 printf '%s' "$PLN_GPU_TOKEN" > /root/.pln_gpu_token
 if [ -n "${CLOUDFLARED_TUNNEL_TOKEN:-}" ]; then
     printf '%s' "$CLOUDFLARED_TUNNEL_TOKEN" > "$TUNNEL_TOKEN_FILE"
@@ -84,8 +97,10 @@ fi
 cat > /root/run-klein.sh <<EOF
 #!/bin/bash
 export PLN_GPU_TOKEN="\$(cat /root/.pln_gpu_token)"
+export GPU_DIRECT_URL=$(printf %q "${GPU_DIRECT_URL:-}")
 export HF_HUB_CACHE="$CACHE_DIR"
 export HF_XET_HIGH_PERFORMANCE=1
+export COMPILE_TRANSFORMER="$COMPILE_TRANSFORMER"
 cd "$KLEIN_DIR"
 exec "$VENV/bin/python" -u handler.py
 EOF

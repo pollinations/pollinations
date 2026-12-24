@@ -1313,7 +1313,6 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
             actualModel: "bytedance/seedream-4.5:openrouter",
             usage: {
                 completionImageTokens: 1,
-                totalTokenCount: 1,
             },
         });
     });

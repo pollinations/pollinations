@@ -671,6 +671,7 @@ describe("Seedream 4.5 via Vercel", () => {
         expect(body.files).toHaveLength(14);
         expect(body.size).toBe("2560x1440");
         const { usage, providerBilling } = trackingData;
+        const warn = vi.spyOn(console, "warn");
         for (const input of [undefined, { providerBilling }]) {
             expect(
                 calculateUsageBilling({
@@ -681,5 +682,7 @@ describe("Seedream 4.5 via Vercel", () => {
                 }).price.totalPrice,
             ).toBeCloseTo(0.04, 12);
         }
+        // Every reported usage field must have a rate.
+        expect(warn).not.toHaveBeenCalled();
     });
 });

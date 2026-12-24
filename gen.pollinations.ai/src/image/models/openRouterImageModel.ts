@@ -414,10 +414,7 @@ export async function callOpenRouterSeedreamProAPI(
         buffer: base64ToBuffer(encodedImage),
         trackingData: {
             actualModel: "bytedance/seedream-4.5:openrouter",
-            usage: {
-                completionImageTokens: 1,
-                totalTokenCount: 1,
-            },
+            usage: { completionImageTokens: 1 },
         },
     };
 }

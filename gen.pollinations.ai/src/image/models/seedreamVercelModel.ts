@@ -157,11 +157,14 @@ export async function callSeedream45VercelAPI(
             ? 4096 / Math.max(width, height)
             : 1;
     const fit = (side: number) => Math.round((side * scale) / 16) * 16;
-    return requestVercelSeedream(
+    const result = await requestVercelSeedream(
         "bytedance/seedream-4.5",
         prompt,
         params,
         images,
         `${fit(width)}x${fit(height)}`,
     );
+    // One flat rate per output image; references are free and have no rate.
+    result.trackingData.usage = { completionImageTokens: 1 };
+    return result;
 }

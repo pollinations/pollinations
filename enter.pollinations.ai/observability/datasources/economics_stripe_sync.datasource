@@ -1,7 +1,6 @@
 DESCRIPTION >
     Successful full-pagination collection receipts. Counts and coverage only; never financial totals or reconciliation state.
 
-TOKEN "operations_read" READ
 TOKEN "operations_ingest" READ
 TOKEN "operations_ingest" APPEND
 

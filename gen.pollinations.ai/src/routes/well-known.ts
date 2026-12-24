@@ -1,4 +1,5 @@
 import { OAUTH_SCOPES } from "@shared/auth/authorize-config.ts";
+import { sha256Hex } from "@shared/hash.ts";
 import { getPublicOrigin, siblingOrigin } from "@shared/public-origin.ts";
 import { MCP_SERVERS } from "@shared/registry/mcp.ts";
 import { Hono } from "hono";
@@ -29,16 +30,6 @@ const AGENT_SKILLS = [
     description:
         skill.markdown.match(/^description:\s*(.+)$/m)?.[1].trim() ?? "",
 }));
-
-async function sha256Hex(text: string): Promise<string> {
-    const hash = await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(text),
-    );
-    return [...new Uint8Array(hash)]
-        .map((byte) => byte.toString(16).padStart(2, "0"))
-        .join("");
-}
 
 // AI Catalog Level 2 (Discoverable Catalog) identifies the catalog operator.
 // The identifier is the operator domain; documentation follows the serving

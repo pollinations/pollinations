@@ -1,5 +1,6 @@
 import { createApiKeyForUser } from "@shared/auth/api-key-creation.ts";
 import { POLLEN_BILLING_PRECISION } from "@shared/billing/precision.ts";
+import { sha256Hex } from "@shared/hash.ts";
 import { getPollenPackByKey } from "@shared/pollen-packs.ts";
 import { decodePaymentSignatureHeader } from "@x402/core/http";
 import type { PaymentPayload } from "@x402/core/types";
@@ -41,13 +42,6 @@ async function encryptKey(key: string, secret: string): Promise<string> {
     return new CompactEncrypt(encoder.encode(key))
         .setProtectedHeader({ alg: "dir", enc: "A256GCM" })
         .encrypt(await encryptionKey(secret));
-}
-
-async function sha256Hex(text: string): Promise<string> {
-    const digest = await crypto.subtle.digest("SHA-256", encoder.encode(text));
-    return Array.from(new Uint8Array(digest), (byte) =>
-        byte.toString(16).padStart(2, "0"),
-    ).join("");
 }
 
 export async function paymentId(signature: string): Promise<string> {

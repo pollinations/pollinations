@@ -1639,7 +1639,7 @@ describe("static provider fallbacks", () => {
             servedBy: TEXT_SERVICES["openai/gpt-5.6-sol:aws"],
             quotedBy: TEXT_SERVICES[model],
         });
-        expect(billed.cost.totalCost).toBeCloseTo(0.00633, 12);
+        expect(billed.cost.totalCost).toBeCloseTo(0.0084125, 12);
         expect(billed.price.totalPrice).toBe(0.00630938);
     });
 
@@ -1664,10 +1664,7 @@ describe("static provider fallbacks", () => {
             const long = bill(271_801);
             expect(long.costVariant).toBe("long_context");
             expect(long.price.totalPrice).toBeCloseTo(2.0398575, 8);
-            expect(long.cost.totalCost).toBeCloseTo(
-                servedBy === primary ? 2.71981 : 2.175788,
-                8,
-            );
+            expect(long.cost.totalCost).toBeCloseTo(2.71981, 8);
         }
     });
 

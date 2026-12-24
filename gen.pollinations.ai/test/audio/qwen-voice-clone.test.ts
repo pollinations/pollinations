@@ -219,6 +219,63 @@ it.each([
     },
 );
 
+it.each([
+    ["reads short speech into memory", 1024, true],
+    ["streams very long speech", 100 * 1024 * 1024, false],
+])("%s", async (_, bytes, buffered) => {
+    const download = new Response(new Uint8Array([4, 5, 6]), {
+        headers: { "Content-Length": String(bytes) },
+    });
+    const arrayBuffer = vi.spyOn(download, "arrayBuffer");
+    mockAlibaba({ download: () => download });
+    const response = await generateQwenTts({
+        modelName: PLUS,
+        text: "Hello",
+        voice: "alloy",
+        responseFormat: "wav",
+        apiKey: "test",
+        log: { info: vi.fn() } as never,
+    });
+    expect(arrayBuffer).toHaveBeenCalledTimes(buffered ? 1 : 0);
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(
+        new Uint8Array([4, 5, 6]),
+    );
+});
+
+it("waits out rate limits instead of losing the cloned voice", async () => {
+    const calls: Record<string, number> = {};
+    const limitedOnce = (step: string, response: () => Response) => () => {
+        calls[step] = (calls[step] ?? 0) + 1;
+        return calls[step] === 1
+            ? new Response("busy", { status: 429 })
+            : response();
+    };
+    const { steps } = mockAlibaba({
+        query_voice: limitedOnce("query", () =>
+            Response.json({ output: { status: "OK" } }),
+        ),
+        speak: limitedOnce("speak", () =>
+            Response.json({
+                output: { audio: { url: AUDIO_URL } },
+                usage: USAGE,
+            }),
+        ),
+    });
+    const response = await generateQwenTts({
+        modelName: PLUS,
+        text: "Hello",
+        voice: "alloy",
+        responseFormat: "mp3",
+        referenceAudio: CLIP,
+        apiKey: "test",
+        log: { info: vi.fn() } as never,
+    });
+    expect(response.status).toBe(200);
+    expect(steps.filter((step) => step === "create_voice")).toHaveLength(1);
+    expect(calls).toEqual({ query: 2, speak: 2 });
+    expect(steps.at(-1)).toBe("delete_voice");
+}, 15_000);
+
 it("keeps the clip out of provider errors", async () => {
     mockAlibaba({
         create_voice: ({ input }) =>

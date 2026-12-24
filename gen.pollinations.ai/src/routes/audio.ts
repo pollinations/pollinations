@@ -87,7 +87,11 @@ import {
     type SimpleAudioQuery,
     urlOnlyBodyLimit,
 } from "./generation-handlers.ts";
-import { ensureCloneOk, withClonedVoice } from "./qwen-voice-clone.ts";
+import {
+    ensureCloneOk,
+    retryRateLimit,
+    withClonedVoice,
+} from "./qwen-voice-clone.ts";
 import {
     assertTranscriptionResponseFormat,
     buildTranscriptionResponse,
@@ -2172,6 +2176,8 @@ type QwenTtsConfig = {
     billsTokens?: boolean;
 };
 
+const QWEN_AUDIO_31_BUFFER_BYTES = 32 * 1024 * 1024;
+
 const QWEN_AUDIO_31_CONTENT_TYPES: Record<string, string> = {
     mp3: "audio/mpeg",
     opus: "audio/ogg",
@@ -2608,33 +2614,35 @@ export async function generateQwenTts(opts: {
     });
 
     const speak = async (voiceId: string): Promise<Response> => {
-        const rawResponse = await fetch(config.endpoint, {
-            method: "POST",
-            headers: {
-                Authorization: `Bearer ${apiKey}`,
-                "Content-Type": "application/json",
-            },
-            body: JSON.stringify({
-                model: config.modelId,
-                // Qwen-Audio names the field `instruction`.
-                ...(config.voices
-                    ? {
-                          input: {
-                              text,
-                              voice: voiceId,
-                              instruction: instructions,
-                              format: responseFormat,
-                              sample_rate: 24000,
-                          },
-                      }
-                    : {
-                          input: { text, voice: voiceId },
-                          parameters: instructions
-                              ? { instruction: instructions }
-                              : {},
-                      }),
+        const rawResponse = await retryRateLimit(() =>
+            fetch(config.endpoint, {
+                method: "POST",
+                headers: {
+                    Authorization: `Bearer ${apiKey}`,
+                    "Content-Type": "application/json",
+                },
+                body: JSON.stringify({
+                    model: config.modelId,
+                    // Qwen-Audio names the field `instruction`.
+                    ...(config.voices
+                        ? {
+                              input: {
+                                  text,
+                                  voice: voiceId,
+                                  instruction: instructions,
+                                  format: responseFormat,
+                                  sample_rate: 24000,
+                              },
+                          }
+                        : {
+                              input: { text, voice: voiceId },
+                              parameters: instructions
+                                  ? { instruction: instructions }
+                                  : {},
+                          }),
+                }),
             }),
-        });
+        );
         const response = referenceAudio
             ? await ensureCloneOk(rawResponse, config.endpoint, voiceId)
             : await ensureUpstreamOk(rawResponse, config.endpoint);
@@ -2681,7 +2689,12 @@ export async function generateQwenTts(opts: {
                 billedUsage,
             );
             // Read 3.1 audio here, so a broken download still bills its usage.
-            audio = config.voices
+            // Long uncompressed speech can pass 100 MB, more than a Worker can hold.
+            const buffers =
+                config.voices &&
+                Number(audioResponse.headers.get("content-length")) <=
+                    QWEN_AUDIO_31_BUFFER_BYTES;
+            audio = buffers
                 ? await audioResponse.arrayBuffer()
                 : audioResponse.body;
         } catch (cause) {

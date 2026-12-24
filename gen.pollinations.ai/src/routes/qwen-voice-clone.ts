@@ -9,6 +9,7 @@ const MAX_CLIP_BYTES = 10 * 1024 * 1024;
 // Voices were ready 15-25 seconds after creation in tests.
 const READY_TIMEOUT_MS = 90_000;
 const POLL_INTERVAL_MS = 2_000;
+const RATE_LIMIT_ATTEMPTS = 4;
 const DELETE_ATTEMPTS = 3;
 const DELETE_TIMEOUT_MS = 10_000;
 /** Marks our temporary voices; the provider allows 10 letters and digits. */
@@ -42,6 +43,19 @@ const deleteVoice = (apiKey: string, voiceId: string): Promise<number> =>
         () => 0,
     );
 
+/** The provider takes about 3 requests a second per model and refuses bursts. */
+export async function retryRateLimit(
+    send: () => Promise<Response>,
+): Promise<Response> {
+    for (let attempt = 1; ; attempt++) {
+        const response = await send();
+        if (response.status !== 429 || attempt === RATE_LIMIT_ATTEMPTS)
+            return response;
+        await response.body?.cancel();
+        await sleep((attempt + Math.random()) * 1000);
+    }
+}
+
 /** Provider errors are logged in full, so take the voice ID or clip out of them. */
 export async function ensureCloneOk(
     response: Response,
@@ -67,13 +81,15 @@ export async function withClonedVoice<T>(
 
     const audio = `data:${clip.type};base64,${arrayBufferToBase64(await clip.arrayBuffer())}`;
     const created = await ensureCloneOk(
-        await customize(apiKey, {
-            action: "create_voice",
-            target_model: targetModel,
-            prefix: VOICE_PREFIX,
-            max_prompt_audio_length: 20,
-            audio,
-        }),
+        await retryRateLimit(() =>
+            customize(apiKey, {
+                action: "create_voice",
+                target_model: targetModel,
+                prefix: VOICE_PREFIX,
+                max_prompt_audio_length: 20,
+                audio,
+            }),
+        ),
         CUSTOMIZATION_ENDPOINT,
         audio,
     );
@@ -90,10 +106,12 @@ export async function withClonedVoice<T>(
         const deadline = Date.now() + READY_TIMEOUT_MS;
         while (true) {
             const response = await ensureCloneOk(
-                await customize(apiKey, {
-                    action: "query_voice",
-                    voice_id: voiceId,
-                }),
+                await retryRateLimit(() =>
+                    customize(apiKey, {
+                        action: "query_voice",
+                        voice_id: voiceId,
+                    }),
+                ),
                 CUSTOMIZATION_ENDPOINT,
                 voiceId,
             );

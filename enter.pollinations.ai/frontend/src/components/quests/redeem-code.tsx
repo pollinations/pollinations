@@ -73,7 +73,8 @@ export function RedeemCode({ onRedeemed }: { onRedeemed: () => void }) {
                 <Button
                     type="submit"
                     intent="commit"
-                    disabled={redeeming || !code.trim()}
+                    disabled={!code.trim()}
+                    loading={redeeming}
                 >
                     {redeeming ? "Claiming…" : "Claim"}
                 </Button>

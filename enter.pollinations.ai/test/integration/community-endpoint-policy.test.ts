@@ -14,6 +14,7 @@ import {
     getRegistryModelDefinition,
     type ModelName,
 } from "@shared/registry/registry.ts";
+import { decryptSecret } from "@shared/secret-encryption.ts";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/d1";
 import { describe, expect, vi } from "vitest";
@@ -63,6 +64,22 @@ async function publishPendingModel(
 ): Promise<Record<string, unknown>> {
     await advancePendingPastDelay(id);
     return postModel(accountToken, `/${id}/update`, {});
+}
+
+async function savedEndpoint(id: string) {
+    const [row] = await drizzle(env.DB)
+        .select()
+        .from(schema.communityEndpoint)
+        .where(eq(schema.communityEndpoint.id, id));
+    const payload = parseListingPayload("proxy", row.payload);
+    if (!payload) throw new Error("Missing proxy payload");
+    return {
+        baseUrl: row.baseUrl,
+        token: await decryptSecret(
+            payload.bearerTokenCiphertext,
+            env.BETTER_AUTH_SECRET,
+        ),
+    };
 }
 
 describe("community endpoint configuration policy", () => {
@@ -379,6 +396,62 @@ describe("community endpoint configuration policy", () => {
         expect(await response.json()).toMatchObject({ type: "prompt_agent" });
     });
 
+    test("answers a taken agent or model name with 409 and the existing id", async ({
+        accountToken,
+    }) => {
+        const post = (url: string, body: Record<string, unknown>) =>
+            SELF.fetch(url, {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${accountToken}`,
+                },
+                body: JSON.stringify(body),
+            });
+        const agentsUrl = "http://localhost:3000/api/account/agents";
+        const agent = {
+            name: "taken-agent",
+            title: "Taken agent",
+            systemPrompt: "Answer briefly.",
+            baseModel: "openai",
+        };
+        const created = await post(agentsUrl, agent);
+        expect(created.status, await created.clone().text()).toBe(200);
+        const { id } = await created.json<{ id: string }>();
+
+        const duplicate = await post(agentsUrl, agent);
+        expect(duplicate.status).toBe(409);
+        const body = await duplicate.json<{
+            error: { code: string; message: string };
+        }>();
+        expect(body.error.code).toBe("CONFLICT");
+        expect(body.error.message).toContain("already registered");
+        expect(body.error.message).toContain(id);
+
+        const other = await post(agentsUrl, { ...agent, name: "other-agent" });
+        expect(other.status, await other.clone().text()).toBe(200);
+        const { id: otherId } = await other.json<{ id: string }>();
+        const renamed = await SELF.fetch(`${agentsUrl}/${otherId}`, {
+            method: "PATCH",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({ name: "taken-agent" }),
+        });
+        expect(renamed.status).toBe(409);
+        expect(await renamed.text()).toContain(id);
+
+        const endpointAgent = await post(`${endpointUrl}/endpoint-agents`, {
+            name: "taken-agent",
+            title: "Taken agent",
+            api: "responses",
+            url: "https://agent.example.com/responses",
+        });
+        expect(endpointAgent.status).toBe(409);
+        expect(await endpointAgent.text()).toContain(id);
+    });
+
     test("accepts descriptions up to the limit and names it when rejecting", async ({
         accountToken,
     }) => {
@@ -445,11 +518,18 @@ describe("community endpoint configuration policy", () => {
                     'filler-' || i, 'Filler', 'https://text.example.com/v1', 'filler'
              FROM n`,
         ).run();
-        const hundredth = await create(endpointUrl, {
-            ...model,
-            bearerToken: "t".repeat(4096),
-        });
-        expect(hundredth.status, await hundredth.clone().text()).toBe(200);
+        const contenders = await Promise.all(
+            ["token-limit-a", "token-limit-b"].map((name) =>
+                create(endpointUrl, {
+                    ...model,
+                    name,
+                    bearerToken: "t".repeat(4096),
+                }),
+            ),
+        );
+        expect(contenders.map((response) => response.status).sort()).toEqual([
+            200, 400,
+        ]);
 
         const overLimit = [
             await create(`${endpointUrl}/endpoint-agents`, {
@@ -491,7 +571,12 @@ describe("community endpoint configuration policy", () => {
             systemPrompt: "Answer briefly.",
         };
 
-        for (const baseModel of ["no-such/model-xyz", "flux"]) {
+        for (const baseModel of [
+            "no-such/model-xyz",
+            "flux",
+            "amazon/bedrock-guardrails",
+            "qwen/qwen3guard-gen-8b",
+        ]) {
             const rejected = await request("POST", "", {
                 ...agent,
                 baseModel,
@@ -586,6 +671,102 @@ describe("community endpoint configuration policy", () => {
                 paidOnly: false,
             }),
         ).toThrow("audio input is not supported for image models");
+    });
+
+    test.for([
+        {
+            modality: "text",
+            endpoint: (origin: string, path = "v1") => ({
+                api: "chat_completions",
+                url: `${origin}/${path}/chat/completions`,
+            }),
+        },
+        {
+            modality: "image",
+            endpoint: (origin: string, path = "v1") => ({
+                baseUrl: `${origin}/${path}`,
+            }),
+        },
+    ])(
+        "moves a $modality model to another origin only with a token",
+        async ({ modality, endpoint }, { accountToken }) => {
+            const id = (
+                await postModel(accountToken, "", {
+                    name: "moving-model",
+                    title: "Moving model",
+                    modality,
+                    ...endpoint("https://old.example.com"),
+                    bearerToken: "old-token",
+                })
+            ).id as string;
+            const original = await savedEndpoint(id);
+
+            for (const origin of [
+                "https://new.example.com",
+                "https://old.example.com:8443",
+            ]) {
+                const refused = await SELF.fetch(
+                    `${endpointUrl}/${id}/update`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                            Authorization: `Bearer ${accountToken}`,
+                        },
+                        body: JSON.stringify(endpoint(origin)),
+                    },
+                );
+                expect(refused.status).toBe(400);
+                expect(await refused.text()).toContain("requires bearerToken");
+                expect(await savedEndpoint(id)).toEqual(original);
+            }
+
+            await postModel(
+                accountToken,
+                `/${id}/update`,
+                endpoint("https://old.example.com", "v2"),
+            );
+            const samePlace = await savedEndpoint(id);
+            expect(samePlace.baseUrl).toContain("https://old.example.com/v2");
+            expect(samePlace.token).toBe(original.token);
+
+            await postModel(accountToken, `/${id}/update`, {
+                ...endpoint("https://new.example.com"),
+                bearerToken: "new-token",
+            });
+            const moved = await savedEndpoint(id);
+            expect(moved.baseUrl).toContain("https://new.example.com/v1");
+            expect(moved.token).toContain("new-token");
+        },
+    );
+
+    test("making a queued model private keeps its newest token", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const id = (
+            await postModel(accountToken, "", {
+                name: "queued-move",
+                title: "Queued move",
+                visibility: "public",
+                api: "chat_completions",
+                url: "https://old.example.com/v1/chat/completions",
+                bearerToken: "old-token",
+                promptTextPrice: 0.000002,
+            })
+        ).id as string;
+        await postModel(accountToken, `/${id}/update`, {
+            api: "chat_completions",
+            url: "https://new.example.com/v1/chat/completions",
+            bearerToken: "new-token",
+        });
+        await postModel(accountToken, `/${id}/update`, {
+            visibility: "private",
+        });
+
+        const saved = await savedEndpoint(id);
+        expect(saved.baseUrl).toContain("https://new.example.com/");
+        expect(saved.token).toContain("new-token");
     });
 
     test("derives image pricing transitions and private visibility", async ({
@@ -802,6 +983,63 @@ describe("community endpoint configuration policy", () => {
         });
         expect(cheaper.status).toBe(400);
         expect(await cheaper.text()).toContain("costs more than this model");
+    });
+
+    test("offers and saves a safety model that chats as a text fallback, not one that only moderates", async ({
+        accountToken,
+    }) => {
+        await approveCommunityModels();
+        const qwen = "qwen/qwen3guard-gen-8b";
+        const guardrails = "amazon/bedrock-guardrails";
+        const model = {
+            visibility: "public",
+            api: "chat_completions",
+            url: "https://text.example.com/v1/chat/completions",
+            bearerToken: "test-provider-token",
+            paidOnly: true,
+            ...Object.fromEntries(
+                communityEndpointPriceFieldsForModality("text").map((field) => [
+                    field.key,
+                    MAX_COMMUNITY_PRICE_PER_TOKEN,
+                ]),
+            ),
+        };
+        const primary = await postModel(accountToken, "", {
+            ...model,
+            name: "primary-with-safety-fallback",
+            title: "Primary with a safety fallback",
+            fallbacks: [qwen],
+        });
+        const published = await publishPendingModel(
+            accountToken,
+            primary.id as string,
+        );
+        expect(published.fallbacks).toEqual([qwen]);
+        const response = await SELF.fetch(
+            `${endpointUrl}/${primary.id as string}/fallback-candidates`,
+            { headers: { Authorization: `Bearer ${accountToken}` } },
+        );
+        const candidates = await response.json<{ data: string[] }>();
+        expect(candidates.data).toContain(qwen);
+        expect(candidates.data).not.toContain(guardrails);
+
+        const rejected = await SELF.fetch(endpointUrl, {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${accountToken}`,
+            },
+            body: JSON.stringify({
+                ...model,
+                name: "primary-with-guardrails-fallback",
+                title: "Primary with a Guardrails fallback",
+                fallbacks: [guardrails],
+            }),
+        });
+        expect(rejected.status).toBe(400);
+        expect(await rejected.text()).toContain(
+            "cannot serve this model's text requests",
+        );
     });
 
     test("clears advertised metadata without rewriting payload for listing-only changes", async ({

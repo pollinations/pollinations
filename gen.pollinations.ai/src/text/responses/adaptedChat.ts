@@ -101,7 +101,7 @@ function chatContent(content: unknown): string | JsonObject[] {
         : parts;
 }
 
-function chatMessages(request: CreateResponseRequest): ChatMessage[] {
+export function chatMessages(request: CreateResponseRequest): ChatMessage[] {
     const messages: ChatMessage[] = request.instructions
         ? [{ role: "system", content: request.instructions }]
         : [];
@@ -140,10 +140,9 @@ function chatMessages(request: CreateResponseRequest): ChatMessage[] {
             // Chat keeps one turn's text and parallel calls in one message.
             const previous = messages.at(-1);
             if (previous?.role === "assistant") {
-                previous.tool_calls = [
-                    ...(previous.tool_calls ?? []),
-                    toolCall,
-                ];
+                // Append in place: copying the array per call is quadratic.
+                previous.tool_calls ??= [];
+                previous.tool_calls.push(toolCall);
             } else {
                 messages.push({
                     role: "assistant",
@@ -249,7 +248,7 @@ export function responsesToChatRequest(
             "include",
         );
     }
-    const effort = request.reasoning?.effort;
+    const { effort, enabled, max_tokens } = request.reasoning ?? {};
     const format = chatResponseFormat(request.text?.format);
     const user = request.safety_identifier ?? request.user;
     const optional = {
@@ -259,6 +258,11 @@ export function responsesToChatRequest(
         frequency_penalty: request.frequency_penalty,
         presence_penalty: request.presence_penalty,
         reasoning_effort: typeof effort === "string" ? effort : undefined,
+        // OpenRouter-style controls, forwarded only when the caller sets them.
+        reasoning:
+            enabled == null && max_tokens == null
+                ? undefined
+                : { enabled, max_tokens },
         response_format: format,
         tool_choice:
             request.tool_choice === undefined
@@ -564,7 +568,7 @@ function isIncomplete(finishReason: string | null | undefined): boolean {
     return finishReason === "length" || finishReason === "content_filter";
 }
 
-function messageText(content: unknown): string | undefined {
+export function messageText(content: unknown): string | undefined {
     if (typeof content === "string") return content;
     if (!Array.isArray(content)) return undefined;
     return content
@@ -854,7 +858,7 @@ export function chatStreamToResponsesStream(
                 delta.reasoning ??
                 thinkingText(delta.content_blocks, "delta"),
         );
-        output.delta("text", delta.content);
+        output.delta("text", messageText(delta.content));
         output.annotations(delta.annotations);
         output.delta("refusal", delta.refusal);
         for (const call of delta.tool_calls ?? []) {

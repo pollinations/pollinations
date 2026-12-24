@@ -1,13 +1,13 @@
-import { UpstreamError } from "@shared/error.ts";
+import { UpstreamError, upstreamRequestId } from "@shared/error.ts";
 import { getImageEnv } from "../env.ts";
 import { sleep } from "../util.ts";
 import { fetchUpstream } from "./fetchUpstream.ts";
 
 const origin = "https://myceli-prod-img-2-eastus2.services.ai.azure.com";
 
-export function fetchFalVideo(url: string, errorLabel: string) {
-    return fetchUpstream(
-        url,
+// The finished job is already billed, so a failed download retries twice.
+export async function fetchFalVideo(url: string, errorLabel: string) {
+    const init =
         new URL(url).origin === origin
             ? {
                   headers: {
@@ -16,11 +16,23 @@ export function fetchFalVideo(url: string, errorLabel: string) {
                               "AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY",
                           ) ?? "",
                   },
-                  redirect: "manual",
+                  redirect: "manual" as const,
                   errorLabel,
               }
-            : { errorLabel },
-    );
+            : { errorLabel };
+    for (let attempt = 0; ; attempt++) {
+        try {
+            return await fetchUpstream(url, init);
+        } catch (error) {
+            if (
+                attempt >= 2 ||
+                !(error instanceof UpstreamError) ||
+                error.status < 500
+            )
+                throw error;
+            await sleep(1000);
+        }
+    }
 }
 
 export async function runAzureFalVideo(
@@ -28,7 +40,7 @@ export async function runAzureFalVideo(
     queue: string,
     operation: string,
     input: Record<string, unknown>,
-): Promise<Response> {
+): Promise<{ response: Response; requestId?: string }> {
     const base = `${origin}/providers/falai/v1/${queue}`;
     const key = getImageEnv("AZURE_MYCELI_PROD_IMG_2_EASTUS2_API_KEY");
     if (!key)
@@ -66,10 +78,11 @@ export async function runAzureFalVideo(
         }
         await sleep(3000);
     }
-    const result = await fetchUpstream(resultUrl, {
+    const response = await fetchUpstream(resultUrl, {
         headers,
         redirect: "manual",
         errorLabel: "Azure fal video result fetch failed",
     });
-    return result;
+    // The submission is the generation; polls and the result fetch are reads.
+    return { response, requestId: upstreamRequestId(submission.headers) };
 }

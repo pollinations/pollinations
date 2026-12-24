@@ -7,13 +7,16 @@ import sys
 import tempfile
 import unittest
 from datetime import UTC, datetime, timedelta
+from fnmatch import fnmatchcase
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
 import requests
+import yaml
 
 sys.path.insert(0, str(Path(__file__).parent))
+import common
 import deliver
 import deploy_posts
 import posts
@@ -88,17 +91,17 @@ class NotesAndIndexTest(unittest.TestCase):
 
     def test_a_note_is_read_from_the_pr_its_diff_and_the_dev_board(self):
         def item(project, area):
-            return {"project": {"id": project}, "area": {"name": area}, "type": {"name": "Feature"},
-                    "source": {"name": "Team"}}
+            return {"project": {"id": project}, "area": {"name": area}, "source": {"name": "Team"}}
         node = {"number": 7, "title": "Add a model", "url": "https://github.com/example/repo/pull/7",
                 "body": "| `old/model` | RETIRE | Availability | Available | Retired | 2026-12-01 |",
                 "mergedAt": "2026-10-14T10:00:00Z", "baseRefName": "main", "headRefName": "auto/app-42-thing",
-                "author": {"login": "someone"}, "labels": {"nodes": [{"name": "chore"}]},
+                "author": {"login": "someone"}, "authorAssociation": "MEMBER", "labels": {"nodes": [{"name": "chore"}]},
                 "mergeCommit": {"oid": "after", "parents": {"nodes": [{"oid": "before"}]}},
                 "projectItems": {"nodes": [item("PVT_other", "Wrong"), item(prs.DEV_PROJECT_ID, "Models")]}}
         reply = {"summary": "Adds a model.", "category": "feature", "importance": "major",
                  "user_facing": False, "keywords": ["models"], "publish_tier": "daily", "image_prompt": "Bee"}
-        files = ("  modified: APIDOCS.md (+1/-1)", ["APIDOCS.md", "operations/app-management/app.json"])
+        files = ("  modified: APIDOCS.md (+1/-1)",
+                 ["APIDOCS.md", "operations/app-management/app.json", "shared/registry/text.ts"])
         docs = {"before": "#### `GET` `/a` — A\n", "after": "#### `GET` `/b` — B\n"}
         catalog = [{"name": "old/model", "title": "Old model", "category": "text"}]
         with tempfile.TemporaryDirectory() as directory:
@@ -112,13 +115,13 @@ class NotesAndIndexTest(unittest.TestCase):
                  patch("prs.file_at", side_effect=lambda repository, ref, path: docs[ref]), \
                  patch("prs.get_repo_root", return_value=directory):
                 note = prs.note(node, "test", "test", "example/repo", catalog)
-                self.assertIn("Area: Models · Type: Feature · Source: Team", writer.call_args.args[1])
+                self.assertIn("Area: Models · Source: Team", writer.call_args.args[1])
                 with patch("prs.call_pollinations_api", return_value="{}"), \
                      self.assertRaisesRegex(SystemExit, "no summary"):
                     prs.note(node, "test", "test", "example/repo", catalog)
-        self.assertEqual({k: note[k] for k in ("pr_number", "author", "area", "type", "source", "summary")},
-                         {"pr_number": 7, "author": "someone", "area": "Models", "type": "Feature",
-                          "source": "Team", "summary": "Adds a model."})
+        self.assertEqual({k: note[k] for k in ("pr_number", "author", "area", "source", "summary")},
+                         {"pr_number": 7, "author": "someone", "area": "Models", "source": "Team", "summary": "Adds a model."})
+        self.assertNotIn("type", note)
         self.assertEqual(note["publish_tier"], "discord_only")  # a chore no user sees
         self.assertEqual((note["app_name"], note["app_url"]), ("Thing", "https://thing.example"))
         self.assertEqual([(e["action"], e["endpoint"]) for e in note["api_changes"]],
@@ -131,7 +134,7 @@ class NotesAndIndexTest(unittest.TestCase):
         pr = {**note(1, "2026-10-07T00:00:00Z"), "app_name": "Example app", "app_url": "https://example.com/app",
               "api_changes": [{"endpoint": "GET /secret-detail"}]}
         daily = daily_summary_input([pr], "2026-10-07")
-        for fact in ("Change 1 ships.", '"area": "Models"', '"type": "Feature"', '"source": "Team"'):
+        for fact in ("Change 1 ships.", '"area": "Models"', '"source": "Team"'):
             self.assertIn(fact, daily)
         self.assertEqual(daily.count("https://example.com/app"), 1)
         self.assertNotIn("secret-detail", daily)  # API changes reach Enter, not the posts
@@ -176,6 +179,44 @@ class NotesAndIndexTest(unittest.TestCase):
                          [("priced", "UPDATE", "2026-09-30"), ("gone", "RETIRE", "2026-10-01")])
         self.assertEqual(entries[0]["changes"], {"pricing": {"before": {"a": "1"}, "after": {"a": "2"}}})
         self.assertNotIn("pr", entries[0])  # a record change has no PR
+
+    def test_unspecified_reference_limit_is_not_a_lost_capability(self):
+        model = {"name": "clip", "video_capabilities": ["start_frame", "reference_images"]}
+        limited = {**model, "max_reference_images": 2}
+        for unknown in (model, {**model, "max_reference_images": None}):
+            self.assertEqual(model_changes([limited], [unknown], "day"), [])
+            self.assertEqual(model_posts.updates(limited, unknown), [])
+            event, = model_changes([unknown], [limited], "day")
+            self.assertEqual(event["changes"]["max_reference_images"]["after"], 2)
+        changed = {**model, "paid_only": True}
+        event, = model_changes([limited], [changed], "day")
+        self.assertEqual(set(event["changes"]), {"paid_only"})
+        self.assertEqual(model_posts.updates(limited, changed), ["🔵 Now 💳 Paid"])
+        removed = {**model, "video_capabilities": ["start_frame"]}
+        self.assertIn("Video features removed", " ".join(model_posts.updates(limited, removed)))
+        zero = {**model, "max_reference_images": 0}
+        event, = model_changes([limited], [zero], "day")
+        self.assertEqual(event["changes"]["max_reference_images"], {"before": 2, "after": 0})
+        self.assertEqual(model_posts.updates(limited, zero), ["🔵 Reference images: 2 → 0"])
+
+    def test_video_feature_loss_reaches_enter_even_without_a_previous_limit(self):
+        clip = {"name": "clip", "video_capabilities": ["start_frame", "reference_images"]}
+        frames_only = {**clip, "video_capabilities": ["start_frame"]}
+        for before in (clip, {**clip, "max_reference_images": 9}):
+            snapshots = [("2026-12-16", {"video": [before]}), ("2026-12-17", {"video": [frames_only]})]
+            entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-17")
+            self.assertEqual(entry["changes"], {"capabilities": {
+                "before": ["reference_images", "start_frame"], "after": ["start_frame"]}})
+
+    def test_video_feature_order_is_quiet_and_other_features_survive(self):
+        clip = {"name": "clip", "capabilities": ["tools"], "video_capabilities": ["start_frame", "reference_images"]}
+        reordered = {**clip, "video_capabilities": ["reference_images", "start_frame"]}
+        updated = {**clip, "capabilities": ["reasoning"], "video_capabilities": ["start_frame"]}
+        snapshots = [("2026-12-16", {"video": [clip]}), ("2026-12-17", {"video": [reordered]}),
+                     ("2026-12-18", {"video": [updated]})]
+        entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-18")
+        self.assertEqual(entry["changes"]["capabilities"], {
+            "before": ["reference_images", "start_frame", "tools"], "after": ["reasoning", "start_frame"]})
 
     def test_index_follows_models_into_a_category_split_off_a_recorded_one(self):
         decider = {"name": "decider", "title": "Decider", "category": "text", "pricing": {"a": "1"}}
@@ -308,6 +349,19 @@ class NotesAndIndexTest(unittest.TestCase):
         cancel = {**pr, "body": "| `x-ai/grok-imagine` | RETIRE | Availability | Retiring | Available | Cancelled |"}
         self.assertEqual(announced_retirements(cancel, catalog)[0]["effective_status"], "cancelled")
 
+    def test_only_the_teams_registry_prs_announce_retirements(self):
+        registry, docs = ["shared/registry/text.ts"], ["README.md"]
+        for node, files, announces in (
+            ({"authorAssociation": "MEMBER"}, registry, True),
+            # GitHub lists some of the team as Contributor; their ID still counts.
+            ({"authorAssociation": "CONTRIBUTOR", "author": {"login": "ElliotEtag", "databaseId": 36901823}}, registry, True),
+            ({"authorAssociation": "CONTRIBUTOR", "author": {"login": "someone", "databaseId": 1}}, registry, False),
+            ({"authorAssociation": "NONE", "author": None}, registry, False),
+            ({"authorAssociation": "MEMBER"}, docs, False),
+        ):
+            with self.subTest(node=node, files=files):
+                self.assertEqual(prs.announces_retirements(node, files), announces)
+
     def test_index_keeps_the_latest_announcement_until_the_model_is_removed(self):
         def announcing(number, merged_at, *announcements):
             return {"pr_number": number, "merged_at": merged_at, "announcements": list(announcements),
@@ -342,6 +396,10 @@ class NotesAndIndexTest(unittest.TestCase):
         self.assertEqual(len(daily_entries(summaries, "2026-09-11")), 10)
         self.assertEqual(daily_entries(summaries, "2026-09-11")[0]["title"], "Item 12")
         self.assertEqual(len(daily_entries(summaries, "2026-09-01")), 12)
+        # An announced change leads from the day it starts; a same-day item keeps its place after the daily's.
+        upcoming = [{"date": "2026-09-20", "title": "Fee"}, {"date": "2026-09-12", "title": "Same day"}]
+        self.assertEqual([item["title"] for item in daily_entries(summaries, "2026-09-11", upcoming)][:3],
+                         ["Fee", "Item 12", "Same day"])
         with tempfile.TemporaryDirectory() as directory:
             news = Path(directory)
             (news / "data/summaries/daily").mkdir(parents=True)
@@ -376,7 +434,7 @@ class NotesAndIndexTest(unittest.TestCase):
 
 
 EMPTY_CATALOG = {"text": [], "image": [], "video": [], "audio": [], "embeddings": [], "3d": [], "realtime": [],
-                 "decision": []}
+                 "decision": [], "safety": []}
 
 # One reply carrying every field any post reads.
 REPLY = {
@@ -394,7 +452,7 @@ REPLY = {
 def note(number, merged_at, tier="daily"):
     return {"pr_number": number, "title": f"PR {number}", "author": "someone", "merged_at": merged_at,
             "url": f"https://github.com/pollinations/pollinations/pull/{number}", "labels": [],
-            "area": "Models", "type": "Feature", "source": "Team", "category": "feature", "user_facing": True,
+            "area": "Models", "source": "Team", "category": "feature", "user_facing": True,
             "publish_tier": tier, "importance": "major", "summary": f"Change {number} ships. Ünïcode ✓",
             "keywords": ["models"]}
 
@@ -402,9 +460,9 @@ def note(number, merged_at, tier="daily"):
 class ReadmeTest(unittest.TestCase):
     def test_the_readme_lists_the_10_newest_daily_items_but_apps_with_badge_date_and_text(self):
         items = [{"date": "2026-10-06", "emoji": "🎵", "title": f"Item {n}", "kind": "model",
-                       "text": f"Try it. [Open it](https://example.com/{n})."} for n in range(14)]
+                       "text": f"Try it. [Open it](https://pollinations.ai/{n})."} for n in range(14)]
         items[1] = {"date": "2026-10-16", "title": "No link", "text": "Plain.", "kind": "product"}
-        items[2] = {**items[2], "kind": "api", "text": "Use [the store](https://example.com/s) now."}
+        items[2] = {**items[2], "kind": "api", "text": "Use [the store](https://pollinations.ai/s) now."}
         items[3] = {**items[3], "kind": "app"}
         del items[4]["kind"]
         with tempfile.TemporaryDirectory() as directory:
@@ -418,12 +476,38 @@ class ReadmeTest(unittest.TestCase):
         badge = '<img src="https://img.shields.io/badge/{}?style=flat-square" alt="{}" align="top">'.format
         self.assertEqual(len(lines), 10)
         self.assertEqual(lines[:4], [
-            f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://example.com/0) <sub>Oct 6</sub><br>Try it.",
+            f"- [{badge('Model-8b5cf6', 'Model')} **Item 0**](https://pollinations.ai/0) <sub>Oct 6</sub><br>Try it.",
             f"- {badge('Feature-f59e0b', 'Feature')} **No link** <sub>Oct 16</sub><br>Plain.",
-            f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://example.com/s) <sub>Oct 6</sub>"
-            "<br>Use [the store](https://example.com/s) now.",
-            f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://example.com/5) <sub>Oct 6</sub><br>Try it."])
+            f"- [{badge('API-0ea5e9', 'API')} **Item 2**](https://pollinations.ai/s) <sub>Oct 6</sub>"
+            "<br>Use &#91;the store&#93;(https:&#47;&#47;pollinations.ai/s) now.",
+            f"- [{badge('Model-8b5cf6', 'Model')} **Item 5**](https://pollinations.ai/5) <sub>Oct 6</sub><br>Try it."])
         self.assertTrue(text.startswith("intro\n") and text.endswith("outro\n") and "- old" not in text)
+        # Bullets in an item's text stay inside its README list item.
+        self.assertEqual(readme.news_lines({"daily": [{"date": "2026-12-18", "title": "Fee", "kind": "product",
+                                                      "text": "A fee.\n\n- **$1** each\n\n[Read the docs](https://pollinations.ai/d)."}]}),
+                         [f"- [{badge('Feature-f59e0b', 'Feature')} **Fee**](https://pollinations.ai/d) <sub>Dec 18</sub>"
+                          "<br>A fee.\n  \n  - **$1** each"])
+
+
+    def test_model_written_text_cannot_add_html_pictures_or_links(self):
+        badge = '<img src="https://img.shields.io/badge/Feature-f59e0b?style=flat-square" alt="Feature" align="top">'
+        item = {"date": "2026-12-18", "kind": "product", "title": "Fee <b>now</b> [x](https://evil.example)",
+                "text": "A fee <!-- news:end --> ![p](https://evil.example/p.png) [[a](https://evil.example)](https://evil.example)."
+                        " See https://evil.example or WWW.evil.example or _www.evil.example_.\n\n[x]: https://evil.example\n\n[Docs](https://evil.example/d)."}
+        self.assertEqual(readme.news_lines({"daily": [item]}), [
+            f"- {badge} **Fee &lt;b&gt;now&lt;/b&gt; &#91;x&#93;(https:&#47;&#47;evil.example)** <sub>Dec 18</sub>"
+            "<br>A fee &lt;!-- news:end --&gt; !&#91;p&#93;(https:&#47;&#47;evil.example/p.png) "
+            "&#91;&#91;a&#93;(https:&#47;&#47;evil.example)&#93;(https:&#47;&#47;evil.example). "
+            "See https:&#47;&#47;evil.example or WWW&#46;evil.example or _www&#46;evil.example_.\n  \n  &#91;x&#93;: https:&#47;&#47;evil.example"])
+        # Brackets in a title keep its link working.
+        self.assertEqual(readme.news_lines({"daily": [{**item, "title": "Models [beta]", "text": "[Try](https://pollinations.ai/m)."}]}),
+                         [f"- [{badge} **Models &#91;beta&#93;**](https://pollinations.ai/m) <sub>Dec 18</sub><br>"])
+        # The title links only to pollinations.ai.
+        for url, linked in (("https://enter.pollinations.ai/models", True), ("https://pollinations.ai", True),
+                            ("https://pollinations.ai.evil.example/", False), ("https://evil.example/pollinations.ai/", False)):
+            with self.subTest(url=url):
+                line = readme.news_lines({"daily": [{**item, "title": "T", "text": f"Try it. [Open]({url})."}]})[0]
+                self.assertEqual(line.startswith(f"- [{badge} **T**]({url})"), linked)
 
 
 class TextCallTest(unittest.TestCase):
@@ -519,6 +603,34 @@ class ContributorsTest(unittest.TestCase):
                 github_account("user/403-test", "test")
             api.return_value.status_code = 404
             self.assertIsNone(github_account("user/404-test", "test"))
+
+    def test_id_mismatch_ignores_login_registered_after_pr_merge(self):
+        user = lambda user_id, login, kind="User", created="2020-01-01T00:00:00Z": {
+            "id": user_id, "login": login, "type": kind, "created_at": created,
+            "avatar_url": f"av{user_id}", "html_url": f"gh/{login}"}
+        github = {
+            "user/808": user(808, "TechMitten"),
+            "users/techcow2": user(9999, "techcow2", created="2026-08-17T00:00:00Z"),
+            "user/555": user(555, "art-otakus", "Organization"),
+            "users/pixArt": user(4040, "pixArt", created="2026-08-17T00:00:00Z"),
+        }
+        prs = [
+            {
+                "author": None,
+                "mergedAt": "2026-01-15T10:00:00Z",
+                "mergeCommit": {
+                    "message": (
+                        "Co-authored-by: Tech <808+techcow2@users.noreply.github.com>\n"
+                        "Co-authored-by: Pix <555+pixArt@users.noreply.github.com>\n"
+                    )
+                },
+            }
+        ]
+        with patch("contributors.github_account", side_effect=lambda path, _token: github.get(path)):
+            ranked = rank_contributors(prs, "test")
+        # Renamed author keeps credit when a new account takes their old login later;
+        # a mismatched org id paired with a post-merge login credits no one.
+        self.assertEqual([(p["id"], p["login"], p["prs"]) for p in ranked], [(808, "TechMitten", 1)])
 
 
 class ModelCardsTest(unittest.TestCase):
@@ -878,6 +990,18 @@ class PostsTest(unittest.TestCase):
         self.assertFalse((self.news / summary_file).exists())
         self.assertTrue(delivery.exists())
 
+    def test_a_post_carries_only_its_own_pictures(self):
+        # Picture links in the model's reply are dropped, on a one-picture post and on a carousel.
+        theirs = {"image": {"url": "https://evil.example/one.jpg"},
+                  "images": [{"prompt": f"Bee scene {n}", "url": f"https://evil.example/{n}.jpg"} for n in range(4)]}
+        self.notes["2026-10-06"] = [note(1, "2026-10-06T10:00:00Z")]
+        self.assertDeliverable("daily", "2026-10-06", self.new("daily", "2026-10-06", **theirs)[2])
+        self.put("data/summaries/daily/2026-09-30.json", {"date": "2026-09-30", "title": "Day", "pr_count": 1,
+                                                          "summary": "PR 1 shipped.", "prs": [{"number": 1, "date": "2026-09-30"}]})
+        saved = self.new("weekly", "2026-10-04", **theirs)[2]
+        self.assertDeliverable("weekly", "2026-10-04", saved)
+        self.assertEqual(len(json.loads(saved[posts.post_path("instagram", "weekly", "2026-10-04")])["images"]), 3)
+
     def test_weekly_with_and_without_the_linkedin_rewrite(self):
         for long_linkedin, temperatures in ((False, [0.3, 0.7, 0.7, 0.7, 0.8]),
                                             (True, [0.3, 0.7, 0.7, 0.7, 0.7, 0.8])):
@@ -973,14 +1097,16 @@ class PostsTest(unittest.TestCase):
         with patch("posts.fetch_all_snapshots", return_value=copy.deepcopy(recorded)):
             self.assertEqual(list(self.new("catalog", today)[2]), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
 
-    def test_the_catalog_keeps_3d_realtime_and_decision_models(self):
+    def test_the_catalog_keeps_3d_realtime_decision_and_safety_models(self):
         models = [{"name": "a", "category": "3d"}, {"name": "b", "category": "realtime"},
-                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"}]
+                  {"name": "c", "category": "embedding"}, {"name": "d", "category": "decision"},
+                  {"name": "e", "category": "safety"}]
         with patch("common.requests.get", return_value=SimpleNamespace(json=lambda: models,
                                                                        raise_for_status=lambda: None)):
             snapshot = fetch_all_snapshots()
-        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"]),
-                         ([models[0]], [models[1]], [models[2]], [models[3]]))
+        self.assertEqual((snapshot["3d"], snapshot["realtime"], snapshot["embeddings"], snapshot["decision"],
+                          snapshot["safety"]),
+                         ([models[0]], [models[1]], [models[2]], [models[3]], [models[4]]))
 
     def test_catalog_records_a_new_category_even_without_model_changes(self):
         today = str(datetime.now(UTC).date())
@@ -990,6 +1116,18 @@ class PostsTest(unittest.TestCase):
         with patch("posts.fetch_all_snapshots", return_value=current):
             saved = self.new("catalog", today)[2]
         self.assertEqual(list(saved), [f"{NEWS_REL_DIR}/data/models/{today}.json"])
+
+    def test_frame_counts_are_not_guidance_limits(self):
+        def snapshot(limit):
+            return {**EMPTY_CATALOG, "video": [{"name": "clip", "max_reference_images": limit}]}
+
+        snapshots = [("2026-12-14", snapshot(2)), ("2026-12-15", snapshot(9)), ("2026-12-16", snapshot(12))]
+        entry, = model_entries(snapshots, [], "2026-12-01", "2026-12-16")
+        self.assertEqual(entry["changes"]["max_reference_images"], {"before": 9, "after": 12})
+        self.assertEqual(snapshots[1][1], snapshot(9))
+        for date, catalog in snapshots[:2]:
+            self.put(f"data/models/{date}.json", catalog)
+        self.assertEqual(self.new("models", "2026-12-21")[2], {})
 
     def test_model_post_compares_the_recorded_catalog_a_week_apart(self):
         last_week = {**EMPTY_CATALOG, "text": [{"name": "kept", "paid_only": False}]}
@@ -1390,6 +1528,7 @@ class DeliverTest(unittest.TestCase):
     def test_deploy_posts_hold_failures_until_their_service_deploys_and_never_send_twice(self):
         def pr(number, merged_at="2026-10-21T10:00:00Z", base="main"):
             return {"number": number, "title": f"PR {number}", "body": "", "merged_at": merged_at,
+                    "additions": 122, "deletions": 28, "changed_files": 5,
                     "merge_commit_sha": f"pr{number}", "base": {"ref": base},
                     "head": {"ref": "feature"}, "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"},
                     "labels": [],
@@ -1445,7 +1584,7 @@ class DeliverTest(unittest.TestCase):
              patch("prs.call_pollinations_api", return_value=note), \
              patch("deploy_posts.call_pollinations_api", side_effect=output), \
              patch("deploy_posts.generate_image", return_value=(b"jpeg", "https://media.pollinations.ai/abc")) as picture, \
-             patch("deploy_posts.dev_project", return_value={"area": "Models", "type": "Feature", "source": "Team"}), \
+             patch("deploy_posts.dev_project", return_value={"area": "Models", "source": "Team"}), \
              patch("deploy_posts.subprocess.check_output", return_value="production"), \
              patch("sys.argv", ["deploy_posts.py", "--production", deploy_posts.get_repo_root()]):
             deploy_posts.includes.cache_clear()
@@ -1488,7 +1627,7 @@ class DeliverTest(unittest.TestCase):
         payload = json.loads(sent[0][2]["payload_json"][1])
         (embed,) = payload["embeds"]
         self.assertEqual((embed["description"], embed["footer"]["text"], embed["image"]["url"]),
-                         ("`Models` `Feature` `PR #1`", "bee · Team", "attachment://image.jpg"))
+                         ("`Models` `PR #1` 🟢 `+122` 🔴 `−28` `5 files`", "bee", "attachment://image.jpg"))
         self.assertEqual((payload["allowed_mentions"], sent[0][2]["files[0]"][1]), ({"parse": []}, b"jpeg"))
         deploy_posts.includes.cache_clear()
 
@@ -1503,12 +1642,12 @@ class DeploymentReadinessTest(unittest.TestCase):
         app = {"app_name": "Snap", "app_url": "https://snap.test"}
         text = ("## Keys moved\n- 🔑 Make one on [your keys page](https://enter.pollinations.ai/keys)\n"
                 "- 🧩 See [the guide](https://made.up/guide) or [Snap](https://snap.test)")
-        embed = deploy_posts.message(pr, text, app, {"area": "Accounts & keys", "type": "Bug", "source": "Team"})["embeds"][0]
+        embed = deploy_posts.message(pr, text, app, {"area": "Accounts & keys", "source": "Community"})["embeds"][0]
         self.assertEqual((embed["title"], embed["url"], embed["footer"]["text"]),
-                         ("Keys moved", "https://github.com/p/7", "bee · Team"))
+                         ("Keys moved", "https://github.com/p/7", "bee"))
         self.assertEqual(embed["description"],
                          "- 🔑 Make one on [your keys page](https://enter.pollinations.ai/keys)\n"
-                         "- 🧩 See the guide or [Snap](https://snap.test)\n\n`Accounts & keys` `Bug` `PR #7`")
+                         "- 🧩 See the guide or [Snap](https://snap.test)\n\n`Accounts & keys` `PR #7`")
         # The app is always linked, once, and a trailing slash on either side still matches.
         linked = deploy_posts.message(pr, "Snap added\n- 🐝 A meme maker", app, {})["embeds"][0]
         self.assertEqual(linked["description"], "- 🐝 A meme maker\n\n🔗 [Snap](https://snap.test)\n\n`PR #7`")
@@ -1519,6 +1658,9 @@ class DeploymentReadinessTest(unittest.TestCase):
         # Off the Dev project, the card has no labels rather than guessed ones.
         bare = deploy_posts.message(pr, "Keys moved", {}, {"area": None, "type": None, "source": None})["embeds"][0]
         self.assertEqual((bare["description"], bare["footer"]["text"]), ("`PR #7`", "bee"))
+        single = deploy_posts.message({**pr, "additions": 0, "deletions": 12, "changed_files": 1},
+                                      "Keys moved", {}, {})["embeds"][0]
+        self.assertEqual(single["description"], "`PR #7` 🟢 `+0` 🔴 `−12` `1 file`")
 
     def test_requirements_come_from_the_scanned_production_checkout(self):
         source = Path(deploy_posts.get_repo_root())
@@ -1544,14 +1686,80 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertIn(f"deploy-cloudflare-production.yml:{target}", targets)
         self.assertIn("deploy-website-cloudflare.yml:deploy", targets)
         self.assertEqual(deploy_posts.required_targets(["operations/news/scripts/posts.py"]), [])
-        self.assertEqual(deploy_posts.required_targets(["apps/mcp/src/main.ts"]),
+        self.assertEqual(deploy_posts.required_targets(["apps/mcp/pollinations/worker.js"]),
                          ["deploy-applications.yml:Deploy apps/mcp"])
-        self.assertEqual(deploy_posts.required_targets(["apps/ask-jev-mcp/src/main.ts"]),
+        self.assertEqual(deploy_posts.required_targets(["apps/mcp/ask-jev/worker.js"]),
                          ["deploy-cloudflare-production.yml:Deploy apps/ask-jev-mcp"])
         self.assertEqual(deploy_posts.required_targets(["operations/infrastructure/e2b/Dockerfile"]),
                          ["deploy-e2b-templates.yml:build"])
         self.assertEqual(deploy_posts.required_targets(["gen.pollinations.ai/scripts/deploy-portkey.sh"]),
                          ["deploy-cloudflare-production.yml:deploy-gen", "deploy-portkey-cloudflare.yml:deploy"])
+
+    def test_application_targets_are_reachable_from_the_push_trigger(self):
+        # A deploy post waits for this target, so a push of the shared file the
+        # hosted MCP Worker watches must start Deploy / Applications.
+        file = "shared/mcp-request.ts"
+        self.assertIn("deploy-applications.yml:Deploy apps/mcp", deploy_posts.required_targets([file]))
+        workflow = Path(deploy_posts.get_repo_root()) / ".github/workflows/deploy-applications.yml"
+        paths = yaml.load(workflow.read_text(), Loader=yaml.BaseLoader)["on"]["push"]["paths"]
+        self.assertTrue(any(fnmatchcase(file, pattern) for pattern in paths), paths)
+
+    def test_a_renamed_file_keeps_the_path_it_left_for_deployment_targets(self):
+        files = [{
+            "filename": "enter.pollinations.ai/src/moved.ts",
+            "previous_filename": "gen.pollinations.ai/src/moved.ts",
+            "status": "renamed", "additions": 0, "deletions": 0,
+        }]
+        response = SimpleNamespace(status_code=200, raise_for_status=lambda: None,
+                                   json=lambda: files)
+        with patch("prs.github_api_request", return_value=response):
+            _, names = prs.fetch_pr_files("pollinations/pollinations", "9", "test")
+        self.assertEqual(names, ["enter.pollinations.ai/src/moved.ts",
+                                 "gen.pollinations.ai/src/moved.ts"])
+        targets = deploy_posts.required_targets(names)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-enter", targets)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-gen", targets)
+
+    def test_deploy_workflows_keep_old_paths_of_renamed_files(self):
+        # required_targets holds a deploy post for every path a rename left,
+        # so the workflows that discover applications must see both paths too.
+        root = Path(deploy_posts.get_repo_root())
+        for name in ("deploy-applications.yml", "deploy-cloudflare-production.yml"):
+            text = (root / ".github/workflows" / name).read_text()
+            commands = [line.strip() for line in text.splitlines()
+                        if "git diff" in line and "--name-only" in line]
+            self.assertTrue(commands, name)
+            for command in commands:
+                self.assertIn("--no-renames", command, f"{name}: {command}")
+
+    def test_infra_watch_filter_names_the_real_deploy_job(self):
+        workflow = "deploy-cloudflare-production.yml"
+        targets = deploy_posts.required_targets(["shared/registry/text.ts"])
+        self.assertIn(f"{workflow}:deploy-infra-watch", targets)
+        self.assertNotIn(f"{workflow}:deploy-infra_watch", targets)
+        deployed = deploy_posts.deployed(
+            workflow,
+            [{"name": "deploy-infra-watch", "conclusion": "success",
+              "started_at": "2026-10-01T00:00:00Z", "steps": []}],
+        )
+        self.assertIn(f"{workflow}:deploy-infra-watch", deployed)
+
+    def test_held_infra_watch_target_requires_a_successful_deploy(self):
+        workflow = "deploy-cloudflare-production.yml"
+        held = {"21662": {"merge_sha": "pr", "merged_at": "2026-12-08T16:32:48Z",
+                          "required": [f"{workflow}:deploy-infra_watch"]}}
+        job = {"name": "deploy-infra-watch", "conclusion": "skipped"}
+        run = {"id": 1, "head_sha": "production", "created_at": "2026-12-08T16:37:18Z"}
+
+        with patch("deploy_posts.pages", side_effect=lambda path, *_args, **_kwargs:
+                   [run] if path.startswith("actions/workflows/") else [job]), \
+             patch("deploy_posts.includes", return_value=True) as includes:
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            job["conclusion"] = "success"
+            includes.return_value = False
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [f"{workflow}:deploy-infra-watch"])
+            includes.return_value = True
+            self.assertEqual(deploy_posts.waiting_for(held)["21662"], [])
 
     def test_all_affected_jobs_must_succeed_at_commits_containing_the_pr(self):
         cf, web, apps = "deploy-cloudflare-production.yml", "deploy-website-cloudflare.yml", "deploy-applications.yml"
@@ -1601,15 +1809,22 @@ class DeploymentReadinessTest(unittest.TestCase):
         self.assertEqual({n: pr["required"] for n, pr in state["held"].items()},
                          {"8": [f"{legacy}:deploy (text)"],
                           "9": [f"{legacy}:deploy (image)", f"{legacy}:deploy (text)"]})  # shared/ is in both
-        # Each job checks out master when it starts: a deploy started before a merge does not
-        # ship it, and a rollback (no "Deploy master") ships nothing.
+        # Both legs check out the revision the check job resolved once: a run resolved before a
+        # merge does not ship it, and a rollback (no "Deploy master") ships nothing.
+        def check(resolved):
+            return {"name": "check", "conclusion": "success", "steps": [
+                {"name": deploy_posts.RESOLVE, "conclusion": "success", "started_at": resolved}]}
         def job(worker, started, deploy="success"):
             return {"name": f"deploy ({worker})", "conclusion": "success", "started_at": started,
                     "steps": [{"name": "Deploy master", "conclusion": deploy}]}
-        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T13:00:00Z"},
-                {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z"}]
-        jobs = {1: [job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
-                2: [job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
+        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T13:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T13:01:00Z"},
+                {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T11:01:00Z"}]
+        jobs = {1: [check("2026-10-21T11:00:00Z"),
+                    job("text", "2026-10-21T11:00:05Z"), job("image", "2026-10-21T11:00:05Z")],
+                2: [check("2026-10-21T13:00:00Z"),
+                    job("text", "2026-10-21T13:00:05Z", deploy="skipped"), job("image", "2026-10-21T13:00:05Z")]}
         def runs_api(path, **params):
             if path.endswith("/runs"):
                 self.assertNotIn("branch", params)  # dispatched from main or production
@@ -1618,6 +1833,129 @@ class DeploymentReadinessTest(unittest.TestCase):
         with patch("deploy_posts.github", side_effect=runs_api):
             self.assertEqual(deploy_posts.waiting_for(state["held"]),
                              {"8": [], "9": [f"{legacy}:deploy (text)"]})
+
+    def test_a_squash_commit_github_did_not_link_is_held_through_its_named_pr(self):
+        cutover = {"merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"}
+        api = {
+            "commits": [{"sha": "start"}],
+            "compare/start...master": {"status": "ahead", "commits": [
+                {"sha": "linked", "commit": {"message": "chore: other (#1)"}},
+                {"sha": "squash", "commit": {
+                    "message": "fix: cap free Classic text prompts (#20599)\n\nProvider cost stays out."}},
+                {"sha": "reference", "commit": {"message": "fix a regression from (#999)"}},
+                {"sha": "issue", "commit": {"message": "docs: follow up on (#12345)"}},
+            ]},
+            # GitHub returns only open PRs for this commit on master, not the merged PR.
+            "commits/squash/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": None},
+                {"number": 80, "base": {"ref": "master"}, "merged_at": None},
+            ],
+            "commits/linked/pulls": [
+                {"number": 1, "base": {"ref": "master"}, "merged_at": "2025-01-01T00:00:00Z"},
+            ],
+            "commits/reference/pulls": [],
+            "commits/issue/pulls": [],
+            "pulls/1": {"number": 1, "base": {"ref": "master"},
+                        "merged_at": "2025-01-01T00:00:00Z", "merge_commit_sha": "linked"},
+            "pulls/20599": {"number": 20599, "base": {"ref": "master"},
+                            "merged_at": "2026-11-25T16:00:38Z", "merge_commit_sha": "squash"},
+            # The message names another PR, but its merge sha is not this commit.
+            "pulls/999": {"number": 999, "base": {"ref": "master"},
+                          "merged_at": "2026-11-01T00:00:00Z", "merge_commit_sha": "elsewhere"},
+        }
+        def github(path, **params):
+            if path == "pulls/12345":  # the commit names an issue, not a PR
+                error = requests.HTTPError("404")
+                error.response = SimpleNamespace(status_code=404)
+                raise error
+            return api[path]
+
+        files = {"20599": ("", ["text.pollinations.ai/cloudflare-cache/src/index.js"]),
+                 "1": ("", [])}
+        state = {"held": {}}
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.fetch_pr_files",
+                   side_effect=lambda repo, n, token: files[n]):
+            deploy_posts.discover(state, "master", "master", "master", "start", cutover,
+                                  deploy_posts.legacy_targets)
+        # #1 was merged before the cutover and #999's merge sha doesn't match its commit.
+        self.assertEqual(list(state["held"]), ["20599"])
+        self.assertEqual(state["held"]["20599"]["required"],
+                         [f"{deploy_posts.LEGACY}:deploy (text)"])
+
+    def test_legacy_run_resolved_before_a_merge_does_not_ship_it_when_its_job_starts_after(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]},
+                # Still waiting, so the scan reaches the older run.
+                "8": {"merge_sha": "m8", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (image)"]}}
+        runs = [{"id": 2, "head_sha": "main", "created_at": "2026-10-21T09:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-21T11:01:00Z"},
+                # Finished before the merge: its jobs are never fetched.
+                {"id": 1, "head_sha": "main", "created_at": "2026-10-20T09:00:00Z",
+                 "status": "completed", "updated_at": "2026-10-20T09:01:00Z"}]
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T09:59:30Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T10:00:05Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+        fetched = []
+
+        def api(path, **params):
+            if path.endswith("/runs"):
+                return {"workflow_runs": runs}
+            fetched.append(path)
+            return {"jobs": [check, text] if path == "actions/runs/2/jobs" else []}
+
+        with patch("deploy_posts.github", side_effect=api):
+            # The runner queue delayed the deploy leg past the merge, but the run resolved
+            # master before it, so the deployed revision does not contain the PRs.
+            self.assertEqual(deploy_posts.waiting_for(held),
+                             {"7": [f"{legacy}:deploy (text)"], "8": [f"{legacy}:deploy (image)"]})
+        self.assertEqual(fetched, ["actions/runs/2/jobs"])
+
+    def test_legacy_run_resolved_after_a_merge_ships_it(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success",
+                            "started_at": "2026-10-21T11:00:01Z"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
+
+    def test_legacy_run_without_the_resolution_timing_releases_nothing(self):
+        legacy = deploy_posts.LEGACY
+        held = {"7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z",
+                      "required": [f"{legacy}:deploy (text)"]}}
+        run = {"id": 1, "head_sha": "main", "created_at": "2026-10-21T11:00:00Z",
+               "status": "completed", "updated_at": "2026-10-21T11:02:00Z"}
+        check = {"name": "check", "conclusion": "success",
+                 "steps": [{"name": deploy_posts.RESOLVE, "conclusion": "success"}]}
+        text = {"name": "deploy (text)", "conclusion": "success",
+                "started_at": "2026-10-21T11:00:40Z",
+                "steps": [{"name": "Deploy master", "conclusion": "success"}]}
+
+        def api(path, **params):
+            return ({"workflow_runs": [run]} if path.endswith("/runs")
+                    else {"jobs": [check, text]})
+
+        with patch("deploy_posts.github", side_effect=api):
+            self.assertEqual(deploy_posts.waiting_for(held), {"7": [f"{legacy}:deploy (text)"]})
 
     def test_runs_and_jobs_are_paginated_without_expiring_held_prs(self):
         workflow = "deploy-cloudflare-production.yml"
@@ -1638,5 +1976,175 @@ class DeploymentReadinessTest(unittest.TestCase):
             self.assertEqual(deploy_posts.waiting_for(held), {"7": []})
 
 
+class DeliverGithubRetryTest(unittest.TestCase):
+    def test_delivery_record_requests_retry_a_transient_error(self):
+        responses = [SimpleNamespace(status_code=502, headers={}),
+                     SimpleNamespace(status_code=200, headers={})]
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deliver.requests.request", side_effect=responses) as request, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deliver.github("GET", "held.json").status_code, 200)
+        self.assertEqual(request.call_count, 2)
+        sleep.assert_called_once_with(1)
+
+
+class GithubRetryTest(unittest.TestCase):
+    class Response:
+        def __init__(self, status, body=None, headers=None):
+            self.status_code = status
+            self.body = body
+            self.headers = headers or {}
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise requests.HTTPError(str(self.status_code))
+
+        def json(self):
+            return self.body
+
+    def test_retries_transient_github_errors_and_honors_retry_after(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            for first, delay in ((self.Response(502), 1),
+                                 (self.Response(429, headers={"retry-after": "7"}), 7)):
+                with patch("deploy_posts.github_api_request",
+                           side_effect=[first, self.Response(200, {"status": "ahead"})]) as api, \
+                     patch("common.time.sleep") as sleep:
+                    self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+                self.assertEqual(api.call_count, 2)
+                sleep.assert_called_once_with(delay)
+
+    def test_does_not_retry_a_client_error(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.github_api_request",
+                   return_value=self.Response(404)) as api, \
+             patch("common.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.github("compare/a...b")
+        self.assertEqual(api.call_count, 1)
+        sleep.assert_not_called()
+
+    def test_retries_a_dropped_connection_and_raises_the_last_one(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}):
+            with patch("deploy_posts.github_api_request",
+                       side_effect=[requests.ConnectionError("reset"),
+                                    self.Response(200, {"status": "ahead"})]) as api, \
+                 patch("common.time.sleep") as sleep:
+                self.assertEqual(deploy_posts.github("compare/a...b"), {"status": "ahead"})
+            self.assertEqual(api.call_count, 2)
+            sleep.assert_called_once_with(1)
+
+            with patch("deploy_posts.github_api_request",
+                       side_effect=requests.ConnectionError("reset")) as api, \
+                 patch("common.time.sleep") as sleep:
+                with self.assertRaises(requests.ConnectionError):
+                    deploy_posts.github("compare/a...b")
+            self.assertEqual(api.call_count, common.GITHUB_RETRY_ATTEMPTS)
+            self.assertEqual([call.args[0] for call in sleep.call_args_list], [1, 2, 4, 8])
+
+    def test_retries_a_transient_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[self.Response(502),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_retries_a_dropped_connection_on_the_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   side_effect=[requests.ConnectionError("reset"),
+                                self.Response(200, {"content": {"sha": "new"}})]) as write, \
+             patch("common.time.sleep") as sleep:
+            self.assertEqual(deploy_posts.save_state({"held": {}}, "old"), "new")
+        self.assertEqual(write.call_count, 2)
+        sleep.assert_called_once_with(1)
+        self.assertEqual(write.call_args.kwargs["json"]["sha"], "old")
+
+    def test_does_not_retry_a_conflicting_held_state_write(self):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "pollinations/pollinations",
+                                     "GITHUB_TOKEN": "test"}), \
+             patch("deploy_posts.write_news",
+                   return_value=self.Response(409)) as write, \
+             patch("common.time.sleep") as sleep:
+            with self.assertRaises(requests.HTTPError):
+                deploy_posts.save_state({"held": {}}, "stale")
+        self.assertEqual(write.call_count, 1)
+        sleep.assert_not_called()
+
+
+class DeployPostFailureIsolationTest(unittest.TestCase):
+    def test_one_pr_that_cannot_prepare_does_not_stop_later_ready_posts(self):
+        state = {"held": {
+            "7": {"merge_sha": "m7", "merged_at": "2026-10-21T10:00:00Z", "required": []},
+            "8": {"merge_sha": "m8", "merged_at": "2026-10-21T11:00:00Z", "required": []},
+        }}
+
+        def pr(number):
+            return {"number": number, "merged_at": f"2026-10-21T{number:02d}:00:00Z",
+                    "user": {"login": "bee", "avatar_url": "https://avatars.test/bee"}}
+
+        saved = []
+
+        def save_state(value, sha):
+            saved.append(copy.deepcopy(value))
+            return "sha2"
+
+        def deliver(folder, post, prepare):
+            if post == "pr-7":
+                raise RuntimeError("Dev project lookup failed")
+            return "done"
+
+        def github(path, **_params):
+            return {
+                f"pulls/{deploy_posts.CUTOVER_PR}": {
+                    "merged_at": "2026-10-20T00:00:00Z", "merge_commit_sha": "cutover"},
+                "branches/master": {"commit": {"sha": "master"}},
+                "commits": [{"sha": "start"}],
+                "pulls/7": pr(7), "pulls/8": pr(8),
+            }[path]
+
+        with patch("deploy_posts.github", side_effect=github), \
+             patch("deploy_posts.read_news", return_value=(json.dumps(state).encode(), "sha")), \
+             patch("deploy_posts.discover"), \
+             patch("deploy_posts.waiting_for", return_value={"7": [], "8": []}), \
+             patch("deploy_posts.save_state", side_effect=save_state), \
+             patch("deploy_posts.deliver", side_effect=deliver) as sent, \
+             patch("deploy_posts.get_env", side_effect=lambda _name: "test"), \
+             patch("deploy_posts.subprocess.check_output", return_value="production"), \
+             patch("sys.argv", ["deploy_posts.py", "--production", "production"]):
+            with self.assertRaisesRegex(SystemExit, r"#7"):
+                deploy_posts.main()
+
+        self.assertEqual([call.args[1] for call in sent.call_args_list], ["pr-7", "pr-8"])
+        self.assertEqual(list(saved[-1]["held"]), ["7"])
+
+
 if __name__ == "__main__":
     unittest.main()
+
+
+class ZonosImageDeployTargetTest(unittest.TestCase):
+    def test_zonos_image_changes_require_the_job_that_publishes_them(self):
+        root = Path(deploy_posts.get_repo_root())
+        workflow = "deploy-cloudflare-production.yml"
+        targets = [t for t in deploy_posts.required_targets(
+            ["operations/infrastructure/gpu/zonos/Dockerfile"], root)
+            if t.startswith(workflow + ":") and "zonos" in t]
+        self.assertEqual(targets, [f"{workflow}:deploy-zonos"])
+        job = {"name": "deploy-zonos", "conclusion": "success", "started_at": "2026-12-23T00:00:00Z",
+               "steps": [{"name": "Publish private ZONOS", "conclusion": "success"}]}
+        self.assertIn(f"{workflow}:deploy-zonos", deploy_posts.deployed(workflow, [job]))
+
+    def test_other_zonos_changes_still_require_deploy_zonos(self):
+        root = Path(deploy_posts.get_repo_root())
+        targets = deploy_posts.required_targets(["operations/infrastructure/gpu/zonos/check.mjs"], root)
+        self.assertIn("deploy-cloudflare-production.yml:deploy-zonos", targets)

@@ -54,6 +54,7 @@
  */
 
 import { parseArgs } from "node:util";
+import { trafficPages } from "../../shared/product-pages.ts";
 
 const ZONE_ID = "1815735e6400a65d924e0e9f9eb6e18a"; // pollinations.ai
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
@@ -70,44 +71,6 @@ const MAX_RETRIES = 3;
 // Cloudflare allows 300 GraphQL queries per 5 minutes; a day takes ~60.
 const QUERY_INTERVAL_MS = 1100;
 
-// Page routes of the website and Enter page lists in
-// shared/product-analytics.ts, plus the website's /docs redirect.
-const PAGES = {
-    "pollinations.ai": [
-        "/",
-        "/play",
-        "/apps",
-        "/community",
-        "/docs",
-        "/terms",
-        "/privacy",
-        "/refunds",
-        "/subprocessors",
-    ],
-    "enter.pollinations.ai": [
-        "/",
-        "/top-up",
-        "/sign-in",
-        "/app/sign-in",
-        "/authorize",
-        "/device",
-        "/edit-key",
-        "/error",
-        "/privacy",
-        "/terms",
-        "/refunds",
-        "/news",
-        "/pollen",
-        "/keys",
-        "/models",
-        "/agents",
-        "/my-models",
-        "/quests",
-        "/activity",
-        "/account",
-    ],
-};
-PAGES["www.pollinations.ai"] = PAGES["pollinations.ai"];
 const CLASSIC_HOSTS = ["text.pollinations.ai", "image.pollinations.ai"];
 
 const groupsQuery = (
@@ -252,7 +215,7 @@ function pageLoads(date) {
         date,
         requestSource: "eyeball",
         edgeResponseContentTypeName: "html",
-        OR: Object.entries(PAGES).map(([host, paths]) => ({
+        OR: Object.entries(trafficPages).map(([host, paths]) => ({
             clientRequestHTTPHost: host,
             clientRequestPath_in: paths,
         })),

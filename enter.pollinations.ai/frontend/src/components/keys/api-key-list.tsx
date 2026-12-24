@@ -9,7 +9,9 @@ import {
     InlineLink,
     KeyChip,
     KeyIcon,
+    NoMatches,
     PencilIcon,
+    RefreshIcon,
     Section,
     Surface,
     TabButton,
@@ -23,10 +25,14 @@ import type { FC } from "react";
 import { useState } from "react";
 import { resourceActionError } from "../../lib/resource-action-error.ts";
 import { CopyDocs } from "../copy-docs.tsx";
+import { CardLoading } from "../layout/dashboard-loading.tsx";
 import { ResourceCardHeader } from "../resource-card-header.tsx";
 import { ApiKeyDialog } from "./api-key-dialog.tsx";
 import { EditApiKeyDialog } from "./edit-api-key-dialog.tsx";
 import { DeleteConfirmation } from "./key-delete-confirmation.tsx";
+import { filterKeys, type KeySort, sortKeys } from "./key-filter-sort.ts";
+import { KeyListToolbar } from "./key-list-toolbar.tsx";
+import { RotateKeyDialog } from "./key-rotate-dialog.tsx";
 import { isAppKey, readRedirectUris } from "./key-type.ts";
 import { LimitsBadge, shortLocale } from "./limits-badge.tsx";
 import { ModelsBadge } from "./models-badge.tsx";
@@ -59,6 +65,7 @@ export const ApiKeyList: FC<
     onCreate,
     onUpdate,
     onDelete,
+    onRotate,
     onRefresh,
 }) => {
     const [keyCreateOpen, setKeyCreateOpen] = useState(false);
@@ -67,6 +74,11 @@ export const ApiKeyList: FC<
     const [editingKey, setEditingKey] = useState<ApiKey | null>(null);
     const [deleteError, setDeleteError] = useState<string | null>(null);
     const [isDeleting, setIsDeleting] = useState(false);
+    // Hidden at once: the list still holds them until its refresh lands.
+    const [deletedIds, setDeletedIds] = useState<string[]>([]);
+    const [rotatingKey, setRotatingKey] = useState<ApiKey | null>(null);
+    const [query, setQuery] = useState("");
+    const [sort, setSort] = useState<KeySort>("created");
 
     async function handleEdit(apiKey: ApiKey): Promise<void> {
         // The list is as old as the page; API calls since then spent the budget.
@@ -80,6 +92,7 @@ export const ApiKeyList: FC<
         setDeleteError(null);
         try {
             await onDelete(deletingKey.id);
+            setDeletedIds((ids) => [...ids, deletingKey.id]);
             setDeletingKey(null);
         } catch (error) {
             setDeleteError(
@@ -95,21 +108,32 @@ export const ApiKeyList: FC<
     }
 
     const now = Date.now();
-    const visibleKeys = apiKeys.filter(
-        (k) => !k.expiresAt || new Date(k.expiresAt).getTime() > now,
+    const visibleKeys = (apiKeys ?? []).filter(
+        (k) =>
+            !deletedIds.includes(k.id) &&
+            (!k.expiresAt || new Date(k.expiresAt).getTime() > now),
     );
-    const sortedKeys = [...visibleKeys].sort(
-        (a, b) =>
-            new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
-    );
-    const sortedApiKeys = sortedKeys.filter((apiKey) => !isAppKey(apiKey));
-    const sortedAppKeys = sortedKeys.filter(isAppKey);
 
     function renderKeyCard(apiKey: ApiKey) {
         const isApp = isAppKey(apiKey);
         const keyLabel = isApp ? "app key" : "secret key";
-        // An app key's settings are the app's settings.
-        const editLabel = isApp ? "Edit app" : "Edit secret key";
+        // An app key's settings are the app's settings. Names go in the
+        // action labels so cards can be told apart without sight of the
+        // title (button lists, voice control).
+        const keyName = apiKey.name?.trim();
+        const editLabel = keyName
+            ? isApp
+                ? `Edit app ${keyName}`
+                : `Edit secret key ${keyName}`
+            : isApp
+              ? "Edit app"
+              : "Edit secret key";
+        const rotateLabel = keyName
+            ? `Rotate secret key ${keyName}`
+            : "Rotate secret key";
+        const deleteLabel = keyName
+            ? `Delete ${keyLabel} ${keyName}`
+            : `Delete ${keyLabel}`;
         const plaintextKey = apiKey.metadata?.plaintextKey as
             | string
             | undefined;
@@ -151,10 +175,23 @@ export const ApiKeyList: FC<
                             >
                                 <PencilIcon className="h-4 w-4" />
                             </IconButton>
+                            {!isApp && apiKey.enabled !== false && (
+                                <IconButton
+                                    intent="info"
+                                    title={rotateLabel}
+                                    tooltip={rotateLabel}
+                                    tooltipAlign="center"
+                                    tooltipClampToViewport={false}
+                                    aria-haspopup="dialog"
+                                    onClick={() => setRotatingKey(apiKey)}
+                                >
+                                    <RefreshIcon className="h-4 w-4" />
+                                </IconButton>
+                            )}
                             <IconButton
                                 intent="danger"
-                                title={`Delete ${keyLabel}`}
-                                tooltip={`Delete ${keyLabel}`}
+                                title={deleteLabel}
+                                tooltip={deleteLabel}
                                 tooltipAlign="center"
                                 tooltipClampToViewport={false}
                                 aria-haspopup="dialog"
@@ -338,8 +375,10 @@ export const ApiKeyList: FC<
 
     // The open tab's keys and Create; the two tabs differ only in these.
     const secret = keyTab === "secret";
-    const tabKeys = secret ? sortedApiKeys : sortedAppKeys;
+    const tabKeys = visibleKeys.filter((apiKey) => isAppKey(apiKey) !== secret);
     const tabAction = secret ? keyAction : appAction;
+    // Create and the empty state follow the keys the tab has, not the search.
+    const shownKeys = sortKeys(filterKeys(tabKeys, query), sort);
 
     return (
         <>
@@ -365,8 +404,24 @@ export const ApiKeyList: FC<
                     </div>
                     {tabKeys.length > 0 && tabAction}
                 </div>
+                {tabKeys.length > 0 && (
+                    <KeyListToolbar
+                        query={query}
+                        onQueryChange={setQuery}
+                        sort={sort}
+                        onSortChange={setSort}
+                    />
+                )}
                 <div className="flex flex-col gap-3">
-                    {!tabKeys.length && (
+                    {tabKeys.length > 0 && !shownKeys.length && (
+                        <NoMatches
+                            things="keys"
+                            query={query}
+                            onClear={() => setQuery("")}
+                        />
+                    )}
+                    {!apiKeys && <CardLoading className="h-31" count={3} />}
+                    {apiKeys && !tabKeys.length && (
                         <Surface className="p-6 text-center">
                             <div className="mb-2">{tabAction}</div>
                             <p className="text-sm text-theme-text-muted">
@@ -376,7 +431,7 @@ export const ApiKeyList: FC<
                             </p>
                         </Surface>
                     )}
-                    {tabKeys.map(renderKeyCard)}
+                    {shownKeys.map(renderKeyCard)}
                 </div>
                 <div className="space-y-2 px-1 text-[13px] leading-snug text-theme-text-muted">
                     {secret ? (
@@ -441,6 +496,14 @@ export const ApiKeyList: FC<
                     }
                 }}
             />
+            {rotatingKey && (
+                <RotateKeyDialog
+                    key={rotatingKey.id}
+                    apiKey={rotatingKey}
+                    onRotate={onRotate}
+                    onClose={() => setRotatingKey(null)}
+                />
+            )}
             {editingKey && (
                 <EditApiKeyDialog
                     apiKey={editingKey}
@@ -460,29 +523,5 @@ export const ApiKeyList: FC<
                 simplified
             />
         </>
-    );
-};
-
-const DAY_MS = 24 * 60 * 60 * 1000;
-
-/** Secret keys used in the last 24 hours, on the drawer's Keys row; nothing at zero. */
-export const SidebarKeys: FC<{ apiKeys: ApiKey[] }> = ({ apiKeys }) => {
-    const since = Date.now() - DAY_MS;
-    const used = apiKeys.filter(
-        (k) =>
-            !isAppKey(k) &&
-            k.lastRequest &&
-            new Date(k.lastRequest).getTime() > since,
-    ).length;
-    if (used === 0) return null;
-    return (
-        <Chip
-            intent="neutral"
-            size="sm"
-            title="Secret keys used in the last 24 hours"
-            className="ml-auto bg-transparent text-theme-text-soft"
-        >
-            {used} used in 24h
-        </Chip>
     );
 };

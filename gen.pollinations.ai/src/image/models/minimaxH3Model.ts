@@ -1,25 +1,25 @@
 import { UpstreamError } from "@shared/error.ts";
-import type { VideoGenerationResult } from "../createAndReturnVideos.ts";
+import { MINIMAX_H3_MAX_ASPECT_RATIOS } from "@shared/registry/image.ts";
+import { runFalJobResponse } from "../../model3d/models/falClient.ts";
+import { toUpstreamError } from "../../model3d/modelUtils.ts";
+import type { StreamedVideoGenerationResult } from "../createAndReturnVideos.ts";
 import { getImageEnv } from "../env.ts";
 import type { ImageParams } from "../params.ts";
-import { sleep } from "../util.ts";
 import { closestRatioLogSpace } from "../utils/aspectRatio.ts";
 import { fetchUpstream } from "../utils/fetchUpstream.ts";
+import { videoBody } from "../utils/videoBody.ts";
 
-const H3_ENDPOINT = "https://queue.fal.run/minimax/h3/text-to-video";
+const H3_ENDPOINT = "minimax/h3/text-to-video";
 const H3_MAX_MODEL = "minimax/minimax-h3-max";
-const H3_MAX_TEXT_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/text-to-video";
-const H3_MAX_IMAGE_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/image-to-video";
-const H3_MAX_R2V_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max/reference-to-video";
+const H3_MAX_TEXT_ENDPOINT = "minimax/h3-max/text-to-video";
+const H3_MAX_IMAGE_ENDPOINT = "minimax/h3-max/image-to-video";
+const H3_MAX_R2V_ENDPOINT = "minimax/h3-max/reference-to-video";
 const H3_MAX_TURBO_MODEL = "minimax/minimax-h3-max-turbo";
-const H3_MAX_TURBO_TEXT_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max-turbo/text-to-video";
-const H3_MAX_TURBO_IMAGE_ENDPOINT =
-    "https://queue.fal.run/minimax/h3-max-turbo/image-to-video";
-const H3_POLL_INTERVAL_MS = 2_000;
+const H3_MAX_TURBO_TEXT_ENDPOINT = "minimax/h3-max-turbo/text-to-video";
+const H3_MAX_TURBO_IMAGE_ENDPOINT = "minimax/h3-max-turbo/image-to-video";
+const H3_MAX_TURBO_R2V_ENDPOINT = "minimax/h3-max-turbo/reference-to-video";
+const H3_MAX_EXTEND_ENDPOINT = "minimax/h3-max/extend-video";
+const H3_MAX_TURBO_EXTEND_ENDPOINT = "minimax/h3-max-turbo/extend-video";
 const H3_TIMEOUT_MS = 10 * 60 * 1_000;
 const H3_DURATION_SECONDS = 5;
 const H3_RESOLUTIONS = {
@@ -32,24 +32,6 @@ const H3_MAX_RESOLUTIONS = {
     "768p": "768P",
     "1080p": "1080P",
 } as const;
-const H3_MAX_ASPECT_RATIOS = [
-    "21:9",
-    "16:9",
-    "4:3",
-    "1:1",
-    "3:4",
-    "9:16",
-] as const;
-
-interface H3QueueSubmission {
-    status_url?: string;
-    response_url?: string;
-}
-
-interface H3QueueStatus {
-    status?: "IN_QUEUE" | "IN_PROGRESS" | "COMPLETED" | "FAILED";
-    error?: string;
-}
 
 interface H3Result {
     video?: {
@@ -83,7 +65,7 @@ async function callFalH3API(
     durationSeconds: number,
     actualModel: string,
     providerUnitCost?: number | "lookup",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const apiKey = getImageEnv("FAL_KEY");
     if (!apiKey)
         throw UpstreamError.fromProvider(500, {
@@ -94,9 +76,8 @@ async function callFalH3API(
     const authorization = { Authorization: `Key ${apiKey}` };
     let unitCost = providerUnitCost;
     if (unitCost === "lookup") {
-        const endpointId = new URL(endpoint).pathname.slice(1);
         const pricingResponse = await fetchUpstream(
-            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpointId)}`,
+            `https://api.fal.ai/v1/models/pricing?endpoint_id=${encodeURIComponent(endpoint)}`,
             {
                 headers: authorization,
                 signal: AbortSignal.timeout(remainingTime(deadline, title)),
@@ -112,7 +93,7 @@ async function callFalH3API(
             }[];
         }>(pricingResponse, `${title} returned invalid pricing`);
         const price = pricing.prices?.find(
-            (price) => price.endpoint_id === endpointId,
+            (price) => price.endpoint_id === endpoint,
         );
         if (
             !price ||
@@ -127,53 +108,15 @@ async function callFalH3API(
         }
         unitCost = price.unit_price;
     }
-    const submissionResponse = await fetchUpstream(endpoint, {
-        method: "POST",
-        headers: { ...authorization, "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
-        errorLabel: `${title} submission failed`,
-    });
-    const submission = await readJson<H3QueueSubmission>(
-        submissionResponse,
-        `${title} returned an invalid submission`,
-    );
-    if (!submission.status_url || !submission.response_url) {
-        throw UpstreamError.fromProvider(502, {
-            message: `${title} returned an invalid submission`,
-        });
-    }
-
-    while (true) {
-        const statusResponse = await fetchUpstream(submission.status_url, {
-            headers: authorization,
-            signal: AbortSignal.timeout(remainingTime(deadline, title)),
-            errorLabel: `${title} status check failed`,
-        });
-        const status = await readJson<H3QueueStatus>(
-            statusResponse,
-            `${title} returned an invalid status`,
-        );
-        if (status.status === "COMPLETED") break;
-        if (status.status === "FAILED") {
-            throw UpstreamError.fromProvider(502, {
-                message: status.error || `${title} generation failed`,
-            });
-        }
-        if (status.status !== "IN_QUEUE" && status.status !== "IN_PROGRESS") {
-            throw UpstreamError.fromProvider(502, {
-                message: `${title} returned an invalid status`,
-            });
-        }
-        await sleep(
-            Math.min(H3_POLL_INTERVAL_MS, remainingTime(deadline, title)),
-        );
-    }
-
-    const resultResponse = await fetchUpstream(submission.response_url, {
-        headers: authorization,
-        signal: AbortSignal.timeout(remainingTime(deadline, title)),
-        errorLabel: `${title} result fetch failed`,
+    const resultResponse = await runFalJobResponse(
+        {
+            endpoint,
+            input: body,
+            timeoutMs: remainingTime(deadline, title),
+        },
+        apiKey,
+    ).catch((error) => {
+        throw toUpstreamError(error, `${title} generation failed`);
     });
     const billableUnits = Number(
         resultResponse.headers.get("x-fal-billable-units"),
@@ -201,7 +144,7 @@ async function callFalH3API(
         errorLabel: `Failed to download ${title} output`,
     });
     return {
-        buffer: Buffer.from(await videoResponse.arrayBuffer()),
+        ...videoBody(videoResponse),
         mimeType:
             result.video.content_type ||
             videoResponse.headers.get("content-type") ||
@@ -220,7 +163,7 @@ async function callFalH3API(
 export async function callMinimaxH3API(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const resolution = safeParams.resolution ?? "480p";
     const upstreamResolution =
         H3_RESOLUTIONS[resolution as keyof typeof H3_RESOLUTIONS];
@@ -245,16 +188,50 @@ export async function callMinimaxH3API(
     );
 }
 
+/**
+ * Extends the first reference video by `duration` seconds and returns the
+ * source with the new footage appended. Audio references guide the new part.
+ */
+function extendBody(
+    title: string,
+    prompt: string,
+    safeParams: ImageParams,
+    duration: number,
+    resolution: string,
+) {
+    const [source, ...otherVideos] = safeParams.reference_videos ?? [];
+    if (otherVideos.length || safeParams.reference_images?.length) {
+        throw UpstreamError.fromProvider(400, {
+            message: `${title} extends one source video and accepts only reference_audios besides it.`,
+        });
+    }
+    return {
+        prompt,
+        video_url: source,
+        duration,
+        resolution,
+        seed: safeParams.seed,
+        enable_safety_checker: true,
+        ...(safeParams.aspectRatio
+            ? { aspect_ratio: safeParams.aspectRatio }
+            : {}),
+        ...(safeParams.reference_audios?.length
+            ? { reference_audio_urls: safeParams.reference_audios }
+            : {}),
+    };
+}
+
 async function callFalMinimaxMaxVariant(
     title: string,
     modelId: string,
     textEndpoint: string,
     imageEndpoint: string,
-    r2vEndpoint: string | undefined,
+    r2vEndpoint: string,
+    extendEndpoint: string,
     prompt: string,
     safeParams: ImageParams,
     providerUnitCost: number | "lookup",
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     const duration = safeParams.duration ?? 5;
 
     const resolution = safeParams.resolution ?? "480p";
@@ -264,6 +241,17 @@ async function callFalMinimaxMaxVariant(
         throw UpstreamError.fromProvider(400, {
             message: `${title} does not support ${resolution}`,
         });
+    }
+
+    if (safeParams.task_type === "extend") {
+        return callFalH3API(
+            title,
+            extendEndpoint,
+            extendBody(title, prompt, safeParams, duration, upstreamResolution),
+            duration,
+            modelId,
+            providerUnitCost,
+        );
     }
 
     const images = safeParams.image ?? [];
@@ -280,18 +268,11 @@ async function callFalMinimaxMaxVariant(
         });
     }
 
-    if (hasReference && !r2vEndpoint) {
-        throw UpstreamError.fromProvider(400, {
-            message: `${title} does not support reference media`,
-        });
-    }
-
-    const endpoint =
-        hasReference && r2vEndpoint
-            ? r2vEndpoint
-            : hasFrames
-              ? imageEndpoint
-              : textEndpoint;
+    const endpoint = hasReference
+        ? r2vEndpoint
+        : hasFrames
+          ? imageEndpoint
+          : textEndpoint;
     const requestedAspectRatio = safeParams.aspectRatio;
 
     return callFalH3API(
@@ -312,7 +293,7 @@ async function callFalMinimaxMaxVariant(
                               ? closestRatioLogSpace(
                                     safeParams.width,
                                     safeParams.height,
-                                    H3_MAX_ASPECT_RATIOS,
+                                    MINIMAX_H3_MAX_ASPECT_RATIOS,
                                 )
                               : "16:9"),
                       ...(safeParams.reference_images?.length
@@ -346,7 +327,7 @@ async function callFalMinimaxMaxVariant(
                                 ? closestRatioLogSpace(
                                       safeParams.width,
                                       safeParams.height,
-                                      H3_MAX_ASPECT_RATIOS,
+                                      MINIMAX_H3_MAX_ASPECT_RATIOS,
                                   )
                                 : "16:9"),
                     }),
@@ -360,13 +341,14 @@ async function callFalMinimaxMaxVariant(
 export async function callMinimaxH3MaxAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max",
         H3_MAX_MODEL,
         H3_MAX_TEXT_ENDPOINT,
         H3_MAX_IMAGE_ENDPOINT,
         H3_MAX_R2V_ENDPOINT,
+        H3_MAX_EXTEND_ENDPOINT,
         prompt,
         safeParams,
         "lookup",
@@ -376,13 +358,14 @@ export async function callMinimaxH3MaxAPI(
 export async function callMinimaxH3MaxTurboAPI(
     prompt: string,
     safeParams: ImageParams,
-): Promise<VideoGenerationResult> {
+): Promise<StreamedVideoGenerationResult> {
     return callFalMinimaxMaxVariant(
         "MiniMax H3 Max Turbo",
         H3_MAX_TURBO_MODEL,
         H3_MAX_TURBO_TEXT_ENDPOINT,
         H3_MAX_TURBO_IMAGE_ENDPOINT,
-        undefined,
+        H3_MAX_TURBO_R2V_ENDPOINT,
+        H3_MAX_TURBO_EXTEND_ENDPOINT,
         prompt,
         safeParams,
         "lookup",

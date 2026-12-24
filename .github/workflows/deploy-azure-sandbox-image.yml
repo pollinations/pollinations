@@ -33,22 +33,23 @@ jobs:
     steps:
       - name: Generate GitHub App token
         id: token
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
 
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           token: ${{ steps.token.outputs.token }}
 
-      - uses: actions/setup-node@v5
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5
         with:
           node-version: "24"
 
       # The pollinations-ci-sandbox-image app: Data Owner on both sandbox
       # groups, logged into with GitHub's OIDC token, so no secret is stored.
-      - uses: azure/login@v2
+      - uses: azure/login@7184910d9eb2b1c5e48f7073824a90609bb9b6d6 # v2
         with:
           client-id: 2fd73ead-56be-440e-bf1e-ef7b792c16fc
           tenant-id: f542dd61-ecf3-4524-8905-30f2e2a2e967
@@ -69,7 +70,8 @@ jobs:
           git push -f -u origin "$BRANCH"
           printf 'Built from %s and smoke-tested in both sandbox groups by [this run](%s).\n' \
             "$GITHUB_SHA" "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > "$RUNNER_TEMP/body.md"
-          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number')
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          PR=$(gh pr list --head "$BRANCH" --base main --state open --json number,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].number // empty')
           if [ -z "$PR" ]; then
             gh pr create --title "chore: new Azure sandbox image" --body-file "$RUNNER_TEMP/body.md" --base main --head "$BRANCH"
           else

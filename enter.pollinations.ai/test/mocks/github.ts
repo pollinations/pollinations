@@ -26,17 +26,22 @@ export type MockGithubState = {
         state: "open" | "closed";
         html_url: string;
         body: string | null;
+        authorAssociation?: string;
         created_at: string;
         updated_at: string;
         closed_at: string | null;
         user: { login: string; databaseId?: number | null } | null;
         assignees?: { login: string; databaseId?: number | null }[];
         labels?: Array<{ name: string }>;
+        originalTitle?: string;
         closedByPullRequestsReferences?: Array<{
             number: number;
             mergedAt: string | null;
             repository?: string;
             headRefName?: string;
+            closedByMerge?: boolean;
+            connected?: boolean;
+            disconnected?: boolean;
             baseRefName?: string;
             author: {
                 __typename?: string;
@@ -54,6 +59,9 @@ export type MockGithubState = {
         labels?: string[];
         // An issue number in this repository, or an issue elsewhere.
         closingIssues?: (number | { number: number; repository: string })[];
+        authorAssociation?: string;
+        // Co-authored-by trailers on the squash commit.
+        coAuthors?: { login: string; databaseId: number }[];
     }>;
     // Commit author GitHub ids per PR number, including co-authors.
     commitAuthors: Record<number, number[]>;
@@ -62,6 +70,14 @@ export type MockGithubState = {
         fork?: boolean;
         size?: number;
         stargazers_count?: number;
+    }>;
+    // Repository security advisories, published or not.
+    advisories: Array<{
+        ghsa_id: string;
+        state: "published" | "triage";
+        severity: string | null;
+        published_at: string;
+        credits: { id: number; type: string; state: string }[];
     }>;
     requests: Array<{ method: string; path: string; url: string }>;
     failQuestSearch: boolean;
@@ -82,9 +98,35 @@ export function createMockGithub(): MockAPI<MockGithubState> {
         mergedPullRequests: [],
         commitAuthors: {},
         repos: [],
+        advisories: [],
         requests: [],
         failQuestSearch: false,
     };
+
+    const pullRequestNode = (
+        pr: MockGithubState["mergedPullRequests"][number],
+    ) => ({
+        number: pr.number,
+        title: `PR ${pr.number}`,
+        url: `https://github.com/${REPO}/pull/${pr.number}`,
+        mergedAt: pr.mergedAt,
+        author: { databaseId: pr.authorId ?? state.user.id },
+        labels: {
+            nodes: (pr.labels ?? []).map((name) => ({ name })),
+        },
+    });
+
+    const closerNode = (
+        pr: NonNullable<
+            MockGithubState["questIssues"][number]["closedByPullRequestsReferences"]
+        >[number],
+    ) => ({
+        ...pr,
+        title: `PR ${pr.number}`,
+        url: `https://github.com/${REPO}/pull/${pr.number}`,
+        baseRefName: pr.baseRefName ?? "main",
+        repository: { nameWithOwner: pr.repository ?? REPO },
+    });
 
     const githubAuth = createMiddleware(async (c, next) => {
         const authHeader = c.req.header("Authorization");
@@ -118,6 +160,34 @@ export function createMockGithub(): MockAPI<MockGithubState> {
             return c.json({ items: state.questIssues });
         })
         .use("*", githubAuth)
+        // Commits named `sha<PR number>`, whatever branch the PR targets.
+        .get("/search/commits", (c) => {
+            const search = c.req.query("q") ?? "";
+            const coAuthor = search.match(/\bco-author:(\S+)/)?.[1];
+            const items = state.mergedPullRequests
+                .filter((pr) =>
+                    pr.coAuthors?.some(({ login }) => login === coAuthor),
+                )
+                .map((pr) => ({ sha: `sha${pr.number}` }));
+            return c.json({ total_count: items.length, items });
+        })
+        .get(`/repos/${REPO}/security-advisories`, (c) =>
+            c.json(
+                state.advisories
+                    .filter(
+                        (advisory) => advisory.state === c.req.query("state"),
+                    )
+                    .map(({ credits, ...advisory }) => ({
+                        ...advisory,
+                        summary: `Advisory ${advisory.ghsa_id}`,
+                        html_url: `https://github.com/${REPO}/security/advisories/${advisory.ghsa_id}`,
+                        credits_detailed: credits.map(({ id, ...credit }) => ({
+                            ...credit,
+                            user: { id },
+                        })),
+                    })),
+            ),
+        )
         .post("/graphql", async (c) => {
             if (state.failQuestSearch) {
                 return c.json({ errors: [{ message: "rate limited" }] }, 200);
@@ -129,6 +199,29 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                     after?: string | null;
                 };
             };
+            const links = [
+                ...(body.query ?? "").matchAll(/link(\d+):pullRequest/g),
+            ];
+            if (links.length) {
+                const repository = Object.fromEntries(
+                    links.map(([, number]) => {
+                        const pr = state.mergedPullRequests.find(
+                            (pr) => pr.number === Number(number),
+                        );
+                        return [
+                            `link${number}`,
+                            pr
+                                ? {
+                                      ...pullRequestNode(pr),
+                                      baseRefName: pr.base ?? "main",
+                                      repository: { nameWithOwner: REPO },
+                                  }
+                                : null,
+                        ];
+                    }),
+                );
+                return c.json({ data: { repository } });
+            }
             // Commit authors arrive as one query with a `pr<number>:` alias
             // per pull request.
             const prNumbers = [
@@ -161,6 +254,45 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 );
                 return c.json({ data: { repository } });
             }
+            const commits = [
+                ...(body.query ?? "").matchAll(
+                    /(c\d+):object\(oid:"sha(\d+)"\)/g,
+                ),
+            ].map((match) => {
+                const pr = state.mergedPullRequests.find(
+                    ({ number }) => number === Number(match[2]),
+                );
+                if (!pr) return [match[1], null];
+                const authorIds = [
+                    pr.authorId ?? state.user.id,
+                    ...(pr.coAuthors ?? []).map(({ databaseId }) => databaseId),
+                ];
+                return [
+                    match[1],
+                    {
+                        authors: {
+                            nodes: authorIds.map((databaseId) => ({
+                                user: { databaseId },
+                            })),
+                        },
+                        associatedPullRequests: {
+                            nodes: [
+                                {
+                                    ...pullRequestNode(pr),
+                                    authorAssociation:
+                                        pr.authorAssociation ?? "CONTRIBUTOR",
+                                    baseRefName: pr.base ?? "main",
+                                },
+                            ],
+                        },
+                    },
+                ];
+            });
+            if (commits.length > 0) {
+                return c.json({
+                    data: { repository: Object.fromEntries(commits) },
+                });
+            }
             const search = body.variables?.query ?? "";
             if (search.includes("is:pr")) {
                 const author = search.match(/\bauthor:([^\s]+)/)?.[1];
@@ -179,31 +311,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                                 Date.parse(pr.mergedAt) <
                                     Date.parse(mergedBefore)),
                     )
-                    .map((pr) => ({
-                        number: pr.number,
-                        title: `PR ${pr.number}`,
-                        url: `https://github.com/${REPO}/pull/${pr.number}`,
-                        mergedAt: pr.mergedAt,
-                        author: { databaseId: pr.authorId ?? state.user.id },
-                        labels: {
-                            nodes: (pr.labels ?? []).map((name) => ({ name })),
-                        },
-                        closingIssuesReferences: {
-                            nodes: (pr.closingIssues ?? []).map((issue) =>
-                                typeof issue === "number"
-                                    ? {
-                                          number: issue,
-                                          repository: { nameWithOwner: REPO },
-                                      }
-                                    : {
-                                          number: issue.number,
-                                          repository: {
-                                              nameWithOwner: issue.repository,
-                                          },
-                                      },
-                            ),
-                        },
-                    }));
+                    .map(pullRequestNode);
                 return c.json({
                     data: {
                         search: {
@@ -233,6 +341,7 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 url: issue.html_url,
                 createdAt: issue.created_at,
                 body: issue.body,
+                authorAssociation: issue.authorAssociation ?? "MEMBER",
                 author: issue.user
                     ? { databaseId: issue.user.databaseId ?? null }
                     : null,
@@ -244,15 +353,46 @@ export function createMockGithub(): MockAPI<MockGithubState> {
                 },
                 labels: { nodes: issue.labels ?? [] },
                 closedByPullRequestsReferences: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
                     nodes: (issue.closedByPullRequestsReferences ?? []).map(
-                        (pr) => ({
-                            ...pr,
-                            baseRefName: pr.baseRefName ?? "main",
-                            repository: {
-                                nameWithOwner: pr.repository ?? REPO,
-                            },
-                        }),
+                        closerNode,
                     ),
+                },
+                timelineItems: {
+                    pageInfo: { hasNextPage: false, endCursor: null },
+                    nodes: [
+                        ...(issue.closedByPullRequestsReferences ?? [])
+                            .filter((pr) => pr.connected)
+                            .map((pr) => ({
+                                __typename: "ConnectedEvent",
+                                subject: closerNode(pr),
+                            })),
+                        ...(issue.closedByPullRequestsReferences ?? [])
+                            .filter((pr) => pr.disconnected)
+                            .map((pr) => ({
+                                __typename: "DisconnectedEvent",
+                                subject: closerNode(pr),
+                            })),
+                        ...(issue.closedByPullRequestsReferences ?? [])
+                            .filter((pr) => pr.closedByMerge !== false)
+                            .map((pr) => ({ closer: closerNode(pr) })),
+                        ...state.mergedPullRequests
+                            .filter((pr) =>
+                                pr.closingIssues?.includes(issue.number),
+                            )
+                            .map((pr) => ({
+                                closer: {
+                                    ...pullRequestNode(pr),
+                                    baseRefName: pr.base ?? "main",
+                                    repository: { nameWithOwner: REPO },
+                                },
+                            })),
+                    ],
+                },
+                renames: {
+                    nodes: issue.originalTitle
+                        ? [{ previousTitle: issue.originalTitle }]
+                        : [],
                 },
             }));
             const next = start + nodes.length;

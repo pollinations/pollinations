@@ -1,17 +1,15 @@
 ---
 name: bring-your-own-pollen
-description: Add Pollinations Pay (BYOP) so each user can pay from their own balance. Use when building an app, CLI, extension or agent tool on Pollinations and you need the user-authorized sk_ key, when you must choose between the OAuth code flow, the fragment flow and the device flow, or when an app key's usage must be attributed and monetized.
+description: Add Pollinations Pay so each user can pay from their own balance. Use when building an app, CLI, extension or agent tool on Pollinations and you need the user-authorized sk_ key, when you must choose between the OAuth code flow, the fragment flow and the device flow, or when an app key's usage must be attributed and monetized.
 ---
 # Pollinations Pay for apps
 
-BYOP lets your users authorize your app to spend from **their** balance. The app
-sends users to the consent screen with a publishable **App Key** (`pk_...`)
-and gets back a scoped user key (`sk_...`) for generation calls. The app
-owner never pays for user usage, and users keep control of budget, expiry and
-revocation.
+Pollinations Pay lets users pay for your app's requests from their Pollinations
+balance. Each user connects their account and approves access, then the app
+receives a scoped user key (`sk_...`) for API requests. Users control the
+budget and expiry and can revoke access at any time.
 
-Full reference: `https://gen.pollinations.ai/docs/llm.txt?section=byop` and
-`https://enter.pollinations.ai/.well-known/oauth-authorization-server`.
+[Pollinations Pay guide](https://gen.pollinations.ai/docs/llm.txt?section=byop) · [OAuth discovery](https://enter.pollinations.ai/.well-known/oauth-authorization-server)
 
 ## Pick the flow first
 
@@ -72,8 +70,7 @@ https://enter.pollinations.ai/authorize
 Optional restrictions: `models=image,text` (or individual IDs),
 `budget=10` (spending cap in dollars, default 5, at most 10 from a link), `expiry=7` (days,
 default 7). The user can change these on the consent screen. A requested
-`machines` scope starts unticked there; `keys` is only offered in the device
-flow and on redirects to `http://localhost` or `http://127.0.0.1`.
+`keys` or `machines` scope starts unticked there; the user ticks it on purpose.
 
 Handle the callback — validate `state`, then exchange the single-use code
 (10-minute TTL). Send the same `client_id` as on the auth link, or none:
@@ -105,8 +102,9 @@ await fetch('https://gen.pollinations.ai/v1/chat/completions', {
 
 Generation needs **no scope** — spending is bounded by the `budget` and
 `expiry` the user approved. Scopes gate account data only:
-`profile` (name + email), `usage` (balance + usage), `keys` (create/list/revoke
-keys; device flow and localhost redirects only).
+`profile` (name + email), `usage` (balance + usage), `keys` (account admin:
+list keys, create/edit/revoke keys within its own limits, manage agents and
+models; starts unticked).
 
 ## Device flow — the headless path
 

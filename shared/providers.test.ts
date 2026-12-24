@@ -64,11 +64,13 @@ const PROTOCOL_VENDORS: Record<string, string> = {
     "vertex-ai": "google",
     google: "google",
     openrouter: "openrouter",
-    "vllm-sr": "vllm-sr",
 };
 const HOST_VENDORS: Record<string, string> = {
     "api.openai.com": "openai",
+    // Azure's regional host, for resources without a custom subdomain.
+    "polandcentral.api.cognitive.microsoft.com": "azure",
     "generativelanguage.googleapis.com": "google",
+    "bedrock-mantle.us-east-1.api.aws": "aws",
     "bedrock-runtime.us-east-1.amazonaws.com": "aws",
     "api.fireworks.ai": "fireworks",
     "api.deepinfra.com": "deepinfra",
@@ -80,7 +82,6 @@ const HOST_VENDORS: Record<string, string> = {
     "dashscope-intl.aliyuncs.com": "alibaba",
     "ai-gateway.kilo.ai": "kilo",
     "ai-gateway.vercel.sh": "vercel",
-    "decision.vllm-sr.ai": "vllm-sr",
     "api.x.ai": "xai",
     "qwen-3-coder-30b-a3b-instruct.endpoints.kepler.ai.cloud.ovh.net":
         "ovhcloud",

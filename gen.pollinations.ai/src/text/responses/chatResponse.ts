@@ -17,7 +17,9 @@ import {
     formatMcpCall,
     McpCallSchema,
 } from "../agents/mcp.ts";
+import { textProviderRejection } from "../errors.js";
 import type { ChatCompletion, ChatMessage, ServiceError } from "../types.js";
+import { createResponsesStreamUsageValidator } from "./stream.js";
 
 type JsonObject = Record<string, unknown>;
 type TextDeltaKind = "content" | "refusal" | "reasoning_content";
@@ -72,6 +74,9 @@ function chatUsage(usage: ResponseUsage): JsonObject {
                 .invocation,
     );
     return {
+        ...(isObject(usage.cost) && typeof usage.cost.total_cost === "number"
+            ? { cost: usage.cost.total_cost }
+            : {}),
         prompt_tokens: usage.input_tokens,
         completion_tokens: usage.output_tokens,
         total_tokens: usage.total_tokens,
@@ -90,6 +95,7 @@ function chatUsage(usage: ResponseUsage): JsonObject {
                           : {}),
                       audio_tokens: inputDetails.audio_tokens ?? 0,
                       image_tokens: inputDetails.image_tokens ?? 0,
+                      video_tokens: inputDetails.video_tokens ?? 0,
                   },
               }
             : {}),
@@ -98,6 +104,7 @@ function chatUsage(usage: ResponseUsage): JsonObject {
                   completion_tokens_details: {
                       reasoning_tokens: outputDetails.reasoning_tokens ?? 0,
                       audio_tokens: outputDetails.audio_tokens ?? 0,
+                      image_tokens: outputDetails.image_tokens ?? 0,
                       accepted_prediction_tokens:
                           outputDetails.accepted_prediction_tokens ?? 0,
                       rejected_prediction_tokens:
@@ -250,10 +257,15 @@ export function responsesToChatCompletion(
     }
     const data = value as ResponsesData;
     if (data.status === "failed" || data.error) {
-        throw serviceError(
-            data.error?.message ?? "Responses provider failed the request",
-            requestUrl,
-            data.error ?? data,
+        throw Object.assign(
+            serviceError(
+                data.error?.message ?? "Responses provider failed the request",
+                requestUrl,
+                data.error
+                    ? { error: data.error, error_type: data.error_type }
+                    : data,
+            ),
+            textProviderRejection(data),
         );
     }
     if (
@@ -357,10 +369,13 @@ export function responsesToChatStream(
         controller: TransformStreamDefaultController<Uint8Array<ArrayBuffer>>,
         message: string,
         code = "upstream_error",
+        status?: number,
     ) => {
         if (terminal) return;
         controller.enqueue(
-            dataEvent({ error: { message, type: "upstream_error", code } }),
+            dataEvent({
+                error: { message, type: "upstream_error", code, status },
+            }),
         );
         terminal = true;
     };
@@ -606,6 +621,9 @@ export function responsesToChatStream(
                             typeof payload.code === "string"
                                 ? payload.code
                                 : "upstream_error",
+                            typeof payload.status === "number"
+                                ? payload.status
+                                : undefined,
                         );
                         return;
                     }
@@ -774,6 +792,53 @@ export function responsesToChatStream(
         );
 }
 
+/**
+ * Close instead of erroring when the provider resets after its terminal
+ * event: an error would discard converted events not yet read, [DONE] among
+ * them. Bytes pass through unchanged; the converter still judges every event
+ * and reports its own errors.
+ */
+function endAfterTerminal(
+    source: ReadableStream<Uint8Array<ArrayBuffer>>,
+): ReadableStream<Uint8Array<ArrayBuffer>> {
+    const validator = createResponsesStreamUsageValidator();
+    const reader = source.getReader();
+    const observe = (chunk: Uint8Array) => {
+        try {
+            validator.feed(chunk);
+        } catch {}
+    };
+    let endsWithCR = false;
+    return new ReadableStream({
+        async pull(controller) {
+            try {
+                const { done, value } = await reader.read();
+                if (!done) {
+                    observe(value);
+                    endsWithCR = value.at(-1) === 13;
+                    controller.enqueue(value);
+                    return;
+                }
+                reader.releaseLock();
+                controller.close();
+            } catch (error) {
+                reader.releaseLock();
+                // The input has ended, so a final CR is a whole line end.
+                if (endsWithCR) observe(new Uint8Array([10]));
+                if (!validator.ended) throw error;
+                controller.close();
+            }
+        },
+        async cancel(reason) {
+            try {
+                await reader.cancel(reason);
+            } finally {
+                reader.releaseLock();
+            }
+        },
+    });
+}
+
 export function streamingChatCompletion(
     source: ReadableStream<Uint8Array<ArrayBuffer>>,
     model: string,
@@ -786,7 +851,10 @@ export function streamingChatCompletion(
             created: Math.floor(Date.now() / 1000),
             model,
             stream: true,
-            responseStream: responsesToChatStream(source, model),
+            responseStream: responsesToChatStream(
+                endAfterTerminal(source),
+                model,
+            ),
             choices: [{ index: 0, delta: {}, finish_reason: null }],
         },
         requestUrl,

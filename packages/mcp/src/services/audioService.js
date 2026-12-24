@@ -1,49 +1,48 @@
 import { z } from "zod";
+import { readResponseBytes } from "../../../../shared/response-bytes.ts";
+import { validateUserMediaUrl } from "../../../../shared/user-media-url.ts";
 import { requireApiKey } from "../utils/authUtils.js";
 import {
     buildUrl,
     createMCPResponse,
     createTextContent,
-    fetchJsonWithAuth,
     fetchMediaLink,
+    fetchResponseWithAuth,
+    readMediaLink,
+    requestMedia,
 } from "../utils/coreUtils.js";
 
+// gen's input limit for audio uploads (transcription, voice isolation,
+// voice changing and stem separation).
+const AUDIO_MAX_MB = 50;
+const SOURCE_AUDIO_TIMEOUT_MS = 60_000;
+
 function publicAudioUrl(source) {
-    let url;
-    try {
-        url = new URL(source);
-    } catch {
-        throw new Error("source must be a valid public HTTPS URL");
-    }
-    const hostname = url.hostname.replace(/^\[|\]$/g, "").toLowerCase();
-    const isIpAddress =
-        hostname.includes(":") ||
-        (hostname.split(".").length === 4 &&
-            hostname
-                .split(".")
-                .every((part) => /^\d+$/.test(part) && Number(part) <= 255));
-    if (
-        url.protocol !== "https:" ||
-        url.username ||
-        url.password ||
-        hostname === "localhost" ||
-        hostname.endsWith(".localhost") ||
-        isIpAddress
-    ) {
+    const validation = validateUserMediaUrl(source);
+    if (!validation.ok || validation.url.protocol !== "https:") {
         throw new Error(
             "source must be a public HTTPS URL without credentials or an IP address",
         );
     }
-    return url;
+    return validation.url;
 }
 
 /** Fetch the audio bytes we were asked to process from a validated public URL. */
-async function fetchPublicAudio(source) {
+async function fetchPublicAudio(source, maxMb, context) {
+    // Check the key with gen first, so a request without a valid key cannot
+    // make this server fetch a URL it names.
+    const keyCheck = await fetchResponseWithAuth(
+        buildUrl("/account/key"),
+        {},
+        context,
+    );
+    await keyCheck.body?.cancel().catch(() => undefined);
     let response;
     try {
         // Workers reject redirect: "error"; use "manual" and refuse 3xx below.
         response = await fetch(source, {
             redirect: "manual",
+            signal: AbortSignal.timeout(SOURCE_AUDIO_TIMEOUT_MS),
         });
     } catch {
         throw new Error(
@@ -54,7 +53,7 @@ async function fetchPublicAudio(source) {
         response.type === "opaqueredirect" ||
         (response.status >= 300 && response.status < 400)
     ) {
-        await response.body?.cancel();
+        await response.body?.cancel().catch(() => undefined);
         throw new Error(
             "Source audio URL redirects. Use the final, directly accessible HTTPS URL.",
         );
@@ -62,8 +61,16 @@ async function fetchPublicAudio(source) {
     if (!response.ok) {
         throw new Error(`Source returned HTTP ${response.status}`);
     }
+    const bytes = await readResponseBytes(
+        response,
+        maxMb * 1024 * 1024,
+        () => new Error(`Source audio must be ${maxMb} MB or smaller.`),
+    );
     return {
-        blob: await response.blob(),
+        // The MIME essence only: parameters can make Blob drop the whole type.
+        blob: new Blob([bytes], {
+            type: response.headers.get("content-type")?.split(";")[0].trim(),
+        }),
         filename: source.pathname.split("/").pop() || "audio",
     };
 }
@@ -76,7 +83,11 @@ async function fetchPublicAudio(source) {
 async function transformSpeech(params, context, { endpoint, name }) {
     requireApiKey(context);
     const { source, ...fields } = params;
-    const { blob, filename } = await fetchPublicAudio(publicAudioUrl(source));
+    const { blob, filename } = await fetchPublicAudio(
+        publicAudioUrl(source),
+        AUDIO_MAX_MB,
+        context,
+    );
 
     const form = new FormData();
     form.append("file", blob, filename);
@@ -104,6 +115,8 @@ export async function transcribeAudio(params, context) {
     requireApiKey(context);
     const { blob, filename } = await fetchPublicAudio(
         publicAudioUrl(params.source),
+        AUDIO_MAX_MB,
+        context,
     );
 
     const form = new FormData();
@@ -111,12 +124,30 @@ export async function transcribeAudio(params, context) {
     if (params.model) form.append("model", params.model);
     if (params.language) form.append("language", params.language);
     if (params.prompt) form.append("prompt", params.prompt);
+    if (params.temperature !== undefined) {
+        form.append("temperature", String(params.temperature));
+    }
+    if (params.response_format) {
+        form.append("response_format", params.response_format);
+    }
+    if (params.speakers_expected !== undefined) {
+        form.append("speakers_expected", String(params.speakers_expected));
+    }
 
-    const result = await fetchJsonWithAuth(
+    const response = await fetchResponseWithAuth(
         buildUrl("/v1/audio/transcriptions"),
         { method: "POST", body: form },
         context,
     );
+
+    // Every format but plain json passes through untouched: text, srt and vtt
+    // are not JSON, and gen's verbose_json and diarized_json carry segments,
+    // speakers and usage next to `text`.
+    if (params.response_format && params.response_format !== "json") {
+        return createMCPResponse([createTextContent(await response.text())]);
+    }
+
+    const result = await response.json();
     if (typeof result?.text !== "string") {
         throw new Error("Transcription returned no text");
     }
@@ -140,15 +171,21 @@ export async function changeVoice(params, context) {
     });
 }
 
+export async function separateStems(params, context) {
+    return transformSpeech(params, context, {
+        endpoint: "/alpha/audio/stem-separation",
+        name: "Separated stems",
+    });
+}
+
 async function generateAudio(params, context) {
     requireApiKey(context);
 
-    const { text, ...options } = params;
-    const { contentType, mediaUrl } = await fetchMediaLink(
-        buildUrl(`/audio/${encodeURIComponent(text)}`, options),
-        {},
-        context,
-    );
+    const { text, async: asyncFlag, ...options } = params;
+    const url = buildUrl(`/audio/${encodeURIComponent(text)}`, options);
+    const { job, response } = await requestMedia(url, {}, context, asyncFlag);
+    if (job) return createMCPResponse([createTextContent(job, true)]);
+    const { contentType, mediaUrl } = await readMediaLink(response);
     return createMCPResponse([
         {
             type: "resource_link",
@@ -186,6 +223,12 @@ export const audioTools = [
                 .string()
                 .optional()
                 .describe("Audio model. Use listModels with type=audio"),
+            reference_video: z
+                .url()
+                .optional()
+                .describe(
+                    "Public HTTP(S) video URL for sound effects where supported",
+                ),
             duration: z
                 .number()
                 .optional()
@@ -230,6 +273,12 @@ export const audioTools = [
                 .union([z.string(), z.boolean()])
                 .optional()
                 .describe("Pollinations safety options"),
+            async: z
+                .boolean()
+                .optional()
+                .describe(
+                    "Return a job id immediately instead of waiting for the audio; poll getGenerationJob for the result",
+                ),
         },
         generateAudio,
     ],
@@ -239,7 +288,9 @@ export const audioTools = [
         {
             source: z
                 .url()
-                .describe("Direct public HTTPS URL for an audio file"),
+                .describe(
+                    "Direct public HTTPS URL for an audio file, up to 50 MB",
+                ),
             model: z
                 .string()
                 .optional()
@@ -256,6 +307,33 @@ export const audioTools = [
                 .describe(
                     "Optional text to guide transcription style or spelling",
                 ),
+            temperature: z
+                .number()
+                .min(0)
+                .max(1)
+                .optional()
+                .describe("Sampling temperature where supported (0-1)"),
+            response_format: z
+                .enum([
+                    "json",
+                    "text",
+                    "srt",
+                    "verbose_json",
+                    "vtt",
+                    "diarized_json",
+                ])
+                .optional()
+                .describe(
+                    "Transcript format (default: json). srt, vtt and text return plain text; diarized_json needs a diarization-capable model",
+                ),
+            speakers_expected: z
+                .number()
+                .int()
+                .min(1)
+                .optional()
+                .describe(
+                    "Number of speakers, only used with response_format=diarized_json",
+                ),
         },
         transcribeAudio,
     ],
@@ -265,7 +343,9 @@ export const audioTools = [
         {
             source: z
                 .url()
-                .describe("Direct public HTTPS URL of an audio or video file"),
+                .describe(
+                    "Direct public HTTPS URL of an audio or video file, up to 50 MB",
+                ),
             model: z
                 .string()
                 .optional()
@@ -281,7 +361,9 @@ export const audioTools = [
         {
             source: z
                 .url()
-                .describe("Direct public HTTPS URL of an audio file"),
+                .describe(
+                    "Direct public HTTPS URL of an audio file, up to 50 MB",
+                ),
             voice: z
                 .string()
                 .describe(
@@ -299,5 +381,29 @@ export const audioTools = [
                 .describe("Audio output format (default: mp3)"),
         },
         changeVoice,
+    ],
+    [
+        "separateStems",
+        "Split a song or other mixed audio file into separate MP3 stems (vocals and instrumental, or vocals, drums, bass, guitar, piano, and other) and return a ZIP of them as a resource link. Billed per input second; use listModels with type=audio for pricing.",
+        {
+            source: z
+                .url()
+                .describe(
+                    "Direct public HTTPS URL of an audio file, up to 50 MB",
+                ),
+            stem_variation_id: z
+                .enum(["two_stems_v1", "six_stems_v1"])
+                .optional()
+                .describe(
+                    "two_stems_v1 for vocals and instrumental, six_stems_v1 for vocals, drums, bass, guitar, piano, and other (default)",
+                ),
+            model: z
+                .string()
+                .optional()
+                .describe(
+                    "Stem-separation model. Use listModels with type=audio for the live list",
+                ),
+        },
+        separateStems,
     ],
 ];

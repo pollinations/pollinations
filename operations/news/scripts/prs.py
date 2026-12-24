@@ -23,7 +23,7 @@ from common import (
 )
 from contributors import MERGED_BASES, search_prs
 
-# The Dev project, where the project manager sets each PR's Area, Work type and Source.
+# The Dev project, where the project manager sets each PR's Area and Source.
 DEV_PROJECT_ID = "PVT_kwDOBS76fs4AwCAM"
 DAY_QUERY = """
 query($q: String!, $after: String) {
@@ -32,14 +32,13 @@ query($q: String!, $after: String) {
     pageInfo { hasNextPage endCursor }
     nodes {
       ... on PullRequest {
-        number title url body mergedAt baseRefName headRefName
-        author { login }
+        number title url body mergedAt baseRefName headRefName authorAssociation
+        author { login ... on User { databaseId } }
         labels(first: 30) { nodes { name } }
         mergeCommit { oid parents(first: 1) { nodes { oid } } }
         projectItems(first: 10) { nodes {
           project { id }
           area: fieldValueByName(name: "Area") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
-          type: fieldValueByName(name: "Work type") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
           source: fieldValueByName(name: "Source") { ... on ProjectV2ItemFieldSingleSelectValue { name } }
         } }
       }
@@ -150,6 +149,17 @@ def api_changes_for_pr(pr: Dict, repository: str) -> List[Dict]:
 RETIRE_ROW = re.compile(r"^\|\s*`?([\w./:-]+)`?\s*\|\s*RETIRE\s*\|(?:[^|\n]*\|){3}\s*([^|\n]*?)\s*\|\s*$",
                         re.MULTILINE | re.IGNORECASE)
 WHEN = re.compile(r"(\d{4}-\d{2}-\d{2})(?:[ T](\d{2}:\d{2}))?\s*(UTC|Z|[+-]\d{2}:\d{2})?")
+# Only the team's model registry PRs announce retirements. GitHub lists some of the team as
+# Contributor; same as TEAM_IDS in apps/agents/weaver/organizer.py.
+TEAM = {"OWNER", "MEMBER", "COLLABORATOR"}
+TEAM_IDS = {5099901, 36901823, 34513273}
+REGISTRY = "shared/registry/"
+
+
+def announces_retirements(node: Dict, files: List[str]) -> bool:
+    """A merged PR by the team that changes the model registry."""
+    team = node.get("authorAssociation") in TEAM or (node.get("author") or {}).get("databaseId") in TEAM_IDS
+    return team and any(name.startswith(REGISTRY) for name in files)
 
 
 def announced_retirements(pr, catalog):
@@ -240,7 +250,15 @@ def fetch_pr_files(repo: str, pr_number: str, token: str) -> tuple:
         if len(files) < 100:
             break
         page += 1
-    return changes_text(all_files), [f.get("filename", "") for f in all_files]
+    # A rename is a change in both places: the new path needs its service, and
+    # the old path still needs that service to redeploy without the file.
+    names = [
+        name
+        for f in all_files
+        for name in (f.get("filename", ""), f.get("previous_filename", ""))
+        if name
+    ]
+    return changes_text(all_files), names
 
 
 
@@ -276,7 +294,7 @@ def analyze_pr(pr: Dict, changes: str, token: str) -> Optional[Dict]:
 Author: {pr['author']}
 Labels: {', '.join(pr['labels']) or 'none'}
 Branch: {pr['branch']} → {pr['base']}
-Area: {pr['area']} · Type: {pr['type']} · Source: {pr['source']}
+Area: {pr['area']} · Source: {pr['source']}
 
 Description:
 {body[:6000] if body else 'No description provided.'}
@@ -291,7 +309,7 @@ Changed files and their diff:
 
 def dev_fields(node: Dict) -> Dict:
     item = next((i for i in node["projectItems"]["nodes"] if i["project"]["id"] == DEV_PROJECT_ID), {})
-    return {field: (item.get(field) or {}).get("name") for field in ("area", "type", "source")}
+    return {field: (item.get(field) or {}).get("name") for field in ("area", "source")}
 
 
 def merged_on(day: str, token: str, repository: str) -> List[Dict]:
@@ -321,14 +339,14 @@ def note(node: Dict, token: str, github_token: str, repository: str, catalog: Li
     result = {
         "pr_number": pr["number"], "title": pr["title"], "author": pr["author"], "url": node["url"],
         "merged_at": pr["merged_at"], "base": pr["base"], "labels": pr["labels"],
-        "area": pr["area"], "type": pr["type"], "source": pr["source"],
+        "area": pr["area"], "source": pr["source"],
         **{key: analysis.get(key) for key in ("summary", "category", "importance", "user_facing", "keywords")},
         "publish_tier": publish_tier(pr["labels"], analysis),
         **(app_for(pr["branch"], files[1]) or {}),
     }
     if API_DOCS in files[1]:
         result["api_changes"] = api_changes_for_pr({**pr, "mergeCommit": node["mergeCommit"]}, repository)
-    if announcements := announced_retirements(pr, catalog):
+    if announces_retirements(node, files[1]) and (announcements := announced_retirements(pr, catalog)):
         result["announcements"] = announcements
     return result
 

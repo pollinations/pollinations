@@ -8,13 +8,14 @@ import {
     callOpenRouterFlux3API,
     callOpenRouterGeminiImageAPI,
     callOpenRouterGrokImagineImage2API,
-    callOpenRouterGrokImagineProAPI,
     callOpenRouterMaiImageAPI,
     callOpenRouterMiniMaxH3ImageAPI,
     callOpenRouterQwenImage3API,
     callOpenRouterQwenImage21ProAPI,
     callOpenRouterRecraftFlashAPI,
+    callOpenRouterRecraftProVectorAPI,
     callOpenRouterRecraftVectorAPI,
+    callOpenRouterRiverflowAPI,
     callOpenRouterSeedream55API,
     callOpenRouterSeedreamFlashAPI,
     callOpenRouterSeedreamProAPI,
@@ -37,7 +38,7 @@ WIDE_PNG.writeUInt32BE(1440, 20);
 const WIDE_PNG_DATA_URI = `data:image/png;base64,${WIDE_PNG.toString("base64")}`;
 
 const baseParams: ImageParams = {
-    model: "x-ai/grok-imagine-image-quality",
+    model: "x-ai/grok-imagine-image-2.0",
     width: 1024,
     height: 1024,
     dimensionsExplicit: false,
@@ -216,103 +217,6 @@ describe("OpenRouter MiniMax H3 Image", () => {
                 model: "minimax/minimax-h3-image:openrouter",
             }),
         ).rejects.toThrow("OpenRouter returned invalid image billing usage");
-    });
-});
-
-describe("OpenRouter Grok Imagine Pro", () => {
-    it("generates at the existing 1K tier and tracks one output image", async () => {
-        syncImageEnv(
-            { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,
-            ["OPENROUTER_API_KEY"],
-        );
-        const requests: Record<string, unknown>[] = [];
-        const fetchSpy = mockOpenRouterFetch(requests);
-
-        const result = await callOpenRouterGrokImagineProAPI(
-            "test prompt",
-            baseParams,
-        );
-
-        expect(fetchSpy).toHaveBeenCalledWith(
-            OPENROUTER_IMAGE_URL,
-            expect.objectContaining({
-                method: "POST",
-                headers: {
-                    Authorization: "Bearer openrouter-test-key",
-                    "Content-Type": "application/json",
-                },
-            }),
-        );
-        expect(requests[0]).toEqual({
-            model: "x-ai/grok-imagine-image-quality",
-            prompt: "test prompt",
-            n: 1,
-            resolution: "1K",
-            aspect_ratio: "1:1",
-        });
-        expect(result.buffer).toEqual(Buffer.from([1, 2, 3]));
-        expect(result.trackingData).toEqual({
-            actualModel: "x-ai/grok-imagine-image-quality",
-            usage: { completionImageTokens: 1 },
-        });
-    });
-
-    it("forwards every edit image and tracks their input fees", async () => {
-        syncImageEnv(
-            { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,
-            ["OPENROUTER_API_KEY"],
-        );
-        const requests: Record<string, unknown>[] = [];
-        mockOpenRouterFetch(requests);
-
-        const result = await callOpenRouterGrokImagineProAPI("edit prompt", {
-            ...baseParams,
-            width: 1280,
-            height: 720,
-            image: [
-                "https://example.com/input.png",
-                "https://example.com/b.png",
-            ],
-        });
-
-        expect(requests[0]).toEqual({
-            model: "x-ai/grok-imagine-image-quality",
-            prompt: "edit prompt",
-            n: 1,
-            resolution: "1K",
-            aspect_ratio: "16:9",
-            input_references: [
-                {
-                    type: "image_url",
-                    image_url: { url: "https://example.com/input.png" },
-                },
-                {
-                    type: "image_url",
-                    image_url: { url: "https://example.com/b.png" },
-                },
-            ],
-        });
-        expect(result.trackingData?.usage).toEqual({
-            promptImageTokens: 2,
-            completionImageTokens: 1,
-        });
-    });
-
-    it("rejects a successful response without image data", async () => {
-        syncImageEnv(
-            { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,
-            ["OPENROUTER_API_KEY"],
-        );
-        vi.spyOn(globalThis, "fetch").mockResolvedValue(
-            new Response(JSON.stringify({ data: [] }), { status: 200 }),
-        );
-
-        await expect(
-            callOpenRouterGrokImagineProAPI("test prompt", baseParams),
-        ).rejects.toMatchObject({
-            status: 502,
-            requestUrl: new URL(OPENROUTER_IMAGE_URL),
-        });
     });
 });
 
@@ -1436,6 +1340,30 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
         });
     });
 
+    // /models publishes this list and the gateway rejects the rest, so each
+    // published ratio must still reach OpenRouter.
+    it.each([...IMAGE_SERVICES["bytedance/seedream-4.5"].aspectRatios])(
+        "accepts the published aspect ratio %s",
+        async (aspectRatio) => {
+            syncImageEnv(
+                {
+                    OPENROUTER_API_KEY: "openrouter-test-key",
+                } as CloudflareBindings,
+                ["OPENROUTER_API_KEY"],
+            );
+            const requests: Record<string, unknown>[] = [];
+            mockSeedreamResponse(requests);
+
+            await callOpenRouterSeedreamProAPI("test prompt", {
+                ...baseParams,
+                model: "bytedance/seedream-4.5",
+                aspectRatio,
+            });
+
+            expect(requests).toHaveLength(1);
+        },
+    );
+
     it("inlines all reference images and matches their aspect ratio automatically", async () => {
         syncImageEnv(
             { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,
@@ -1481,6 +1409,45 @@ describe("OpenRouter Seedream 4.5 Pro", () => {
                 aspectRatio: "9:21",
             }),
         ).rejects.toMatchObject({ status: 400 });
+    });
+});
+
+describe("OpenRouter Recraft Pro Vector fallback", () => {
+    it("pins Recraft, preserves SVG output, and uses the exact Pro Vector model ID", async () => {
+        syncImageEnv(
+            { OPENROUTER_API_KEY: "openrouter-test-key" } as CloudflareBindings,
+            ["OPENROUTER_API_KEY"],
+        );
+        const calls: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+            if (String(url) !== OPENROUTER_IMAGE_URL) {
+                return new Response("unexpected URL", { status: 404 });
+            }
+            calls.push(JSON.parse(init?.body as string));
+            return Response.json({
+                data: [
+                    {
+                        b64_json: Buffer.from("<svg/>").toString("base64"),
+                        media_type: "image/svg+xml",
+                    },
+                ],
+                usage: { cost: 0.3 },
+            });
+        });
+        const result = await callOpenRouterRecraftProVectorAPI("logo", {
+            ...baseParams,
+            model: "recraft/recraft-v4.1-pro-vector:openrouter",
+        });
+        expect(calls[0]).toMatchObject({
+            model: "recraft/recraft-v4.1-pro-vector",
+            provider: { only: ["recraft"], allow_fallbacks: false },
+        });
+        expect(result.mimeType).toBe("image/svg+xml");
+        expect(result.buffer.toString()).toBe("<svg/>");
+        expect(result.trackingData).toMatchObject({
+            actualModel: "recraft/recraft-v4.1-pro-vector:openrouter",
+            usage: { completionImageTokens: 1 },
+        });
     });
 });
 
@@ -1923,5 +1890,101 @@ describe("OpenRouter Qwen Image 3 Pro", () => {
         expect(result.trackingData?.usage).toEqual({
             completionImageTokens: 1,
         });
+    });
+});
+
+describe("OpenRouter Riverflow 2.7 Pro", () => {
+    const model = "sourceful/riverflow-v2.7-pro";
+    const params: ImageParams = {
+        model,
+        width: 1024,
+        height: 1024,
+        dimensionsExplicit: false,
+        seed: 42,
+        safe: false,
+        quality: "medium",
+        image: [],
+        transparent: false,
+        reasoning: "balanced",
+    } as ImageParams;
+
+    afterEach(() => vi.restoreAllMocks());
+
+    function mockRiverflow(cost?: number) {
+        syncImageEnv({ OPENROUTER_API_KEY: "test" } as CloudflareBindings, [
+            "OPENROUTER_API_KEY",
+        ]);
+        const requests: Record<string, unknown>[] = [];
+        vi.spyOn(globalThis, "fetch").mockImplementation(async (_url, init) => {
+            requests.push(JSON.parse(String(init?.body)));
+            return Response.json({
+                data: [{ b64_json: PNG.toString("base64") }],
+                usage: { cost },
+            });
+        });
+        return requests;
+    }
+
+    it("passes reference URLs through and keeps their shape", async () => {
+        const requests = mockRiverflow(0.13);
+        await callOpenRouterRiverflowAPI("test prompt", {
+            ...params,
+            image: [REFERENCE_IMAGE_URL],
+        });
+        expect(requests).toEqual([
+            {
+                model,
+                prompt: "test prompt",
+                n: 1,
+                resolution: "1K",
+                aspect_ratio: "auto",
+                provider: { only: ["sourceful"], allow_fallbacks: false },
+                input_references: [
+                    {
+                        type: "image_url",
+                        image_url: { url: REFERENCE_IMAGE_URL },
+                    },
+                ],
+            },
+        ]);
+    });
+
+    it("requests a transparent 4K PNG", async () => {
+        const requests = mockRiverflow(0.17);
+        await callOpenRouterRiverflowAPI("test prompt", {
+            ...params,
+            width: 1280,
+            height: 720,
+            dimensionsExplicit: true,
+            resolution: "4k",
+            transparent: true,
+        });
+        expect(requests[0]).toMatchObject({
+            resolution: "4K",
+            aspect_ratio: "16:9",
+            background: "transparent",
+            output_format: "png",
+        });
+    });
+
+    it("bills the reported cost plus the fee, above the list price", async () => {
+        mockRiverflow(0.21);
+        const result = await callOpenRouterRiverflowAPI("test prompt", params);
+        const billing = calculateUsageBilling({
+            model,
+            usage: result.trackingData?.usage ?? {},
+            servedBy: IMAGE_SERVICES[model],
+            input: {
+                providerBilling: result.trackingData?.providerBilling,
+            },
+        });
+        expect(billing.price.totalPrice).toBeCloseTo(0.22155, 8);
+    });
+
+    it("rejects a response without a cost", async () => {
+        mockRiverflow(undefined);
+        await expect(
+            callOpenRouterRiverflowAPI("test prompt", params),
+        ).rejects.toThrow("invalid image billing usage");
     });
 });

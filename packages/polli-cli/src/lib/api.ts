@@ -1,5 +1,5 @@
 import { POLLI_CLIENT } from "./client.js";
-import { BASE_URL, resolveApiKey } from "./config.js";
+import { BASE_URL, ENTER_URL, resolveApiKey } from "./config.js";
 import { fail, printError } from "./output.js";
 
 export class ApiError extends Error {
@@ -13,6 +13,20 @@ export class ApiError extends Error {
     }
 }
 
+/** Show the server's recovery instructions, including the link for this key. */
+export function paymentHint(status: number, body: string): string | null {
+    if (status !== 402) return null;
+    try {
+        const result = JSON.parse(body);
+        const message = result?.error?.message ?? result?.message;
+        if (typeof message === "string" && message.trim())
+            return message.trim();
+    } catch {
+        if (body.trim()) return body.trim();
+    }
+    return `Payment required. Check your balance and key budget at ${ENTER_URL}`;
+}
+
 export const requireKey = (): string => {
     const key = resolveApiKey();
     if (!key) {
@@ -24,10 +38,10 @@ export const requireKey = (): string => {
     return key;
 };
 
-// The consent screen leaves these unticked, so a login approved as-is gets a
-// 403 from every route that needs one. Name the box to tick instead.
+// A login without these gets a 403 from every route that needs one. Say how
+// to get the permission instead.
 const PERMISSION_HINTS: Record<string, string> = {
-    keys: 'Your login didn\'t allow managing keys, agents and models. Run `polli auth login` again and tick "Manage keys, agents and models".',
+    keys: "Your login didn't allow managing keys, agents and models. Use a key with account:keys, for example via `polli auth login --with-token`, or manage keys in the dashboard.",
     machines:
         'Your login didn\'t allow sandboxes or sites. Run `polli auth login` again and tick "Run hosted sandboxes".',
 };
@@ -74,7 +88,8 @@ const send = async (
         const text = await res.text().catch(() => "Unknown error");
         throw new ApiError(
             res.status,
-            permissionHint(res.status, text) ??
+            paymentHint(res.status, text) ??
+                permissionHint(res.status, text) ??
                 `${res.status} ${res.statusText}: ${text}`,
             text,
         );

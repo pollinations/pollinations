@@ -63,7 +63,7 @@ function pollenChart(data: Data, issues: ReconciliationIssue[] = []) {
             onPeriodChange: () => {},
         }),
     );
-    const start = html.indexOf('aria-label="Pollen consumed"');
+    const start = html.indexOf('aria-label="Credits consumed"');
     expect(start).toBeGreaterThanOrEqual(0);
     return html.slice(start, html.indexOf("</section>", start));
 }
@@ -88,7 +88,7 @@ it("keeps the recorded inference result and marks incomplete coverage", () => {
 });
 
 it.each(["2026-08", "2026-09"])(
-    "withholds Pollen changes when %s has recorded costs without usage",
+    "withholds credit usage changes when %s has recorded costs without usage",
     (month) => {
         const data = completeData();
         data.vendorLedger?.push(cost(month, "openai", -3));
@@ -99,7 +99,7 @@ it.each(["2026-08", "2026-09"])(
     },
 );
 
-it("keeps a complete Pollen comparison available despite an unrelated invoice check", () => {
+it("keeps a complete credit usage comparison available despite an unrelated invoice check", () => {
     const chart = pollenChart(completeData(), [
         {
             id: "2026-09|google",

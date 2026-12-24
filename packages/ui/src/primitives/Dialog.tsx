@@ -24,6 +24,7 @@ export type DialogProps = {
     labelledBy?: string;
     size?: keyof typeof sizeClasses;
     showBackdrop?: boolean;
+    closeOnInteractOutside?: boolean;
     backdropBlur?: boolean;
     positionerClassName?: string;
     contentClassName?: string;
@@ -41,6 +42,7 @@ export const Dialog: FC<DialogProps> = ({
     labelledBy,
     size = "md",
     showBackdrop = true,
+    closeOnInteractOutside = true,
     backdropBlur = true,
     positionerClassName,
     contentClassName,
@@ -51,6 +53,7 @@ export const Dialog: FC<DialogProps> = ({
     return (
         <ArkDialog.Root
             open={open}
+            closeOnInteractOutside={closeOnInteractOutside}
             initialFocusEl={() => contentRef.current}
             onOpenChange={(details) => onOpenChange?.(details.open)}
         >
@@ -168,6 +171,26 @@ export type DialogBodyProps = ScrollAreaProps & {
 };
 
 /**
+ * Publishes the pinned footer's height, which varies with its content and
+ * width, so styles can keep keyboard focus clear of it.
+ */
+function publishFooterHeight(footer: HTMLDivElement | null) {
+    const scroller = footer?.parentElement;
+    if (!footer || !scroller) return;
+    const observer = new ResizeObserver(() => {
+        scroller.style.setProperty(
+            "--polli-dialog-footer-height",
+            `${footer.offsetHeight}px`,
+        );
+    });
+    observer.observe(footer);
+    return () => {
+        observer.disconnect();
+        scroller.style.removeProperty("--polli-dialog-footer-height");
+    };
+}
+
+/**
  * Scroll area whose actions follow the content and stay pinned to the bottom
  * once the content scrolls, so a short screen never opens a gap above them.
  */
@@ -183,7 +206,7 @@ export function DialogBody({
         <ScrollArea
             {...props}
             className={cn(
-                "polli:flex polli:min-h-0 polli:flex-1 polli:flex-col polli:overscroll-contain",
+                "polli-dialog-scroller polli:flex polli:min-h-0 polli:flex-1 polli:flex-col polli:overscroll-contain",
                 className,
             )}
         >
@@ -199,7 +222,10 @@ export function DialogBody({
                 // The size container lets the footer follow the dialog's width.
                 // It sits on the footer alone so pickers and tooltips in the
                 // body keep their positioning.
-                <div className="polli-dialog-floating-controls polli:@container polli:pointer-events-none polli:sticky polli:bottom-0 polli:z-10">
+                <div
+                    ref={publishFooterHeight}
+                    className="polli-dialog-floating-controls polli:@container polli:pointer-events-none polli:sticky polli:bottom-0 polli:z-10"
+                >
                     {actions && (
                         <DialogFooter className="polli:pointer-events-auto">
                             {actions}

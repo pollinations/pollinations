@@ -48,12 +48,7 @@ import type {
     QuestStandingsResponse,
 } from "../../backend-types.ts";
 import { isOutageStatus, useOutage, useOutageRetry } from "../../lib/outage.ts";
-import {
-    CardLoading,
-    LoadError,
-    SectionContent,
-} from "../layout/dashboard-loading.tsx";
-import { QUEST_STATUS_UPDATED_EVENT } from "./quest-nav-status.ts";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
 import { QuestStandings } from "./quest-standings.tsx";
 import { RedeemCode } from "./redeem-code.tsx";
 
@@ -76,6 +71,7 @@ type QuestReward = {
 type FetchState = {
     catalog: QuestCatalogItem[];
     rewards: QuestReward[];
+    previousClaims?: Record<string, "claimed" | "unclaimed">;
     // Monthly leaderboard; null when it failed to load (the page still works).
     standings: QuestStandingsResponse | null;
     progress: QuestProgress[];
@@ -168,6 +164,7 @@ const CARD_BY_PREFIX = [
     ["github:merged_pr:", "merged_pr"],
     ["github:issue:", "merged_pr"],
     ["github:reported_issue:", "reported_merged_issue"],
+    ["github:advisory:", "security_report"],
     ["grant:", OTHER_CONTRIBUTIONS.id],
     ["promo:", EVENT_CODES.id],
 ] as const;
@@ -253,7 +250,7 @@ function rewardIconKind(
 
 type QuestData = Pick<
     FetchState,
-    "catalog" | "rewards" | "standings" | "anonymous"
+    "catalog" | "rewards" | "previousClaims" | "standings" | "anonymous"
 >;
 
 async function loadQuestData(): Promise<QuestData> {
@@ -283,9 +280,10 @@ async function loadQuestData(): Promise<QuestData> {
     const account =
         anonymous || !rewardsResponse
             ? { rewards: [] }
-            : ((await rewardsResponse.json()) as {
-                  rewards: QuestReward[];
-              });
+            : ((await rewardsResponse.json()) as Pick<
+                  FetchState,
+                  "rewards" | "previousClaims"
+              >);
 
     const standings = standingsResponse?.ok
         ? ((await standingsResponse.json()) as QuestStandingsResponse)
@@ -294,6 +292,7 @@ async function loadQuestData(): Promise<QuestData> {
     return {
         catalog: catalog.quests ?? [],
         rewards: account.rewards ?? [],
+        previousClaims: account.previousClaims,
         standings,
         anonymous,
     };
@@ -324,6 +323,7 @@ export type QuestCard = {
     // coming_soon quests render at the bottom of their lane in the receded
     // (claimed) style, with a clock + "Coming soon" in place of the reward.
     comingSoon?: boolean;
+    previousClaim?: "claimed" | "unclaimed";
 };
 
 // ── Presentational primitives (composed from @pollinations/ui) ───────────────
@@ -389,11 +389,11 @@ function QuestBalanceNote() {
                 </span>{" "}
                 cannot pay for <PaidTerm>paid-only models</PaidTerm>. Those need
                 a <PaidTerm>paid balance</PaidTerm>.{" "}
-                {/* Same FAQ entry as the Credits page footnote. */}
+                {/* Same Help entry as the Credits page footnote. */}
                 <InlineLink
                     as={Link}
-                    to="/news"
-                    hash="how-does-my-pollen-wallet-work"
+                    to="/help"
+                    hash="how-do-i-pay"
                     external={false}
                     tone="quiet"
                 >
@@ -781,9 +781,12 @@ function RewardLine({ reward }: { reward: QuestReward }) {
         reward.questId?.startsWith(prefix),
     );
     const SourceIcon = github?.[1] ?? ReceiptIcon;
-    // GitHub rows start with their number. Saved PR and issue titles read
-    // "Merged PR #12: …"; a GitHub quest's is just the issue title.
-    const number = reward.questId?.match(/:(\d+)$/)?.[1];
+    // GitHub rows start with the number they link to. Saved PR and issue
+    // titles read "Merged PR #12: …"; a GitHub quest's is just the issue
+    // title, and newer quest rewards link the PR that completed the quest.
+    const number =
+        githubNumberFromUrl(reward.url) ??
+        reward.questId?.match(/:(\d+)$/)?.[1];
     const title = github
         ? `#${number} ${reward.title.replace(/^[^#]*#\d+: /, "")}`
         : reward.title;
@@ -962,7 +965,13 @@ export function QuestRow({
                                 : rewardLabel,
                     },
                 ];
-    const rewardChip = card.comingSoon ? (
+    const rewardChip = card.previousClaim ? (
+        <Chip intent="neutral" size="lg">
+            {card.previousClaim === "claimed"
+                ? "Already claimed"
+                : "No longer available"}
+        </Chip>
+    ) : card.comingSoon ? (
         <Chip
             intent="neutral"
             size="lg"
@@ -995,7 +1004,7 @@ export function QuestRow({
         <Button
             type="button"
             intent="commit"
-            disabled={claiming}
+            loading={claiming}
             onClick={() => onClaim(claimableRewardIds)}
             aria-label={`Claim ${rewardLabel} to your ${rewardIcon === "paid" ? "paid" : "Quest"} balance`}
             className="gap-2 whitespace-nowrap font-bold"
@@ -1205,7 +1214,6 @@ function QuestOverviewContent({
                         loading: false,
                         error: null,
                     }));
-                    window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
                     return;
                 }
                 // Not ok (throttled or failed) — just stop the indicator.
@@ -1254,7 +1262,6 @@ function QuestOverviewContent({
                         (id) => !rewardIds.includes(id),
                     ),
                 }));
-                window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
             }
         } catch (error) {
             setState((current) => ({
@@ -1284,7 +1291,6 @@ function QuestOverviewContent({
             return;
         }
         setState((current) => ({ ...current, ...questData, error: null }));
-        window.dispatchEvent(new Event(QUEST_STATUS_UPDATED_EVENT));
     }
 
     // A reward's questId IS the catalog id it earned (one reward == one quest),
@@ -1345,6 +1351,10 @@ function QuestOverviewContent({
                 ? (next ??
                   (quest.state === "available" ? undefined : repeats[0]))
                 : rewardByKey.get(quest.id);
+            const previousClaim =
+                reward || previewAll
+                    ? undefined
+                    : state.previousClaims?.[quest.id];
             const earned = rewardedCatalogIds.has(quest.id);
             const comingSoon = quest.state === "coming_soon";
             // A GitHub quest you won sits in the pull request stack instead.
@@ -1378,7 +1388,10 @@ function QuestOverviewContent({
                 reward: quest.rewardAmount,
                 balanceBucket:
                     reward?.balanceBucket ?? quest.balanceBucket ?? "tier",
-                status: deriveCardStatus(comingSoon, previewAll, reward),
+                previousClaim,
+                status: previousClaim
+                    ? "claimed"
+                    : deriveCardStatus(comingSoon, previewAll, reward),
                 // A repeatable card shows what one Claim pays now.
                 earnedAmount: repeats
                     ? waiting?.reduce(
@@ -1439,6 +1452,7 @@ function QuestOverviewContent({
         return byCat;
     }, [
         state.catalog,
+        state.previousClaims,
         state.progress,
         state.rewards,
         rewardedCatalogIds,
@@ -1540,40 +1554,53 @@ function QuestOverviewContent({
                     )
                 }
             >
-                <SectionContent
-                    loading={state.loading}
-                    className="h-22 sm:h-28"
-                >
-                    {state.error && (
-                        <LoadError
-                            onRetry={refreshRewards}
-                            paths={[
-                                "/api/quests/catalog",
-                                "/account/quests/rewards",
-                            ]}
-                        >
-                            {state.error}
-                        </LoadError>
-                    )}
-                    {progressUnavailable && <OutageNotice retrying />}
-                    {showSummary && !state.anonymous && (
-                        <QuestProgress
-                            cards={Object.values(sections)
-                                .flat()
-                                .filter((card) => !card.comingSoon)}
-                        />
-                    )}
-                    {/* The preview counts available quests and their possible rewards. */}
-                    {showSummary && state.anonymous && (
-                        <QuestPreview
-                            quests={previewTotals.count}
-                            pollen={previewTotals.pollen}
-                        />
-                    )}
-                </SectionContent>
+                {state.loading ? (
+                    <CardLoading className="h-79 sm:h-53" />
+                ) : (
+                    <>
+                        {state.error && (
+                            <LoadError
+                                onRetry={refreshRewards}
+                                paths={[
+                                    "/api/quests/catalog",
+                                    "/account/quests/rewards",
+                                ]}
+                            >
+                                {state.error}
+                            </LoadError>
+                        )}
+                        {progressUnavailable && <OutageNotice retrying />}
+                        {showSummary && !state.anonymous && (
+                            <QuestProgress
+                                cards={Object.values(sections)
+                                    .flat()
+                                    .filter(
+                                        (card) =>
+                                            !card.comingSoon &&
+                                            !card.previousClaim,
+                                    )}
+                            />
+                        )}
+                        {/* The preview counts available quests and their possible rewards. */}
+                        {showSummary && state.anonymous && (
+                            <QuestPreview
+                                quests={previewTotals.count}
+                                pollen={previewTotals.pollen}
+                            />
+                        )}
+                    </>
+                )}
             </Section>
 
             {/* The quests themselves: one tab per kind of quest. */}
+            {state.loading && (
+                <Section title="Quests">
+                    <CardLoading
+                        className="h-33 sm:h-22"
+                        count={SECTION_PAGE_SIZE}
+                    />
+                </Section>
+            )}
             {!state.loading && activeTab && (
                 <Section title="Quests">
                     <div className="flex flex-wrap gap-1.5">
@@ -1581,7 +1608,8 @@ function QuestOverviewContent({
                             // Coming-soon rows count neither as done nor
                             // in the total.
                             const live = tab.cards.filter(
-                                (card) => !card.comingSoon,
+                                (card) =>
+                                    !card.comingSoon && !card.previousClaim,
                             );
                             // A repeatable quest stays open, but counts
                             // once it paid.
@@ -1668,7 +1696,7 @@ function QuestOverviewContent({
                             openQuests={openQuests}
                         />
                     ) : state.loading ? (
-                        <CardLoading className="h-49.5 sm:h-50.5" />
+                        <CardLoading className="h-62" />
                     ) : (
                         <OutageNotice retrying />
                     )}

@@ -1,4 +1,5 @@
 import {
+    Alert,
     BotIcon,
     Button,
     InlineLink,
@@ -10,7 +11,7 @@ import {
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import {
     CONSENT_PERMISSIONS,
-    canGrantKeysByLink,
+    type ConsentPermission,
 } from "@shared/auth/authorize-config.ts";
 import { parseCommunityModelId } from "@shared/community-endpoints.ts";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
@@ -22,16 +23,17 @@ import { AuthFlowScreen } from "../components/auth/auth-flow-screen.tsx";
 import { SignInScreen } from "../components/auth/sign-in-screen.tsx";
 import {
     accountPermissions,
-    KeysPermissionWarning,
+    keysPermissionWarning,
 } from "../components/keys/account-permissions-input.tsx";
 import { KeySubject } from "../components/keys/key-subject.tsx";
+import { keyAllowsEntry } from "../components/keys/model-selection.ts";
 import type { ApiKey } from "../components/keys/types.ts";
 import {
     getCatalogDisplayName,
     getCatalogModelId,
 } from "../components/models/model-catalog.ts";
 import {
-    CATEGORY_LABELS,
+    categoryModelsLabel,
     MODEL_CATEGORY_ORDER,
 } from "../components/models/model-categories.ts";
 import type { ModelCategory } from "../components/models/types.ts";
@@ -49,7 +51,7 @@ type GrantSearch = {
     /** The one model category, model ID or account permission the key was refused. */
     category?: ModelCategory;
     model?: string;
-    permission?: (typeof CONSENT_PERMISSIONS)[number];
+    permission?: ConsentPermission;
     /** The agent whose run was refused, with gen's signature over it. */
     agent?: string;
     sig?: string;
@@ -165,10 +167,10 @@ function GrantPage() {
         };
     }, [userId, id, grant, agent, sig]);
 
+    const findListing = (modelId?: string) =>
+        catalog?.find((item) => getCatalogModelId(item) === modelId);
     const displayName = (modelId: string) => {
-        const listing = catalog.find(
-            (item) => getCatalogModelId(item) === modelId,
-        );
+        const listing = findListing(modelId);
         return listing ? getCatalogDisplayName(listing, modelId) : modelId;
     };
     // Who asks sits on top: the key, then the agent gen signed for, if any.
@@ -223,9 +225,9 @@ function GrantPage() {
         return <AuthModalLoading title={title} />;
     }
 
-    const models = key.permissions?.models;
+    const modelCategory = findListing(model)?.category;
     const alreadyAllowed = modelEntry
-        ? !Array.isArray(models) || models.includes(modelEntry)
+        ? keyAllowsEntry(key.permissions?.models, modelEntry, modelCategory)
         : Boolean(permission && key.permissions?.account?.includes(permission));
 
     if (outcome !== "pending" || alreadyAllowed) {
@@ -252,22 +254,6 @@ function GrantPage() {
         );
     }
 
-    // As on the consent screen, an app that got this key by redirecting to a
-    // website can't ask for account admin. The owner can still add it by hand.
-    if (
-        permission === "keys" &&
-        !canGrantKeysByLink(key.metadata?.redirectOrigin)
-    ) {
-        return (
-            <AuthFlowScreen
-                footnote="back"
-                title={title}
-                subject={subject}
-                error="Websites can’t ask to manage your keys. If you trust this app, you can still allow it in the key’s permissions."
-            />
-        );
-    }
-
     return (
         <AuthFlowScreen
             title={`${title}?`}
@@ -287,7 +273,7 @@ function GrantPage() {
                     <Button
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={isGranting}
+                        loading={isGranting}
                         onClick={async () => {
                             setIsGranting(true);
                             setError(null);
@@ -306,7 +292,11 @@ function GrantPage() {
                                     // No model list already allows every model.
                                     if (
                                         Array.isArray(models) &&
-                                        !models.includes(modelEntry)
+                                        !keyAllowsEntry(
+                                            models,
+                                            modelEntry,
+                                            modelCategory,
+                                        )
                                     ) {
                                         await updateApiKey(id, {
                                             allowedModels: [
@@ -348,7 +338,7 @@ function GrantPage() {
                 <div className="break-words">
                     <Text size="sm" weight="semibold" tone="strong">
                         {category
-                            ? `${CATEGORY_LABELS[category]} models`
+                            ? categoryModelsLabel(category)
                             : model
                               ? displayName(model)
                               : accountPermissions.find(
@@ -358,9 +348,7 @@ function GrantPage() {
                 </div>
             </Surface>
             {permission === "keys" && (
-                <Text size="sm">
-                    <KeysPermissionWarning />
-                </Text>
+                <Alert intent="advisory">{keysPermissionWarning}</Alert>
             )}
             {modelEntry && (
                 <Text size="sm">

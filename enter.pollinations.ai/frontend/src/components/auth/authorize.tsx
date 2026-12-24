@@ -10,8 +10,8 @@ import {
 } from "@pollinations/ui";
 import { AuthModalLoading } from "@pollinations/ui/auth";
 import {
+    CONSENT_PERMISSIONS,
     getAuthorizeInitialPermissions,
-    getConsentPermissionChoices,
     getGrantedOAuthScope,
     getPreselectedConsentPermissions,
     isClientMetadataUrl,
@@ -21,7 +21,7 @@ import {
 import {
     isLoopbackHostname,
     parseAuthorizeRedirectUrl,
-    redirectUriMatchesAllowlistExact,
+    redirectUriMatchesAllowlist,
 } from "@shared/auth/redirect-uri.ts";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
@@ -51,7 +51,9 @@ type Attribution = {
     earningsEnabled?: boolean;
 };
 
-async function readAttribution(response: Response): Promise<Attribution> {
+async function readAttribution(
+    response: Pick<Response, "json">,
+): Promise<Attribution> {
     return (await response.json()) as Attribution;
 }
 
@@ -115,10 +117,8 @@ export function Authorize() {
     const [requestedScopes, setRequestedScopes] = useState<Set<string>>(
         () => new Set(urlScope ?? []),
     );
-    const visibleOptionalPermissions = getConsentPermissionChoices(
-        requestedScopes,
-        isDeviceMode,
-        parsedRedirectUrl,
+    const visibleOptionalPermissions = CONSENT_PERMISSIONS.filter(
+        (permission) => requestedScopes.has(permission),
     );
     const isAttributionPending = !!app_key && !attribution;
     const canAuthorize =
@@ -270,9 +270,10 @@ export function Authorize() {
                         );
                     } else if (
                         isCodeFlow &&
-                        !redirectUriMatchesAllowlistExact(
+                        !redirectUriMatchesAllowlist(
                             redirect_url,
                             attr.redirectUris,
+                            { exactQuery: true },
                         )
                     ) {
                         // The code flow needs an exact match (the code rides
@@ -577,8 +578,8 @@ export function Authorize() {
                         form="authorize-permissions"
                         intent="commit"
                         icon={<KeyIcon />}
-                        disabled={!canAuthorize || isAuthorizing}
-                        aria-busy={isAuthorizing && !isDone}
+                        disabled={!canAuthorize}
+                        loading={isAuthorizing && !isDone}
                         done={isDone}
                     >
                         {isDone

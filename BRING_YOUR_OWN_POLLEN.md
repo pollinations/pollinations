@@ -1,8 +1,8 @@
 # Pollinations Pay
 
-Pollinations Pay, also called BYOP, lets your users authorize your app to spend from their own balance on Pollinations requests. Your publishable App Key (`pk_...`) identifies the app; after approval, Pollinations returns a scoped user key (`sk_...`) for API calls.
+Pollinations Pay lets users pay for your app's requests from their Pollinations balance. Each user connects their account and approves access. Your app then receives a scoped secret key (`sk_...`) for their API requests.
 
-Users stay in control of their balance, budgets, and revocation; your app never has to pay for their usage.
+Users set a spending limit and can revoke access at any time.
 
 ## 🗝️ App Key
 
@@ -45,11 +45,12 @@ This works without an App Key. To show your app's name and earn from usage, add 
 | Attribute | What it does |
 |-----------|-------------|
 | `app-key` | Your App Key (optional; without it the consent screen shows your hostname) |
-| `budget` | Spending cap in dollars, as `budget` below |
+| `budget` | Remaining budget in dollars, as `budget` below |
 | `expiry` | Key lifetime in days |
 | `models` | Comma-separated, as `models` below |
 | `permissions` | Comma-separated scopes: `profile`, `usage` |
 | `hide-buy-pollen` | Hides the top-up menu item; the balance and Disconnect remain available (UI 0.1.0-alpha.20+) |
+| `label` | Text of the signed-out button; defaults to "Connect your Pollinations account" (UI 0.1.0-alpha.54+) |
 | `menu-links` | JSON array of `{ "label": "Dashboard", "href": "https://example.com" }` links shown in the signed-in menu; optional `icon`: `app`, `discord`, or `bug`; only HTTP(S) links are accepted (UI 0.1.0-alpha.20+) |
 
 For custom menu links, use UI `0.1.0-alpha.20` or later and single quotes around the JSON attribute:
@@ -68,7 +69,7 @@ The key stays in `sessionStorage`, so it lasts until the tab closes.
 
 ## Developer Earnings
 
-Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance.
+Developer earnings are opt-in per App Key. When enabled, users pay 25% over base rates. The markup credits to your balance. Safety fees are billed separately to the caller and earn no app markup.
 
 ```text
 Base request cost: $1.00
@@ -78,11 +79,11 @@ You receive:       $0.25
 
 Credits land in the same balance type the user paid from: the 🌱 Quest balance when the request used the Quest balance, the paid balance when it used the paid balance.
 
-Pass `earningsEnabled: true` when creating an App Key via the API, or toggle it later from the dashboard:
+Pass `earningsEnabled: true` when creating an App Key via the API, or toggle it later from the dashboard. The example reads your secret key from `POLLINATIONS_API_KEY`.
 
 ```bash
 curl -X POST https://gen.pollinations.ai/account/keys \
-  -H 'Authorization: Bearer sk_yoursecretkey' \
+  -H "Authorization: Bearer $POLLINATIONS_API_KEY" \
   -H 'Content-Type: application/json' \
   -d '{"name":"my-app","type":"publishable","redirectUris":["https://myapp.com/callback"],"earningsEnabled":true}'
 ```
@@ -127,9 +128,9 @@ https://enter.pollinations.ai/authorize?response_type=code&redirect_uri=https://
 | `state` | Opaque value echoed back on the callback for CSRF protection | `any-random-string` |
 | `code_challenge` | Base64url SHA-256 of your PKCE verifier | `abc...` |
 | `code_challenge_method` | Must be `S256` | `S256` |
-| `scope` | Account access (space or comma separated). `keys` is only offered in the device flow (below) and on redirects to `http://localhost` or `http://127.0.0.1`. `machines` starts unticked on the consent screen; the user ticks it on purpose | `profile usage` |
-| `models` | Models the key can use. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`) allows every model in it, including models added later; a model ID from `/models` allows only that model. The user can remove entries on the consent screen. | `image,text` or `black-forest-labs/flux.1-schnell,tongyi-mai/z-image-turbo` |
-| `budget` | Spending cap in dollars. Defaults to `5`; a link can pre-fill at most `10`. Users can change it on the consent screen, or clear it for unlimited. | `10` |
+| `scope` | Account access (space or comma separated). `keys` and `machines` start unticked on the consent screen; the user ticks them on purpose | `profile usage` |
+| `models` | Models the key can use. A category (`text`, `image`, `video`, `audio`, `3d`, `embedding`, `realtime`, `decision`, `safety`) allows every model in it, including models added later; a model ID from `/models` allows only that model. The user can remove entries on the consent screen. | `image,text` or `black-forest-labs/flux.1-schnell,tongyi-mai/z-image-turbo` |
+| `budget` | Remaining budget in dollars. Each request’s estimate must fit, and its final charge can exceed the budget. Defaults to `5`; a link can pre-fill at most `10`. Users can change it on the consent screen, or clear it for unlimited. | `10` |
 | `expiry` | User-authorized key lifetime in days (default: 7) | `7` |
 
 Legacy names `app_key`, `redirect_url`, and `permissions` are still accepted for backwards compatibility.
@@ -159,7 +160,7 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
 
 Send the same `client_id` as in step 1, or leave it out if step 1 had none. The authorization code is single-use and expires after 10 minutes. Token responses use RFC 6749 error objects such as `invalid_grant`, `invalid_request`, and `unsupported_grant_type`.
 
-Scopes: `profile` (name + email), `usage` (account balance + usage). `keys` (account admin: create/list/revoke keys) is only offered in the device flow and on redirects to `http://localhost` or `http://127.0.0.1`. The response's `scope` echoes what the user actually granted, which may be narrower than requested. Generation needs no scope. The approved budget and expiry limit spending. There are no refresh tokens; re-run the flow when the key expires. Issued keys appear in the user's dashboard like any other API key and can be edited or revoked there at any time. Revocation is immediate.
+Scopes: `profile` (name + email), `usage` (account balance + usage). `keys` (account admin: list keys, create, edit or revoke keys within the key's own limits, give new keys budget from its own, and manage the user's agents and models) starts unticked. The response's `scope` echoes what the user actually granted, which may be narrower than requested. Generation needs no scope. The approved budget and expiry limit spending. There are no refresh tokens; re-run the flow when the key expires. Issued keys appear in the user's dashboard like any other API key and can be edited or revoked there at any time. Revocation is immediate.
 
 **Browser-only apps.** The same request works from `fetch`:
 
@@ -197,7 +198,7 @@ Examples: [browser-only](https://github.com/pollinations/pollinations/tree/main/
 
 ## ⚙️ Legacy Web Apps (Fragment Flow)
 
-The older BYOP redirect flow is still supported. It returns the user-authorized key directly in the URL fragment and does not use PKCE.
+The legacy fragment flow is still supported. It returns the user-authorized key directly in the URL fragment and does not use PKCE.
 
 ```text
 https://enter.pollinations.ai/authorize?redirect_uri=https://myapp.com/callback&client_id=pk_yourkey&scope=usage
@@ -259,6 +260,8 @@ curl -X POST https://enter.pollinations.ai/api/device/token \
 # done    → { "access_token": "sk_...", "token_type": "bearer" }
 ```
 
+`/api/device/code` also takes `scope`, `models`, `budget` and `expiry`, with the same meaning as the `/authorize` parameters above. The consent screen pre-fills them, and the user can still change them.
+
 The same device-code exchange is also available through the standard token endpoint:
 
 ```bash
@@ -268,7 +271,9 @@ curl -X POST https://enter.pollinations.ai/api/oauth/token \
   -d 'device_code=...'
 ```
 
-## 🐍 Python Quickstart (BYOP Device Flow)
+<a name="-python-quickstart-byop-device-flow"></a>
+
+## 🐍 Python Quickstart (Device Flow)
 
 For Python scripts, CLI tools, and backend services, use the device flow:
 
@@ -319,7 +324,7 @@ def use_pollinations(api_key: str):
         headers=headers,
         json={
             'model': 'openai/gpt-5.4-nano',
-            'messages': [{'role': 'user', 'content': 'Hello from BYOP Python!'}]
+            'messages': [{'role': 'user', 'content': 'Hello from Python!'}]
         }
     )
     resp.raise_for_status()
@@ -344,11 +349,11 @@ if __name__ == '__main__':
 
 ## 👤 Who's Using This Key?
 
-Once you have the user-authorized `sk_...` key, you can check who it belongs to:
+To check who authorized the key, set `POLLINATIONS_USER_KEY` to the user-authorized `sk_` key and run the following command.
 
 ```bash
 curl https://enter.pollinations.ai/api/device/userinfo \
-  -H 'Authorization: Bearer sk_...'
+  -H "Authorization: Bearer $POLLINATIONS_USER_KEY"
 # → { "sub": "user-id", "preferred_username": "voodoohop", "picture": "..." }
 # with the `profile` scope, also: "name": "Thomas", "email": "..."
 ```

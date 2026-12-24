@@ -19,14 +19,11 @@ export const Route = createFileRoute("/app/sign-in")({
     component: AppSignIn,
 });
 
-// Any OAuth app lands here, ours or a developer's. Name Pollinations as the
-// account and the app by its signed callback host, which an app cannot fake
-// the way it can pick a display name. Each app states its own requirements
-// (such as admin access) on its own screen.
-const title = "Sign in to Pollinations";
-
+// Enter registers only internal OAuth clients. Identify the destination by
+// its signed callback host. Each app still checks its own role requirement.
 function AppSignIn() {
     const { client_id, redirect_uri } = Route.useSearch();
+    const title = "Sign in to Pollinations";
     const { data: session, isPending } = authClient.useSession();
     // Signed-out background checks can set isPending again.
     const [sessionChecked, setSessionChecked] = useState(!isPending);
@@ -39,7 +36,9 @@ function AppSignIn() {
         "valid" | "loading" | "invalid" | "unreachable"
     >("loading");
     const [lookupAttempt, setLookupAttempt] = useState(0);
-    // biome-ignore lint/correctness/useExhaustiveDependencies: lookupAttempt re-runs the check when the user selects Try again.
+    const [continuation, setContinuation] = useState<
+        "idle" | "pending" | "invalid" | "error"
+    >("idle");
     useEffect(() => {
         let cancelled = false;
         setClient("loading");
@@ -86,7 +85,7 @@ function AppSignIn() {
 
     // The dashboard that sent the link issues a fresh one; a link with no
     // callback address falls back to this dashboard. Always a way out.
-    if (client === "invalid") {
+    if (client === "invalid" || continuation === "invalid") {
         return (
             <AuthFlowScreen
                 footnote="help"
@@ -112,14 +111,41 @@ function AppSignIn() {
             ? undefined
             : oauthSignInCallback(window.location.href);
 
-    // A signed-in admin only needs to resume the dashboard's authorize request.
+    async function confirmAccount() {
+        setContinuation("pending");
+        try {
+            const { data, error } = await authClient.oauth2.continue({
+                selected: true,
+            });
+            if (!error && data?.url) return;
+            if (error && error.status >= 400 && error.status < 500) {
+                setContinuation("invalid");
+                return;
+            }
+        } catch {
+            // A network failure can be retried from the same account screen.
+        }
+        setContinuation("error");
+    }
+
     if (user) {
         return (
             <AuthFlowScreen
                 title="Continue"
-                description={`to ${redirectHost} as ${user.name || user.githubUsername || user.email}.`}
+                description={`Signed in as ${user.email}. Continue to ${redirectHost}?`}
+                accountHref="/account"
+                error={
+                    continuation === "error"
+                        ? "Couldn’t continue. Please try again."
+                        : undefined
+                }
+                errorPaths={["/api/auth/oauth2/continue"]}
                 actions={
-                    <Button as="a" href={callbackURL} icon={<ArrowRightIcon />}>
+                    <Button
+                        icon={<ArrowRightIcon />}
+                        loading={continuation === "pending"}
+                        onClick={() => void confirmAccount()}
+                    >
                         Continue
                     </Button>
                 }

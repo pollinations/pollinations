@@ -243,6 +243,34 @@ describe("seedreamReplicateModel - seedream 4.0 custom-size mode", () => {
         expect(input.height).toBe(1024);
     });
 
+    it.each([
+        [512, 512, "1K"],
+        [8192, 8192, "4K"],
+        [512, 1024, "1K"],
+    ])(
+        "falls back to the preset path for explicit %ix%i dimensions",
+        async (width, height, size) => {
+            const requests: ReplicateRequest[] = [];
+            mockReplicateFetch(requests);
+
+            await callSeedreamAPI("test", {
+                ...baseParams,
+                width,
+                height,
+                dimensionsExplicit: true,
+            });
+
+            const input = (
+                requests[0].body as {
+                    input: Record<string, unknown>;
+                }
+            ).input;
+            expect(input.size).toBe(size);
+            expect(input.width).toBeUndefined();
+            expect(input.height).toBeUndefined();
+        },
+    );
+
     it("falls back to match_input_image for I2I without explicit dimensions", async () => {
         const requests: ReplicateRequest[] = [];
         mockReplicateFetch(requests);
@@ -368,7 +396,7 @@ describe("seedreamReplicateModel - seedream5 5.0 Pro", () => {
             quotedBy: IMAGE_SERVICES["bytedance/seedream-5.0-pro"],
         });
         expect(billed.cost.totalCost).toBe(0.09);
-        expect(billed.price.totalPrice).toBe(0.035);
+        expect(billed.price.totalPrice).toBe(0.09);
     });
     it("posts to bytedance/seedream-5-pro with paid pro tracking label", async () => {
         const requests: ReplicateRequest[] = [];
@@ -460,13 +488,14 @@ describe("Seedream 5 Pro via Vercel", () => {
     );
 
     it("preserves all ten references and matches the first image's aspect ratio", async () => {
-        const fetch = mockGateway();
+        const fetch = mockGateway("0.12");
         const png = Buffer.alloc(24);
         png.set([137, 80, 78, 71, 13, 10, 26, 10]);
         png.writeUInt32BE(1024, 16);
         png.writeUInt32BE(512, 20);
         const reference = `data:image/png;base64,${png.toString("base64")}`;
-        await callSeedreamVercelAPI("edit", {
+        const model = "bytedance/seedream-5.0-pro";
+        const { trackingData } = await callSeedreamVercelAPI("edit", {
             ...baseParams,
             model: "bytedance/seedream-5.0-pro",
             image: Array.from({ length: 10 }, () => reference),
@@ -479,6 +508,19 @@ describe("Seedream 5 Pro via Vercel", () => {
             mediaType: "image/png",
         });
         expect(body.size).toBe("2832x1408");
+        // The listed rates add up to the receipt: $0.09 plus $0.003 a reference.
+        const { usage, providerBilling } = trackingData;
+        expect(usage.promptImageTokens).toBe(10);
+        for (const input of [undefined, { providerBilling }]) {
+            const billed = calculateUsageBilling({
+                model,
+                usage,
+                servedBy: IMAGE_SERVICES[model],
+                input,
+            });
+            expect(billed.cost.totalCost).toBeCloseTo(0.12, 9);
+            expect(billed.price.totalPrice).toBeCloseTo(0.12, 9);
+        }
     });
 
     it.each([

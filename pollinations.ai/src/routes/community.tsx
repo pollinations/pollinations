@@ -57,7 +57,7 @@ const WAYS_IN = [
         label: "Models & agents",
         icon: BeakerIcon,
         title: "Publish a model or agent",
-        body: "Bring your own model or managed agent to the public catalog and make it available to builders.",
+        body: "A public listing lets builders call your model or agent through the Pollinations API.",
         cta: {
             label: "Request access",
             href: "https://github.com/pollinations/pollinations/issues/new?template=community-model-allowlist.yml",

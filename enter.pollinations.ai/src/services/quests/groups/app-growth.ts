@@ -34,7 +34,7 @@ const firstByopExternalUserQuest: QuestDefinition = {
     id: "app_active",
     title: "First user connects to your app",
     description:
-        "A user logs in to your [app](https://gen.pollinations.ai/docs#tag/pollinations-pay) using the authorize flow.",
+        "A user logs in to your [app](https://gen.pollinations.ai/docs/tag/pollinations-pay) using the authorize flow.",
     category: "grow",
     scope: "perUser",
     rewardAmount: 7,
@@ -47,7 +47,7 @@ const firstPaidSpendInAppQuest: QuestDefinition = {
     id: "app_paid_request",
     title: "First paid request",
     description:
-        "Someone other than you makes a successful paid request in your [app](https://gen.pollinations.ai/docs#tag/pollinations-pay).",
+        "Someone other than you makes a successful paid request in your [app](https://gen.pollinations.ai/docs/tag/pollinations-pay).",
     category: "grow",
     scope: "perUser",
     rewardAmount: 15,
@@ -60,7 +60,7 @@ const tenAppUsersQuest: QuestDefinition = {
     id: "app_users_10",
     title: "Your app is gaining users",
     description:
-        "At least ten external users connect to your [apps](https://gen.pollinations.ai/docs#tag/pollinations-pay).",
+        "At least ten external users connect to your [apps](https://gen.pollinations.ai/docs/tag/pollinations-pay).",
     category: "grow",
     scope: "perUser",
     rewardAmount: 3,
@@ -74,7 +74,7 @@ const paidAppUsageQuest = {
     id: "app_pollen_10",
     title: "Paid usage is flowing through your app",
     description:
-        "Other users spend $3 from their paid balance across your [apps](https://gen.pollinations.ai/docs#tag/pollinations-pay). Quest balance and your own usage do not count.",
+        "Other users spend $3 from their paid balance across your [apps](https://gen.pollinations.ai/docs/tag/pollinations-pay). Quest balance and your own usage do not count.",
     category: "grow",
     scope: "perUser",
     rewardAmount: 10,

@@ -10,6 +10,7 @@ import {
     SERVICE_FEE_TAX_CODE,
 } from "@shared/pollen-packs.ts";
 import { PUBLIC_URLS } from "@shared/public-urls.ts";
+import { recordRateLimitRefusal } from "@shared/rate-limit.ts";
 import { secretEquals } from "@shared/secret-equal.ts";
 import type { Context } from "hono";
 import { Hono } from "hono";
@@ -66,7 +67,10 @@ export const stripeRoutes = new Hono<Env>()
             if (isPollenPackKey(packKey))
                 back.searchParams.set("pack", packKey);
             if (session.status !== 401)
-                back.searchParams.set("checkout_error", "failed");
+                back.searchParams.set(
+                    "checkout_error",
+                    session.status === 429 ? "rate_limited" : "failed",
+                );
             return c.redirect(back.toString());
         }
         // Redirect to Stripe Checkout (will use checkout.pollinations.ai custom domain)
@@ -185,6 +189,8 @@ export const stripeRoutes = new Hono<Env>()
      */
     .post("/billing/portal", async (c) => {
         const user = await requireSessionUser(c);
+        const limited = await limitStripeSession(c, user.id);
+        if (limited) return limited;
 
         const body = (await c.req.json().catch(() => null)) as {
             return?: unknown;
@@ -223,7 +229,7 @@ export const stripeRoutes = new Hono<Env>()
 
             return c.json({ url: session.url });
         } catch (error) {
-            console.error("Stripe billing portal error:", error);
+            console.error("Stripe billing portal error");
             return c.json(
                 {
                     error: normalizeStripePortalError(error),
@@ -283,7 +289,7 @@ export const stripeRoutes = new Hono<Env>()
      * Internal endpoint called by gen after billing deductions.
      */
     .post("/auto-top-up/trigger", async (c) => {
-        if (!(await isInternalRequest(c.req.raw, c.env))) {
+        if (!(await isAutoTopUpRequest(c.req.raw, c.env))) {
             return c.json({ error: "Unauthorized" }, 401);
         }
 
@@ -340,6 +346,8 @@ async function createPackCheckoutSession(
     }
 
     const userId = session.user.id;
+    const limited = await limitStripeSession(c, userId);
+    if (limited) return limited;
 
     // Create Stripe client
     const stripe = createStripeClient(c.env);
@@ -525,6 +533,23 @@ function walletReturnUrl(c: Context<Env>): URL {
     return url;
 }
 
+/** All ways of opening Stripe share the buyer's session-creation allowance. */
+async function limitStripeSession(c: Context<Env>, userId: string) {
+    const limiter = c.env.ACTION_RATE_LIMITER;
+    if (
+        limiter &&
+        !(await limiter.limit({ key: `stripe-session:user:${userId}` })).success
+    ) {
+        recordRateLimitRefusal(c, "ACTION_RATE_LIMITER");
+        return c.json(
+            { error: "Too many billing sessions. Try again in a minute." },
+            429,
+            { "Retry-After": "60" },
+        );
+    }
+    return null;
+}
+
 async function requireSessionUser(c: Context<Env>) {
     const auth = createAuth(c.env, c.executionCtx);
     const session = await auth.api.getSession({
@@ -540,9 +565,9 @@ async function requireSessionUser(c: Context<Env>) {
     return session.user;
 }
 
-async function isInternalRequest(
+async function isAutoTopUpRequest(
     request: Request,
-    env: CloudflareBindings,
+    env: Env["Bindings"],
 ): Promise<boolean> {
     const expectedToken = env.PLN_ENTER_TOKEN;
     if (!expectedToken || expectedToken.length < 32) return false;
@@ -550,7 +575,8 @@ async function isInternalRequest(
     const header = request.headers.get("Authorization") ?? "";
     if (!header.startsWith("Bearer ")) return false;
 
-    return secretEquals(header.slice("Bearer ".length), expectedToken);
+    const token = header.slice("Bearer ".length);
+    return token.length >= 32 && secretEquals(token, expectedToken);
 }
 
 function normalizeStripePortalError(error: unknown): string {

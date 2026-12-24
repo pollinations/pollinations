@@ -20,4 +20,4 @@ This folder contains migrations that have been intentionally deferred from autom
   "breakpoints": true
 }
 ```
-4. Run `npm run migrate:production`
+4. After approval, use the normal promotion PR and verify the migration in `Deploy / Cloudflare production` on the production branch.

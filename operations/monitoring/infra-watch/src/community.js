@@ -1,9 +1,9 @@
-// The community monitor, ported from the retired one
-// (operations/community-monitor/CYCLE.md): code applies Thomas's rules,
+// The community monitor applies Thomas's rules,
 // picks this cycle's incidents and keeps their quiet periods, and draws each
 // one's card; one AI call only sorts them into posts and writes a sentence
 // under each. No Cloudflare imports, so it is testable with plain Node.
-import { COLOR, panel } from "./rules.js";
+import { mismatchCard } from "./compact.js";
+import { AMBER, panel } from "./rules.js";
 
 // Traffic and fallbacks are read over the last 4 hours.
 export const WINDOW_MINUTES = 240;
@@ -12,75 +12,58 @@ export const WINDOW_MINUTES = 240;
 // cycle ever runs more often.
 export const AGENT_DAILY_LIMIT = 48;
 const DAY_MS = 24 * 60 * 60 * 1000;
-// A told incident stays quiet this long: a broken stream per model and
-// error, a fallback notice per model and fallback, a mismatch per model and
-// reported name, score gaps per weekly eval run.
+// A told incident stays quiet this long: a failing model per model and
+// error, a listing change per model, a fallback notice per model and
+// fallback, a mismatch per model and reported name, score gaps per weekly
+// eval run.
 export const QUIET_MS = {
     stream: DAY_MS,
+    listings: DAY_MS,
     fallback: 7 * DAY_MS,
     mismatch: 7 * DAY_MS,
     gaps: 7 * DAY_MS,
+    unpublish: 7 * DAY_MS,
 };
 // Thomas's thresholds: a model leans on its fallbacks from this many
-// rescues and this share of its successes; one broken stream on this many
+// rescues and this share of its successes; one failure on this many
 // owners' models at once is gen's. A fallback notice names this many.
 const MIN_RESCUED = 10;
 const MIN_RESCUED_SHARE = 0.25;
 const SHARED_OWNERS = 3;
 const VIA_SHOWN = 3;
 
-export const COMMUNITY_PROMPT = `You write the Pollinations community model monitor's Discord posts. You get this cycle's incidents as JSON; code has already decided each one is worth telling. Answer with one JSON object and nothing else:
-{"community": [{"incidents": ["id"], "text": "..."}], "maintainers": [{"incidents": ["id"], "text": "..."}]}
+export const COMMUNITY_PROMPT = `You write the Pollinations community model monitor's Discord posts. You get this cycle's incidents as JSON; code has already decided each one is worth telling. Answer with one JSON object holding one line per incident id, like {"1": "..."}.
 
-Each line tells the one incident in its "incidents" and goes to the channel its "to" names. Code draws the incident's card above your line, with its title, models, errors and counts, so never repeat them: write one short sentence on what it means and what to do next. Never add models, numbers or links.
-- stream: a model's own answers broke the same way twice in a row; its publisher should fix their endpoint.
-- shared: models that worked broke the same way at once across many publishers, likely gen's own fault.
+Each line goes under its incident's card, to the audience its "to" names. Code draws the incident's card above your line, with its title, models, errors and counts, so never repeat them: write one short sentence on what it means and what to do next. Never add models, numbers or links.
+- stream: a model's own answers failed the probe the same way twice in a row (a broken stream, a server error, a timeout or an invalid answer); its publisher should fix their endpoint.
+- shared: models that worked failed the same way at once across many publishers, likely gen's own fault.
 - fallback: a model leans on its fallbacks; "private" fallbacks are never named.
 - mismatch: a model's answers reported a different model name than its listing requests, in two of its probes in a row. The name is what the publisher's upstream reported, so word it as evidence, like "the publisher reported this name for requests configured as the requested model", and never say which model actually ran. It goes to the maintainers: say whether it looks like naming or a different model, for them to check before telling the publisher.
-- listings: models newly filtered out of /models for low health, or back; filtered models stay callable by their exact ID.
+- listings: one publisher's models newly filtered out of /models for low health, or back; filtered models stay callable by their exact ID.
+- unpublish: no call to a public model succeeded for a week, so Enter will make it private on the date shown unless one does; its publisher should fix their endpoint, and can publish it again later.
 - gaps: in this week's eval, community models scored clearly below the official model they are named after. It is statistical evidence, not proof: say a maintainer should confirm each with the fingerprint tool before anyone else is told.
 Code posts each incident as its own message, its card above your line, pings its publisher and points them to their dashboard.`;
 
 // The public community models gen's reliability filter leaves out of the
-// default listing: in the full list but not the default one, with a
-// success rate of 80% or less. Agents aside. Null while no community model
-// has a known rate: then nothing can be judged.
-export function filteredModels(all, shown) {
+// default listing, by gen's own verdict: 80% or less, or hidden and not yet
+// back above 85%. Agents aside. Null while no community model has a known
+// rate: then nothing can be judged.
+export function filteredModels(all) {
     const models = all.filter((m) => m.community && !m.agent);
     if (!models.some((m) => m.health?.success_rate != null)) return null;
-    const listed = new Set(shown.map((m) => m.name));
-    return models.filter(
-        (m) =>
-            !listed.has(m.name) &&
-            m.health?.success_rate != null &&
-            m.health.success_rate <= 80,
-    );
+    return models.filter((m) => m.health?.listed === false);
 }
 
-// A card names at most this many models in a list; the rest are counted.
-// Ids run up to 160 characters (a 39-character owner and a 120-character
-// name) and wrap onto rows of their own, so a card names fewer when they
-// would take it past CARD_MAX.
-const SHOWN = 5;
-
 // Since the last day: the models newly filtered, and those filtered then
-// that are listed again now. One gone from both lists isn't back. Past
-// SHOWN, `newlyMore` and `backMore` count those left unnamed, for
-// "…and N more".
+// that are listed again now. One gone from both lists isn't back.
 export function listingChanges(before, filtered, shown) {
     const was = new Set(before);
-    const changes = { filtered: filtered.length };
-    for (const [list, models] of [
-        ["newly", filtered.filter((m) => !was.has(m.name))],
-        ["back", shown.filter((m) => was.has(m.name))],
-    ]) {
-        changes[list] = models
-            .slice(0, SHOWN)
-            .map((m) => ({ model: m.name, health: m.health?.success_rate }));
-        if (models.length > SHOWN)
-            changes[`${list}More`] = models.length - SHOWN;
-    }
-    return changes;
+    const changes = (models) =>
+        models.map((m) => ({ model: m.name, health: m.health?.success_rate }));
+    return {
+        newly: changes(filtered.filter((m) => !was.has(m.name))),
+        back: changes(shown.filter((m) => was.has(m.name))),
+    };
 }
 
 // A model id as owners know it, and its owner: the GitHub username in it.
@@ -88,9 +71,11 @@ export function listingChanges(before, filtered, shown) {
 const short = (id) => id.replace(/^community\//, "");
 const ownerOf = (id) => short(id).split("/")[0];
 
-// `quiet` keys: a model and its broken stream, a model and a fallback, or a
-// model and the id of the name its upstream reported.
+// `quiet` keys: a model and its failure, a model and a listing change, a
+// model and a fallback, or a model and the id of the name its upstream
+// reported.
 export const streamKey = (model, error) => `stream ${model} ${error}`;
+const listingKey = (model, list) => `listings ${list} ${model}`;
 export const fallbackKey = (model, via) => `fallback ${model} ${via}`;
 export const mismatchKey = (model, id) => `mismatch ${model} ${id}`;
 
@@ -170,13 +155,57 @@ export function servedStreaks(rows, seen, names) {
     return next;
 }
 
+// This cycle's fresh text probes that their model answered itself with a
+// model name, each beside the upstream model its proxy listing asks for, as
+// the old monitor read it from D1 (index.js proxyListings).
+export function reported(probes, proxies) {
+    const declared = new Map(proxies.map((p) => [p.model, p.declared]));
+    return probes
+        .filter(
+            (p) =>
+                p.servedModel &&
+                p.modelUsed === p.model &&
+                declared.has(p.model),
+        )
+        .map((p) => ({
+            model: p.model,
+            declared: declared.get(p.model),
+            served: p.servedModel,
+        }));
+}
+
+// Enter's no-success warnings on public listings
+// (enter.pollinations.ai/src/services/community-model-health.ts), each with
+// the endpoint and warning that key its ping, and when the model is made
+// private: NO_SUCCESS_GRACE_MS after hidden_at (seconds), 7 days repeated
+// here.
+export function noSuccessWarnings(proxies) {
+    return proxies
+        .filter(
+            (p) =>
+                p.hidden_by === "health" &&
+                p.hidden_reason === "no_success" &&
+                (p.visibility === "public" ||
+                    p.pending_visibility === "public"),
+        )
+        .map((p) => ({
+            id: p.id,
+            model: p.model,
+            since: p.hidden_at,
+            unpublishAt: new Date(
+                (p.hidden_at + 7 * 86_400) * 1000,
+            ).toISOString(),
+        }));
+}
+
 // This cycle's incidents, each with an id, where it goes, the owners it
 // pings and the quiet keys it starts once told, and the pending shared
 // failures and fallback notices to keep for the next cycle. `schedule` holds
 // each model's last probe and the one before; `rows` gen's status rows for
 // regular traffic over WINDOW_MINUTES; `quiet` when each key was told;
 // `pending` last cycle's pending incidents; `served` each model's run of
-// reported names; `listings` the day's listing changes or null.
+// reported names; `listings` the day's listing changes or null; `warnings`
+// Enter's no-success warnings (noSuccessWarnings).
 export function incidents({
     catalog,
     rows,
@@ -186,9 +215,13 @@ export function incidents({
     served = {},
     listings,
     evals = [],
+    warnings = [],
     now,
 }) {
     const named = new Set(catalog.map((m) => m.name));
+    const images = new Set(
+        catalog.filter((m) => m.category === "image").map((m) => m.name),
+    );
     const listed = new Set(
         catalog.filter((m) => m.community && !m.agent).map((m) => m.name),
     );
@@ -199,11 +232,22 @@ export function incidents({
         found.push({ id: String(found.length + 1), ...incident });
     const kept = {};
 
-    // A broken stream counts only when the model answered itself.
-    const broken = (model, p) =>
-        p?.status === "PROTOCOL" && (!p.modelUsed || p.modelUsed === model);
-    const streams = Object.entries(schedule).filter(
-        ([model, s]) => listed.has(model) && broken(model, s),
+    // What failed in a probe the model answered itself, as its card says
+    // it: its broken stream, a server error, no answer in time, or an answer
+    // without the probe's text or a valid image. Null when it passed or gen
+    // refused the probe (4xx): that says nothing of the model.
+    const failed = (model, p) => {
+        if (!p || (p.modelUsed && p.modelUsed !== model)) return null;
+        if (p.status === "PROTOCOL") return p.protocolError;
+        if (p.status === "ERR") return "no answer in time";
+        if (p.status === "INVALID")
+            return images.has(model)
+                ? "answer without a valid image"
+                : "answer without the requested text";
+        return p.status >= 500 ? `HTTP ${p.status}` : null;
+    };
+    const failing = Object.entries(schedule).filter(
+        ([model, s]) => listed.has(model) && failed(model, s),
     );
 
     // One error on 3 or more owners' models probed in the last 4 hours, each
@@ -224,16 +268,15 @@ export function incidents({
             for (const model of p.models ?? [])
                 if (
                     listed.has(model) &&
-                    broken(model, schedule[model]) &&
-                    schedule[model].protocolError === p.error
+                    failed(model, schedule[model]) === p.error
                 )
                     held.set(p.error, [...(held.get(p.error) ?? []), model]);
     const recent = Map.groupBy(
-        streams.filter(
+        failing.filter(
             ([model, s]) =>
                 worked(model, s) && now - s.lastAt < WINDOW_MINUTES * 60_000,
         ),
-        ([, s]) => s.protocolError,
+        ([model, s]) => failed(model, s),
     );
     const gens = new Set();
     for (const error of new Set([...recent.keys(), ...held.keys()])) {
@@ -256,21 +299,28 @@ export function incidents({
             });
     }
 
-    // The same error twice in a row on the model's own answers.
-    for (const [model, s] of streams) {
-        const key = streamKey(model, s.protocolError);
+    // The same error twice in a row on the model's own answers, told again
+    // only once a probe after the last telling still finds it: probes back
+    // off for up to 6 days, so the quiet day alone would repeat stale ones.
+    // A told probe is marked `told` until the next probe replaces it. Both
+    // probes must be from after these cards shipped: older ones have no `at`.
+    for (const [model, s] of failing) {
+        const error = failed(model, s);
+        const key = streamKey(model, error);
         if (
             gens.has(model) ||
-            !broken(model, s.before) ||
-            s.before.protocolError !== s.protocolError ||
-            told(key, "stream")
+            s.told ||
+            !s.before?.at ||
+            failed(model, s.before) !== error ||
+            told(key, "stream") ||
+            s.lastAt <= (quiet[key] ?? Number.NEGATIVE_INFINITY)
         )
             continue;
         add({
             kind: "stream",
             to: "community",
             model,
-            error: s.protocolError,
+            error,
             owners: [ownerOf(model)],
             quiet: [key],
         });
@@ -368,14 +418,31 @@ export function incidents({
             });
     }
 
-    if (listings?.newly.length || listings?.back.length)
+    // The day's listing changes, one incident per owner with their models.
+    // Each model's change stays quiet for the day, so a retry after Discord
+    // refused another owner's card pings no one twice.
+    const changed = ["newly", "back"]
+        .flatMap((list) =>
+            (listings?.[list] ?? []).map((m) => [
+                list,
+                m,
+                listingKey(m.model, list),
+            ]),
+        )
+        .filter(([, , key]) => !told(key, "listings"));
+    for (const [owner, own] of Map.groupBy(changed, ([, m]) =>
+        ownerOf(m.model),
+    )) {
+        const of = (list) => own.filter(([l]) => l === list).map(([, m]) => m);
         add({
             kind: "listings",
             to: "community",
-            ...listings,
-            owners: [],
-            quiet: [],
+            newly: of("newly"),
+            back: of("back"),
+            owners: [owner],
+            quiet: own.map(([, , key]) => key),
         });
+    }
 
     // The weekly eval's runs (operations/monitoring/model-evals): community models
     // scored clearly below their namesake, by the Trust tab's rule. Each run
@@ -398,6 +465,21 @@ export function incidents({
                 quiet: [key],
             });
     }
+
+    // Each warning is told to its publisher once, before its date.
+    // Keyed by endpoint and warning, so a rename isn't a new warning.
+    for (const { id, since, model, unpublishAt } of warnings) {
+        const key = `unpublish ${id} ${since}`;
+        if (now < Date.parse(unpublishAt) && !told(key, "unpublish"))
+            add({
+                kind: "unpublish",
+                to: "community",
+                model,
+                unpublishAt,
+                owners: [ownerOf(model)],
+                quiet: [key],
+            });
+    }
     return { found, pending: kept };
 }
 
@@ -412,14 +494,13 @@ const TITLE = {
     stream: "COMMUNITY MODEL BROKEN: PUBLISHER'S ENDPOINT",
     shared: "COMMUNITY MODELS: LIKELY A GEN PROBLEM",
     fallback: "COMMUNITY MODEL RUNNING ON BACKUP",
-    mismatch: "COMMUNITY MODEL NAME MISMATCH",
     listings: "COMMUNITY MODELS HIDDEN OR BACK IN LIST",
     gaps: "COMMUNITY MODELS: SCORE GAP",
+    unpublish: "COMMUNITY MODEL FAILING: GOES PRIVATE SOON",
 };
-// Up to `shown` values under one label, then how many more: the rest, and
-// the `unnamed` the incident only counts.
-const named = (label, values, shown, unnamed = 0) => {
-    const more = unnamed + Math.max(0, values.length - shown);
+// Up to `shown` values under one label, then how many more.
+const named = (label, values, shown) => {
+    const more = values.length - shown;
     return [
         ...values.slice(0, shown).map((v, n) => [n ? "" : label, v]),
         ...(more > 0 ? [["", `…and ${more} more`]] : []),
@@ -461,15 +542,9 @@ const ROWS = {
             ]),
         ]),
     ],
-    mismatch: (i) => [
-        ["MODEL", short(i.model)],
-        ["REQUESTED", i.declared],
-        ["REPORTED", i.served],
-    ],
     listings: (i, shown) => [
-        ...named("HIDDEN", i.newly.map(health), shown, i.newlyMore),
-        ...named("BACK", i.back.map(health), shown, i.backMore),
-        ["TOTAL", `${i.filtered} hidden now`],
+        ...named("HIDDEN", i.newly.map(health), shown),
+        ...named("BACK", i.back.map(health), shown),
     ],
     // Some models, like every card, so it always fits; the run's results,
     // linked, have them all.
@@ -484,16 +559,26 @@ const ROWS = {
         ),
         ["CHECK", "model-evals/fingerprint.js compare"],
     ],
+    unpublish: (i) => [
+        ["MODEL", short(i.model)],
+        ["PRIVATE ON", `${i.unpublishAt.slice(0, 10)} UTC`],
+        ["KEPT BY", "one successful call"],
+    ],
 };
 // Room for the agent's sentence and the footer in Discord's 4,096.
 const CARD_MAX = 3500;
+// A card names at most this many models in a list; the rest are counted.
+// Ids run up to 160 characters (a 39-character owner and a 120-character
+// name) and wrap onto rows of their own, so a card names fewer when they
+// would take it past CARD_MAX.
+const SHOWN = 5;
 // A card names SHOWN models in a list, or fewer while it is over CARD_MAX.
 // Its link, such as a run's full results, goes under its box, where Discord
 // makes it clickable.
 const card = (i) => {
     for (let shown = SHOWN; ; shown--) {
         const text = [
-            panel(TITLE[i.kind], ROWS[i.kind](i, shown), COLOR.PRIMARY_WEAK, {
+            panel(TITLE[i.kind], ROWS[i.kind](i, shown), AMBER, {
                 whole: true,
             }),
             ...(i.link ? [`[Full results](${i.link})`] : []),
@@ -522,50 +607,53 @@ const clip = (text) =>
         ? `${text.slice(0, SENTENCE_MAX - 1).trimEnd()}…`
         : text;
 
-// The agent's messages within the rails, or null if its answer isn't one:
-// one per incident, its card, then the agent's line for it and the footer.
-// A line tells only incidents code found for its channel, and carries no
-// link of its own; one telling several gives each its own message. A card
+// The agent's answer format: a line for each incident, by its id, and
+// nothing else. Strict, so the model can't leave an incident out.
+export const answerFormat = (found) => ({
+    type: "json_schema",
+    json_schema: {
+        name: "lines",
+        strict: true,
+        schema: {
+            type: "object",
+            properties: Object.fromEntries(
+                found.map((i) => [i.id, { type: "string" }]),
+            ),
+            required: found.map((i) => i.id),
+            additionalProperties: false,
+        },
+    },
+});
+
+// The agent's messages, one per incident and to its channel: its card, then
+// the agent's line for it, which carries no link of its own, and the
+// footer. Null unless the answer has a line for every incident. A card
 // stays under CARD_MAX and a line under SENTENCE_MAX, and an incident has
 // one owner at most, so every message fits Discord.
-export function decision(text, found) {
+export function decision(text, found, observedAt = Date.now()) {
     let answer;
     try {
-        answer = JSON.parse(
-            (text ?? "").replace(/^\s*```(?:json)?|```\s*$/g, ""),
-        );
+        answer = JSON.parse(text ?? "");
     } catch {
         return null;
     }
-    const byId = new Map(found.map((i) => [i.id, i]));
-    const messages = (lines, to, footer = "") => {
-        const told = new Set();
-        return (Array.isArray(lines) ? lines : []).flatMap((line) => {
-            const ids = Array.isArray(line?.incidents)
-                ? [...new Set(line.incidents.map(String))]
-                : [];
-            const items = ids.map((id) => byId.get(id));
-            const words =
-                typeof line?.text === "string"
-                    ? clip(noLinks(line.text).trim())
-                    : "";
-            if (
-                !words ||
-                !items.length ||
-                items.some((i) => i?.to !== to || told.has(i))
-            )
-                return [];
-            for (const i of items) told.add(i);
-            return items.map((i) => ({
-                text: `${card(i)}\n${words}${footer}`,
-                owners: i.owners,
-                incidents: [i],
-                color: COLOR.PRIMARY_WEAK,
-            }));
+    const plan = { community: [], maintainers: [] };
+    for (const i of found) {
+        const line = answer?.[i.id];
+        const words =
+            typeof line === "string" ? clip(noLinks(line).trim()) : "";
+        if (!words) return null;
+        const footer = i.to === "community" ? MY_MODELS : "";
+        plan[i.to].push({
+            ...(i.kind === "mismatch"
+                ? mismatchCard(i, observedAt)
+                : {
+                      text: `${card(i)}\n${words}${footer}\n\nObserved at <t:${Math.floor(observedAt / 1000)}:f>`,
+                      color: AMBER,
+                  }),
+            owners: i.owners,
+            incidents: [i],
         });
-    };
-    return {
-        community: messages(answer?.community, "community", MY_MODELS),
-        maintainers: messages(answer?.maintainers, "maintainers"),
-    };
+    }
+    return plan;
 }

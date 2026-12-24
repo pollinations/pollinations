@@ -8,7 +8,8 @@ import {
     useRouter,
 } from "@tanstack/react-router";
 import { Suspense, useDeferredValue } from "react";
-import { apiClient } from "../api.ts";
+import { accountClient, apiClient } from "../api.ts";
+import type { DeveloperEarningsRow } from "../components/activity/types.ts";
 import {
     CardLoading,
     LoadError,
@@ -44,7 +45,27 @@ export const Route = createFileRoute("/_dashboard/pollen")({
             });
         }
     },
-    loader: () => ({
+    loader: ({ context }) => ({
+        // Developer earnings over the last 7 days, split by which balance
+        // the spending users paid from.
+        earnings: context.user
+            ? accountClient.earnings
+                  .$get({ query: { days: "7" } })
+                  .then(async (r) => {
+                      if (!r.ok) return null;
+                      const { perEntity } = (await r.json()) as {
+                          perEntity: DeveloperEarningsRow[];
+                      };
+                      return perEntity.reduce(
+                          (week, row) => ({
+                              paidWeek: week.paidWeek + row.paid_earned,
+                              tierWeek: week.tierWeek + row.tier_earned,
+                          }),
+                          { paidWeek: 0, tierWeek: 0 },
+                      );
+                  })
+                  .catch(() => null)
+            : Promise.resolve(null),
         billing: apiClient.stripe.billing
             .$get()
             .then((r) => (r.ok ? r.json() : null))
@@ -63,10 +84,8 @@ function PollenPage() {
     const router = useRouter();
     // Balance and billing both come from loaders; rerun them once credited.
     const reloadWallet = () => void router.invalidate();
-    const { balance, earnings } = useDeferredValue(
-        DashboardRoute.useLoaderData(),
-    );
-    const { billing } = useDeferredValue(Route.useLoaderData());
+    const { balance } = useDeferredValue(DashboardRoute.useLoaderData());
+    const { billing, earnings } = useDeferredValue(Route.useLoaderData());
 
     return (
         <>
@@ -111,7 +130,7 @@ function PollenPage() {
                         />
                     </Surface>
                 )}
-                <Suspense fallback={<CardLoading className="h-110 sm:h-62" />}>
+                <Suspense fallback={<CardLoading className="h-105 sm:h-64" />}>
                     <Await promise={billing}>
                         {(billingState) => (
                             <BuyPollenPanel
@@ -124,7 +143,7 @@ function PollenPage() {
                 </Suspense>
             </Section>
             <Section title="Billing" id="billing" action={<EditOnStripeLink />}>
-                <Suspense fallback={<CardLoading className="h-71 sm:h-41" />}>
+                <Suspense fallback={<CardLoading className="h-77 sm:h-47" />}>
                     <Await promise={billing}>
                         {(billingState) =>
                             billingState ? (

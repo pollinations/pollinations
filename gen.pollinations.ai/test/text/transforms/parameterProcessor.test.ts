@@ -1,8 +1,12 @@
-import { CreateChatCompletionRequestSchema } from "@shared/schemas/openai.ts";
+import {
+    CreateChatCompletionRequestSchema,
+    CreateResponseRequestSchema,
+} from "@shared/schemas/openai.ts";
 import { describe, expect, it } from "vitest";
 import { findModelByName } from "../../../src/text/availableModels.js";
 import { portkeyConfig } from "../../../src/text/configs/modelConfigs.js";
 import { getChatRequestData } from "../../../src/text/requestUtils.js";
+import { responsesToChatRequest } from "../../../src/text/responses/adaptedChat.js";
 import { processParameters } from "../../../src/text/transforms/parameterProcessor.js";
 import {
     omitParameters,
@@ -45,6 +49,23 @@ describe("processParameters", () => {
             expect(options[field]).toBe(expected);
             expect(input).toEqual(original);
         }
+    });
+
+    it.each([
+        "qwen/qwen3.7-flash",
+        "qwen/qwen3.8-flash",
+        "qwen/qwen3.8-max",
+        "qwen/qwen3.8-2.4t-a95b",
+    ])("caps reasoning and answer together on Alibaba for %s", (model) => {
+        // Alibaba's max_tokens leaves reasoning unbounded on most Qwen models.
+        const resolved = resolveModelConfig(messages, {
+            model,
+            max_tokens: 20,
+        });
+        const { options } = processParameters(messages, resolved.options);
+
+        expect(options.max_tokens).toBeUndefined();
+        expect(options.max_completion_tokens).toBe(20);
     });
 
     it("converts max_tokens to max_completion_tokens for Azure OpenAI models", () => {
@@ -99,6 +120,14 @@ describe("processParameters", () => {
         });
 
         expect(result.options.stream_options).toBeUndefined();
+    });
+
+    it("requests usage from the transport config alone", () => {
+        const { options } = processParameters(messages, {
+            stream: true,
+            modelConfig: { supportsStreamOptions: true },
+        });
+        expect(options.stream_options).toEqual({ include_usage: true });
     });
 
     it("keeps stream_options for OpenAI Azure models when streaming", () => {
@@ -207,16 +236,23 @@ describe("processParameters", () => {
         "openai/gpt-5-nano",
         "openai/gpt-5.4",
         "openai/gpt-5.4-mini",
+        "openai/gpt-5.4-mini:openai",
         "openai/gpt-5.5",
+        "openai/gpt-5.5:aws",
         "openai/gpt-5.6-sol",
         "openai/gpt-5.6-terra",
         "openai/gpt-5.6-luna",
         "openai/gpt-6-astra",
         "openai/gpt-6-astra:aws",
+        "openai/gpt-5.3-codex",
+        "openai/gpt-6.1-sol",
+        "openai/gpt-6-sol",
+        "openai/gpt-6.2-astra",
+        "openai/gpt-6.2-sol",
         "pollinations/midijourney",
         "pollinations/midijourney-large",
     ])(
-        "removes sampling, keeps accepted reasoning levels and adds no defaults for %s",
+        "removes sampling and stop, keeps accepted reasoning levels and adds no defaults for %s",
         async (model) => {
             const transform = findModelByName(model)?.transform;
             if (!transform) throw new Error("expected catalog transform");
@@ -225,10 +261,30 @@ describe("processParameters", () => {
                 (
                     {
                         "openai/gpt-5.4-nano": { max: "xhigh" },
+                        "openai/gpt-5.4": { max: "xhigh" },
+                        "openai/gpt-5-nano": { max: "high" },
                         "openai/gpt-5.4-mini": { max: "xhigh" },
-                        "openai/gpt-5.5": { max: "xhigh" },
-                        "pollinations/midijourney-large": { max: "xhigh" },
-                        "openai/gpt-6-astra": { none: "low" },
+                        "openai/gpt-5.4-mini:openai": { max: "xhigh" },
+                        "openai/gpt-5.5": { max: "xhigh", minimal: "low" },
+                        "openai/gpt-5.5:aws": { max: "xhigh", minimal: "low" },
+                        "openai/gpt-5.6-sol": { minimal: "low" },
+                        "openai/gpt-5.6-terra": { minimal: "low" },
+                        "openai/gpt-5.6-luna": { minimal: "low" },
+                        "pollinations/midijourney-large": {
+                            max: "xhigh",
+                            minimal: "low",
+                        },
+                        "pollinations/midijourney": { max: "xhigh" },
+                        "openai/gpt-6-astra": { none: "low", minimal: "low" },
+                        "openai/gpt-6-astra:aws": { minimal: "low" },
+                        "openai/gpt-5.3-codex": {
+                            max: "xhigh",
+                            minimal: "low",
+                        },
+                        "openai/gpt-6.1-sol": { none: "low", minimal: "low" },
+                        "openai/gpt-6-sol": { minimal: "low" },
+                        "openai/gpt-6.2-astra": { none: "low", minimal: "low" },
+                        "openai/gpt-6.2-sol": { none: "low", minimal: "low" },
                     } as Record<string, Record<string, string>>
                 )[model] ?? {};
             for (const reasoning_effort of [
@@ -274,6 +330,7 @@ describe("processParameters", () => {
                         "frequency_penalty",
                         "presence_penalty",
                         "repetition_penalty",
+                        "stop",
                     ]) {
                         expect(result.options).not.toHaveProperty(key);
                     }
@@ -284,7 +341,6 @@ describe("processParameters", () => {
                     expect(result.options).toMatchObject({
                         stream,
                         max_completion_tokens: 128,
-                        stop: ["END"],
                         logprobs: true,
                     });
                     expect(result.options.stream_options).toEqual(
@@ -299,13 +355,13 @@ describe("processParameters", () => {
     it.each([
         "anthropic/claude-sonnet-5",
         "anthropic/claude-opus-4.7",
-        "anthropic/claude-opus-4.7:openrouter:vertex-global",
+        "anthropic/claude-opus-4.7:aws",
         "anthropic/claude-opus-5",
         "anthropic/claude-fable-5",
         "anthropic/claude-fable-5:openrouter:vertex-global",
         "anthropic/claude-fable-5.1",
         "anthropic/claude-fable-5.2",
-        "anthropic/claude-fable-5.2:anthropic",
+        "anthropic/claude-fable-5.2:aws",
     ])(
         "removes sampling while keeping the model's existing thinking behavior for %s",
         async (model) => {
@@ -347,8 +403,10 @@ describe("processParameters", () => {
 
     it.each([
         "anthropic/claude-haiku-4.5",
+        "anthropic/claude-haiku-4.5:aws",
         "anthropic/claude-sonnet-4.6",
         "anthropic/claude-opus-4.6",
+        "anthropic/claude-opus-4.6:aws",
     ])("keeps the existing temperature preference for %s", async (model) => {
         const transform = findModelByName(model)?.transform;
         if (!transform) throw new Error("expected catalog transform");
@@ -384,5 +442,53 @@ describe("processParameters", () => {
             modelDef,
         };
         expect(processParameters(messages, options).options).toEqual(options);
+    });
+});
+
+describe("Qwen3.7 Plus reasoning on Alibaba", () => {
+    it.each([
+        [{ reasoning: { enabled: false } }, "none", undefined],
+        [{ reasoning: { enabled: false, effort: "high" } }, "none", undefined],
+        [
+            { reasoning_effort: "high", reasoning: { enabled: false } },
+            "none",
+            undefined,
+        ],
+        [{ reasoning: { effort: "high" } }, "high", undefined],
+        [{ reasoning: { effort: "max" } }, "xhigh", undefined],
+        [{ reasoning: { max_tokens: 64 } }, undefined, 64],
+        // Alibaba rejects these levels when the limit is under their budget.
+        [{ reasoning: { effort: "low" }, max_tokens: 3000 }, "low", 600],
+        [
+            { reasoning_effort: "medium", max_completion_tokens: 3000 },
+            "medium",
+            1500,
+        ],
+        [{ reasoning_effort: "low" }, "low", undefined],
+        [{ max_tokens: 3000 }, undefined, undefined],
+    ])("translates %j", async (request, effort, budget) => {
+        const transform = findModelByName("qwen/qwen3.7-plus")?.transform;
+        if (!transform) throw new Error("expected catalog transform");
+        const { options } = await transform(messages, {
+            model: "qwen/qwen3.7-plus",
+            ...request,
+        });
+        expect(options.reasoning_effort).toBe(effort);
+        expect(options.thinking_budget).toBe(budget);
+    });
+
+    it("keeps reasoning off through Responses when a level is also sent", async () => {
+        const model = "qwen/qwen3.7-plus";
+        const { messages: chat, ...request } = responsesToChatRequest(
+            CreateResponseRequestSchema.parse({
+                model,
+                input: "Hello",
+                reasoning: { enabled: false, effort: "high" },
+            }),
+        );
+        const transform = findModelByName(model)?.transform;
+        if (!transform) throw new Error("expected catalog transform");
+        const { options } = await transform(chat, request);
+        expect(options.reasoning_effort).toBe("none");
     });
 });

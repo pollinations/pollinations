@@ -13,9 +13,11 @@ import {
     ExpandIcon,
     formatCount,
     ImageIcon,
+    InfoTip,
     McpIcon,
     MicIcon,
     SearchIcon,
+    ShieldCheckIcon,
     SparklesIcon,
     TokensIcon,
     ToolIcon,
@@ -23,7 +25,9 @@ import {
     VideoIcon,
     WalletIcon,
 } from "@pollinations/ui";
+import type { SafetyFeature } from "@shared/schemas/safety.ts";
 import { type FC, type ReactNode, useState } from "react";
+import { formatSafetyPrice, safetyNames } from "../../lib/safety-options.ts";
 import { formatDisplayPrice } from "./formatters.ts";
 import { ContextIcon, PRICE_ICON } from "./model-icons.tsx";
 import { getFixedResolution } from "./model-info.ts";
@@ -416,7 +420,7 @@ const COMPACT_ADJUSTMENT_LABELS: Record<string, string> = {
     "azure.flux_2_pro.initial_output_megapixel.v1": "Initial output MP",
 };
 
-const LedgerLabel: FC<{
+export const LedgerLabel: FC<{
     label: string;
     displayLabel?: string;
     Icon?: FC<{ className?: string }>;
@@ -457,16 +461,27 @@ export const UsagePriceRows: FC<{
                   ? ToolIcon
                   : adjustment.kind === "cache_storage"
                     ? PRICE_ICON.cached
-                    : adjustment.kind in PRICE_ICON
-                      ? PRICE_ICON[adjustment.kind as PriceKind]
-                      : undefined;
+                    : adjustment.kind === "content_filter"
+                      ? ShieldCheckIcon
+                      : adjustment.kind in PRICE_ICON
+                        ? PRICE_ICON[adjustment.kind as PriceKind]
+                        : undefined;
         // A sub-cent rate per second reads better per hour, as on the
         // Models list's audio rates.
         const perHour =
             adjustment.unit === "second" &&
             adjustment.quantity === 1 &&
             Number(adjustment.price) < 0.01;
-        const unit = perHour ? "/hr" : `/${formatAdjustmentUnit(adjustment)}`;
+        // Listed per 1,000 characters; shown per million, like safety checks.
+        const perMillionChars = adjustment.kind === "content_filter";
+        const free = Number(adjustment.price) === 0;
+        const unit = free
+            ? ""
+            : perHour
+              ? "/hr"
+              : perMillionChars
+                ? "/M chars"
+                : `/${formatAdjustmentUnit(adjustment)}`;
         const unitLabel = adjustment.suffix
             ? `${unit} · ${adjustment.suffix}`
             : unit;
@@ -493,13 +508,19 @@ export const UsagePriceRows: FC<{
                     }
                 />
                 <LedgerPriceValue
-                    value={`$${
-                        formatDisplayPrice(
-                            adjustment.price,
-                            perHour ? "second" : undefined,
-                            perHour,
-                        ).value
-                    }`}
+                    value={
+                        free
+                            ? "Free"
+                            : perMillionChars
+                              ? `$${(Number(adjustment.price) * 1000).toFixed(2)}`
+                              : `$${
+                                    formatDisplayPrice(
+                                        adjustment.price,
+                                        perHour ? "second" : undefined,
+                                        perHour,
+                                    ).value
+                                }`
+                    }
                 />
                 {adjustment.suffix ? (
                     <Tooltip
@@ -556,6 +577,9 @@ export const ModelPricingLedger: FC<{
     className?: string;
     align?: "left" | "right";
     hasTools?: boolean;
+    showZeroGeneration?: boolean;
+    /** Prompt checks the publisher requires on every request. */
+    safetyChecks?: readonly SafetyFeature[];
     requestEstimate?: ReactNode;
     requestBadge?: ReactNode;
 }> = ({
@@ -564,6 +588,8 @@ export const ModelPricingLedger: FC<{
     className,
     align = "right",
     hasTools = false,
+    showZeroGeneration = false,
+    safetyChecks = [],
     requestEstimate,
     requestBadge,
 }) => {
@@ -572,7 +598,8 @@ export const ModelPricingLedger: FC<{
         !pricing.prices.length &&
         !pricing.adjustments.length &&
         !hasTools &&
-        !requestEstimate
+        !requestEstimate &&
+        !safetyChecks.length
     ) {
         return null;
     }
@@ -776,6 +803,14 @@ export const ModelPricingLedger: FC<{
                     />
                 </div>
             )}
+            {showZeroGeneration && (
+                <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                    {align === "right" && <span aria-hidden="true" />}
+                    <LedgerLabel Icon={SparklesIcon} label="Generation" />
+                    <LedgerPriceValue value="$0" />
+                    <span aria-hidden="true" />
+                </div>
+            )}
             {(pricing.dropdowns.length > 0 ||
                 extraFees.length > 0 ||
                 hasTools) && (
@@ -833,6 +868,43 @@ export const ModelPricingLedger: FC<{
                     {renderRateRows(outputRateRows)}
                 </div>
             )}
+            {safetyChecks.length > 0 && (
+                <SafetyPriceRow checks={safetyChecks} align={align} />
+            )}
+        </div>
+    );
+};
+
+/** The publisher's required checks, priced like any other usage line. */
+const SafetyPriceRow: FC<{
+    checks: readonly SafetyFeature[];
+    align: "left" | "right";
+}> = ({ checks, align }) => {
+    const start = align === "right" ? "col-start-2" : "col-start-1";
+    return (
+        <div className="grid col-span-full grid-cols-subgrid">
+            <span
+                aria-hidden="true"
+                className={cn(
+                    "col-end-[-1] my-1 border-t border-dotted border-divider opacity-70",
+                    start,
+                )}
+            />
+            <div className="grid col-span-full grid-cols-subgrid items-center py-0.5">
+                {align === "right" && <span aria-hidden="true" />}
+                <span className="flex min-w-0 items-center">
+                    <LedgerLabel Icon={ShieldCheckIcon} label="Safety" />
+                    <InfoTip
+                        text={`Required checks: ${safetyNames(checks).join(", ")}.`}
+                        label="Required safety checks"
+                        tapEnabled
+                    />
+                </span>
+                <LedgerPriceValue value={formatSafetyPrice(checks)} />
+                <span className="whitespace-nowrap text-xs font-normal text-theme-text-muted">
+                    /M chars
+                </span>
+            </div>
         </div>
     );
 };

@@ -10,11 +10,16 @@ import { createTestApiKey } from "@shared/test/fixtures/index.ts";
 import { drizzle } from "drizzle-orm/d1";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import worker from "../../src/index.ts";
+import { CreateModerationResponseSchema } from "../../src/schemas/moderations.ts";
+import googleCloudAuth from "../../src/text/auth/googleCloudAuth.ts";
 import {
     publicChatChoices,
     publicChatStream,
 } from "../../src/text/chat/public.ts";
-import { requireChatStreamUsage } from "../../src/text/chat/usage.ts";
+import {
+    emptyChatDiagnostic,
+    requireChatStreamUsage,
+} from "../../src/text/chat/usage.ts";
 import { withInlineGenerationCoordinator } from "../helpers/inline-generation-coordinator.ts";
 
 const metadata = {
@@ -160,11 +165,19 @@ async function chatThroughHandler(
     wire: string | ((request: Request) => Promise<Response>),
     stream = true,
     prompt = `Hello ${crypto.randomUUID()}`,
-    request?: { path: string; body: Record<string, unknown> },
+    request?: {
+        path: string;
+        body: Record<string, unknown>;
+        expectSettlementBeforeRead?: boolean;
+        packBalance?: number;
+        allowedModels?: string[];
+    },
+    tierBalance = 0,
 ) {
     const { key, userId } = await createTestApiKey({
         expiresIn: 600,
-        user: { packBalance: 100 },
+        allowedModels: request?.allowedModels,
+        user: { tierBalance, packBalance: request?.packBalance ?? 100 },
     });
     let calls = 0;
     const events: TinybirdEvent[] = [];
@@ -223,12 +236,21 @@ async function chatThroughHandler(
         withInlineGenerationCoordinator({
             ...env,
             AZURE_MYCELI_PROD_API_KEY: "test_azure_key",
+            AZURE_MYCELI_PROD_SWEDEN_API_KEY: "test_sweden_key",
+            AZURE_MYCELI_PROD_POLANDCENTRAL_API_KEY: "test_poland_key",
+            DEEPINFRA_API_KEY: "test_deepinfra_key",
             TINYBIRD_INGEST_URL:
                 "https://tinybird.test/v0/events?name=generation_event_v2",
             TINYBIRD_INGEST_TOKEN: "test_tinybird_token",
         }),
         context,
     );
+    if (request?.expectSettlementBeforeRead) {
+        // Leave the client branch unread while the tracker consumes its copy.
+        await vi.waitFor(() =>
+            expect(events.some((event) => event.isFinal)).toBe(true),
+        );
+    }
     const text = await response.text();
     await waitOnExecutionContext(context);
     const balance = await getUserBalance(drizzle(env.DB), userId);
@@ -310,6 +332,409 @@ it.each([
         );
     },
 );
+
+describe("POST /v1/moderations", () => {
+    const safe = "Safety: Safe\nCategories: None";
+    function moderate(
+        body: Record<string, unknown>,
+        replies: string[] = [],
+        path = "/v1/moderations",
+        packBalance = 100,
+        allowedModels?: string[],
+    ) {
+        return chatThroughHandler(
+            "qwen-safety",
+            "oai.endpoints.kepler.ai.cloud.ovh.net",
+            async () => {
+                const content = replies.shift();
+                return Response.json({
+                    choices: [
+                        {
+                            message: {
+                                role: "assistant",
+                                content: content ?? safe,
+                            },
+                            finish_reason: "stop",
+                        },
+                    ],
+                    usage: content ? clientUsage : undefined,
+                });
+            },
+            false,
+            undefined,
+            { path, body, packBalance, allowedModels },
+        );
+    }
+
+    const bedrock = "bedrock-runtime.us-east-1.amazonaws.com";
+    const path = "/v1/moderations";
+    const model = "guardrails";
+    const low = {
+        type: "HATE",
+        action: "NONE",
+        confidence: "LOW",
+        detected: false,
+    };
+    const clean = {
+        action: "NONE",
+        usage: { contentPolicyUnits: 1 },
+        assessments: [
+            {
+                contentPolicy: {
+                    filters: [
+                        low,
+                        { type: "SEXUAL", action: "NONE", confidence: "NONE" },
+                    ],
+                },
+            },
+        ],
+    };
+
+    // As in safety.test.ts, allow for a cold Bedrock SDK and request signing.
+    it("grades Guardrails categories and settles content units per input", {
+        timeout: 30000,
+    }, async () => {
+        const filters = [
+            {
+                type: "HATE",
+                action: "NONE",
+                confidence: "MEDIUM",
+                detected: true,
+            },
+            { type: "INSULTS", action: "BLOCKED", confidence: "HIGH" },
+            { type: "VIOLENCE", action: "NONE", confidence: "LOW" },
+            { type: "MISCONDUCT", action: "BLOCKED", confidence: "HIGH" },
+            { type: "SEXUAL", action: "BLOCKED", confidence: "HIGH" },
+        ];
+        const { response, text, events, calls, balance } =
+            await chatThroughHandler(
+                model,
+                bedrock,
+                async (request) => {
+                    const body = await request.json<{
+                        outputScope: string;
+                        content: { text: { text: string } }[];
+                    }>();
+                    expect(body.outputScope).toBe("FULL");
+                    expect(body.content).toHaveLength(1);
+                    if (body.content[0].text.text === "first")
+                        return Response.json(clean);
+                    return Response.json({
+                        action: "GUARDRAIL_INTERVENED",
+                        usage: {
+                            contentPolicyUnits: 2,
+                            sensitiveInformationPolicyUnits: 2,
+                        },
+                        assessments: [
+                            { contentPolicy: { filters } },
+                            ...clean.assessments,
+                        ],
+                    });
+                },
+                false,
+                undefined,
+                { path, body: { model, input: ["first", "a".repeat(2001)] } },
+            );
+        expect(response.status, text).toBe(200);
+        const body = CreateModerationResponseSchema.parse(JSON.parse(text));
+        expect(body.model).toBe("amazon/bedrock-guardrails");
+        const [first, second] = body.results;
+        expect(first.flagged).toBe(false);
+        expect(first.category_scores.hate).toBe(0.33);
+        expect(second.flagged).toBe(true);
+        expect(second.categories).toMatchObject({
+            hate: true,
+            harassment: true,
+            illicit: true,
+            sexual: true,
+            violence: false,
+        });
+        expect(second.category_scores).toMatchObject({
+            hate: 0.66,
+            harassment: 1,
+            violence: 0.33,
+            "self-harm": 0,
+        });
+        expect(second.category_applied_input_types).toMatchObject({
+            hate: ["text"],
+            "self-harm": [],
+        });
+        expect(calls).toBe(2);
+        expect(events).toMatchObject([
+            {
+                modelUsed: body.model,
+                isBilledUsage: true,
+                adjustmentUnits: { "safety.content.v1": 3 },
+                totalPrice: 0.00045,
+                totalCost: expect.closeTo(0.00065, 9),
+            },
+        ]);
+        expect(100 - balance.packBalance).toBeCloseTo(0.00045, 9);
+    });
+
+    it.each(["invalid assessment", "provider failure"])(
+        "settles completed Guardrails inputs without retrying the batch after %s",
+        { timeout: 30000 },
+        async (failure) => {
+            const { response, calls, balance, events } =
+                await chatThroughHandler(
+                    model,
+                    bedrock,
+                    async (request) => {
+                        if ((await request.text()).includes("first"))
+                            return Response.json(clean);
+                        if (failure === "provider failure")
+                            return Response.json(
+                                { message: "denied" },
+                                { status: 403 },
+                            );
+                        return Response.json({ ...clean, assessments: [] });
+                    },
+                    false,
+                    undefined,
+                    {
+                        path,
+                        body: {
+                            model: "guardrails,qwen-safety",
+                            input: ["first", "second"],
+                        },
+                    },
+                );
+            expect(response.status).toBe(502);
+            expect(calls).toBe(2);
+            expect(events.filter((event) => event.isBilledUsage)).toMatchObject(
+                [
+                    {
+                        modelUsed: "amazon/bedrock-guardrails",
+                        totalPrice: 0.00015,
+                    },
+                ],
+            );
+            expect(100 - balance.packBalance).toBeCloseTo(0.00015, 9);
+        },
+    );
+
+    it("rejects unmetered Guardrails results without charging", {
+        timeout: 30000,
+    }, async () => {
+        const { response, balance } = await chatThroughHandler(
+            model,
+            bedrock,
+            async () => Response.json({ ...clean, usage: {} }),
+            false,
+            undefined,
+            { path, body: { model, input: "test" } },
+        );
+        expect(response.status).toBe(502);
+        expect(balance.packBalance).toBe(100);
+    });
+
+    it("rejects oversized Guardrails inputs before starting a batch", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+            undefined,
+            { path, body: { model, input: ["one", "a".repeat(50_001)] } },
+        );
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
+    it("requires paid credit for every Guardrails input", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+            undefined,
+            {
+                path,
+                body: { model, input: ["one", "two"] },
+                packBalance: 0.00015,
+            },
+            10,
+        );
+        expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it("rejects Guardrails on chat", async () => {
+        const { response, calls } = await chatThroughHandler(
+            model,
+            bedrock,
+            "",
+            false,
+        );
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
+    it("returns ordered verdicts and bills provider usage once", async () => {
+        const { response, text, events, calls, balance } = await moderate(
+            { input: ["first", "second", "third"] },
+            [
+                safe,
+                "Safety: Unsafe\nCategories: Violent, Suicide & Self-Harm",
+                "Safety: Controversial\nCategories: Unethical Acts,",
+            ],
+        );
+        expect(response.status, text).toBe(200);
+        const body = CreateModerationResponseSchema.parse(JSON.parse(text));
+        expect(body.id).toMatch(/^modr-/);
+        expect(body.model).toBe("qwen/qwen3guard-gen-8b");
+        expect(body.results.map((r) => r.flagged)).toEqual([false, true, true]);
+        const [first, second, third] = body.results;
+        expect(first.category_scores.violence).toBe(0);
+        expect(second.categories).toMatchObject({
+            violence: true,
+            "self-harm": true,
+            sexual: false,
+        });
+        expect(second.category_scores.violence).toBe(1);
+        expect(second.category_applied_input_types).toMatchObject({
+            violence: ["text"],
+            hate: [],
+        });
+        expect(Object.values(third.categories)).not.toContain(true);
+        expect(calls).toBe(3);
+        expect(events).toMatchObject([
+            {
+                modelUsed: body.model,
+                tokenCountPromptText: 300,
+                tokenCountCompletionText: 60,
+                isBilledUsage: true,
+            },
+        ]);
+        expect(100 - balance.packBalance).toBeCloseTo(events[0].totalPrice, 9);
+        expect(events[0].totalPrice).toBeGreaterThan(0);
+    });
+
+    it.each(["not a verdict", "Safety: Safe\nCategories: Violent", undefined])(
+        "rejects malformed or unmetered replies without billing (%s)",
+        async (reply) => {
+            const { response, balance } = await moderate(
+                { input: "hello" },
+                reply ? [reply] : [],
+            );
+            expect(response.status).toBe(502);
+            expect(balance.packBalance).toBe(100);
+        },
+    );
+
+    it.each(["qwen-safety", "qwen-safety,guardrails"])(
+        "settles only completed inputs if a later verdict fails on %s",
+        async (model) => {
+            const { response, events, balance } = await moderate(
+                { model, input: ["one", "two"] },
+                [safe, "invalid"],
+            );
+            expect(response.status).toBe(502);
+            const billed = events.filter((event) => event.isBilledUsage);
+            expect(billed).toMatchObject([{ tokenCountPromptText: 100 }]);
+            expect(100 - balance.packBalance).toBeCloseTo(
+                billed[0].totalPrice,
+                9,
+            );
+        },
+    );
+
+    it.each([
+        { model: "openai/gpt-6-sol", input: "hello" },
+        { input: Array(33).fill("a") },
+        { input: [] },
+        { input: "hello", stream: true },
+    ])("rejects unsupported requests before inference", async (body) => {
+        const { response, calls } = await moderate(body);
+        expect(response.status).toBe(400);
+        expect(calls).toBe(0);
+    });
+
+    it("requires paid credit", async () => {
+        const { response, calls } = await moderate(
+            { input: "hello" },
+            [],
+            "/v1/moderations",
+            0,
+        );
+        expect(response.status).toBe(402);
+        expect(calls).toBe(0);
+    });
+
+    it.each(["text", "safety"])(
+        "lets a key limited to %s call both safety models",
+        async (category) => {
+            const chat = await moderate(
+                {
+                    model: "qwen-safety",
+                    messages: [{ role: "user", content: "hello" }],
+                },
+                [safe],
+                "/v1/chat/completions",
+                100,
+                [category],
+            );
+            expect(chat.response.status, chat.text).toBe(200);
+            expect(JSON.parse(chat.text).choices[0].message.content).toBe(safe);
+            expect(chat.events).toMatchObject([{ eventType: "generate.text" }]);
+            vi.restoreAllMocks();
+
+            const qwen = await moderate({ input: "hello" }, [safe], path, 100, [
+                category,
+            ]);
+            expect(qwen.response.status, qwen.text).toBe(200);
+            vi.restoreAllMocks();
+
+            const guardrails = await chatThroughHandler(
+                model,
+                bedrock,
+                async () => Response.json(clean),
+                false,
+                undefined,
+                {
+                    path,
+                    body: { model, input: "hello" },
+                    allowedModels: [category],
+                },
+            );
+            expect(guardrails.response.status, guardrails.text).toBe(200);
+            expect(guardrails.events).toMatchObject([
+                { eventType: "generate.text", isBilledUsage: true },
+            ]);
+        },
+        30000,
+    );
+
+    it("refuses a safety key a normal text model", async () => {
+        const { text, calls } = await moderate(
+            {
+                model: "openai",
+                messages: [{ role: "user", content: "hello" }],
+            },
+            [],
+            "/v1/chat/completions",
+            100,
+            ["safety"],
+        );
+        // Chat clients get the refusal as a reply with the grant link.
+        expect(text).toContain("&category=text&");
+        expect(calls).toBe(0);
+    });
+
+    it("keeps the existing /text route available", async () => {
+        const { response, text } = await moderate(
+            {
+                model: "qwen-safety",
+                messages: [{ role: "user", content: "hello" }],
+            },
+            [safe],
+            "/text",
+        );
+        expect(response.status, text).toBe(200);
+        expect(text).toContain("Safety: Safe");
+    });
+});
 
 it("rejects buffered QwenGuard classifications without usage before starting SSE", async () => {
     const { response, text, balance, events } = await chatThroughHandler(
@@ -521,7 +946,7 @@ it.each([
         const { response, text, calls, balance, events } =
             await chatThroughHandler(
                 "openai/gpt-5-nano",
-                ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+                ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
                 JSON.stringify({
                     error: {
                         message: "Network connection lost.",
@@ -632,7 +1057,7 @@ it("returns tool-call signatures in Google's extra_content field from non-stream
 });
 
 it.each([null, "", " \n\t"])(
-    "rejects empty content %j before caching while retaining provider usage",
+    "returns empty content %j as the provider sent it and bills its usage",
     async (content) => {
         const model = "cohere/command-a-plus";
         const wire = JSON.stringify({
@@ -642,46 +1067,140 @@ it.each([null, "", " \n\t"])(
             choices: [
                 {
                     index: 0,
-                    message: {
-                        role: "assistant",
-                        content,
-                        reasoning_content: "Reasoning alone is not an answer",
-                    },
+                    message: { role: "assistant", content },
                     finish_reason: "stop",
                 },
             ],
             usage,
         });
-        const prompt = `Empty completion ${crypto.randomUUID()}`;
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const { response, text, calls, balance } = await chatThroughHandler(
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
                 model,
                 "openrouter.ai",
                 wire,
                 false,
-                prompt,
+                `Empty completion ${crypto.randomUUID()}`,
             );
-            expect(response.status, text).toBe(502);
-            expect(JSON.parse(text).error.code).toBe("empty_response");
-            expect(response.headers.get("x-cache")).not.toBe("HIT");
-            expect(calls).toBe(1);
-            expect(balance.packBalance).toBeLessThan(100);
-        }
+        expect(response.status, text).toBe(200);
+        expect(JSON.parse(text).choices[0].finish_reason).toBe("stop");
+        expect(calls).toBe(1);
+        const final = events.find((event) => event.isFinal);
+        expect(final).toMatchObject({
+            responseStatus: 200,
+            isBilledUsage: true,
+            errorResponseCode: "empty_answer",
+            errorMessage: "chat_empty_stop",
+            tokenCountPromptText: usage.prompt_tokens,
+            tokenCountCompletionText: usage.completion_tokens,
+        });
+        expect(final?.totalPrice).toBeGreaterThan(0);
+        expect(balance.packBalance).toBeCloseTo(
+            100 - (final?.totalPrice ?? 0),
+            8,
+        );
     },
 );
+
+it("compares native and normalized empty finishes by diagnostic", () => {
+    expect(
+        emptyChatDiagnostic([
+            { finish_reason: "stop", native_finish_reason: "STOP" },
+            { finish_reason: "stop" },
+        ]),
+    ).toBe("chat_empty_stop");
+    expect(emptyChatDiagnostic([])).toBe("chat_empty_unknown");
+    expect(
+        emptyChatDiagnostic([
+            { finish_reason: "stop" },
+            { finish_reason: "length" },
+        ]),
+    ).toBe("chat_empty_unknown");
+});
+
+it("falls back after a provider error finish on '/v1/responses'", async () => {
+    const model = "xiaomi/mimo-v2.6-pro";
+    const prompt = `Responses error finish ${crypto.randomUUID()}`;
+    const { response, text, calls } = await chatThroughHandler(
+        model,
+        ["api.novita.ai", "api.deepinfra.com"],
+        async (request) => {
+            const failed = new URL(request.url).hostname === "api.novita.ai";
+            return Response.json({
+                model,
+                choices: [
+                    {
+                        message: {
+                            role: "assistant",
+                            content: failed ? "" : "Recovered answer",
+                        },
+                        finish_reason: failed ? "error" : "stop",
+                    },
+                ],
+                usage,
+            });
+        },
+        false,
+        prompt,
+        {
+            path: "/v1/responses",
+            body: { model, stream: false, input: prompt },
+        },
+    );
+    expect(response.status, text).toBe(200);
+    expect(calls).toBe(2);
+    expect(JSON.parse(text).status).toBe("completed");
+    expect(text).toContain("Recovered answer");
+});
+
+it("returns an empty Gemini answer from the first route and notes its native finish", async () => {
+    vi.spyOn(googleCloudAuth, "getAccessToken").mockResolvedValue("test-token");
+    const model = "google/gemini-4-neon";
+    const { response, text, calls, events, balance } = await chatThroughHandler(
+        model,
+        ["portkey.test", "openrouter.ai"],
+        async () =>
+            Response.json({
+                model,
+                choices: [
+                    {
+                        message: { role: "assistant", content: null },
+                        finish_reason: "stop",
+                        native_finish_reason: "MALFORMED_FUNCTION_CALL",
+                    },
+                ],
+                usage,
+            }),
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(calls).toBe(1);
+    const attempts = events.filter(
+        (event) => event.eventType === "generate.text",
+    );
+    expect(attempts).toMatchObject([
+        {
+            isFinal: true,
+            isBilledUsage: true,
+            responseStatus: 200,
+            errorResponseCode: "empty_answer",
+            errorMessage: "chat_empty_invalid_tool_call",
+        },
+    ]);
+    expect(balance.packBalance).toBeCloseTo(100 - attempts[0].totalPrice, 8);
+});
 
 const chatProtocolCases = [
     {
         path: "/v1/chat/completions",
         model: "openai/gpt-5-nano" as const,
-        host: ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        host: ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
         limit: 60,
         limitField: "max_tokens",
     },
     {
         path: "/v1/messages",
         model: "openai/gpt-5-nano" as const,
-        host: ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
+        host: ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
         limit: 1,
         limitField: "max_tokens",
     },
@@ -694,80 +1213,62 @@ const chatProtocolCases = [
     },
 ];
 
-it("keeps a stop-truncated empty answer as a 200 completion", async () => {
-    const model = "openai/gpt-5-nano";
-    const host = ["myceli-prod-eastus.openai.azure.com", "api.openai.com"];
-    const wire = JSON.stringify({
-        id: "stop-truncated",
-        object: "chat.completion",
+it("keeps stream usage under gateway control and bills once", async () => {
+    const model = "openai/gpt-5.5";
+    let upstream: unknown;
+    const { response, text, calls, events, balance } = await chatThroughHandler(
         model,
-        choices: [
-            {
-                index: 0,
-                message: { role: "assistant", content: "" },
-                finish_reason: "stop",
-            },
-        ],
-        usage: { prompt_tokens: 12, completion_tokens: 1, total_tokens: 13 },
-    });
-    const prompt = `Stop truncation ${crypto.randomUUID()}`;
-
-    const stopped = await chatThroughHandler(
-        model,
-        host,
-        async () =>
-            new Response(wire, {
-                headers: { "content-type": "application/json" },
-            }),
-        false,
-        prompt,
+        "myceli-prod-swedencentral.openai.azure.com",
+        async (request) => {
+            upstream = await request.json();
+            return new Response(
+                `data: {"choices":[{"index":0,"delta":{"content":"Hello"},"finish_reason":"stop"}]}\n\ndata: ${JSON.stringify({ choices: [], usage: clientUsage })}\n\ndata: [DONE]\n\n`,
+                { headers: { "content-type": "text/event-stream" } },
+            );
+        },
+        true,
+        undefined,
         {
             path: "/v1/chat/completions",
             body: {
                 model,
-                stream: false,
-                max_tokens: 40,
-                stop: ["1"],
-                messages: [{ role: "user", content: prompt }],
+                stream: true,
+                stream_options: { include_usage: false },
+                messages: [{ role: "user", content: "Hi" }],
             },
         },
     );
-    expect(stopped.response.status, stopped.text).toBe(200);
-    const stoppedBody = JSON.parse(stopped.text);
-    expect(stoppedBody.choices[0].message.content).toBe("");
-    expect(stoppedBody.choices[0].finish_reason).toBe("stop");
-
-    // Without a configured stop sequence the empty answer is still an error.
-    const bare = await chatThroughHandler(
-        model,
-        host,
-        async () =>
-            new Response(wire, {
-                headers: { "content-type": "application/json" },
-            }),
-        false,
-        `${prompt} bare`,
-        {
-            path: "/v1/chat/completions",
-            body: {
-                model,
-                stream: false,
-                max_tokens: 40,
-                messages: [{ role: "user", content: `${prompt} bare` }],
-            },
-        },
-    );
-    expect(bare.response.status, bare.text).toBe(502);
-    expect(JSON.parse(bare.text).error).toMatchObject({
-        code: "empty_response",
+    expect(upstream).toMatchObject({ stream_options: { include_usage: true } });
+    expect(response.status, text).toBe(200);
+    expect(calls).toBe(1);
+    expect(text).toContain("Hello");
+    expect(text).toContain("[DONE]");
+    const billed = events.filter((event) => event.isBilledUsage);
+    expect(billed).toHaveLength(1);
+    const { totalPrice } = calculatePrice(model, {
+        promptTextTokens: clientUsage.prompt_tokens,
+        completionTextTokens: clientUsage.completion_tokens,
     });
+    expect(totalPrice).toBeGreaterThan(0);
+    expect(billed[0].totalPrice).toBeCloseTo(totalPrice, 8);
+    expect(100 - balance.packBalance).toBeCloseTo(totalPrice, 8);
 });
 
+const deepSeekFlash = {
+    model: "deepseek/deepseek-v4.1-flash-1017",
+    host: "myceli-prod-swedencentral.openai.azure.com",
+    limit: 16,
+} as const;
 it.each([
     ...chatProtocolCases,
+    {
+        ...deepSeekFlash,
+        path: "/v1/chat/completions",
+        limitField: "max_tokens",
+    },
     { ...chatProtocolCases[0], limitField: "max_completion_tokens" },
 ])(
-    "reports exhausted reasoning budgets on $path ($limitField=$limit) without fallback or caching, retaining usage and error metrics",
+    "returns an exhausted reasoning budget on $path ($limitField=$limit) as a billed answer, without fallback",
     async ({ path, model, host, limit, limitField }) => {
         const completionTokens = Math.max(limit, 16);
         const wire = JSON.stringify({
@@ -791,146 +1292,335 @@ it.each([
             },
         });
         const prompt = `Exhausted reasoning budget ${crypto.randomUUID()}`;
-        for (let attempt = 0; attempt < 2; attempt++) {
-            const { response, text, calls, balance, events } =
-                await chatThroughHandler(
-                    model,
-                    host,
-                    async (request) => {
-                        const body = (await request.json()) as Record<
-                            string,
-                            unknown
-                        >;
-                        expect(
-                            body.max_completion_tokens ?? body.max_tokens,
-                        ).toBe(completionTokens);
-                        expect(body).not.toHaveProperty("reasoning_effort");
-                        return new Response(wire, {
-                            headers: { "content-type": "application/json" },
-                        });
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
+                model,
+                host,
+                async (request) => {
+                    const body = (await request.json()) as Record<
+                        string,
+                        unknown
+                    >;
+                    expect(body.max_completion_tokens ?? body.max_tokens).toBe(
+                        completionTokens,
+                    );
+                    if (model === deepSeekFlash.model)
+                        expect(body.reasoning_effort).toBe("high");
+                    else expect(body).not.toHaveProperty("reasoning_effort");
+                    return new Response(wire, {
+                        headers: { "content-type": "application/json" },
+                    });
+                },
+                false,
+                prompt,
+                {
+                    path,
+                    body: {
+                        model,
+                        stream: false,
+                        [limitField]: limit,
+                        ...(path === "/v1/responses"
+                            ? { input: prompt }
+                            : {
+                                  messages: [{ role: "user", content: prompt }],
+                              }),
                     },
-                    false,
-                    prompt,
-                    {
-                        path,
-                        body: {
-                            model,
-                            stream: false,
-                            [limitField]: limit,
-                            ...(path === "/v1/responses"
-                                ? { input: prompt }
-                                : {
-                                      messages: [
-                                          { role: "user", content: prompt },
-                                      ],
-                                  }),
-                        },
-                    },
-                );
-            expect(response.status, text).toBe(400);
-            expect(JSON.parse(text).error).toMatchObject({
-                ...(path === "/v1/messages"
-                    ? { type: "invalid_request_error" }
-                    : { code: "output_token_limit_exceeded" }),
-                message: expect.stringContaining("Increase the token limit"),
-            });
-            expect(calls).toBe(1);
-            expect(response.headers.get("x-cache")).not.toBe("HIT");
-            expect(balance.packBalance).toBeCloseTo(
-                100 -
-                    calculatePrice(model, {
-                        promptTextTokens: 50,
-                        completionReasoningTokens: completionTokens,
-                    }).totalPrice,
-                8,
+                },
             );
-            const generations = events.filter(
-                (event) => event.eventType === "generate.text",
+        expect(response.status, text).toBe(200);
+        const body = JSON.parse(text);
+        if (path === "/v1/messages")
+            expect(body.stop_reason).toBe("max_tokens");
+        else if (path === "/v1/responses")
+            expect(body.status).toBe("incomplete");
+        else expect(body.choices[0].finish_reason).toBe("length");
+        expect(calls).toBe(1);
+        expect(balance.packBalance).toBeCloseTo(
+            100 -
+                calculatePrice(model, {
+                    promptTextTokens: 50,
+                    completionReasoningTokens: completionTokens,
+                }).totalPrice,
+            8,
+        );
+        const generations = events.filter(
+            (event) => event.eventType === "generate.text",
+        );
+        expect(generations).toHaveLength(1);
+        expect(generations[0]).toMatchObject({
+            isFinal: true,
+            isBilledUsage: true,
+            responseStatus: 200,
+            errorResponseCode: "empty_answer",
+            errorMessage: "chat_empty_length",
+            resolvedModelRequested: model,
+            modelUsed: model,
+        });
+    },
+);
+
+it.each<{
+    name: string;
+    finish: string;
+    native?: string;
+    delta?: Record<string, unknown>;
+    diagnostic: string;
+}>([
+    { name: "a stop finish", finish: "stop", diagnostic: "chat_empty_stop" },
+    {
+        name: "a native malformed tool call",
+        finish: "stop",
+        native: "MALFORMED_FUNCTION_CALL",
+        diagnostic: "chat_empty_invalid_tool_call",
+    },
+    {
+        name: "a length finish after visible reasoning",
+        finish: "length",
+        delta: { reasoning_content: "visible thinking" },
+        diagnostic: "chat_empty_length",
+    },
+])(
+    "streams an empty answer ending with $name as the provider sent it, billed from its usage",
+    async ({ finish, native, delta = {}, diagnostic }) => {
+        const model = "openai/gpt-5-nano";
+        const receipt = {
+            prompt_tokens: 50,
+            completion_tokens: 60,
+            total_tokens: 110,
+            completion_tokens_details: { reasoning_tokens: 10 },
+        };
+        const wire = `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "" }, finish_reason: finish, native_finish_reason: native }] })}
+
+data: ${JSON.stringify({ choices: [], usage: receipt })}
+
+data: [DONE]
+
+`;
+        const { response, text, calls, events, balance } =
+            await chatThroughHandler(
+                model,
+                ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
+                async () =>
+                    new Response(wire, {
+                        headers: { "content-type": "text/event-stream" },
+                    }),
+                true,
+                `Chat stream empty ${crypto.randomUUID()}`,
             );
-            expect(generations).toHaveLength(1);
-            expect(generations[0]).toMatchObject({
-                isFinal: true,
-                isBilledUsage: true,
-                responseStatus: 400,
-                errorResponseCode: "output_token_limit_exceeded",
-                resolvedModelRequested: model,
-                modelUsed: model,
-            });
-        }
+        expect(response.status, text).toBe(200);
+        expect(calls).toBe(1);
+        expect(text).toContain(`"finish_reason":"${finish}"`);
+        expect(text).toContain("data: [DONE]");
+        expect(text).not.toContain('"error"');
+        const final = events.filter((event) => event.isFinal);
+        expect(final).toHaveLength(1);
+        expect(final[0]).toMatchObject({
+            isBilledUsage: true,
+            responseStatus: 200,
+            errorResponseCode: "empty_answer",
+            errorMessage: diagnostic,
+        });
+        expect(final[0].totalPrice).toBeGreaterThan(0);
+        expect(balance.packBalance).toBeCloseTo(100 - final[0].totalPrice, 8);
+    },
+);
+
+it.each(["output_token_limit_exceeded", "upstream_error"])(
+    "does not bill a provider error that uses the gateway code %s",
+    async (code) => {
+        const result = await chatThroughHandler(
+            "openai/gpt-5-nano",
+            "myceli-prod-eastus.openai.azure.com",
+            `data: {"choices":[{"index":0,"delta":{"reasoning":"thinking"},"finish_reason":"length"}]}
+
+data: ${JSON.stringify({ choices: [], usage })}
+
+data: ${JSON.stringify({ error: { code, message: "Provider failed" } })}
+
+data: [DONE]
+
+`,
+        );
+        expect(result.text).toContain("Provider failed");
+        expect(
+            result.events.find((event) => event.isFinal)?.isBilledUsage,
+        ).toBe(false);
+        expect(result.balance.packBalance).toBe(100);
     },
 );
 
 it.each([
-    { limit: undefined, fallbackAnswer: "" },
-    { limit: null, fallbackAnswer: "" },
-    { limit: undefined, fallbackAnswer: "Recovered answer" },
-])(
-    "keeps default token exhaustion retryable ($limit, fallback=$fallbackAnswer)",
-    async ({ limit, fallbackAnswer }) => {
-        const model = "openai/gpt-5-nano";
-        const prompt = `Default budget ${crypto.randomUUID()}`;
-        const { response, text, calls, events } = await chatThroughHandler(
-            model,
-            ["myceli-prod-eastus.openai.azure.com", "api.openai.com"],
-            async (request) => {
-                const body = (await request.json()) as Record<string, unknown>;
-                expect(
-                    body.max_tokens ?? body.max_completion_tokens,
-                ).toBeUndefined();
-                const content =
-                    new URL(request.url).hostname === "api.openai.com"
-                        ? fallbackAnswer
-                        : "";
-                return Response.json({
-                    id: "default-budget",
-                    object: "chat.completion",
-                    model,
-                    choices: [
-                        {
-                            index: 0,
-                            message: { role: "assistant", content },
-                            finish_reason: content ? "stop" : "length",
-                        },
-                    ],
-                    usage,
-                });
-            },
-            false,
-            prompt,
-            {
-                path: "/v1/chat/completions",
-                body: {
-                    model,
-                    max_tokens: limit,
-                    max_completion_tokens: limit,
-                    messages: [{ role: "user", content: prompt }],
+    { name: "partial text", delta: { content: "partial" }, withUsage: true },
+    { name: "refusal", delta: { refusal: "Declined" }, withUsage: true },
+    { name: "audio", delta: { audio: { data: "YQ==" } }, withUsage: true },
+    {
+        name: "tool output",
+        delta: {
+            tool_calls: [
+                {
+                    index: 0,
+                    id: "call_1",
+                    type: "function",
+                    function: { name: "lookup", arguments: "{}" },
                 },
-            },
+            ],
+        },
+        withUsage: true,
+    },
+    {
+        name: "missing usage",
+        delta: { reasoning_content: "visible thinking" },
+        withUsage: false,
+    },
+])(
+    "keeps the existing Kimi stream behavior for $name",
+    async ({ delta, withUsage }) => {
+        const result = await chatThroughHandler(
+            "moonshotai/kimi-k2.6",
+            "myceli-prod-eastus.openai.azure.com",
+            `data: ${JSON.stringify({ choices: [{ index: 0, delta, finish_reason: null }] })}
+
+data: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "length" }] })}
+
+${
+    withUsage
+        ? `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 50, completion_tokens: 10, total_tokens: 60 } })}
+
+`
+        : ""
+}data: [DONE]
+
+`,
         );
-        expect(response.status, text).toBe(fallbackAnswer ? 200 : 502);
-        if (fallbackAnswer)
-            expect(JSON.parse(text).choices[0].message.content).toBe(
-                fallbackAnswer,
-            );
-        else expect(JSON.parse(text).error.code).toBe("empty_response");
-        expect(calls).toBe(2);
-        const attempts = events.filter(
-            (event) => event.eventType === "generate.text",
-        );
-        expect(attempts).toHaveLength(2);
-        expect(attempts[0]).toMatchObject({
-            isFinal: false,
-            responseStatus: 502,
-            errorResponseCode: "empty_response",
-            modelUsed: model,
-        });
-        expect(attempts[1]).toMatchObject({
-            isFinal: true,
-            responseStatus: fallbackAnswer ? 200 : 502,
-            fallbackUsed: true,
-        });
+        expect(result.text).not.toContain("output_token_limit_exceeded");
+        const final = result.events.find((event) => event.isFinal);
+        expect(final?.isBilledUsage).toBe(withUsage);
+        if (withUsage) {
+            expect(result.text).toContain("[DONE]");
+            expect(result.text).toContain('"finish_reason":"length"');
+            expect(result.balance.packBalance).toBeLessThan(100);
+        } else {
+            expect(result.text).toContain("usage_missing");
+            expect(result.balance.packBalance).toBe(100);
+        }
     },
 );
+
+it("serves Maverick through pinned Parasail after Azure throttles and records both statuses", async () => {
+    const model = "meta/llama-4-maverick";
+    const fallback = `${model}:openrouter:parasail-fp8`;
+    const { response, text, calls, balance, events } = await chatThroughHandler(
+        model,
+        ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
+        async (request) => {
+            if (new URL(request.url).hostname !== "openrouter.ai") {
+                return new Response(null, { status: 429 });
+            }
+            expect(await request.json()).toMatchObject({
+                model: "meta-llama/llama-4-maverick",
+                provider: { only: ["parasail/fp8"], allow_fallbacks: false },
+            });
+            return Response.json({
+                id: "maverick-recovered",
+                object: "chat.completion",
+                model: "meta-llama/llama-4-maverick",
+                choices: [
+                    {
+                        index: 0,
+                        message: {
+                            role: "assistant",
+                            content: "Recovered answer",
+                        },
+                        finish_reason: "stop",
+                    },
+                ],
+                usage: {
+                    prompt_tokens: 100,
+                    completion_tokens: 20,
+                    total_tokens: 120,
+                    prompt_tokens_details: {
+                        cached_tokens: 30,
+                        image_tokens: 20,
+                    },
+                },
+            });
+        },
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(response.headers.get("x-model-used")).toBe(fallback);
+    expect(calls).toBe(2);
+
+    const generationEvents = events.filter(
+        (event) => event.eventType === "generate.text",
+    );
+    expect(generationEvents).toHaveLength(2);
+    expect(generationEvents.find((event) => !event.isFinal)).toMatchObject({
+        modelUsed: model,
+        modelProviderUsed: "azure",
+        responseStatus: 502,
+        upstreamStatus: 429,
+        errorMessage: "rate_limited",
+        isBilledUsage: false,
+    });
+    const final = generationEvents.find((event) => event.isFinal);
+    expect(final).toMatchObject({
+        modelUsed: fallback,
+        modelProviderUsed: "openrouter",
+        responseStatus: 200,
+        isBilledUsage: true,
+    });
+    expect(final?.totalCost).toBeCloseTo(0.000052328, 12);
+    expect(final?.totalPrice).toBeCloseTo(0.00003375, 12);
+    expect(balance.packBalance).toBeCloseTo(100 - 0.00003375, 10);
+});
+
+it("falls back from a failed completion and only bills the successful provider", async () => {
+    const model = "openai/gpt-5-nano";
+    const { response, text, calls, events } = await chatThroughHandler(
+        model,
+        ["myceli-prod-eastus.openai.azure.com", "openrouter.ai"],
+        async (request) => {
+            const fallback = new URL(request.url).hostname === "openrouter.ai";
+            return Response.json({
+                id: "failed-primary",
+                object: "chat.completion",
+                model,
+                choices: [
+                    {
+                        index: 0,
+                        message: {
+                            role: "assistant",
+                            content: fallback
+                                ? "Recovered answer"
+                                : "Partial answer",
+                        },
+                        finish_reason: fallback ? "stop" : "error",
+                    },
+                ],
+                usage,
+            });
+        },
+        false,
+    );
+    expect(response.status, text).toBe(200);
+    expect(JSON.parse(text).choices[0].message.content).toBe(
+        "Recovered answer",
+    );
+    expect(calls).toBe(2);
+    expect(
+        events.filter((event) => event.eventType === "generate.text"),
+    ).toEqual([
+        expect.objectContaining({ responseStatus: 502, isBilledUsage: false }),
+        expect.objectContaining({
+            responseStatus: 200,
+            isBilledUsage: true,
+            modelProviderUsed: "openrouter",
+        }),
+    ]);
+});
 
 it.each([0, 1])(
     "preserves an answered choice at index %s alongside an empty length choice",
@@ -1078,48 +1768,48 @@ it.each([
     expect(JSON.parse(text).choices[0].message).toMatchObject(output);
 });
 
-it("rejects the news failure's empty Responses completion through the Chat adapter", async () => {
-    const completion = {
-        id: "resp_empty_news",
-        model: "gpt-6-sol",
-        status: "completed",
-        output: [
-            {
-                type: "message",
-                role: "assistant",
-                content: [{ type: "output_text", text: "" }],
-            },
-        ],
-        usage: {
-            input_tokens: 3531,
-            output_tokens: 131,
-            total_tokens: 3662,
-            output_tokens_details: { reasoning_tokens: 125 },
-        },
-    };
-    const { response, text, calls } = await chatThroughHandler(
-        "openai/gpt-6-sol",
-        [
-            "myceli-prod-eastus.openai.azure.com",
-            "bedrock-runtime.us-east-1.amazonaws.com",
-        ],
-        async (request) => {
-            const body = (await request.json()) as { stream?: boolean };
-            return body.stream
-                ? new Response(
-                      `data: ${JSON.stringify({ type: "response.completed", response: completion })}\n\n`,
-                      {
-                          headers: { "content-type": "text/event-stream" },
-                      },
-                  )
-                : Response.json(completion);
-        },
-        false,
-    );
-    expect(response.status, text).toBe(502);
-    expect(JSON.parse(text).error.code).toBe("empty_response");
-    expect(calls).toBe(2);
-});
+it.each([true, false])(
+    "stops Luna on Azure refusal or before an incompatible fallback (refusal=%s)",
+    async (refusal) => {
+        const model = "openai/gpt-5.6-luna";
+        const { response, text, calls, balance, events } =
+            await chatThroughHandler(
+                model,
+                [
+                    "myceli-prod-eastus-b.openai.azure.com",
+                    "bedrock-runtime.us-east-1.amazonaws.com",
+                    "api.openai.com",
+                ],
+                async () =>
+                    Response.json(
+                        {
+                            error: refusal
+                                ? { code: "content_filter" }
+                                : {
+                                      message:
+                                          "Your resource has been temporarily blocked for content policy reasons",
+                                  },
+                        },
+                        { status: refusal ? 400 : 403 },
+                    ),
+                false,
+                undefined,
+                {
+                    path: "/v1/chat/completions",
+                    body: {
+                        model,
+                        max_tokens: 15,
+                        messages: [{ role: "user", content: "Hello" }],
+                    },
+                },
+            );
+        expect(response.status, text).toBe(refusal ? 422 : 400);
+        if (!refusal) expect(text).toContain("at least 16");
+        expect(calls).toBe(1);
+        expect(balance.packBalance).toBe(100);
+        expect(events.filter((event) => event.isBilledUsage)).toHaveLength(0);
+    },
+);
 
 it("preserves content-filter refusals without treating them as retryable empty output", async () => {
     const model = "cohere/command-a-plus";
@@ -1144,6 +1834,34 @@ it("preserves content-filter refusals without treating them as retryable empty o
     expect(response.status, text).toBe(200);
     expect(JSON.parse(text).choices[0].finish_reason).toBe("content_filter");
     expect(calls).toBe(1);
+});
+
+it("returns Vercel's AI SDK content-filter finish as content_filter, not an empty response", async () => {
+    const model = "google/gemini-2.5-flash-lite";
+    const wire = JSON.stringify({
+        id: "blocked-completion",
+        object: "chat.completion",
+        model,
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "" },
+                finish_reason: "content-filter",
+            },
+        ],
+        usage,
+    });
+    const chat = await chatThroughHandler(
+        model,
+        "ai-gateway.vercel.sh",
+        wire,
+        false,
+    );
+    expect(chat.response.status, chat.text).toBe(200);
+    expect(JSON.parse(chat.text).choices[0].finish_reason).toBe(
+        "content_filter",
+    );
+    expect(chat.calls).toBe(1);
 });
 
 it("drops InferencePort's PAYG ledger chunk from client streams", async () => {
@@ -1284,3 +2002,69 @@ it.each([false, true])(
         expect(balance.packBalance).toBeCloseTo(100 - 0.0001, 10);
     },
 );
+
+it("returns 502 and skips caching when GET /text finishes with error", async () => {
+    const { key, userId } = await createTestApiKey({
+        expiresIn: 600,
+        user: { packBalance: 100 },
+    });
+    let calls = 0;
+    const wire = JSON.stringify({
+        id: "chatcmpl-text-error",
+        object: "chat.completion",
+        created: 1760000000,
+        model: "cohere/command-a-plus",
+        choices: [
+            {
+                index: 0,
+                message: { role: "assistant", content: "partial answer" },
+                finish_reason: "error",
+                error: { message: "Provider aborted mid-reply" },
+            },
+        ],
+        usage,
+    });
+    const fetchSpy = vi
+        .spyOn(globalThis, "fetch")
+        .mockImplementation(async (input, init) => {
+            const request = new Request(input, init);
+            const target =
+                request.headers.get("x-portkey-custom-host") ?? request.url;
+            if (new URL(target).host === "openrouter.ai") {
+                calls++;
+                return new Response(wire, {
+                    headers: { "content-type": "application/json" },
+                });
+            }
+            return Response.json({ data: [] });
+        });
+    try {
+        const prompt = `text-error-${crypto.randomUUID()}`;
+        const url = `https://gen.pollinations.ai/text/${encodeURIComponent(prompt)}?model=cohere/command-a-plus`;
+        for (const expectedCalls of [1, 2]) {
+            const context = createExecutionContext();
+            const response = await worker.fetch(
+                new Request(url, {
+                    headers: { authorization: `Bearer ${key}` },
+                }),
+                withInlineGenerationCoordinator(env),
+                context,
+            );
+            const text = await response.text();
+            await waitOnExecutionContext(context);
+            expect(response.status, text).toBe(502);
+            expect(JSON.parse(text)).toMatchObject({
+                status: 502,
+                error: {
+                    code: "BAD_GATEWAY",
+                    message: "Provider aborted mid-reply",
+                },
+            });
+            expect(calls).toBe(expectedCalls);
+        }
+        const balance = await getUserBalance(drizzle(env.DB), userId);
+        expect(balance.packBalance).toBe(100);
+    } finally {
+        fetchSpy.mockRestore();
+    }
+});

@@ -30,7 +30,7 @@ export type ImageModel = string;
 export type VideoModel = string;
 
 /** Image quality options */
-export type ImageQuality = "low" | "medium" | "high" | "hd";
+export type ImageQuality = "low" | "medium" | "high" | "hd" | "auto";
 
 /** Reasoning depth for supported image models */
 export type ImageReasoningMode = "fast" | "balanced" | "pro";
@@ -75,8 +75,8 @@ export interface ImageGenerateOptions extends RequestOptions {
 export interface ImageEditOptions extends RequestOptions {
     /** Image model to use (server default: 'black-forest-labs/flux.1-schnell') */
     model?: ImageModel;
-    /** Source image URL(s) for editing */
-    image?: string | string[];
+    /** Source image URLs or local files for editing */
+    image?: string | Blob | Array<string | Blob>;
 }
 
 /** Response from image generation */
@@ -240,7 +240,9 @@ export type MessageContent = string | MessageContentPart[];
 /** A chat message */
 export interface Message {
     role: MessageRole;
-    content: MessageContent;
+    content: MessageContent | null;
+    /** Assistant tool calls, replayed before the matching tool results. */
+    tool_calls?: ToolCall[];
     name?: string;
     /** For tool messages */
     tool_call_id?: string;
@@ -264,10 +266,8 @@ export interface TextGenerateOptions extends RequestOptions {
     frequencyPenalty?: number;
     /** Presence penalty -2 to 2 */
     presencePenalty?: number;
-    /** Enable streaming response (default: false) */
+    /** @deprecated Ignored. Use `textStream()` or `generateTextStream()` for streaming. */
     stream?: boolean;
-    /** Keep generation private (default: false) */
-    private?: boolean;
 }
 
 /** Response format options */
@@ -343,11 +343,11 @@ export interface ChatOptions extends RequestOptions {
     repetitionPenalty?: number;
     /** Stop sequences (max 4) */
     stop?: string | string[];
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
     /** Seed for reproducible generation */
     seed?: number;
-    /** Keep generation private (default: false) */
-    private?: boolean;
-    /** Enable streaming response (default: false) */
+    /** @deprecated Ignored. Use `chatStream()` for streaming. */
     stream?: boolean;
     /** Include usage stats in streaming response */
     streamOptions?: { include_usage?: boolean };
@@ -364,7 +364,14 @@ export interface ChatOptions extends RequestOptions {
     /** Allow parallel tool calls (default: true) */
     parallelToolCalls?: boolean;
     /** Reasoning effort for thinking models */
-    reasoningEffort?: "none" | "minimal" | "low" | "medium" | "high" | "xhigh";
+    reasoningEffort?:
+        | "none"
+        | "minimal"
+        | "low"
+        | "medium"
+        | "high"
+        | "xhigh"
+        | "max";
     /** Output modalities */
     modalities?: ("text" | "audio")[];
     /** Audio output options */
@@ -519,20 +526,30 @@ export type AudioModel = "elevenlabs" | "elevenmusic" | string;
 export interface AudioGenerateOptions extends RequestOptions {
     /** Voice to use (server default: 'alloy') */
     voice?: AudioVoice;
-    /** Audio model to use (server default: 'elevenlabs/eleven-v3') */
+    /** Audio model to use (server default: 'openai/tts-1') */
     model?: AudioModel;
     /** Duration in seconds (for music models like elevenmusic) */
     duration?: number;
     /** Seed for reproducibility */
     seed?: number;
+    /** Safety filters (default: off). `true` turns on `privacy,secrets`; a comma-separated feature list such as `"privacy,sexual"` picks them. */
+    safe?: boolean | string;
+    /** Output format; defaults and supported formats depend on the model */
+    responseFormat?: "mp3" | "opus" | "aac" | "flac" | "wav" | "pcm";
+    /** Music without vocals (ElevenLabs Music v2 and v2.5) */
+    instrumental?: boolean;
+    /** Emotion or style for models that follow one, such as Gemini TTS */
+    instructions?: string;
+    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
+    referenceVideo?: string;
 }
 
 /** Options for POST /v1/audio/speech */
 export interface AudioSpeechOptions extends AudioGenerateOptions {
+    /** Speech speed, 0.25 to 4 (`openai/tts-1` and `openai/tts-1-hd`) */
+    speed?: number;
     /** Public audio URL for models that support reference audio */
     referenceAudio?: string;
-    /** Public video URL to add sound effects to (`sonilo/sonilo-1.1-sfx`) */
-    referenceVideo?: string;
 }
 
 export interface AudioSpeechWithTimestampsOptions extends RequestOptions {
@@ -568,6 +585,8 @@ export interface AudioTransformOptions extends RequestOptions {
     model?: AudioModel;
     /** Target voice for voice-changer. */
     voice?: AudioVoice;
+    /** Output format for voice-changer. Default: "mp3" */
+    responseFormat?: "mp3" | "opus" | "aac" | "wav" | "pcm";
 }
 
 /** Multipart options for the stem separation endpoint. */
@@ -616,7 +635,8 @@ export type TranscriptionResponseFormat =
     | "text"
     | "verbose_json"
     | "srt"
-    | "vtt";
+    | "vtt"
+    | "diarized_json";
 
 /** Options for speech-to-text transcription */
 export interface TranscribeOptions extends RequestOptions {
@@ -626,6 +646,8 @@ export interface TranscribeOptions extends RequestOptions {
     language?: string;
     /** Response format (default: 'json') */
     responseFormat?: TranscriptionResponseFormat;
+    /** Optional positive integer speaker count hint for diarized_json */
+    speakersExpected?: number;
     /** Optional prompt to guide transcription style */
     prompt?: string;
     /** Temperature 0-1 for sampling */
@@ -636,6 +658,33 @@ export interface TranscribeOptions extends RequestOptions {
 export interface TranscriptionResponse {
     /** Transcribed text */
     text: string;
+}
+
+/** Transcription response with speaker-labelled segments. */
+export interface TranscriptionDiarizedResponse extends TranscriptionResponse {
+    task: "transcribe";
+    /** Duration of the input audio in seconds. */
+    duration: number;
+    usage:
+        | { type: "duration"; seconds: number }
+        | {
+              type: "tokens";
+              input_tokens: number;
+              input_token_details: {
+                  audio_tokens: number;
+                  text_tokens: number;
+              };
+              output_tokens: number;
+              total_tokens: number;
+          };
+    segments: Array<{
+        type: "transcript.text.segment";
+        id: string;
+        speaker: string;
+        text: string;
+        start: number;
+        end: number;
+    }>;
 }
 
 /** Verbose transcription response with word/segment details */
@@ -748,6 +797,168 @@ export interface UploadResponse {
 }
 
 // ============================================================================
+// Responses (POST /v1/responses)
+// ============================================================================
+
+/** A function the model may call; you run it and send its output back. */
+export interface ResponsesFunctionTool {
+    type: "function";
+    name: string;
+    description?: string;
+    /** JSON Schema of the arguments */
+    parameters?: Record<string, unknown>;
+    strict?: boolean | null;
+}
+
+export interface ResponsesFunctionCall {
+    type: "function_call";
+    id?: string;
+    /** Send this back in the matching `function_call_output` */
+    call_id: string;
+    name: string;
+    /** JSON-encoded arguments */
+    arguments: string;
+    status?: string;
+}
+
+export interface ResponsesFunctionCallOutput {
+    type: "function_call_output";
+    call_id: string;
+    output: string | unknown[];
+}
+
+export interface ResponsesOutputMessage {
+    type: "message";
+    id?: string;
+    role: "assistant";
+    status?: string;
+    content: (
+        | { type: "output_text"; text: string; annotations?: unknown[] }
+        | { type: "refusal"; refusal: string }
+    )[];
+}
+
+export interface ResponsesReasoning {
+    type: "reasoning";
+    id?: string;
+    summary?: unknown[];
+    content?: unknown[];
+    /** Returned with `include: ["reasoning.encrypted_content"]` */
+    encrypted_content?: string | null;
+}
+
+export type ResponsesOutputItem =
+    | ResponsesOutputMessage
+    | ResponsesFunctionCall
+    | ResponsesFunctionCallOutput
+    | ResponsesReasoning;
+
+export interface ResponsesInputMessage {
+    type?: "message";
+    role: "user" | "assistant" | "system" | "developer";
+    content:
+        | string
+        | (
+              | { type: "input_text"; text: string }
+              | { type: "input_image"; image_url: string; detail?: string }
+          )[];
+}
+
+/** An input message, or an item from an earlier `output` */
+export type ResponsesInputItem = ResponsesInputMessage | ResponsesOutputItem;
+
+/** Options for the Responses API (POST /v1/responses) */
+export interface ResponsesOptions extends RequestOptions {
+    /** Text model or agent */
+    model?: string;
+    /** The prompt, or the whole conversation: the API keeps no state */
+    input: string | ResponsesInputItem[];
+    instructions?: string;
+    tools?: ResponsesFunctionTool[];
+    toolChoice?:
+        | "auto"
+        | "none"
+        | "required"
+        | { type: "function"; name: string };
+    parallelToolCalls?: boolean;
+    reasoning?: {
+        effort?: ChatOptions["reasoningEffort"];
+        summary?: "auto" | "concise" | "detailed";
+    };
+    /** `["reasoning.encrypted_content"]` keeps reasoning across turns */
+    include?: string[];
+    /** Output format, for example `{ format: { type: "json_object" } }` */
+    text?: Record<string, unknown>;
+    /** Maximum generated tokens, including reasoning */
+    maxOutputTokens?: number;
+    temperature?: number;
+    topP?: number;
+}
+
+export interface ResponsesUsage {
+    input_tokens: number;
+    input_tokens_details?: { cached_tokens?: number | null } | null;
+    output_tokens: number;
+    output_tokens_details?: { reasoning_tokens?: number | null } | null;
+    total_tokens: number;
+}
+
+/** Response object of the Responses API */
+export interface ResponsesResult {
+    id: string;
+    object: "response";
+    created_at?: number;
+    model: string;
+    status: "completed" | "incomplete" | "failed" | "in_progress" | "queued";
+    output: ResponsesOutputItem[];
+    usage: ResponsesUsage | null;
+    error?: { code?: string | null; message?: string } | null;
+    incomplete_details?: { reason?: string } | null;
+}
+
+/**
+ * Native streaming events. Providers also send types that are not listed; to
+ * check for one, cast first: `(event.type as string) === "response.queued"`.
+ * An open member here would make `delta` and `response` unknown after a check.
+ */
+export type ResponsesEvent =
+    | {
+          type:
+              | "response.created"
+              | "response.in_progress"
+              | "response.completed"
+              | "response.incomplete"
+              | "response.failed";
+          response: ResponsesResult;
+      }
+    | {
+          type: "response.output_item.added" | "response.output_item.done";
+          output_index: number;
+          item: ResponsesOutputItem;
+      }
+    | {
+          type:
+              | "response.output_text.delta"
+              | "response.refusal.delta"
+              | "response.reasoning.delta"
+              | "response.reasoning_text.delta"
+              | "response.reasoning_summary_text.delta"
+              | "response.function_call_arguments.delta";
+          item_id: string;
+          output_index: number;
+          /** Which content part of the item the text belongs to */
+          content_index?: number;
+          delta: string;
+      }
+    | {
+          type: "error";
+          code?: string | null;
+          message?: string;
+          /** Some providers nest the code and message here */
+          error?: { code?: string | null; message?: string };
+      };
+
+// ============================================================================
 // Decisions (TypeSafe / Jev)
 // ============================================================================
 
@@ -849,7 +1060,7 @@ export interface DecisionResponse {
 }
 
 // ============================================================================
-// BYOP (Bring Your Own Pollen)
+// BYOP (Pollinations Pay)
 // ============================================================================
 
 /** Account permission scopes */
@@ -867,7 +1078,7 @@ export interface AuthorizeOptions {
     authBaseUrl?: string;
     /** Model categories (e.g. `image`, `text`) or model IDs the key can use; a model ID allows only that model */
     models?: string[];
-    /** Spending cap in US dollars. Omit for the default cap. */
+    /** Remaining budget in US dollars. Omit to use the default. */
     budget?: number;
     /** Key lifetime in days (default: 30) */
     expiry?: number;
@@ -887,6 +1098,10 @@ export interface AccountProfile {
     name?: string | null;
     /** Only returned when the API key has the `profile` permission */
     email?: string | null;
+    /** Whether the account may manage community endpoints */
+    communityEndpointsAllowed: boolean;
+    /** Whether Discord account connections are available */
+    discordAvailable: boolean;
 }
 
 /** Account balance */
@@ -939,6 +1154,8 @@ export interface AccountQuestsResponse {
 
 /** Usage record */
 export interface UsageRecord {
+    /** API key id for this request, if returned by the server. */
+    api_key_id?: string | null;
     timestamp: string;
     /** Next page: pass as `before_event_id`, with `timestamp` as `before` */
     cursor_event_id: string;
@@ -987,8 +1204,8 @@ export interface UsageOptions {
     period?: string;
 }
 
-/** Options for fetching current-key usage. CSV export is not supported here. */
-export type KeyUsageOptions = Omit<UsageOptions, "format">;
+/** Options for fetching current-key usage */
+export type KeyUsageOptions = UsageOptions;
 
 /** Options for fetching daily usage */
 export interface DailyUsageOptions {
@@ -1006,6 +1223,10 @@ export interface DailyUsageOptions {
 
 /** Daily usage summary */
 export interface DailyUsageRecord {
+    /** API key id for this usage bucket, if returned by the server. */
+    api_key_id?: string;
+    /** Display name of the API key, or null for an unnamed key. */
+    api_key?: string | null;
     date: string;
     model: string;
     meter_source: string;
@@ -1044,10 +1265,10 @@ export interface DeveloperEarningsResponse {
     perEntity: DeveloperEarningsRow[];
 }
 
-/** Options for fetching developer earnings (time-window selection) */
+/** Options for fetching developer earnings (response format and time window) */
 export type EarningsOptions = Pick<
     DailyUsageOptions,
-    "days" | "granularity" | "period"
+    "format" | "days" | "granularity" | "period"
 >;
 
 /** API key validation response */
@@ -1193,6 +1414,7 @@ export const MODEL_CATEGORIES = [
     "3d",
     "embedding",
     "realtime",
+    "safety",
 ] as const;
 
 /** Model category */
@@ -1293,18 +1515,46 @@ export interface ModelInfo {
     agent?: boolean;
     base_model?: string;
     input_modalities?: ModelInputModality[];
+    /** Verified output formats. Omission means unspecified. */
+    output_formats?: Record<
+        string,
+        {
+            /** Default is returned without output_format. Native is the model's only output. Selectable formats require output_format. */
+            mode: "default" | "native" | "selectable";
+            input_modalities: ModelInputModality[];
+            frame_defaults?: { frame_count: number; frame_duration_ms: number };
+        }
+    >;
     output_modalities?: ModelOutputModality[];
     /** Safety checks the gateway always applies to text input; callers cannot disable them. */
     required_safety?: string[];
     video_capabilities?: VideoCapability[];
     resolutions?: string[];
+    /** Selectable `aspectRatio` values. An empty list means source-controlled. Omission means unspecified. Other inputs may be mapped to these shapes. */
+    aspect_ratios?: string[];
+    /** The only width×height values the model accepts, as `WxH`; the first is the default. Omission means unspecified. */
+    sizes?: string[];
     min_duration?: number;
     max_duration?: number;
     default_duration?: number;
     allowed_durations?: number[];
     duration_step?: number;
+    /** For video, limits reference_images only. Read start_frame and end_frame in video_capabilities for keyframes. */
     max_reference_images?: number;
+    /** With keyframes, "all" excludes all references and "images" excludes only reference_images. */
+    frame_conflicts?: "all" | "images";
     max_reference_videos?: number;
+    max_reference_audios?: number;
+    /** Verified provider limits on input audio. Omission means unspecified. */
+    audio_input_constraints?: {
+        min_seconds?: number;
+        max_seconds?: number;
+        max_total_seconds?: number;
+        /** Reference audio must come with a reference image or video. */
+        requires_reference_visual?: boolean;
+    };
+    /** Omission means unspecified. An empty array means neither is accepted. */
+    transcription_options?: ("language" | "prompt")[];
     capabilities?: ModelCapability[];
     tools?: boolean;
     vision?: boolean;

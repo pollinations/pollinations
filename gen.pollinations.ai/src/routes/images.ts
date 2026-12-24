@@ -4,8 +4,11 @@
  * POST /v1/images/edits — edit images with text prompts + source images
  */
 
+import { StringDecoder } from "node:string_decoder";
+import type { CommunityEndpointRuntime } from "@shared/community-endpoints.ts";
 import { UpstreamError } from "@shared/error.ts";
-import { HOTSHOT_XL_MODEL } from "@shared/registry/image.ts";
+import { HOTSHOT_XL_MODEL, IMAGE_SERVICES } from "@shared/registry/image.ts";
+import type { ModelDefinition } from "@shared/registry/registry.ts";
 import {
     buildUsageHeaders,
     FALLBACK_TARGET_HEADER,
@@ -31,7 +34,16 @@ import { quoteMediaRequest } from "@/image/quote.ts";
 import { normalizedJsonBody } from "@/middleware/generation-cache.ts";
 import { applySafetyToInput, withSafetyHeaders } from "@/middleware/safety.ts";
 import { IMAGE_DIMENSIONS_HEADER } from "@/schemas/image.ts";
-import { arrayBufferToBase64 } from "@/util.ts";
+import { inlineImageIdentity } from "@/userImage.ts";
+
+/** The most reference images any image model takes in one edit. */
+export const MAX_EDIT_IMAGES = Math.max(
+    ...Object.values(IMAGE_SERVICES)
+        .filter((definition) => definition.category === "image")
+        .map(
+            (definition: ModelDefinition) => definition.maxReferenceImages ?? 1,
+        ),
+);
 
 // --- Helpers ---
 
@@ -147,6 +159,14 @@ function collectPassthrough(
     return result;
 }
 
+/**
+ * A stored upload or an inline data URI counts by its content, so the same
+ * image shares one cache entry however and by whom it was sent.
+ */
+function inputIdentity(c: Context<Env>, url: string) {
+    return c.var.storedInputs?.get(url) ?? inlineImageIdentity(url) ?? url;
+}
+
 /** Parse edits input from multipart or JSON. */
 async function parseEditInput(c: Context): Promise<{
     prompt: string;
@@ -161,34 +181,22 @@ async function parseEditInput(c: Context): Promise<{
     const contentType = c.req.header("content-type") || "";
 
     if (contentType.includes("multipart/form-data")) {
-        let formData: FormData;
-        try {
-            formData = c.get("formData") || (await c.req.formData());
-        } catch {
+        // Media has already stored the uploaded files; their fields hold URLs.
+        const formData = c.get("formData");
+        if (!formData)
             throw new UpstreamError(400, {
                 message: "Invalid multipart form data",
             });
-        }
-        const prompt = formData.get("prompt") as string;
-        if (!prompt)
+        const prompt = formData.get("prompt");
+        if (typeof prompt !== "string" || !prompt)
             throw new UpstreamError(400, {
                 message: "Missing required field: prompt",
             });
 
-        const imageUrls: string[] = [];
-        for (const entry of [
+        const imageUrls = [
             ...formData.getAll("image"),
             ...formData.getAll("image[]"),
-        ]) {
-            if (typeof entry === "string") {
-                imageUrls.push(entry);
-            } else if (entry instanceof File) {
-                const base64 = arrayBufferToBase64(await entry.arrayBuffer());
-                imageUrls.push(
-                    `data:${entry.type || "image/png"};base64,${base64}`,
-                );
-            }
-        }
+        ].filter((entry) => typeof entry === "string");
         if (!imageUrls.length)
             throw new UpstreamError(400, {
                 message: "Missing required field: image",
@@ -231,13 +239,19 @@ async function parseEditInput(c: Context): Promise<{
                 message: size.error.issues.map((i) => i.message).join(", "),
             });
 
+        const safeField = formData.get("safe");
+        if (safeField !== null && typeof safeField !== "string")
+            throw new UpstreamError(400, {
+                message: "safe must be a string",
+            });
+
         return {
             prompt,
             imageUrls,
             size: size.data,
             quality: (formData.get("quality") as string) || undefined,
             seed: seed.data ?? undefined,
-            safe: formData.get("safe") as string | null,
+            safe: safeField,
             response_format: format.data,
             extra: collectPassthrough(
                 Object.fromEntries(formData.entries()),
@@ -246,9 +260,12 @@ async function parseEditInput(c: Context): Promise<{
         };
     }
 
-    // JSON body
-    const body = (await c.req.json()) as CreateImageEditRequest &
-        Record<string, unknown>;
+    // JSON body. Any other content type also lands here, with the default model.
+    const body = (await c.req.json().catch(() => {
+        throw new UpstreamError(400, {
+            message: "Send a JSON or multipart/form-data body",
+        });
+    })) as CreateImageEditRequest & Record<string, unknown>;
     const parsed = CreateImageEditRequestSchema.safeParse(body);
     if (!parsed.success)
         throw new UpstreamError(400, {
@@ -298,14 +315,26 @@ export async function prepareImageEditRequest(
         model: c.var.model.requested,
         quality: input.quality || "medium",
         safe: normalizeSafeValue(input.safe),
-        prompt: await applySafetyToInput(c, input.prompt, input.safe),
+        // The executor replays the prompt admission already checked.
+        prompt: c.var.generationExecution
+            ? input.prompt
+            : await applySafetyToInput(c, input.prompt, input.safe),
         image: imageUrls.map((image_url) => ({ image_url })),
     };
     // Replay the JSON edits contract even when the caller uploaded multipart files.
     // Leave random seed selection to execution so retries without a seed still join.
-    const identity = normalizedJsonBody(JSON.stringify(body));
-    c.set("generationRequestBody", identity);
-    c.set("generationCacheBody", identity);
+    c.set("generationRequestBody", JSON.stringify(body));
+    c.set(
+        "generationCacheBody",
+        normalizedJsonBody(
+            JSON.stringify({
+                ...body,
+                image: body.image.map(({ image_url }) => ({
+                    image_url: inputIdentity(c, image_url),
+                })),
+            }),
+        ),
+    );
     c.set("generationRequestContentType", "application/json");
     return body;
 }
@@ -339,14 +368,17 @@ export const prepareOpenAIImageEditReplay = createMiddleware<Env>(
 );
 
 /**
- * Prices an image or video request for the balance check. Where the options
- * set the price (duration, resolution, sound, references), the check uses that
- * price instead of the model's average. Each model of a caller's list is
- * priced on its own definition. Runs before the entry check and again in the
- * durable execution, which re-checks each model it tries.
+ * Prices an image or video request from its options (duration, resolution,
+ * sound, references). Each model of a caller's list is priced on its own
+ * definition. Runs before the entry check and again in the durable
+ * execution, which sets each attempt's price aside.
  */
 export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
-    c.var.balance.requestPrice = ({ resolved, definition }) => {
+    const quote = (
+        resolved: string,
+        definition: ModelDefinition,
+        communityEndpoint: CommunityEndpointRuntime | undefined,
+    ) => {
         try {
             const json =
                 c.req.method === "POST"
@@ -358,15 +390,7 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
                 parseImageParams(
                     c,
                     json ? { ...json, ...resolveParams(json) } : {},
-                    {
-                        ...c.var.model,
-                        resolved,
-                        definition,
-                        communityEndpoint:
-                            resolved === c.var.model.resolved
-                                ? c.var.model.communityEndpoint
-                                : undefined,
-                    },
+                    { ...c.var.model, resolved, definition, communityEndpoint },
                 ),
             );
         } catch {
@@ -375,6 +399,13 @@ export const mediaRequestPrice = createMiddleware<Env>(async (c, next) => {
             return undefined;
         }
     };
+    // The entry check and each attempt's hold use the same price, a
+    // community fallback's too.
+    c.set(
+        "attemptCost",
+        ({ id, definition, communityEndpoint }) =>
+            definition && quote(id, definition, communityEndpoint),
+    );
     await next();
 });
 
@@ -423,15 +454,16 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
         // so persist the effective size instead of only changing this local copy.
         if (ratioSize) body.size = ratioSize;
         const resolved = resolveParams(body);
-        const safePrompt = await applySafetyToInput(
-            c,
-            body.prompt,
-            body.safe as SafeValue,
-        );
+        // The executor replays the prompt admission already checked.
+        const safePrompt = c.var.generationExecution
+            ? body.prompt
+            : await applySafetyToInput(c, body.prompt, body.safe as SafeValue);
         Object.assign(body, resolved, {
             model: c.var.model.requested,
             prompt: safePrompt,
         });
+        // The executor already runs under its caller's cache identity.
+        if (c.var.generationExecution) return next();
         c.set("generationRequestBody", JSON.stringify(body));
         // Only the prompt, the model and the generation parameters change the
         // bytes. Response formatting and caller metadata are left out so they
@@ -446,6 +478,10 @@ export const prepareOpenAIImageGeneration = createMiddleware<Env>(
                         : c.var.model.resolved,
                     ...resolved,
                     ...collectPassthrough(body, ...CACHE_PARAMS),
+                    image:
+                        typeof body.image === "string"
+                            ? inputIdentity(c, body.image)
+                            : body.image?.map((url) => inputIdentity(c, url)),
                 }),
             ),
         );
@@ -469,6 +505,9 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
+        // Tracking reads image usage from headers; it must not clone the
+        // JSON built below, which carries the whole output.
+        c.var.track?.overrideResponseTracking(new Response(null, response));
         const body = c.req.valid("json" as never) as CreateImageRequest;
         const mediaLink = response.headers.get("Link");
         if (mediaLink) c.header("Link", mediaLink);
@@ -497,19 +536,42 @@ export const formatOpenAIImageResponse = createMiddleware<Env>(
             return;
         }
 
-        const base64 = arrayBufferToBase64(await response.arrayBuffer());
+        // Stream the base64 between the JSON around it, so a large image or
+        // video is never held in memory whole. b64_json is the first field
+        // after the numeric `created`, so its first match is the split point.
+        const json = JSON.stringify(
+            imageResponse(
+                // Base64 bytes carry no Content-Type, so declare the type
+                // for every media type; without it the SDK falls back to
+                // image/png and mislabels JPEG output.
+                { b64_json: "", media_type: mediaType },
+                body.prompt,
+                usage,
+            ),
+        );
+        const split = json.indexOf('"b64_json":"') + '"b64_json":"'.length;
+        const base64 = new StringDecoder("base64");
+        const encoder = new TextEncoder();
+        const stream = response.body?.pipeThrough(
+            new TransformStream<Uint8Array, Uint8Array>({
+                start(controller) {
+                    controller.enqueue(encoder.encode(json.slice(0, split)));
+                },
+                transform(chunk, controller) {
+                    controller.enqueue(encoder.encode(base64.write(chunk)));
+                },
+                flush(controller) {
+                    controller.enqueue(
+                        encoder.encode(base64.end() + json.slice(split)),
+                    );
+                },
+            }),
+        );
         c.res = withSafetyHeaders(
             c,
-            c.json(
-                imageResponse(
-                    // Base64 bytes carry no Content-Type, so declare the type
-                    // for every media type; without it the SDK falls back to
-                    // image/png and mislabels JPEG output.
-                    { b64_json: base64, media_type: mediaType },
-                    body.prompt,
-                    usage,
-                ),
-            ),
+            c.body(stream ?? json, 200, {
+                "Content-Type": "application/json",
+            }),
         );
     },
 );
@@ -532,6 +594,5 @@ export async function handleImageGeneration(c: Context<Env>) {
         ...collectPassthrough(body, "image"),
         model,
     });
-    c.var.track.overrideResponseTracking(response.clone());
     return withSafetyHeaders(c, response);
 }

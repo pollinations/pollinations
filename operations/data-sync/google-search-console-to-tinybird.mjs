@@ -29,6 +29,7 @@
  */
 
 import { parseArgs } from "node:util";
+import { trafficPages } from "../../shared/product-pages.ts";
 
 const SITE = "sc-domain:pollinations.ai";
 const TINYBIRD_BASE = "https://api.europe-west2.gcp.tinybird.co";
@@ -36,46 +37,8 @@ const DATASOURCE = "search_console_raw";
 const MAX_DAYS = 7;
 const ROW_LIMIT = 25000;
 
-// Page routes of pollinations.ai/src/App.tsx and of the enter page list in
-// shared/product-analytics.ts, as in the Cloudflare sync.
-const PAGES = {
-    "pollinations.ai": [
-        "/",
-        "/play",
-        "/apps",
-        "/community",
-        "/docs",
-        "/terms",
-        "/privacy",
-        "/refunds",
-    ],
-    "enter.pollinations.ai": [
-        "/",
-        "/top-up",
-        "/sign-in",
-        "/app/sign-in",
-        "/authorize",
-        "/device",
-        "/edit-key",
-        "/error",
-        "/privacy",
-        "/terms",
-        "/refunds",
-        "/news",
-        "/pollen",
-        "/keys",
-        "/models",
-        "/agents",
-        "/my-models",
-        "/quests",
-        "/activity",
-        "/account",
-    ],
-};
-PAGES["www.pollinations.ai"] = PAGES["pollinations.ai"];
-
 const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-const OWN_PAGES = Object.entries(PAGES)
+const OWN_PAGES = Object.entries(trafficPages)
     .map(
         ([host, paths]) =>
             `^https://${escapeRegex(host)}(${paths.map(escapeRegex).join("|")})/?$`,

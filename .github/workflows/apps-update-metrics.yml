@@ -7,18 +7,24 @@ on:
 
 jobs:
   update-metrics:
+    if: github.ref == 'refs/heads/main'
+    environment:
+      name: app-metrics
+      deployment: false
     runs-on: ubuntu-latest
     permissions:
+      id-token: write
       contents: write
       pull-requests: write
 
     steps:
       - name: Generate Pollinations AI Token
         id: pollinations-ai
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         with:
-          app-id: ${{ secrets.POLLY_BOT_APP_ID }}
-          private-key: ${{ secrets.POLLY_BOT_PRIVATE_KEY }}
+          client-id: ${{ vars.POLLINATIONS_APP_CLIENT_ID }}
+          permission-contents: write
+          permission-pull-requests: write
 
       - name: Checkout code
         uses: actions/checkout@v5
@@ -39,7 +45,7 @@ jobs:
       - name: Update app metrics
         env:
           GITHUB_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
-          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_READ_TOKEN }}
+          TINYBIRD_READ_TOKEN: ${{ secrets.TINYBIRD_APP_METRICS_READ_TOKEN }}
         run: node operations/app-management/performance/update-metrics.js --verbose
 
       - name: Check for changes
@@ -66,7 +72,8 @@ jobs:
           GH_TOKEN: ${{ steps.pollinations-ai.outputs.token }}
         run: |
           BRANCH="auto/app-metrics-$(date -u +%Y-%m-%d)"
-          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json url --jq '.[0].url' || true)
+          # Same-repository PRs only: a fork PR can use the same branch name.
+          EXISTING_PR=$(gh pr list --head "$BRANCH" --state open --json url,isCrossRepository --jq '[.[] | select(.isCrossRepository | not)][0].url // empty' || true)
 
           if [ -n "$EXISTING_PR" ]; then
             echo "PR already exists: $EXISTING_PR"

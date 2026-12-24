@@ -81,6 +81,7 @@ export const SandboxTemplateList: FC<{
         {SANDBOX_TEMPLATES.filter(({ id }) => id in prices).map((template) => (
             <CatalogCard
                 key={template.id}
+                fullWidthActions
                 logo={<ProviderLogo provider={template.provider} />}
                 price={
                     <div className="grid grid-cols-[4.5rem_3.5rem_3.5rem] gap-x-1">
@@ -89,8 +90,6 @@ export const SandboxTemplateList: FC<{
                                 <BalanceAccessChip access="quest" />
                             </div>
                         </LedgerRow>
-                        {/* As on the Models list, the price in $ (1 pollen is
-                            about $1). */}
                         <LedgerRow Icon={ClockIcon} label="Price">
                             <span className="text-right text-sm font-semibold tabular-nums text-theme-text-strong">
                                 ${amount(prices[template.id])}
@@ -114,7 +113,6 @@ export const SandboxTemplateList: FC<{
                         <Button
                             type="button"
                             intent="commit"
-                            size="sm"
                             icon={<TerminalIcon />}
                             aria-haspopup={
                                 create.disabled ? undefined : "dialog"

@@ -60,6 +60,8 @@ export {
     listKeys,
     listSites,
     resetClient,
+    responses,
+    responsesStream,
     revokeKey,
     transcribe,
     upload,
@@ -72,6 +74,16 @@ export {
     fetchModelCatalog,
     type ModelCatalog,
 } from "./models.js";
+// Realtime sessions
+export {
+    base64ToPcm16,
+    connectRealtime,
+    DEFAULT_REALTIME_MODEL,
+    pcm16ToBase64,
+    type RealtimeEvent,
+    type RealtimeOptions,
+    type RealtimeSession,
+} from "./realtime.js";
 // Export all types
 export type {
     AccountBalance,
@@ -107,6 +119,7 @@ export type {
     CompletionUsage,
     CreatedKey,
     CreateKeyOptions,
+    DailyUsageOptions,
     DailyUsageRecord,
     DailyUsageResponse,
     DecisionAnswer,
@@ -138,6 +151,7 @@ export type {
     // Image
     ImageModel,
     ImageQuality,
+    ImageReasoningMode,
     ImageResponse,
     JsonSchema,
     KeyAccountPermission,
@@ -153,6 +167,7 @@ export type {
     Model3dGenerateOptions,
     Model3dResponse,
     // Models
+    ModelCapability,
     ModelCategory,
     ModelInfo,
     ModelInputModality,
@@ -169,6 +184,19 @@ export type {
     PollinationsErrorDetails,
     RequestOptions,
     ResponseFormat,
+    // Responses
+    ResponsesEvent,
+    ResponsesFunctionCall,
+    ResponsesFunctionCallOutput,
+    ResponsesFunctionTool,
+    ResponsesInputItem,
+    ResponsesInputMessage,
+    ResponsesOptions,
+    ResponsesOutputItem,
+    ResponsesOutputMessage,
+    ResponsesReasoning,
+    ResponsesResult,
+    ResponsesUsage,
     ScoreAnswer,
     ScoreQuestion,
     Site,
@@ -184,6 +212,7 @@ export type {
     Tool,
     ToolCall,
     TranscribeOptions,
+    TranscriptionDiarizedResponse,
     TranscriptionModel,
     TranscriptionResponse,
     TranscriptionResponseFormat,

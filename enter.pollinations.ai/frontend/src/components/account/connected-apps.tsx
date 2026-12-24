@@ -4,18 +4,26 @@ import {
     BotIcon,
     Button,
     InlineLink,
-    Input,
     LockIcon,
-    LogInIcon,
-    LogOutIcon,
-    SearchIcon,
+    matchesSearch,
+    NoMatches,
+    SearchInput,
     Section,
-    Surface,
     Text,
 } from "@pollinations/ui";
-import { type ReactNode, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { accountClient } from "../../api.ts";
-import { LoadError, SectionContent } from "../layout/dashboard-loading.tsx";
+import { CardLoading, LoadError } from "../layout/dashboard-loading.tsx";
+import { AccountCard, accountActionClass } from "./account-card.tsx";
+
+const summaries = new Map([
+    ["gmail", "Search your inbox and draft emails."],
+    ["github", "Work with repositories, issues and pull requests."],
+    ["googlecalendar", "Check your schedule and manage events."],
+    ["notion", "Find and update pages in your workspace."],
+    ["googlesheets", "Read and update spreadsheets."],
+    ["slack", "Find conversations and post messages."],
+]);
 
 type Connection = {
     id: string;
@@ -46,62 +54,67 @@ function errorMessage(error: unknown, fallback: string): string {
 }
 
 type AppCardProps = {
+    slug: string;
     name: string;
     logo: string | null;
-    details?: ReactNode;
+    description: string;
+    alias?: string | null;
     pending: boolean;
     onAction: () => void;
     connected?: boolean;
 };
 
 function AppCard({
+    slug,
     name,
     logo,
-    details,
+    description,
+    alias,
     pending,
     onAction,
     connected = false,
 }: AppCardProps) {
+    const [failedLogo, setFailedLogo] = useState<string>();
     const actionLabel = connected ? "Disconnect" : "Connect";
     return (
-        <Surface className="flex min-h-16 items-center justify-between gap-3 p-4">
-            <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#fff] ring-1 ring-[rgba(0,0,0,0.18)]">
-                    {logo ? (
-                        <img
-                            src={logo}
-                            alt=""
-                            loading="lazy"
-                            className="h-7 w-7 object-contain"
-                        />
-                    ) : (
-                        <AppIcon className="h-5 w-5 text-black/50" />
-                    )}
-                </div>
-                <div className="min-w-0">
-                    <Text tone="strong" weight="semibold">
-                        {name}
-                    </Text>
-                    {details}
-                </div>
-            </div>
-            <Button
-                type="button"
-                size="sm"
-                intent={connected ? "danger" : "commit"}
-                className="inline-flex shrink-0 items-center gap-1.5"
-                disabled={pending}
-                aria-label={`${actionLabel} ${name}`}
-                onClick={onAction}
-            >
-                {connected ? (
-                    <LogOutIcon className="h-4 w-4" />
+        <AccountCard
+            name={name}
+            logo={
+                logo && logo !== failedLogo ? (
+                    <img
+                        src={logo}
+                        alt=""
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                        onError={() => setFailedLogo(logo)}
+                        className="rounded-md bg-[#fff] object-contain p-0.5"
+                    />
                 ) : (
-                    <LogInIcon className="h-4 w-4" />
-                )}
-                {pending ? `${actionLabel}ing...` : actionLabel}
-            </Button>
-        </Surface>
+                    <AppIcon />
+                )
+            }
+            action={
+                <Button
+                    type="button"
+                    className={accountActionClass}
+                    intent={connected ? "danger" : "commit"}
+                    loading={pending}
+                    aria-label={`${actionLabel} ${name} app`}
+                    onClick={onAction}
+                >
+                    {actionLabel}
+                </Button>
+            }
+        >
+            <Text size="sm" tone="muted" className="line-clamp-2 leading-snug">
+                {summaries.get(slug) ?? description}
+            </Text>
+            {alias && (
+                <Text size="sm" tone="muted">
+                    {alias}
+                </Text>
+            )}
+        </AccountCard>
     );
 }
 
@@ -231,30 +244,27 @@ export function ConnectedApps() {
         : availableToolkits.slice(0, 6);
     const searchQuery = search.trim();
     const searching = toolkitsLoading || loadedSearch !== searchQuery;
-    const normalizedSearch = searchQuery.toLowerCase();
     const displayedConnections = connections.filter((connection) =>
-        [connection.name, connection.alias, connection.toolkit]
-            .filter(Boolean)
-            .some((value) => value?.toLowerCase().includes(normalizedSearch)),
+        matchesSearch(searchQuery, [
+            connection.name,
+            connection.alias,
+            connection.toolkit,
+        ]),
     );
 
     return (
-        <Section title="Connected apps">
+        <Section title="Connected apps" panelClassName="gap-3">
+            <Text size="sm" tone="muted">
+                Give your Pollinations agents access to your apps.
+            </Text>
             <div className="flex flex-wrap items-center gap-2">
-                <div className="catalog-search relative min-w-64 flex-1">
-                    <SearchIcon className="pointer-events-none absolute left-3 top-1/2 z-10 h-4 w-4 -translate-y-1/2 text-theme-text-muted" />
-                    <Input
-                        value={search}
-                        placeholder="Search apps…"
-                        aria-label="Search apps"
-                        autoComplete="off"
-                        className="w-full pl-9"
-                        onChange={(event) =>
-                            setSearch(event.currentTarget.value)
-                        }
-                        onBlur={() => setSearch(search.trim())}
-                    />
-                </div>
+                <SearchInput
+                    trimOnBlur
+                    className="min-w-[min(100%,16rem)] flex-1"
+                    label="Search apps"
+                    value={search}
+                    onChange={setSearch}
+                />
                 <InlineLink
                     href="https://composio.dev/toolkits"
                     size="sm"
@@ -290,121 +300,106 @@ export function ConnectedApps() {
                 </LoadError>
             )}
 
-            <SectionContent
-                loading={
-                    connectionsLoading ||
-                    (searching && displayedConnections.length === 0)
-                }
-            >
-                <div className="flex flex-col gap-2" aria-live="polite">
-                    {!connectionsLoading &&
-                        displayedConnections.map((connection) => (
+            {connectionsLoading ||
+            (searching && displayedConnections.length === 0) ? (
+                <CardLoading className="h-22 sm:h-19" count={6} />
+            ) : (
+                <div className="flex flex-col gap-3" aria-live="polite">
+                    {displayedConnections.map((connection) => {
+                        const toolkit = toolkits.find(
+                            ({ slug }) => slug === connection.toolkit,
+                        );
+                        const name =
+                            connection.name ||
+                            toolkit?.name ||
+                            readableSlug(connection.toolkit);
+                        return (
                             <AppCard
                                 key={connection.id}
-                                name={
-                                    connection.name ||
-                                    readableSlug(connection.toolkit)
-                                }
-                                logo={connection.logo}
-                                details={
-                                    <>
-                                        <Text
-                                            size="sm"
-                                            tone="muted"
-                                            className="line-clamp-2"
-                                        >
-                                            {connection.description ||
-                                                toolkits.find(
-                                                    ({ slug }) =>
-                                                        slug ===
-                                                        connection.toolkit,
-                                                )?.description ||
-                                                `Use ${connection.name || readableSlug(connection.toolkit)} with Pollinations agents.`}
-                                        </Text>
-                                        {connection.alias && (
-                                            <Text size="sm" tone="muted">
-                                                {connection.alias}
-                                            </Text>
-                                        )}
-                                    </>
+                                slug={connection.toolkit}
+                                name={name}
+                                logo={connection.logo || toolkit?.logo || null}
+                                alias={connection.alias}
+                                description={
+                                    connection.description ||
+                                    toolkit?.description ||
+                                    `Use ${name} with Pollinations agents.`
                                 }
                                 pending={pendingId === connection.id}
                                 onAction={() => void disconnect(connection)}
                                 connected
                             />
-                        ))}
+                        );
+                    })}
                     {!searching &&
-                        !connectionsLoading &&
                         !connectionsError &&
                         !toolkitsError &&
                         displayedToolkits.map((toolkit) => (
                             <AppCard
                                 key={toolkit.slug}
+                                slug={toolkit.slug}
                                 name={toolkit.name}
                                 logo={toolkit.logo}
-                                details={
-                                    <Text
-                                        size="sm"
-                                        tone="muted"
-                                        className="line-clamp-2"
-                                    >
-                                        {toolkit.description}
-                                    </Text>
-                                }
+                                description={toolkit.description}
                                 pending={pendingId === toolkit.slug}
                                 onAction={() => void connect(toolkit.slug)}
                             />
                         ))}
-                    {!connectionsLoading &&
-                        !searching &&
+                    {!searching &&
                         !connectionsError &&
                         !toolkitsError &&
                         displayedConnections.length === 0 &&
-                        displayedToolkits.length === 0 && (
+                        displayedToolkits.length === 0 &&
+                        (searchQuery ? (
+                            <NoMatches
+                                things="apps"
+                                query={searchQuery}
+                                onClear={() => setSearch("")}
+                            />
+                        ) : (
                             <Text size="sm" tone="muted">
-                                {searchQuery
-                                    ? `No apps found for “${searchQuery}”. Try another search.`
-                                    : "No more apps to show. Search for another app to connect."}
+                                No more apps to show. Search for another app to
+                                connect.
                             </Text>
-                        )}
+                        ))}
                 </div>
-            </SectionContent>
+            )}
 
-            <footer className="space-y-3">
+            <footer className="space-y-2 px-1">
                 <Text
                     size="sm"
                     tone="muted"
-                    className="flex items-start gap-1.5"
+                    className="flex items-start gap-1.5 leading-5"
                 >
                     <BotIcon
-                        className="mt-0.5 h-4 w-4 shrink-0"
+                        className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                     />
                     <span>
-                        Connect your apps so Pollinations agents can read Gmail,
-                        read and commit to GitHub, update Sheets, and post to
-                        Slack. Enable “Connectors” in your agent, then try
-                        “Summarize my unread Gmail.” Connections powered by{" "}
+                        Enable “Connectors” in your agent, then try “Summarize
+                        my unread Gmail.” Hosted agents ask you to connect
+                        separately for each agent.
+                        <br />
+                        Powered by{" "}
                         <InlineLink href="https://composio.dev" size="sm">
                             Composio
                         </InlineLink>
-                        .
                     </span>
                 </Text>
                 <Text
                     size="sm"
                     tone="muted"
-                    className="flex items-start gap-1.5"
+                    className="flex items-start gap-1.5 leading-5"
                 >
                     <LockIcon
-                        className="mt-0.5 h-4 w-4 shrink-0"
+                        className="mt-0.5 size-4 shrink-0"
                         aria-hidden="true"
                     />
                     <span>
-                        Review the access requested by each app before
-                        connecting. Sign-in links expire after 10 minutes. If
-                        yours expires or you leave before finishing, select
-                        “Connect” again for a fresh link.
+                        Review each app’s permissions before connecting.
+                        <br />
+                        If the 10-minute sign-in link expires, select “Connect”
+                        again.
                     </span>
                 </Text>
             </footer>

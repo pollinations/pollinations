@@ -9,7 +9,7 @@
         "test": "vitest run",
         "prebuild": "npm run build --prefix ../../../packages/ui",
         "build": "vite build",
-        "deploy": "npm run build && npx wrangler deploy",
+        "deploy": "bash scripts/deploy.sh",
         "preview": "vite preview"
     },
     "dependencies": {
@@ -29,5 +29,8 @@
         "vite": "^7.0.0",
         "vitest": "^4.1.12",
         "wrangler": "^4.111.0"
+    },
+    "overrides": {
+        "undici@7": "7.30.2"
     }
 }

@@ -6,6 +6,7 @@ import {
 } from "@shared/schemas/openai.ts";
 import { completionToChatStream } from "./chat/stream.js";
 import { withUpstreamRequestUrl } from "./genericOpenAIClient.js";
+import { imageUrlToBase64Transform } from "./transforms/imageUrlToBase64Transform.ts";
 import type {
     ChatCompletion,
     ChatMessage,
@@ -15,6 +16,7 @@ import type {
 import { isPlainObject } from "./utils/objectCleaners.js";
 
 const DOCS_URL = "https://docs.typesafe.ai/api";
+const HEYGEN_DECISION_MODEL = "heygen/heygen-decision-1";
 const REQUEST_EXAMPLE =
     '{"state":"My payouts have been failing for 3 days.","questions":{"department":{"type":"choice","instructions":"Which team should handle this?","criteria":{"billing":"Payment issues","technical":"Product failures"}},"is_urgent":{"type":"noul","instructions":"Does this convey urgency?"}}}';
 
@@ -22,6 +24,7 @@ type SystemOneResponse = {
     model: string;
     answers: Record<string, unknown>;
     usage: {
+        cost?: unknown;
         input_tokens: number;
         output_tokens: number;
         input_tokens_details?: {
@@ -175,10 +178,7 @@ function fromGeminiResponse(body: unknown, model: string): SystemOneResponse {
     };
 }
 
-function toTypedDecisionRequest(
-    request: SystemOneRequest,
-    protocol: "gemini" | "d3",
-) {
+function toGeminiDecisionRequest(request: SystemOneRequest) {
     const parsed = CreateDecisionRequestSchema.safeParse(request);
     if (!parsed.success) {
         throw serviceError(
@@ -186,20 +186,8 @@ function toTypedDecisionRequest(
             400,
         );
     }
-    const content = protocol === "gemini" ? geminiInput : decisionText;
-    const state = content(parsed.data.state);
-    if (
-        protocol === "d3" &&
-        ((typeof state === "string" && [...state].length > 32000) ||
-            Object.keys(parsed.data.questions).length > 64)
-    ) {
-        throw serviceError(
-            "d3 accepts up to 32,000 state characters and 64 questions.",
-            400,
-        );
-    }
     return {
-        ...(protocol === "gemini" ? { input: state } : { state }),
+        input: geminiInput(parsed.data.state),
         questions: Object.fromEntries(
             Object.entries(parsed.data.questions).map(([name, question]) => {
                 const criteria = question.criteria;
@@ -207,7 +195,7 @@ function toTypedDecisionRequest(
                     const count = Object.keys(criteria).length;
                     if (count < 2 || count > 255) {
                         throw serviceError(
-                            `${protocol} questions require between 2 and 255 criteria.`,
+                            "gemini questions require between 2 and 255 criteria.",
                             400,
                         );
                     }
@@ -216,17 +204,17 @@ function toTypedDecisionRequest(
                     name,
                     {
                         ...question,
-                        instructions: content(question.instructions),
+                        instructions: geminiInput(question.instructions),
                         ...(criteria && {
                             criteria: Array.isArray(criteria)
-                                ? criteria.map(content)
+                                ? criteria.map(geminiInput)
                                 : Object.fromEntries(
                                       Object.entries(criteria).map(
                                           ([key, value]) => [
                                               key,
                                               value === null
                                                   ? null
-                                                  : content(value),
+                                                  : geminiInput(value),
                                           ],
                                       ),
                                   ),
@@ -236,6 +224,50 @@ function toTypedDecisionRequest(
             }),
         ),
     };
+}
+
+async function toOpenAIDecisionInput(
+    state: unknown,
+    options: TransformOptions,
+) {
+    const parts = Array.isArray(state) ? state : [state];
+    if (
+        options.modelConfig?.requiresBase64ImageUrls !== true ||
+        !parts.some((part) => isPlainObject(part) && part.type === "image_url")
+    ) {
+        return decisionText(state);
+    }
+    const content = parts.map((part) => {
+        if (isPlainObject(part) && part.type === "image_url") {
+            const image = part.image_url;
+            const url = isPlainObject(image) ? image.url : image;
+            if (typeof url !== "string" || !url) {
+                throw nativeRequestError("Expected an image URL.");
+            }
+            return { type: "image_url" as const, image_url: { url } };
+        }
+        const text =
+            isPlainObject(part) &&
+            part.type === "text" &&
+            typeof part.text === "string"
+                ? part.text
+                : decisionText(part);
+        return { type: "text" as const, text };
+    });
+    const { messages } = await imageUrlToBase64Transform(
+        [{ role: "user", content }],
+        options,
+    );
+    return [
+        {
+            role: "user",
+            content: (messages[0].content as typeof content).map((part) =>
+                part.type === "image_url"
+                    ? { type: "input_image", image_url: part.image_url.url }
+                    : { type: "input_text", text: part.text },
+            ),
+        },
+    ];
 }
 
 function toOpenAIQuestions(questions: Record<string, unknown>) {
@@ -401,7 +433,11 @@ function parseNativeRequest(
 export async function requestDecision(
     request: SystemOneRequest,
     options: TransformOptions,
-): Promise<{ result: SystemOneResponse; requestUrl: URL }> {
+): Promise<{
+    result: SystemOneResponse;
+    requestUrl: URL;
+    reportedCost?: number;
+}> {
     const { state, questions } = request;
     if (
         options.requestedModel?.split(":")[0] ===
@@ -413,6 +449,9 @@ export async function requestDecision(
     const apiKey = options.modelConfig?.authKey;
     const endpoint = options.modelConfig?.directEndpoint;
     const model = options.modelConfig?.model;
+    const defaultOptions = options.modelConfig?.defaultOptions as
+        | Record<string, unknown>
+        | undefined;
     if (typeof apiKey !== "string" || !apiKey || typeof endpoint !== "string") {
         throw serviceError(
             `The decisions route is not configured for ${model}.`,
@@ -421,7 +460,6 @@ export async function requestDecision(
     }
     const gemini = options.modelConfig?.decisionsProtocol === "gemini";
     const openai = options.modelConfig?.decisionsProtocol === "openai";
-    const d3 = options.modelConfig?.decisionsProtocol === "vllm-sr";
     const requestUrl = new URL(endpoint);
     try {
         const response = await fetch(requestUrl, {
@@ -436,20 +474,17 @@ export async function requestDecision(
             },
             body: JSON.stringify(
                 gemini
-                    ? { model, ...toTypedDecisionRequest(request, "gemini") }
+                    ? { model, ...toGeminiDecisionRequest(request) }
                     : openai
                       ? {
+                            ...defaultOptions,
                             model,
-                            input: decisionText(state),
+                            input: await toOpenAIDecisionInput(state, options),
                             questions: toOpenAIQuestions(questions),
                         }
                       : {
-                            ...(options.modelConfig?.defaultOptions as
-                                | Record<string, unknown>
-                                | undefined),
-                            ...(d3
-                                ? toTypedDecisionRequest(request, "d3")
-                                : request),
+                            ...defaultOptions,
+                            ...request,
                             model,
                         },
             ),
@@ -479,27 +514,9 @@ export async function requestDecision(
                 502,
             );
         }
-        if (d3) {
-            for (const [name, question] of Object.entries(questions)) {
-                const answer = result.answers[name];
-                if (
-                    isPlainObject(question) &&
-                    question.type === "score" &&
-                    isPlainObject(answer) &&
-                    answer.type === "score" &&
-                    Array.isArray(question.criteria)
-                ) {
-                    result.answers[name] = {
-                        ...answer,
-                        legend: Object.fromEntries(
-                            question.criteria.map((criterion, index) => [
-                                String(index),
-                                criterion,
-                            ]),
-                        ),
-                    };
-                }
-            }
+        const cost = result.usage.cost;
+        if (typeof cost === "number" && Number.isFinite(cost) && cost >= 0) {
+            return { result, requestUrl, reportedCost: cost };
         }
         return { result, requestUrl };
     } catch (thrown) {
@@ -522,7 +539,7 @@ export async function callSystemOne(
     messages: ChatMessage[],
     options: TransformOptions,
 ): Promise<ChatCompletion> {
-    const { result, requestUrl } = await requestDecision(
+    const { result, requestUrl, reportedCost } = await requestDecision(
         parseNativeRequest(messages, options.modelConfig?.model),
         options,
     );
@@ -530,7 +547,10 @@ export async function callSystemOne(
         id: `systemone-${crypto.randomUUID()}`,
         object: "chat.completion",
         created: Math.floor(Date.now() / 1000),
-        model: result.model,
+        model:
+            options.modelConfig?.model === HEYGEN_DECISION_MODEL
+                ? HEYGEN_DECISION_MODEL
+                : result.model,
         choices: [
             {
                 index: 0,
@@ -541,7 +561,10 @@ export async function callSystemOne(
                 finish_reason: "stop",
             },
         ],
-        usage: decisionCompletionUsage(result.usage),
+        usage: {
+            ...decisionCompletionUsage(result.usage),
+            ...(reportedCost !== undefined && { cost: reportedCost }),
+        },
     };
     return withUpstreamRequestUrl(
         // TypeSafe answers arrive in one piece.

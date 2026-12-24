@@ -18,6 +18,7 @@ import {
     MARKUP_PCT,
 } from "./markup.ts";
 import { roundPollenLedgerAmount } from "./precision.ts";
+import { settleWalletHold } from "./wallet-holds.ts";
 
 const log = getLogger(["track", "helpers"]);
 
@@ -81,12 +82,16 @@ interface DeductionParams {
     userId?: string;
     apiKeyId?: string;
     apiKeyPollenBalance?: number | null;
-    apiKeyReservedAmount?: number;
     byopClientKeyId?: string | null;
     modelPaidOnly?: boolean;
     /** The key can spend only from the Quest balance. */
     questPollenOnly?: boolean;
     communityModelReward?: CommunityModelRewardInput | null;
+    /**
+     * The served attempt's reserved funds; settling it is the payer debit and
+     * the key budget debit.
+     */
+    walletHoldId?: string;
 }
 
 export async function resolveDevMarkup(
@@ -184,31 +189,14 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         userId,
         apiKeyId,
         apiKeyPollenBalance,
-        apiKeyReservedAmount,
         byopClientKeyId,
         modelPaidOnly,
         questPollenOnly,
         communityModelReward: communityModelRewardInput,
+        walletHoldId,
     } = params;
 
-    if (
-        apiKeyId &&
-        hasApiKeyBudget(apiKeyPollenBalance) &&
-        apiKeyReservedAmount === undefined
-    ) {
-        throw new Error(
-            `API key budget reservation is missing for ${apiKeyId}`,
-        );
-    }
-
     if (!isBilledUsage || totalPrice == null || totalPrice === 0) {
-        await reconcileApiKeyBalance(
-            db,
-            apiKeyId,
-            apiKeyPollenBalance,
-            apiKeyReservedAmount,
-            0,
-        );
         return {
             markup: null,
             communityModelReward: null,
@@ -224,13 +212,6 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     // partial reward. The reward input follows the endpoint that actually
     // served the request, so a fallback owned by somebody else is still billed.
     if (communityModelRewardInput?.userId === userId) {
-        await reconcileApiKeyBalance(
-            db,
-            apiKeyId,
-            apiKeyPollenBalance,
-            apiKeyReservedAmount,
-            0,
-        );
         return {
             markup: null,
             communityModelReward: null,
@@ -242,24 +223,12 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     }
 
     // 1. Resolve the two independent "who else gets money" inputs.
-    let markup: MarkupResolution | null;
-    try {
-        markup = await resolveDevMarkup(
-            db,
-            byopClientKeyId,
-            totalPrice,
-            userId,
-        );
-    } catch (error) {
-        await reconcileApiKeyBalance(
-            db,
-            apiKeyId,
-            apiKeyPollenBalance,
-            apiKeyReservedAmount,
-            0,
-        );
-        throw error;
-    }
+    let markup = await resolveDevMarkup(
+        db,
+        byopClientKeyId,
+        totalPrice,
+        userId,
+    );
     let communityModelReward = resolveCommunityModelReward(
         communityModelRewardInput,
         totalPrice,
@@ -275,121 +244,82 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
     let payerBucket: Bucket | null = null;
     let postDeductionPackBalance: number | null = null;
     let lastPackPollen: number | null = null;
-    let payerDeducted = !userId;
 
-    try {
-        if (userId) {
-            const deduction = await deductUserBalance(
-                db,
-                userId,
-                billedPrice,
-                modelPaidOnly,
-                questPollenOnly,
+    if (userId) {
+        const deduction = walletHoldId
+            ? await settleHeldDebit(db, userId, walletHoldId, billedPrice)
+            : await deductUserBalance(
+                  db,
+                  userId,
+                  billedPrice,
+                  modelPaidOnly,
+                  questPollenOnly,
+              );
+        if (!deduction) {
+            // Already settled: never debit the payer or key, or pay credits twice.
+            return {
+                markup: null,
+                communityModelReward: null,
+                payerBucket: null,
+                postDeductionPackBalance: null,
+                lastPackPollen: null,
+                billedPrice: 0,
+            };
+        }
+        payerBucket = deduction.bucket;
+        postDeductionPackBalance = deduction.postDeductionPackBalance;
+        lastPackPollen = deduction.lastPackPollen;
+        if (
+            deduction.postDeductionBalance != null &&
+            deduction.postDeductionBalance < 0
+        ) {
+            markup = null;
+            communityModelReward = null;
+            log.warn(
+                "Suppressed generation credits because the payer's {bucket} balance is negative after deduction ({balance})",
+                {
+                    bucket: payerBucket,
+                    balance: deduction.postDeductionBalance,
+                },
             );
-            payerBucket = deduction.bucket;
-            postDeductionPackBalance = deduction.postDeductionPackBalance;
-            lastPackPollen = deduction.lastPackPollen;
-            payerDeducted = true;
-            if (
-                deduction.postDeductionBalance != null &&
-                deduction.postDeductionBalance < 0
-            ) {
-                markup = null;
-                communityModelReward = null;
-                log.warn(
-                    "Suppressed generation credits because the payer's {bucket} balance is negative after deduction ({balance})",
-                    {
-                        bucket: payerBucket,
-                        balance: deduction.postDeductionBalance,
-                    },
-                );
-            }
         }
+    }
 
-        // API key budgets are decremented by the amount the user authorized the
-        // app to spend, including BYOP markup when it applies. Later failures
-        // must not discard the committed user debit.
-        if (apiKeyId && hasApiKeyBudget(apiKeyPollenBalance)) {
-            try {
-                await reconcileApiKeyBalance(
-                    db,
-                    apiKeyId,
-                    apiKeyPollenBalance,
-                    apiKeyReservedAmount,
-                    billedPrice,
-                );
-            } catch (error) {
-                log.error(
-                    "API key reconciliation failed for {keyId} after committed debit: {error}",
-                    {
-                        keyId: apiKeyId,
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    },
-                );
-            }
+    // API key budgets are decremented by the amount the user authorized the
+    // app to spend, including BYOP markup when it applies. Settling a hold
+    // already did it. Later failures must not discard the committed debit.
+    if (apiKeyId && hasApiKeyBudget(apiKeyPollenBalance) && !walletHoldId) {
+        try {
+            await debitApiKeyBudget(db, apiKeyId, billedPrice);
+        } catch {
+            log.error(
+                "API key budget debit failed for {keyId} after committed debit",
+                { keyId: apiKeyId },
+            );
         }
+    }
 
-        // 4. Credits. Both require a payer bucket (nothing to net against
-        //    otherwise) and write to it so the flows stay in balance.
-        if (markup) {
-            try {
-                await creditDev(db, markup, payerBucket);
-            } catch (error) {
-                log.error("Dev credit failed for {devUserId}: {error}", {
-                    devUserId: markup.devUserId,
-                    error:
-                        error instanceof Error ? error.message : String(error),
-                });
-                markup = null;
-            }
+    // 4. Credits. Both require a payer bucket (nothing to net against
+    //    otherwise) and write to it so the flows stay in balance.
+    if (markup) {
+        try {
+            await creditDev(db, markup, payerBucket);
+        } catch {
+            log.error("Dev credit failed for {devUserId}", {
+                devUserId: markup.devUserId,
+            });
+            markup = null;
         }
-        if (communityModelReward) {
-            try {
-                await creditCommunityOwner(
-                    db,
-                    communityModelReward,
-                    payerBucket,
-                );
-            } catch (error) {
-                log.error(
-                    "Community model reward failed for {userId}: {error}",
-                    {
-                        userId: communityModelReward.userId,
-                        error:
-                            error instanceof Error
-                                ? error.message
-                                : String(error),
-                    },
-                );
-                communityModelReward = null;
-            }
+    }
+    if (communityModelReward) {
+        try {
+            await creditCommunityOwner(db, communityModelReward, payerBucket);
+        } catch {
+            log.error("Community model reward failed for {userId}", {
+                userId: communityModelReward.userId,
+            });
+            communityModelReward = null;
         }
-    } catch (error) {
-        if (!payerDeducted) {
-            try {
-                await reconcileApiKeyBalance(
-                    db,
-                    apiKeyId,
-                    apiKeyPollenBalance,
-                    apiKeyReservedAmount,
-                    0,
-                );
-            } catch (releaseError) {
-                log.error(
-                    "Failed to release API key reservation after payer deduction failed: {error}",
-                    {
-                        error:
-                            releaseError instanceof Error
-                                ? releaseError.message
-                                : String(releaseError),
-                    },
-                );
-            }
-        }
-        throw error;
     }
 
     return {
@@ -400,6 +330,23 @@ export async function handleBalanceDeduction(params: DeductionParams): Promise<{
         lastPackPollen,
         billedPrice,
     };
+}
+
+/**
+ * Paid credit just before this charge, from the debit itself: concurrent
+ * requests each see their own, so quest sums count only the spend it covered.
+ */
+export function paidBalanceBeforeCharge(deduction: {
+    payerBucket: Bucket | null;
+    postDeductionPackBalance: number | null;
+    billedPrice: number;
+}): number | null {
+    return deduction.payerBucket === "pack" &&
+        deduction.postDeductionPackBalance != null
+        ? roundPollenLedgerAmount(
+              deduction.postDeductionPackBalance + deduction.billedPrice,
+          )
+        : null;
 }
 
 /** Baseline charge + dev markup, snapped to the shared ledger precision. */
@@ -432,7 +379,7 @@ async function creditDev(
         );
     }
     log.debug(
-        "Credited {credit} pollen to dev {devUserId} {bucket} balance (markup={pct}%)",
+        "Credited {credit} USD to dev {devUserId} {bucket} balance (markup={pct}%)",
         {
             credit: creditAmount,
             devUserId: markup.devUserId,
@@ -465,7 +412,7 @@ async function creditCommunityOwner(
         );
     }
     log.debug(
-        "Credited {credit} pollen to community model owner {userId} {bucket} balance (reward={pct}%)",
+        "Credited {credit} USD to community model owner {userId} {bucket} balance (reward={pct}%)",
         {
             credit: reward.credit,
             userId: reward.userId,
@@ -481,43 +428,41 @@ function hasApiKeyBudget(
     return typeof balance === "number";
 }
 
-async function reconcileApiKeyBalance(
+/** Debits a budget key for usage that held none of its budget beforehand. */
+async function debitApiKeyBudget(
     db: DrizzleD1Database,
-    apiKeyId: string | undefined,
-    apiKeyPollenBalance: number | null | undefined,
-    reservedAmount: number | undefined,
-    billedAmount: number,
+    apiKeyId: string,
+    amount: number,
 ): Promise<void> {
-    if (!apiKeyId || !hasApiKeyBudget(apiKeyPollenBalance)) return;
-    if (reservedAmount === undefined) {
-        throw new Error(
-            `API key budget reservation is missing for ${apiKeyId}`,
-        );
+    const { ok } = await atomicAdjustApiKeyBalance(db, apiKeyId, amount);
+    if (!ok) {
+        throw new Error(`API key budget debit affected 0 rows for ${apiKeyId}`);
     }
+}
 
-    const adjustment = roundPollenLedgerAmount(billedAmount - reservedAmount);
-    try {
-        const { ok } = await atomicAdjustApiKeyBalance(
-            db,
-            apiKeyId,
-            adjustment,
+async function settleHeldDebit(
+    db: DrizzleD1Database,
+    userId: string,
+    holdId: string,
+    amount: number,
+): Promise<Awaited<ReturnType<typeof deductUserBalance>> | undefined> {
+    const settled = await settleWalletHold(db, userId, holdId, amount);
+    if (!settled) return undefined;
+    // Holds are estimates. An account that overruns them repeatedly, or by
+    // a lot, is the abuse signal.
+    if (amount > settled.held) {
+        log.warn(
+            "Wallet hold of {held} overrun by user {userId}: charged {amount}",
+            { userId, amount, held: settled.held },
         );
-        if (!ok) {
-            throw new Error(
-                `API key budget reconciliation affected 0 rows for ${apiKeyId}`,
-            );
-        }
-        log.debug(
-            "Reconciled API key {keyId} budget from reserved={reserved} to billed={billed}",
-            { keyId: apiKeyId, reserved: reservedAmount, billed: billedAmount },
-        );
-    } catch (error) {
-        log.error("Failed to reconcile API key budget for {keyId}: {error}", {
-            keyId: apiKeyId,
-            error: error instanceof Error ? error.message : error,
-        });
-        throw error;
     }
+    const pack = settled.bucket === "pack";
+    return {
+        bucket: settled.bucket,
+        postDeductionPackBalance: pack ? settled.packBalance : null,
+        lastPackPollen: settled.lastPackPollen,
+        postDeductionBalance: pack ? settled.packBalance : settled.tierBalance,
+    };
 }
 
 async function deductUserBalance(
@@ -557,7 +502,7 @@ async function deductUserBalance(
         };
 
         log.debug(
-            "Decremented {price} pollen from user {userId} (quest: -{fromTier}, pack: -{fromPack})",
+            "Debited {price} USD from user {userId} (quest credit: -{fromTier}, paid credit: -{fromPack})",
             {
                 price: amount,
                 userId,
@@ -571,9 +516,8 @@ async function deductUserBalance(
             postDeductionBalance,
         };
     } catch (error) {
-        log.error("Failed to decrement user balance for {userId}: {error}", {
+        log.error("Failed to decrement user balance for {userId}", {
             userId,
-            error: error instanceof Error ? error.message : String(error),
         });
         throw error;
     }

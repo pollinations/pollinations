@@ -2,6 +2,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { getLogger } from "@logtape/logtape";
 import { createMiddleware } from "hono/factory";
 import { routePath } from "hono/route";
+import { disconnectedAt, watchDisconnect } from "./caller-disconnect.ts";
 import { getTinybirdDatasourceIngestUrl } from "./events.ts";
 
 // Records every D1 call in d1_call_event so a D1 stall can be traced to what
@@ -12,22 +13,30 @@ import { getTinybirdDatasourceIngestUrl } from "./events.ts";
 // per request.
 // Only the SQL text (placeholders, never bound values), timings and the route
 // pattern are sent: no URLs, prompts or error messages.
+//
+// Every call also retries D1's overload refusals, telemetry or not.
 
 const FLUSH_MS = 10_000;
 // A long scope (the leaderboard cron) sends early instead of growing.
 const MAX_BUFFERED = 500;
 
-type D1Env = {
+export type D1Env = {
     DB: D1Database;
     ENVIRONMENT?: string;
     // "on" in the deployed production and staging Workers only. Local runs
     // and tests record nothing: tests assert on every outgoing request.
     D1_CALL_TELEMETRY?: string;
-    TINYBIRD_INGEST_URL: string;
-    TINYBIRD_INGEST_TOKEN: string;
+    // Unset in test envs that construct a Worker entrypoint by hand.
+    TINYBIRD_INGEST_URL?: string;
+    TINYBIRD_INGEST_TOKEN?: string;
 };
 
 export type D1Caller = { route_path: string; method: string };
+
+/** Names the D1 calls of a Worker RPC method, such as "MediaLibrary.list". */
+export const rpcCaller =
+    (name: string): (() => D1Caller) =>
+    () => ({ route_path: name, method: "RPC" });
 
 type D1CallMeta = {
     sql_duration_ms?: number;
@@ -61,6 +70,9 @@ type Scope = {
 };
 
 const scope = new AsyncLocalStorage<Scope>();
+const noRetry = new AsyncLocalStorage<true>();
+// When the request's background work must be done, as a time in ms.
+const deadline = new AsyncLocalStorage<() => number>();
 const timedDatabases = new WeakSet<D1Database>();
 const statements = new WeakMap<
     D1PreparedStatement,
@@ -70,7 +82,6 @@ const statements = new WeakMap<
 // Shared by every request the isolate serves.
 const buffered = new Map<string, D1Calls>();
 const queryIds = new Map<string, string>();
-const sentQueryIds = new Set<string>();
 let newQueries: { query_id: string; service: string; sql: string }[] = [];
 // While a flush is on its way. A time, not a flag, so a timer that died with
 // its request cannot stop later ones.
@@ -84,8 +95,13 @@ export function withD1Calls<T>(
     caller: () => D1Caller,
     run: () => T,
 ): T {
-    if (env.D1_CALL_TELEMETRY !== "on") return run();
     timeDatabase(env.DB);
+    if (
+        env.D1_CALL_TELEMETRY !== "on" ||
+        !env.TINYBIRD_INGEST_URL ||
+        !env.TINYBIRD_INGEST_TOKEN
+    )
+        return run();
     const current: Scope = {
         service,
         env,
@@ -100,20 +116,26 @@ export function withD1Calls<T>(
 export const nameD1Caller = createMiddleware(async (c, next) => {
     const current = scope.getStore();
     if (current) {
-        current.caller = () => ({
-            // The request's endpoint, also for calls its middleware makes.
-            route_path: routePath(c, -1),
-            method: c.req.method,
-        });
+        current.caller = () => {
+            // The running handler's route. In "*" middleware, the last
+            // matching route: the endpoint, unless a later route such as
+            // "/:id" also matches the path.
+            const path = routePath(c);
+            return {
+                route_path: path.includes("*") ? routePath(c, -1) : path,
+                method: c.req.method,
+            };
+        };
     }
     await next();
 });
 
 // Patched in place, once per binding, so `env.DB` keeps its identity (the
 // model registry cache compares it) and every holder of the binding is
-// timed. Calls outside a scope are timed but not recorded.
+// timed and retried. Calls outside a scope are timed but not recorded.
 function timeDatabase(db: D1Database): void {
-    if (timedDatabases.has(db)) return;
+    // Test envs built by hand may have no binding.
+    if (!db || timedDatabases.has(db)) return;
     timedDatabases.add(db);
     const { prepare, batch } = db;
     db.prepare = (sql: string) => timedStatement(prepare.call(db, sql), sql);
@@ -155,15 +177,72 @@ function timedStatement(
     return timed;
 }
 
+// D1 refuses calls from its queue while another database on its machine
+// stalls it (Cloudflare case 02474206), before the query runs, so a retry
+// cannot repeat a write. Only these two refusals, in D1's exact wording, are
+// retried: any other overload ("Too many resources consumed" adds load) or
+// error, such as a lost connection, may have run the query or would add load.
+const QUEUE_REFUSAL =
+    /^(D1_ERROR: )?D1 DB is overloaded\. (Requests queued for too long|Too many requests queued)\./;
+// In production the refusals come in bursts of 5–7 s and a retry only gets
+// through once its burst is over: the key lookup's single retry 1–3 s later
+// recovered 30%. Two retries, about 1 s and 3 s apart with ±50% jitter so
+// isolates do not retry in step, reach past most bursts. That is at most 6 s
+// per D1 call, not per request: a request whose calls are refused one after
+// another waits for each. Only calls that would fail anyway wait.
+const RETRY_DELAYS_MS = [1000, 3000];
+
+// Cloudflare stops a request's background work 30 s after its caller
+// disconnects. Retries stop waiting 28 s after, so the writes after them
+// and their telemetry still fit.
+const AFTER_DISCONNECT_MS = 28_000;
+
+/**
+ * Runs `run`, a request's whole handling, with its D1 retries ending in time
+ * if the caller disconnects: before the provider answers, mid-stream, or
+ * before `run` starts. It starts watching for the disconnect, which every
+ * other deadline after one reads from the same record.
+ */
+export function withD1DisconnectDeadline<T>(request: Request, run: () => T): T {
+    watchDisconnect(request.signal);
+    return deadline.run(
+        () =>
+            (disconnectedAt(request.signal) ?? Infinity) + AFTER_DISCONNECT_MS,
+        run,
+    );
+}
+
+/**
+ * Runs `call` with its D1 refusals failing at once, for callers that must not
+ * wait, such as a realtime session that keeps spending while it is funded.
+ * A lazy query (Drizzle's) must be awaited inside `call`.
+ */
+export function withoutD1Retry<T>(call: () => T): T {
+    return noRetry.run(true, call);
+}
+
+const doneBy = () => deadline.getStore()?.() ?? Infinity;
+
 async function timeCall<T>(sql: string, call: () => Promise<T>): Promise<T> {
-    const startedAt = Date.now();
-    try {
-        const result = await call();
-        record(sql, startedAt, d1Meta(result));
-        return result;
-    } catch (error) {
-        record(sql, startedAt, undefined, error);
-        throw error;
+    for (let attempt = 0; ; attempt++) {
+        const startedAt = Date.now();
+        try {
+            const result = await call();
+            record(sql, attempt > 0, startedAt, d1Meta(result));
+            return result;
+        } catch (error) {
+            record(sql, attempt > 0, startedAt, undefined, error);
+            const delay = RETRY_DELAYS_MS[attempt];
+            if (
+                delay === undefined ||
+                !(error instanceof Error) ||
+                !QUEUE_REFUSAL.test(error.message)
+            )
+                throw error;
+            const wait = delay * (0.5 + Math.random());
+            if (noRetry.getStore() || Date.now() + wait > doneBy()) throw error;
+            await new Promise((resolve) => setTimeout(resolve, wait));
+        }
     }
 }
 
@@ -183,35 +262,82 @@ function d1Meta(result: unknown): D1CallMeta | undefined {
     };
 }
 
+// D1's documented failure messages, reduced to fixed labels that carry no
+// query text: https://developers.cloudflare.com/d1/observability/debug-d1/
+// "Too many resources consumed" also says "overloaded", so it comes first.
+const D1_ERROR_KINDS: [string, RegExp][] = [
+    ["reset", /was reset|be reset|DB reset because|CPU time limit/i],
+    ["resource_limit", /too many resources consumed/i],
+    ["overloaded", /DB is overloaded|requests queued/i],
+    [
+        "network",
+        /network connection lost|replica disconnected|transient issue on remote node/i,
+    ],
+];
+
+/**
+ * The kind of D1 failure in `error` or its causes, if D1 names one. Reads
+ * only D1's own message, never a wrapper such as Drizzle's "Failed query:",
+ * whose bound params could contain any of these words.
+ */
+export function d1ErrorKind(error: unknown): string | undefined {
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (/^(D1_ERROR|D1 DB)\b/.test(e.message)) {
+            const message = e.message;
+            return D1_ERROR_KINDS.find(([, pattern]) =>
+                pattern.test(message),
+            )?.[0];
+        }
+        e = e.cause;
+    }
+    return undefined;
+}
+
 function errorCode(error: unknown): string {
-    const message = error instanceof Error ? error.message : String(error);
-    if (/CPU time limit|reset/i.test(message)) return "D1_RESET";
-    if (/overloaded|queued/i.test(message)) return "D1_OVERLOADED";
-    return "D1_FAILED";
+    const kind = d1ErrorKind(error);
+    // Infra Watch counts resource limits with the other overloads.
+    if (kind === "resource_limit") return "D1_OVERLOADED";
+    return kind ? `D1_${kind.toUpperCase()}` : "D1_FAILED";
+}
+
+/** D1 refused the query as overloaded; callers may wrap it. */
+export function isD1Overloaded(error: unknown): boolean {
+    return d1ErrorMatches(error, /\b(D1_ERROR|D1 DB)\b.*(overloaded|queued)/i);
+}
+
+function d1ErrorMatches(error: unknown, pattern: RegExp): boolean {
+    // A few levels only: causes can be circular.
+    let e = error;
+    for (let depth = 0; depth < 4 && e instanceof Error; depth++) {
+        if (pattern.test(e.message)) return true;
+        e = e.cause;
+    }
+    return false;
 }
 
 // A short stable id for the statement, so its text is sent once per isolate
 // (to d1_query) instead of with every call. Placeholder lists of any length
 // count as one query.
 function queryId(service: string, sql: string): string {
-    let id = queryIds.get(sql);
-    if (id) return id;
     const shape = sql.replace(/\?(?:\s*,\s*\?)+/g, "?, ...").slice(0, 2000);
+    let id = queryIds.get(shape);
+    if (id) return id;
     let hash = 0x811c9dc5;
     for (let i = 0; i < shape.length; i++) {
         hash = Math.imul(hash ^ shape.charCodeAt(i), 0x01000193);
     }
     id = (hash >>> 0).toString(16).padStart(8, "0");
-    queryIds.set(sql, id);
-    if (!sentQueryIds.has(id)) {
-        sentQueryIds.add(id);
-        newQueries.push({ query_id: id, service, sql: shape });
-    }
+    queryIds.set(shape, id);
+    newQueries.push({ query_id: id, service, sql: shape });
     return id;
 }
 
+// A retry is recorded under its SQL marked "-- retry", so its outcome is
+// counted apart from first attempts, and still once per real call.
 function record(
     sql: string,
+    retry: boolean,
     startedAt: number,
     meta?: D1CallMeta,
     error?: unknown,
@@ -220,7 +346,11 @@ function record(
     if (!current) return;
     try {
         const caller = current.caller();
-        const query_id = queryId(current.service, sql);
+        // A prefix: query ids only hash the first 2000 characters.
+        const query_id = queryId(
+            current.service,
+            retry ? `-- retry\n${sql}` : sql,
+        );
         const error_code = error === undefined ? "" : errorCode(error);
         // The second the call started in, as Tinybird reads a DateTime.
         const timestamp = new Date(startedAt)
@@ -262,7 +392,10 @@ function record(
         sum.sql_ms += meta?.sql_duration_ms ?? 0;
         sum.rows_read += meta?.rows_read ?? 0;
         sum.rows_written += meta?.rows_written ?? 0;
-        if (buffered.size >= MAX_BUFFERED) flush(current);
+        // A disconnected request's last calls go at once: a flush timer
+        // could outlast the request.
+        if (buffered.size >= MAX_BUFFERED || Date.now() + FLUSH_MS > doneBy())
+            flush(current);
         else if (Date.now() >= flushBy) {
             // The first sum since the last flush: send them all in FLUSH_MS,
             // whether or not another request comes.
@@ -305,14 +438,16 @@ async function ingest(
     datasource: string,
     rows: object[],
 ): Promise<boolean> {
-    const { env } = current;
+    // Both are set: withD1Calls records nothing otherwise.
+    const { TINYBIRD_INGEST_URL: url = "", TINYBIRD_INGEST_TOKEN: token } =
+        current.env;
     try {
         const response = await fetch(
-            getTinybirdDatasourceIngestUrl(env.TINYBIRD_INGEST_URL, datasource),
+            getTinybirdDatasourceIngestUrl(url, datasource),
             {
                 method: "POST",
                 headers: {
-                    Authorization: `Bearer ${env.TINYBIRD_INGEST_TOKEN}`,
+                    Authorization: `Bearer ${token}`,
                     "Content-Type": "application/x-ndjson",
                 },
                 body: rows.map((row) => JSON.stringify(row)).join("\n"),

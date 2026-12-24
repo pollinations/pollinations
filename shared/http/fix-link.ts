@@ -1,6 +1,6 @@
 import type { AgentRunClaims } from "../auth/agent-run-token.ts";
 import type { AuthenticatedApiKey } from "../auth/api-key.ts";
-import { PUBLIC_URLS } from "../public-urls.ts";
+import { PUBLIC_URLS, STAGING_WORKERS } from "../public-urls.ts";
 
 /**
  * Refusals the key's owner can fix. Each one links the enter page that fixes
@@ -24,7 +24,7 @@ export type RefusalContext = {
 };
 
 export const AUTHENTICATION_REQUIRED_MESSAGE =
-    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys";
+    "A valid API key is required. Get one at https://enter.pollinations.ai/keys, or buy one with USDC (x402) at https://enter.pollinations.ai/api/x402/keys. From a terminal, run `npx @pollinations/cli auth login --no-browser` and have the user approve the link it prints";
 
 /** A link to an enter page on the environment that matches this worker. */
 export function fixLink(
@@ -37,7 +37,7 @@ export function fixLink(
     const base =
         c.env?.BETTER_AUTH_URL ??
         (c.env?.ENVIRONMENT === "staging"
-            ? PUBLIC_URLS.enter.staging
+            ? STAGING_WORKERS.enter
             : PUBLIC_URLS.enter.production);
     const url = new URL(path, base);
     for (const [key, value] of Object.entries({

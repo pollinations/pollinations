@@ -170,3 +170,40 @@ test("wallet panels never read partial user uploads, even for the activity cutof
         }
     }
 });
+
+test("spending panels use reclassified history and keep abuse off the regular axis", () => {
+    const dir = new URL("../provisioning/dashboards/", import.meta.url);
+    const panels = readdirSync(dir)
+        .filter((file) => file.endsWith(".json"))
+        .flatMap(
+            (file) =>
+                JSON.parse(readFileSync(new URL(file, dir), "utf8")).panels,
+        );
+    const excluded = panels.filter((panel) =>
+        panel.targets?.some((target) =>
+            /traffic_group = 'abuse'/.test(target.rawSql),
+        ),
+    );
+    assert.equal(excluded.length, 1);
+    assert.equal(excluded[0].type, "stat");
+    for (const panel of panels) {
+        for (const { rawSql = "" } of panel.targets ?? []) {
+            if (!rawSql.includes("gross_consumption")) continue;
+            assert.doesNotMatch(
+                rawSql,
+                /FROM (generation_usage_hourly|byop_app_daily)\b/,
+                panel.title,
+            );
+            if (rawSql.includes("FROM observability_generation_usage_hourly")) {
+                assert.match(rawSql, /\$__timeFilter\(hour\)/, panel.title);
+                if (panel !== excluded[0]) {
+                    assert.match(
+                        rawSql,
+                        /traffic_group = 'regular'/,
+                        panel.title,
+                    );
+                }
+            }
+        }
+    }
+});

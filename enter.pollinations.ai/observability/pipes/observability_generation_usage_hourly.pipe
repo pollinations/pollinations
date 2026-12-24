@@ -1,0 +1,16 @@
+TOKEN tinybird_grafana_read READ
+
+DESCRIPTION >
+    The Nov 29–Dec 4 incident was classified after ingestion (#21839, #22072).
+    Replace only that interval with the same rollup over classified events.
+    The two ranges stay disjoint even if the historical states are rebuilt.
+
+NODE reporting_generation_usage_hourly
+SQL >
+    SELECT *
+    FROM generation_usage_hourly
+    WHERE hour < toDateTime('2026-11-29') OR hour >= toDateTime('2026-12-05')
+    UNION ALL
+    SELECT *
+    FROM generation_usage_hourly_rollup
+    WHERE hour >= toDateTime('2026-11-29') AND hour < toDateTime('2026-12-05')

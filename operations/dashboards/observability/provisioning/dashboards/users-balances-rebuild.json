@@ -205,7 +205,7 @@
         "type": "grafana-clickhouse-datasource",
         "uid": "PAD1A0A25CD30D456"
       },
-      "description": "Daily successful billed consumption by funding bucket and by who serves the model. Community models are hosted by their owners, and 75% of their price is credited back to the owner in the payer's bucket (Paid to Paid, Quest to Quest). BYOP app markup is also credited to app owners. Paid is therefore consumed value, not cash or Pollinations revenue; Quest is subsidized usage. Regular traffic only; excludes legacy, operations and dev.",
+      "description": "Regular successful billed usage in Pollen. Excludes confirmed abuse, legacy traffic, operations and development. See the adjacent total for excluded abuse. Paid and Quest identify the balance used. Consumption includes owner rewards and does not measure cash revenue.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -223,7 +223,7 @@
           },
           "decimals": 2,
           "min": 0,
-          "unit": "suffix: USD"
+          "unit": "suffix: Pollen"
         },
         "overrides": [
           {
@@ -306,7 +306,7 @@
       },
       "gridPos": {
         "h": 8,
-        "w": 24,
+        "w": 19,
         "x": 0,
         "y": 6
       },
@@ -333,12 +333,64 @@
           },
           "format": 0,
           "range": true,
-          "rawSql": "SELECT\n  toStartOfDay(hour) AS time,\n  sumMergeIf(gross_consumption, funding_source = 'paid' AND is_community = 0) AS paid_pollinations,\n  sumMergeIf(gross_consumption, funding_source = 'paid' AND is_community = 1) AS paid_community,\n  sumMergeIf(gross_consumption, funding_source = 'quest' AND is_community = 0) AS quest_pollinations,\n  sumMergeIf(gross_consumption, funding_source = 'quest' AND is_community = 1) AS quest_community\nFROM generation_usage_hourly\nWHERE $__timeFilter(hour)\n  AND environment IN ('production', 'debug-prod-copy')\n  AND traffic_group = 'regular'\n  AND funding_source IN ('paid', 'quest')\nGROUP BY time\nORDER BY time",
+          "rawSql": "SELECT\n  toStartOfDay(hour) AS time,\n  sumMergeIf(gross_consumption, funding_source = 'paid' AND is_community = 0) AS paid_pollinations,\n  sumMergeIf(gross_consumption, funding_source = 'paid' AND is_community = 1) AS paid_community,\n  sumMergeIf(gross_consumption, funding_source = 'quest' AND is_community = 0) AS quest_pollinations,\n  sumMergeIf(gross_consumption, funding_source = 'quest' AND is_community = 1) AS quest_community\nFROM observability_generation_usage_hourly\nWHERE $__timeFilter(hour)\n  AND environment IN ('production', 'debug-prod-copy')\n  AND traffic_group = 'regular'\n  AND funding_source IN ('paid', 'quest')\nGROUP BY time\nORDER BY time",
           "refId": "A"
         }
       ],
       "title": "Quest vs Paid spending",
       "type": "timeseries"
+    },
+    {
+      "datasource": {
+        "type": "grafana-clickhouse-datasource",
+        "uid": "PAD1A0A25CD30D456"
+      },
+      "description": "Total billed Pollen from accounts classified as abuse in the selected UTC range. Add this to regular spending for the combined total. No spending threshold is applied.",
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "fixedColor": "orange",
+            "mode": "fixed"
+          },
+          "decimals": 2,
+          "unit": "suffix: Pollen",
+          "noValue": "0.00"
+        },
+        "overrides": []
+      },
+      "gridPos": {
+        "h": 8,
+        "w": 5,
+        "x": 19,
+        "y": 6
+      },
+      "id": 11,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "value"
+      },
+      "targets": [
+        {
+          "datasource": {
+            "type": "grafana-clickhouse-datasource",
+            "uid": "PAD1A0A25CD30D456"
+          },
+          "format": 1,
+          "range": true,
+          "rawSql": "SELECT\n  coalesce(sumMerge(gross_consumption), 0) AS excluded\nFROM observability_generation_usage_hourly\nWHERE $__timeFilter(hour)\n  AND environment IN ('production', 'debug-prod-copy')\n  AND traffic_group = 'abuse'\n  AND funding_source IN ('paid', 'quest')",
+          "refId": "A"
+        }
+      ],
+      "title": "Excluded abuse",
+      "type": "stat"
     },
     {
       "datasource": {
